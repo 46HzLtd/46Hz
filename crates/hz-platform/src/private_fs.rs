@@ -234,9 +234,12 @@ mod tests {
         assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(&path).unwrap(), b"pepper", "never truncated");
 
-        // A file created by another program inside a private directory.
+        // A file created by another program inside a private directory. On Windows it inherits the directory's
+        // protected DACL. On Unix its own mode follows that program's umask, and the directory (0700, checked above)
+        // is what keeps everyone else out.
         let inherited = data.join("db-wal");
         std::fs::write(&inherited, b"x").unwrap();
+        #[cfg(windows)]
         assert_eq!(broad_access(&inherited).unwrap(), BroadAccess::default());
     }
 

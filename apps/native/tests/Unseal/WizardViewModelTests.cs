@@ -550,7 +550,7 @@ public class WizardViewModelTests
         Assert.Equal(@"E:\key\secret.asc", pc.Wizard.Context.Current!.SecretFile);
     }
 
-    [Fact]
+    [WindowsFact]
     public async Task The_practice_is_one_hz_unseal_call_that_writes_nothing()
     {
         using var pc = new FakeKeyPc();

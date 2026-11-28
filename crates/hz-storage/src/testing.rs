@@ -300,9 +300,16 @@ pub async fn close_and_settle(storage: SqlStorage, database: &std::path::Path) {
         name.push(suffix);
         std::path::PathBuf::from(name)
     };
-    for _ in 0..1000 {
+    for round in 0..1000 {
         if !beside("-wal").exists() && !beside("-shm").exists() {
             return;
+        }
+        // Two of the pool's connections that close at the same moment can each
+        // find the other still open and skip the checkpoint. The WAL then stays
+        // until a connection opens and closes alone (seen on Linux), so do that
+        // once. A clone of the engine that is still alive keeps the WAL anyway.
+        if round == 20 {
+            fold_leftover_wal(database).await;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -310,6 +317,19 @@ pub async fn close_and_settle(storage: SqlStorage, database: &std::path::Path) {
         "the WAL of {} did not go away: is a clone of the engine still alive?",
         database.display()
     );
+}
+
+/// Opens the database once more, alone, and closes it: the last connection to
+/// close folds the WAL into the database file and removes it.
+async fn fold_leftover_wal(database: &std::path::Path) {
+    install_drivers();
+    let url = crate::config::sqlite_url_with_mode(database, "rw");
+    if let Ok(mut connection) = AnyConnection::connect(&url).await {
+        let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(&mut connection)
+            .await;
+        let _ = connection.close().await;
+    }
 }
 
 /// Opens the configured engine as it is: nothing is migrated (a test that

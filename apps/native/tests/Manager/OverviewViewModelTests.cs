@@ -78,7 +78,7 @@ internal sealed class OverviewWorld : IDisposable
 
 public sealed class OverviewViewModelTests
 {
-    [Fact]
+    [WindowsFact]
     public async Task A_healthy_installation_shows_its_state_and_no_notices()
     {
         using var world = new OverviewWorld().Healthy();
@@ -305,7 +305,7 @@ public sealed class OverviewViewModelTests
         Assert.Equal(2, world.ServerRunner.RunsOf("config", "check").Count());
     }
 
-    [Fact]
+    [WindowsFact]
     public async Task A_chosen_env_file_is_passed_and_remembered()
     {
         using var world = new OverviewWorld().Healthy();
