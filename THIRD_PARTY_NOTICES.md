@@ -15,7 +15,7 @@
 `embed-web` 기능으로 빌드한 `hz-server`에도 포함됩니다. MAUI 앱과 WinUI 3 Windows 앱도 같은 파일을 복사하지 않고
 연결해 앱 패키지에 넣습니다. 네이버 글꼴은 일부 굵기만(MAUI 앱은 나눔스퀘어라운드 Regular·Bold·ExtraBold, WinUI 앱은
 Bold·ExtraBold, 두 앱 모두 마루 부리 Regular·SemiBold), Resource Han Rounded SC는 TrueType 두 굵기를 넣고, 두 앱 모두
-글꼴의 라이선스 파일을 함께 넣습니다. 네이버 글꼴의 저작권 안내와 라이선스 전문의 주소는
+글꼴의 라이선스 파일을 함께 넣습니다. 네이버 글꼴의 저작권 안내와 라이선스 전문(SIL OFL 1.1)은
 [`apps/web/fonts/LICENSE.txt`](./apps/web/fonts/LICENSE.txt)에 있습니다.
 
 - **나눔스퀘어라운드 (NanumSquareRound)**: 전체 UI·인터페이스 서체
