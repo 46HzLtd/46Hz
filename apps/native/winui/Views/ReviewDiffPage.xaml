@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:HzPage
+    x:Class="Hz46.WinUI.Views.ReviewDiffPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Hz46.WinUI.Controls"
+    xmlns:local="using:Hz46.WinUI.Views">
+
+    <!-- Review before sending (design spec 8.3.7 (8)): the draft as written next to the tidied version (editable),
+         with the changes marked; a safety-routed letter says so first. A reading column: 960 DIP wide for the
+         comparison, 760 otherwise. -->
+    <ScrollViewer>
+        <StackPanel x:Name="Column" MaxWidth="960" Style="{StaticResource HzPageColumnStyle}">
+            <!-- The accent text colour for the comparison's changed runs (read in code; follows the theme). -->
+            <TextBlock
+                x:Name="ChangedInkProbe"
+                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                Visibility="Collapsed" />
+
+            <TextBlock Style="{StaticResource HzPageTitleTextStyle}" Text="{x:Bind Strings.ReviewTitle, Mode=OneWay}" />
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind Vm.HasError, Mode=OneWay}" Visibility="{x:Bind Vm.HasError, Mode=OneWay}"
+                Message="{x:Bind Vm.ErrorText, Mode=OneWay}"
+                Severity="Error" />
+            <ProgressBar
+                AutomationProperties.Name="{x:Bind Strings.CommonLoadingAria, Mode=OneWay}"
+                IsIndeterminate="True"
+                Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+
+            <!-- No draft (expired, or discarded): back to the editor. -->
+            <Border Style="{StaticResource HzCardStyle}" Visibility="{x:Bind local:HzPage.Hidden(Vm.HasDraft), Mode=OneWay}">
+                <StackPanel Spacing="8">
+                    <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.ReviewNoDraftTitle, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.ReviewNoDraftBody, Mode=OneWay}" />
+                    <Button x:Name="BackToWriteButton" Click="BackToWrite_Click" Content="{x:Bind Strings.HomeWrite, Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+
+            <StackPanel x:Name="DraftPanel" Spacing="16" Visibility="{x:Bind Vm.HasDraft, Mode=OneWay}">
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReviewAiDraftNotice, Mode=OneWay}" />
+
+                <!-- Safety routing: this letter goes to support, not to peers. -->
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="{x:Bind Vm.IsSafetyRouted, Mode=OneWay}" Visibility="{x:Bind Vm.IsSafetyRouted, Mode=OneWay}"
+                    Message="{x:Bind Strings.ReviewSafetyRouted, Mode=OneWay}"
+                    Severity="Warning"
+                    Title="{x:Bind Strings.ReviewSupportNoticeTitle, Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <controls:ExitButton Command="{x:Bind Vm.OpenExitCommand}" Content="{x:Bind Strings.ReviewRouteSupport, Mode=OneWay}" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+
+                <!-- View modes: side by side (default), the tidied text to edit, the draft as written. A SelectorBar
+                     never wraps: in a narrow window or at a large text size the row scrolls sideways, so a clipped item
+                     can be scrolled (and is brought) into view. -->
+                <ScrollViewer
+                    HorizontalScrollBarVisibility="Auto"
+                    HorizontalScrollMode="Enabled"
+                    VerticalScrollBarVisibility="Disabled"
+                    VerticalScrollMode="Disabled">
+                    <SelectorBar
+                        x:Name="ViewModeBar"
+                        AutomationProperties.Name="{x:Bind Strings.LetterViewModeAria, Mode=OneWay}"
+                        SelectionChanged="ViewModeBar_SelectionChanged">
+                        <SelectorBarItem
+                            x:Name="CompareModeItem"
+                            Padding="12,13,12,10"
+                            IsSelected="True"
+                            Text="{x:Bind Strings.ReviewTabComparison, Mode=OneWay}" />
+                        <SelectorBarItem
+                            x:Name="ProcessedModeItem"
+                            Padding="12,13,12,10"
+                            Text="{x:Bind Strings.ReviewTabProcessed, Mode=OneWay}" />
+                        <SelectorBarItem
+                            x:Name="RawModeItem"
+                            Padding="12,13,12,10"
+                            Text="{x:Bind Strings.ReviewTabRaw, Mode=OneWay}" />
+                    </SelectorBar>
+                </ScrollViewer>
+
+                <!-- Comparison: removed words struck through on the left, added words underlined on the right. -->
+                <StackPanel Spacing="8" Visibility="{x:Bind Vm.IsCompareMode, Mode=OneWay}">
+                    <Grid
+                        x:Name="CompareGrid"
+                        ColumnSpacing="12"
+                        RowSpacing="12"
+                        SizeChanged="CompareGrid_SizeChanged">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition x:Name="CompareRightColumn" Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Border Style="{StaticResource HzPaperStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterRawDraftBadge, Mode=OneWay}" />
+                                <RichTextBlock x:Name="RawDiff" Style="{StaticResource HzLetterRichTextStyle}" />
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="ProcessedDiffCard" Grid.Column="1" Style="{StaticResource HzPaperStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterProcessedBadge, Mode=OneWay}" />
+                                <RichTextBlock x:Name="ProcessedDiff" Style="{StaticResource HzLetterRichTextStyle}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReviewComparisonHint, Mode=OneWay}" />
+                </StackPanel>
+
+                <!-- The tidied text, editable on the stationery. -->
+                <StackPanel Spacing="8" Visibility="{x:Bind Vm.IsProcessedMode, Mode=OneWay}">
+                    <Border Style="{StaticResource HzPaperStyle}">
+                        <TextBox
+                            x:Name="ProcessedBox"
+                            MinHeight="240"
+                            Header="{x:Bind Strings.ReviewEditable, Mode=OneWay}"
+                            PreviewKeyDown="ProcessedBox_PreviewKeyDown"
+                            Style="{StaticResource HzLetterTextBoxStyle}"
+                            Text="{x:Bind Vm.ProcessedText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </Border>
+                    <Button
+                        x:Name="ResetEditsButton"
+                        Command="{x:Bind Vm.ResetEditsCommand}"
+                        Content="{x:Bind Strings.ReviewResetEdits, Mode=OneWay}"
+                        Visibility="{x:Bind Vm.IsEdited, Mode=OneWay}" />
+                </StackPanel>
+
+                <!-- The draft as written (read only). -->
+                <StackPanel Spacing="8" Visibility="{x:Bind Vm.IsRawMode, Mode=OneWay}">
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReviewRawNotice, Mode=OneWay}" />
+                    <Border Style="{StaticResource HzPaperStyle}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterRawDraftBadge, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource HzLetterTextStyle}" Text="{x:Bind Vm.RawText, Mode=OneWay}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Words the anonymizer hid. -->
+                <StackPanel Spacing="8" Visibility="{x:Bind Vm.HasFlaggedTerms, Mode=OneWay}">
+                    <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.ReviewFlaggedTerms, Mode=OneWay}" />
+                    <ItemsControl ItemsPanel="{StaticResource HzWrapItemsPanel}" ItemsSource="{x:Bind Vm.FlaggedTerms, Mode=OneWay}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Border Style="{StaticResource HzBadgeStyle}">
+                                    <TextBlock
+                                        FontSize="13"
+                                        Foreground="{ThemeResource HzTextPrimaryBrush}"
+                                        Text="{x:Bind}"
+                                        TextDecorations="Strikethrough" />
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <!-- Tags. -->
+                <ItemsControl
+                    ItemsPanel="{StaticResource HzWrapItemsPanel}"
+                    ItemsSource="{x:Bind Vm.TagTexts, Mode=OneWay}"
+                    Visibility="{x:Bind local:ReviewDiffPage.HasItems(Vm.TagTexts), Mode=OneWay}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Border Style="{StaticResource HzBadgeStyle}">
+                                <TextBlock FontSize="13" Foreground="{ThemeResource HzTextPrimaryBrush}" Text="{x:Bind}" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.DeliveryNoteText, Mode=OneWay}" />
+                <!-- What is kept about this submission: plain text read before the button, never an alert. -->
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.OriginNoticeText, Mode=OneWay}" />
+
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button
+                        x:Name="SubmitButton"
+                        Command="{x:Bind Vm.ConfirmCommand}"
+                        Content="{x:Bind Strings.ReviewSubmit, Mode=OneWay}"
+                        Style="{StaticResource HzAccentButtonStyle}">
+                        <Button.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="Enter" Modifiers="Control" />
+                        </Button.KeyboardAccelerators>
+                    </Button>
+                    <!-- Collapsed while idle: an inactive ring stays in the accessibility tree. -->
+                    <ProgressRing
+                        Width="24"
+                        Height="24"
+                        AutomationProperties.Name="{x:Bind Strings.CommonProcessingSrOnly, Mode=OneWay}"
+                        IsActive="{x:Bind Vm.IsBusy, Mode=OneWay}"
+                        Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+                </StackPanel>
+                <!-- Discarding is marked by the danger-coloured icon (3:1 is enough for an icon); the text keeps the
+                     default colour, which the dark danger tone would drop below 4.5:1. The label wraps beside the icon
+                     in a narrow window or at a large text size. -->
+                <Button AutomationProperties.Name="{x:Bind Strings.ReviewDiscard, Mode=OneWay}" Command="{x:Bind Vm.DiscardCommand}">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon
+                            AutomationProperties.AccessibilityView="Raw"
+                            FontSize="16"
+                            Foreground="{ThemeResource HzDangerBrush}"
+                            Glyph="&#xE74D;" />
+                        <TextBlock Grid.Column="1" Text="{x:Bind Strings.ReviewDiscard, Mode=OneWay}" TextWrapping="Wrap" />
+                    </Grid>
+                </Button>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</local:HzPage>

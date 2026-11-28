@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.MigrationRecoveryPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:MigrationRecoveryViewModel"
+              Title="{i18n:Translate Key=onboarding.restoreTitle}">
+    <ScrollView>
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <Label Text="{i18n:Translate Key=onboarding.restoreTitle}" Style="{StaticResource Title}" />
+            <Label Text="{i18n:Translate Key=onboarding.restoreHelp}" Style="{StaticResource Muted}" />
+            <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                <Border Style="{StaticResource Chip}" VerticalOptions="Center">
+                    <Label Text="{Binding Prefix}" FontFamily="monospace" FontAttributes="Bold" />
+                </Border>
+                <!-- Not 9 (XXXX-XXXX): a pasted full code (46HZ-XXXX-XXXX, what Copy on the code screen gives) would be cut
+                     to 46HZ-XXXX before the view model strips the prefix and keeps XXXX-XXXX. -->
+                <Entry Grid.Column="1" Text="{Binding CodePart}" MaxLength="64" FontFamily="monospace"
+                       Keyboard="Plain" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                       Placeholder="{i18n:Translate Key=onboarding.restorePlaceholder}"
+                       SemanticProperties.Description="{i18n:Translate Key=onboarding.restoreInputAriaLabel}"
+                       ReturnCommand="{Binding RecoverCommand}" />
+            </Grid>
+            <Button Text="{i18n:Translate Key=onboarding.pasteFromClipboard}" Command="{Binding PasteCommand}"
+                    Style="{StaticResource SecondaryButton}" />
+            <Button Text="{i18n:Translate Key=onboarding.restoreButton}" Command="{Binding RecoverCommand}" />
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                               SemanticProperties.Description="{i18n:Translate Key=onboarding.verifyingCode}" />
+            <Button Text="{i18n:Translate Key=onboarding.useSavedCode}" Command="{Binding UseSavedCodeCommand}"
+                    IsVisible="{Binding HasSavedCode}" Style="{StaticResource SecondaryButton}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

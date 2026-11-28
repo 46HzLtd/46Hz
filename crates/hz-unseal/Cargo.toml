@@ -1,0 +1,48 @@
+[package]
+name = "hz-unseal"
+description = "46Hz unified unsealer for the representative's offline key PC: makes the pure post-quantum v4 seal key (FIPS 203 ML-KEM-1024 + FIPS 205 SLH-DSA-SHAKE-256s) and opens origin records, sealed copies and bundles in memory. Bin-only; nothing depends on it, and it never ships with the server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Bin-only on purpose (no src/lib.rs): no crate can link it. Never add this
+# crate to [workspace.dependencies] or to another crate's dependencies
+# (scripts/workspace_boundaries.test.ts).
+[[bin]]
+name = "hz-unseal"
+path = "src/main.rs"
+
+[dependencies]
+# Key checks, sealing (selftest, restore drill), verification, bundle checks.
+hz-seal.workspace = true
+# The bundle manifest (46hz-bundle-v1), locales and the documents' text.
+hz-core.workspace = true
+# Files that hold key material or opened records are created private
+# (owner-only on Windows as well as Unix).
+hz-platform.workspace = true
+# Pure post-quantum cryptography (FIPS 203 ML-KEM-1024, FIPS 204 ML-DSA-87,
+# FIPS 205 SLH-DSA-SHAKE-256s) and Argon2id passphrase protection.
+ml-kem.workspace = true
+ml-dsa.workspace = true
+slh-dsa.workspace = true
+argon2.workspace = true
+pkcs8.workspace = true
+getrandom.workspace = true
+rand_core.workspace = true
+base64.workspace = true
+chrono.workspace = true
+hex.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Passphrases and opened plaintext are wiped on drop.
+zeroize.workspace = true
+# The no-echo console prompt for the passphrase when stdin is a terminal.
+rpassword = "7"
+
+[dev-dependencies]
+tempfile.workspace = true

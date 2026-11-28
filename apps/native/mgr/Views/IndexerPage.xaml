@@ -1,0 +1,343 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Hz46.Mgr.Views.IndexerPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:services="using:Hz46.Mgr.Services"
+    xmlns:vm="using:Hz46.Mgr.Core.ViewModels"
+    Background="Transparent">
+
+    <!-- hz-indexer: the service, its signed server list and its two files (logic in IndexerViewModel). -->
+    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="1040" HorizontalAlignment="Stretch" Spacing="8">
+
+            <!-- Title, what the manager is doing, refresh. -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Uid="IndexerTitle" Style="{StaticResource MgrPageTitleStyle}" AutomationProperties.HeadingLevel="Level1" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <ProgressRing
+                        Width="20"
+                        Height="20"
+                        IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsBusy), Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.BusyText, Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.LastUpdatedText, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.CollapsedIf(ViewModel.IsBusy), Mode=OneWay}" />
+                </StackPanel>
+                <Button
+                    x:Uid="IndexerRefreshButton"
+                    Grid.Column="2"
+                    Click="Refresh_Click"
+                    IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F5" />
+                    </Button.KeyboardAccelerators>
+                </Button>
+            </Grid>
+
+            <TextBlock x:Uid="IndexerDescription" Style="{StaticResource MgrValueStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+            <!-- A saved indexer.toml waits for a restart of the running service. -->
+            <InfoBar
+                x:Uid="IndexerRestartBanner"
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.IsRestartNeeded, Mode=OneWay}"
+                Message="{x:Bind ViewModel.RestartText, Mode=OneWay}"
+                Severity="Warning">
+                <InfoBar.ActionButton>
+                    <Button x:Uid="IndexerRestartBannerButton" Click="Restart_Click" IsEnabled="{x:Bind ViewModel.CanRestart, Mode=OneWay}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
+            <!-- The last action's result first, then what the page found, most serious first. -->
+            <ItemsRepeater ItemsSource="{x:Bind ViewModel.Notices}">
+                <ItemsRepeater.Layout>
+                    <StackLayout Spacing="8" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate x:DataType="vm:Notice">
+                        <InfoBar
+                            AutomationProperties.Name="{x:Bind AccessibleText}"
+                            IsClosable="False"
+                            IsOpen="True"
+                            Message="{x:Bind Message}"
+                            Severity="{x:Bind services:Bind.Severity(Severity)}"
+                            Title="{x:Bind Title}" />
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+
+            <!-- The service. -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="IndexerServiceCardTitle" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                    <Grid ColumnSpacing="16" RowSpacing="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MinWidth="140" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock x:Uid="LabelService" Style="{StaticResource MgrLabelStyle}" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                AutomationProperties.LiveSetting="Polite"
+                                Text="{x:Bind ViewModel.ServiceStateText, Mode=OneWay}" />
+                            <TextBlock
+                                Style="{StaticResource MgrValueStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind ViewModel.ServiceDetailsText, Mode=OneWay}"
+                                Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.ServiceDetailsText), Mode=OneWay}" />
+                        </StackPanel>
+
+                        <TextBlock x:Uid="LabelHealth" Grid.Row="1" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.HealthText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="LabelVersion" Grid.Row="2" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.VersionText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="LabelUptime" Grid.Row="3" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.UptimeText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="IndexerLabelAddress" Grid.Row="4" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock
+                            Grid.Row="4"
+                            Grid.Column="1"
+                            FontFamily="{StaticResource MgrCodeFontFamily}"
+                            Style="{StaticResource MgrValueStyle}"
+                            Text="{x:Bind ViewModel.BindText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="IndexerLabelLogs" Grid.Row="5" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock
+                            Grid.Row="5"
+                            Grid.Column="1"
+                            FontFamily="{StaticResource MgrCodeFontFamily}"
+                            Style="{StaticResource MgrValueStyle}"
+                            Text="{x:Bind ViewModel.LogDirText, Mode=OneWay}" />
+                    </Grid>
+
+                    <!-- Wraps in a narrow window instead of cutting buttons off. -->
+                    <VariableSizedWrapGrid Orientation="Horizontal" ItemHeight="52" ItemWidth="168">
+                        <Button
+                            x:Uid="IndexerStartButton"
+                            HorizontalAlignment="Stretch"
+                            Click="Start_Click"
+                            IsEnabled="{x:Bind ViewModel.CanStart, Mode=OneWay}"
+                            Style="{StaticResource MgrAccentButtonStyle}" />
+                        <Button
+                            x:Uid="IndexerStopButton"
+                            HorizontalAlignment="Stretch"
+                            Click="Stop_Click"
+                            IsEnabled="{x:Bind ViewModel.CanStop, Mode=OneWay}" />
+                        <Button
+                            x:Uid="IndexerRestartButton"
+                            HorizontalAlignment="Stretch"
+                            Click="Restart_Click"
+                            IsEnabled="{x:Bind ViewModel.CanRestart, Mode=OneWay}" />
+                        <Button
+                            x:Uid="IndexerOpenLogsButton"
+                            HorizontalAlignment="Stretch"
+                            Click="OpenLogs_Click"
+                            IsEnabled="{x:Bind ViewModel.CanOpenLogs, Mode=OneWay}" />
+                    </VariableSizedWrapGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- The signed server list. -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="IndexerDirectoryCardTitle" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                    <Grid ColumnSpacing="16" RowSpacing="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MinWidth="140" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock x:Uid="IndexerLabelDirectory" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.DirectoryText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="IndexerLabelSigningRunning" Grid.Row="1" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.SigningRunningText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="IndexerLabelSigningConfig" Grid.Row="2" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.SigningConfigText, Mode=OneWay}" />
+
+                        <TextBlock
+                            x:Uid="IndexerLabelPublicKey"
+                            Grid.Row="3"
+                            Style="{StaticResource MgrLabelStyle}"
+                            Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.PublicKeyText), Mode=OneWay}" />
+                        <StackPanel
+                            Grid.Row="3"
+                            Grid.Column="1"
+                            Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.PublicKeyText), Mode=OneWay}">
+                            <TextBlock
+                                FontFamily="{StaticResource MgrCodeFontFamily}"
+                                Style="{StaticResource MgrValueStyle}"
+                                Text="{x:Bind ViewModel.PublicKeyText, Mode=OneWay}" />
+                            <TextBlock x:Uid="IndexerPublicKeyHint" Style="{StaticResource MgrValueStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+
+                        <TextBlock x:Uid="IndexerLabelServers" Grid.Row="4" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.ServersText, Mode=OneWay}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- The indexer.toml the manager works with. -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="IndexerConfigCardTitle" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock x:Uid="IndexerConfigCardDescription" Style="{StaticResource MgrValueStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Grid ColumnSpacing="16" RowSpacing="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MinWidth="140" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Uid="IndexerLabelConfig" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock
+                            Grid.Column="1"
+                            FontFamily="{StaticResource MgrCodeFontFamily}"
+                            Style="{StaticResource MgrValueStyle}"
+                            Text="{x:Bind ViewModel.ConfigFileText, Mode=OneWay}" />
+                        <TextBlock x:Uid="IndexerLabelHistory" Grid.Row="1" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            FontFamily="{StaticResource MgrCodeFontFamily}"
+                            Style="{StaticResource MgrValueStyle}"
+                            Text="{x:Bind ViewModel.HistoryDirText, Mode=OneWay}" />
+                    </Grid>
+                    <TextBox
+                        x:Uid="IndexerConfigBox"
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        IsSpellCheckEnabled="False"
+                        Text="{x:Bind ViewModel.ConfigInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Uid="IndexerUseConfigButton" Click="UseConfig_Click" IsEnabled="{x:Bind ViewModel.CanUseConfig, Mode=OneWay}" />
+                        <Button x:Uid="IndexerUseServiceConfigButton" Click="UseServiceConfig_Click" IsEnabled="{x:Bind ViewModel.CanUseConfig, Mode=OneWay}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- indexer.toml as text: checked and saved by hz-indexer. -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="IndexerFileCardTitle" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        Style="{StaticResource MgrValueStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.IndexerFile.StateText, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.IndexerFile.StateText), Mode=OneWay}" />
+                    <TextBox
+                        x:Uid="IndexerFileBox"
+                        MinHeight="200"
+                        MaxHeight="440"
+                        AcceptsReturn="True"
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        IsEnabled="{x:Bind ViewModel.IndexerFile.HasPath, Mode=OneWay}"
+                        IsSpellCheckEnabled="False"
+                        IsTextPredictionEnabled="False"
+                        ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                        Text="{x:Bind ViewModel.IndexerFile.Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        TextWrapping="NoWrap" />
+                    <VariableSizedWrapGrid Orientation="Horizontal" ItemHeight="52" ItemWidth="168">
+                        <Button
+                            x:Uid="IndexerFileSaveButton"
+                            HorizontalAlignment="Stretch"
+                            Click="SaveIndexer_Click"
+                            IsEnabled="{x:Bind ViewModel.CanSaveIndexer, Mode=OneWay}"
+                            Style="{StaticResource MgrAccentButtonStyle}" />
+                        <Button
+                            x:Uid="IndexerFileCheckButton"
+                            HorizontalAlignment="Stretch"
+                            Click="CheckIndexer_Click"
+                            IsEnabled="{x:Bind ViewModel.CanCheckIndexer, Mode=OneWay}" />
+                        <Button
+                            x:Uid="IndexerFileRevertButton"
+                            HorizontalAlignment="Stretch"
+                            Click="RevertIndexer_Click"
+                            IsEnabled="{x:Bind ViewModel.CanRevertIndexer, Mode=OneWay}" />
+                    </VariableSizedWrapGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- The servers file indexer.toml names. -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="ServersFileCardTitle" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        Style="{StaticResource MgrValueStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.ServersFile.StateText, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.ServersFile.StateText), Mode=OneWay}" />
+                    <TextBox
+                        x:Uid="ServersFileBox"
+                        MinHeight="240"
+                        MaxHeight="520"
+                        AcceptsReturn="True"
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        IsEnabled="{x:Bind ViewModel.ServersFile.HasPath, Mode=OneWay}"
+                        IsSpellCheckEnabled="False"
+                        IsTextPredictionEnabled="False"
+                        ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                        Text="{x:Bind ViewModel.ServersFile.Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        TextWrapping="NoWrap" />
+                    <VariableSizedWrapGrid Orientation="Horizontal" ItemHeight="52" ItemWidth="168">
+                        <Button
+                            x:Uid="ServersFileSaveButton"
+                            HorizontalAlignment="Stretch"
+                            Click="SaveServers_Click"
+                            IsEnabled="{x:Bind ViewModel.CanSaveServers, Mode=OneWay}"
+                            Style="{StaticResource MgrAccentButtonStyle}" />
+                        <Button
+                            x:Uid="ServersFileCheckButton"
+                            HorizontalAlignment="Stretch"
+                            Click="CheckServers_Click"
+                            IsEnabled="{x:Bind ViewModel.CanCheckServers, Mode=OneWay}" />
+                        <Button
+                            x:Uid="ServersFileRevertButton"
+                            HorizontalAlignment="Stretch"
+                            Click="RevertServers_Click"
+                            IsEnabled="{x:Bind ViewModel.CanRevertServers, Mode=OneWay}" />
+                    </VariableSizedWrapGrid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

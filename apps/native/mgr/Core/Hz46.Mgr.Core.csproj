@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The testable core of the server manager Hz46.Mgr.exe: the process runner that calls hz-server.exe and hz-indexer.exe
+    next to the app with their JSON commands, the JSON models of those commands, the log and clock readers and the
+    view models. It holds no WinUI type, so Hz46.Tests (net11.0) tests it directly. It never opens a database, never
+    re-implements a configuration rule (hz-server owns them) and never opens a sealed origin record: there is no code
+    for it here and no key to do it with.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Hz46.Mgr.Core</RootNamespace>
+    <AssemblyName>Hz46.Mgr.Core</AssemblyName>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+
+  <!-- A desktop library (it starts processes and reads files; the app is Windows-only): the platform analyzer checks
+       it against the desktop systems, not the mobile and browser ones a plain net11.0 library is checked against. -->
+  <ItemGroup>
+    <SupportedPlatform Remove="@(SupportedPlatform)" />
+    <SupportedPlatform Include="Windows;Linux;macOS" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hz46.Tests" />
+  </ItemGroup>
+</Project>

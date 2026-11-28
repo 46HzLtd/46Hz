@@ -1,0 +1,61 @@
+# syntax=docker/dockerfile:1
+#
+# Standalone Next.js server for apps/web: a pure frontend that proxies /api/v1/* to hz-server.
+# Use it when you want server-side rendering in front of the API; the default hz-server image
+# (docker/Dockerfile.server) already serves the static web export on its own.
+# Build context: the repository root.
+#
+#   docker build -f docker/Dockerfile.web -t 46hz-web .
+#   docker build -f docker/Dockerfile.web --build-arg HZ_SERVER_URL=http://api.internal:4646 -t 46hz-web .
+#   docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile.web .
+#
+# - HZ_SERVER_URL is frozen into the Next.js rewrites at BUILD time: rebuild the image to point it elsewhere.
+# - NEXT_PUBLIC_* values are inlined into the client bundle at build time as well.
+# - The build runs on the build machine ($BUILDPLATFORM); the runtime stage has no RUN, so arm64 needs no QEMU.
+# - Runs as the image's built-in non-root "node" user. No secrets are needed or baked in.
+
+ARG NODE_IMAGE=node:26-bookworm-slim
+
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
+WORKDIR /src
+ARG HZ_SERVER_URL=http://hz-server:4646
+ARG NEXT_PUBLIC_API_BASE_URL=
+ARG NEXT_PUBLIC_APP_URL=http://localhost:3000
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    NEXT_BUILD_MODE=standalone \
+    HZ_SERVER_URL=${HZ_SERVER_URL} \
+    NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL} \
+    NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
+COPY package.json package-lock.json ./
+COPY apps/web/package.json apps/web/package.json
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --workspace=apps/web --no-audit --no-fund
+COPY apps/web ./apps/web
+# The licenses page reads the AGPL text at build time (apps/web/../../LICENSE).
+COPY LICENSE ./
+RUN npm run build --workspace=apps/web
+# The build machine's sharp binaries would be the wrong architecture and are never used
+# (images.unoptimized), so drop them and make sure no other native add-on was traced.
+RUN rm -rf apps/web/.next/standalone/node_modules/@img apps/web/.next/standalone/node_modules/sharp \
+    && test -z "$(find apps/web/.next/standalone -name '*.node' -print -quit)"
+
+FROM ${NODE_IMAGE} AS runner
+LABEL org.opencontainers.image.title="46hz-web" \
+      org.opencontainers.image.description="46Hz web client (Next.js standalone)" \
+      org.opencontainers.image.source="https://github.com/46HzLtd/46Hz" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
+WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3000 \
+    HOSTNAME=0.0.0.0
+# outputFileTracingRoot is the repository root, so the standalone server lives in apps/web/.
+COPY --from=build --chown=node:node /src/apps/web/.next/standalone ./
+COPY --from=build --chown=node:node /src/apps/web/.next/static ./apps/web/.next/static
+COPY --chown=node:node LICENSE THIRD_PARTY_NOTICES.md ./apps/web/
+COPY --chown=node:node apps/web/fonts/LICENSE.txt apps/web/fonts/OFL-ResourceHanRounded.txt ./apps/web/fonts/
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+CMD ["node", "apps/web/server.js"]

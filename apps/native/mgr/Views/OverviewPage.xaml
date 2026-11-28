@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Hz46.Mgr.Views.OverviewPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:services="using:Hz46.Mgr.Services"
+    xmlns:vm="using:Hz46.Mgr.Core.ViewModels"
+    Background="Transparent">
+
+    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="1040" HorizontalAlignment="Stretch">
+
+            <!-- Title, refresh and what the manager is doing. -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Uid="OverviewTitle" Style="{StaticResource MgrPageTitleStyle}" AutomationProperties.HeadingLevel="Level1" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <ProgressRing
+                        Width="20"
+                        Height="20"
+                        IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsBusy), Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.BusyText, Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.LastUpdatedText, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.CollapsedIf(ViewModel.IsBusy), Mode=OneWay}" />
+                </StackPanel>
+                <Button
+                    x:Name="RefreshButton"
+                    x:Uid="OverviewRefreshButton"
+                    Grid.Column="2"
+                    Click="Refresh_Click"
+                    IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F5" />
+                    </Button.KeyboardAccelerators>
+                </Button>
+            </Grid>
+
+            <!-- Problems first: failed checks, seal failures, the clock, the disk, no admin. -->
+            <ItemsRepeater Margin="0,0,0,12" ItemsSource="{x:Bind ViewModel.Notices}">
+                <ItemsRepeater.Layout>
+                    <StackLayout Spacing="8" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate x:DataType="vm:Notice">
+                        <InfoBar
+                            AutomationProperties.Name="{x:Bind AccessibleText}"
+                            IsClosable="False"
+                            IsOpen="True"
+                            Message="{x:Bind Message}"
+                            Severity="{x:Bind services:Bind.Severity(Severity)}"
+                            Title="{x:Bind Title}" />
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+
+            <!-- hz-server. -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="ServerCardTitle" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                    <Grid ColumnSpacing="16" RowSpacing="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MinWidth="140" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock x:Uid="LabelService" Style="{StaticResource MgrLabelStyle}" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock
+                                x:Name="ServiceStateText"
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                AutomationProperties.LiveSetting="Polite"
+                                Text="{x:Bind ViewModel.ServerStateText, Mode=OneWay}" />
+                            <TextBlock
+                                Style="{StaticResource MgrValueStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind ViewModel.ServerDetailsText, Mode=OneWay}"
+                                Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.ServerDetailsText), Mode=OneWay}" />
+                        </StackPanel>
+
+                        <TextBlock x:Uid="LabelHealth" Grid.Row="1" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.HealthText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="LabelVersion" Grid.Row="2" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.VersionText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="LabelUptime" Grid.Row="3" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.UptimeText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="LabelDatabase" Grid.Row="4" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.DatabaseText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="LabelEnvFile" Grid.Row="5" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock
+                            Grid.Row="5"
+                            Grid.Column="1"
+                            FontFamily="{StaticResource MgrCodeFontFamily}"
+                            Style="{StaticResource MgrValueStyle}"
+                            Text="{x:Bind ViewModel.EnvFileText, Mode=OneWay}" />
+
+                        <TextBlock x:Uid="LabelEnvironment" Grid.Row="6" Style="{StaticResource MgrLabelStyle}" />
+                        <TextBlock Grid.Row="6" Grid.Column="1" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.EnvironmentText, Mode=OneWay}" />
+                    </Grid>
+
+                    <!-- Wraps in a narrow window instead of cutting buttons off. -->
+                    <VariableSizedWrapGrid Orientation="Horizontal" ItemHeight="52" ItemWidth="168">
+                        <Button
+                            x:Uid="StartServiceButton"
+                            HorizontalAlignment="Stretch"
+                            Click="Start_Click"
+                            IsEnabled="{x:Bind ViewModel.CanStart, Mode=OneWay}"
+                            Style="{StaticResource MgrAccentButtonStyle}" />
+                        <Button
+                            x:Uid="StopServiceButton"
+                            HorizontalAlignment="Stretch"
+                            Click="Stop_Click"
+                            IsEnabled="{x:Bind ViewModel.CanStop, Mode=OneWay}" />
+                        <Button
+                            x:Uid="RestartServiceButton"
+                            HorizontalAlignment="Stretch"
+                            Click="Restart_Click"
+                            IsEnabled="{x:Bind ViewModel.CanRestart, Mode=OneWay}" />
+                        <Button
+                            x:Uid="OpenConsoleButton"
+                            HorizontalAlignment="Stretch"
+                            Click="OpenConsole_Click"
+                            IsEnabled="{x:Bind ViewModel.CanOpenConsole, Mode=OneWay}" />
+                        <Button
+                            x:Uid="OpenLogsButton"
+                            HorizontalAlignment="Stretch"
+                            Click="OpenLogs_Click" />
+                    </VariableSizedWrapGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- The environment file the manager works with. -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="EnvFileCardTitle" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock x:Uid="EnvFileCardDescription" Style="{StaticResource MgrValueStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBox
+                        x:Name="EnvFileBox"
+                        x:Uid="EnvFileBox"
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        IsSpellCheckEnabled="False"
+                        Text="{x:Bind ViewModel.EnvFileInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Uid="UseEnvFileButton" Click="UseEnvFile_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" />
+                        <Button x:Uid="UseServiceEnvFileButton" Click="UseServiceEnvFile_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- hz-indexer (controlled on its own page). -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="4">
+                    <TextBlock x:Uid="IndexerCardTitle" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind ViewModel.IndexerStateText, Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource MgrValueStyle}"
+                        Text="{x:Bind ViewModel.IndexerHealthText, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.IndexerHealthText), Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource MgrValueStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.IndexerVersionText, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.IndexerVersionText), Mode=OneWay}" />
+                    <Button
+                        x:Uid="OpenIndexerButton"
+                        Margin="0,4,0,0"
+                        Click="OpenIndexer_Click"
+                        Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IndexerAvailable), Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+
+            <!-- The trial run: hz-server as a child of this window, ended with it. -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="TrialCardTitle" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock x:Uid="TrialCardDescription" Style="{StaticResource MgrValueStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        AutomationProperties.LiveSetting="Polite"
+                        Text="{x:Bind ViewModel.TrialStateText, Mode=OneWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Uid="StartTrialButton" Click="StartTrial_Click" IsEnabled="{x:Bind ViewModel.CanStartTrial, Mode=OneWay}" />
+                        <Button x:Uid="StopTrialButton" Click="StopTrial_Click" IsEnabled="{x:Bind ViewModel.CanStopTrial, Mode=OneWay}" />
+                        <Button x:Uid="ViewTrialOutputButton" Click="ViewTrialOutput_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

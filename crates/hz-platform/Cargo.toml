@@ -1,0 +1,39 @@
+[package]
+name = "hz-platform"
+description = "46Hz operating-system integration shared by hz-server and hz-indexer: private files and directories, environment files, daily log files, the Windows service host and control, and the local configuration history"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+# The configuration history is a standard Git repository written without git:
+# zlib for the loose objects (already in the lock through `pgp` and
+# `tower-http`), SHA-1 object ids and the SHA-256 fingerprints of secrets.
+flate2 = "1"
+ring.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[target.'cfg(windows)'.dependencies]
+# Owner-only DACLs (the Windows counterpart of modes 0600 / 0700).
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+] }
+# Service Control Manager: install, uninstall, start, stop, status and the
+# service main loop.
+windows-service = "0.8"
+
+[dev-dependencies]
+tempfile.workspace = true

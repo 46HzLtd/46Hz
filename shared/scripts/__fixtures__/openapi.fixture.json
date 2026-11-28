@@ -1,0 +1,153 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "46Hz API fixture",
+    "version": "0.0.0-fixture"
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "AudienceKind": {
+        "anyOf": [
+          { "type": "string", "enum": ["USER"] },
+          { "type": "string", "enum": ["STAFF"] }
+        ]
+      },
+      "ErrorBody": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "$ref": "#/components/schemas/ErrorDetail" }
+        }
+      },
+      "ErrorDetail": {
+        "type": "object",
+        "required": ["code"],
+        "properties": {
+          "code": { "type": "string", "description": "Stable error code; clients translate error.<CODE>." },
+          "fields": {
+            "type": ["array", "null"],
+            "items": { "$ref": "#/components/schemas/FieldError" }
+          }
+        }
+      },
+      "EventEnvelope": {
+        "type": "object",
+        "required": ["event"],
+        "properties": {
+          "event": { "$ref": "#/components/schemas/HzEvent" },
+          "tags": { "$ref": "#/components/schemas/Tags" }
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "required": ["field", "code"],
+        "properties": {
+          "field": { "type": "string" },
+          "code": { "type": "string" }
+        }
+      },
+      "HzEvent": {
+        "description": "Server-sent event payload.",
+        "oneOf": [
+          { "$ref": "#/components/schemas/LeaseUpdated" },
+          { "$ref": "#/components/schemas/ReplyDelivered" }
+        ]
+      },
+      "LeaseUpdated": {
+        "type": "object",
+        "required": ["kind", "letterId", "remainingSeconds"],
+        "properties": {
+          "kind": { "type": "string", "const": "lease.updated" },
+          "letterId": { "type": "string" },
+          "remainingSeconds": { "type": "integer", "format": "int64" }
+        }
+      },
+      "LetterDto": {
+        "type": "object",
+        "description": "A letter as seen by its author.",
+        "required": ["id", "status", "tags", "createdAt", "dispatchedAt", "replyCount"],
+        "properties": {
+          "id": { "type": "string", "description": "cuid2 identifier." },
+          "status": { "$ref": "#/components/schemas/LetterStatus" },
+          "riskLevel": {
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/RiskLevel" }]
+          },
+          "excerpt": { "type": ["string", "null"] },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "dispatchedAt": { "type": ["string", "null"], "format": "date-time" },
+          "replyCount": { "type": "integer", "format": "int32", "minimum": 0 },
+          "trustScore": { "type": "number", "format": "double" },
+          "replies": { "type": "array", "items": { "$ref": "#/components/schemas/ReplyDto" } },
+          "meta": { "type": "object", "additionalProperties": { "type": "string" } },
+          "legacyCode": { "type": "string", "nullable": true, "deprecated": true },
+          "content-type": { "type": "string" }
+        }
+      },
+      "LetterStatus": {
+        "type": "string",
+        "description": "Moderation status of a letter.",
+        "enum": ["DRAFT", "PENDING", "APPROVED", "REJECTED", "ROUTED_TO_SUPPORT"]
+      },
+      "PageInfo": {
+        "type": "object",
+        "required": ["page", "totalPages"],
+        "properties": {
+          "page": { "type": "integer", "format": "int32" },
+          "totalPages": { "type": "integer", "format": "int32" }
+        }
+      },
+      "PageOfLetters": {
+        "allOf": [
+          { "$ref": "#/components/schemas/PageInfo" },
+          {
+            "type": "object",
+            "required": ["items"],
+            "properties": {
+              "items": { "type": "array", "items": { "$ref": "#/components/schemas/LetterDto" } }
+            }
+          }
+        ]
+      },
+      "ReplyDelivered": {
+        "type": "object",
+        "required": ["kind", "replyId"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["reply.delivered"] },
+          "replyId": { "type": "string" }
+        }
+      },
+      "ReplyDto": {
+        "type": "object",
+        "required": ["id", "body", "type"],
+        "properties": {
+          "id": { "type": "string" },
+          "body": { "type": "string" },
+          "type": {
+            "type": "string",
+            "enum": ["ADVICE", "COMFORT", "JUST_BEING_HEARD", "SIMILAR_EXPERIENCES"]
+          },
+          "deliveredAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RiskLevel": {
+        "type": "string",
+        "enum": ["NORMAL", "SENSITIVE", "HIGH", "BLOCKED"]
+      },
+      "SettingsPatch": {
+        "type": "object",
+        "properties": {
+          "deliveryDelaySeconds": { "type": "integer", "format": "int64" },
+          "theme": { "type": "string", "enum": ["system", "light", "dark"] },
+          "extra": {}
+        },
+        "additionalProperties": true
+      },
+      "Tags": {
+        "type": "array",
+        "items": { "type": "string" }
+      }
+    }
+  }
+}

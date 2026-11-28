@@ -1,0 +1,141 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hz-core",
+    "crates/hz-storage",
+    "crates/hz-ai",
+    "crates/hz-scheduler",
+    "crates/hz-server",
+    "crates/hz-indexer",
+    "crates/hz-platform",
+    "crates/hz-seal",
+    # The offline unified unsealer for the key PC (bin-only). Never in
+    # [workspace.dependencies]: nothing may depend on it, and it never ships with
+    # the server (scripts/workspace_boundaries.test.ts).
+    "crates/hz-unseal",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.88"
+license = "AGPL-3.0-or-later"
+authors = ["Flyrder <106471753+Flyrder@users.noreply.github.com>"]
+repository = "https://github.com/46HzLtd/46Hz"
+publish = false
+
+[workspace.dependencies]
+hz-core = { path = "crates/hz-core" }
+hz-storage = { path = "crates/hz-storage" }
+hz-ai = { path = "crates/hz-ai" }
+hz-scheduler = { path = "crates/hz-scheduler" }
+hz-server = { path = "crates/hz-server" }
+hz-indexer = { path = "crates/hz-indexer" }
+hz-platform = { path = "crates/hz-platform" }
+hz-seal = { path = "crates/hz-seal" }
+# Pure post-quantum cryptography (FIPS 203 ML-KEM-1024, FIPS 204 ML-DSA-87,
+# FIPS 205 SLH-DSA-SHAKE-256s), pinned for v4 origin seals and OpenSSL 3.5+
+# SPKI/PKCS#8 PEM interoperability. Pure Rust; zero classical asymmetric crypto.
+ml-kem = { version = "=0.3.4", features = ["pkcs8", "pem", "zeroize", "getrandom"] }
+ml-dsa = { version = "=0.1.2", features = ["pkcs8", "zeroize", "getrandom", "rand_core"] }
+slh-dsa = { version = "=0.2.0-rc.5", features = ["zeroize"] }
+argon2 = { version = "=0.6.0", features = ["zeroize", "getrandom"] }
+pkcs8 = { version = "=0.11.0", features = ["pem", "encryption", "getrandom", "alloc"] }
+getrandom = { version = "0.4", features = ["sys_rng"] }
+rand_core = "0.10"
+zeroize = "1"
+axum-extra = { version = "0.10", features = ["cookie", "typed-header"] }
+http-body-util = "0.1"
+tokio-util = { version = "0.7", features = ["rt"] }
+url = "2"
+
+anyhow = "1"
+async-trait = "0.1"
+aho-corasick = "1"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+cuid2 = "0.1"
+fancy-regex = "0.14"
+futures = "0.3"
+hex = "0.4"
+mime_guess = "2"
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+ring = "0.17"
+rust-embed = { version = "8", features = ["include-exclude"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+sqlx ={ version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "any", "sqlite", "postgres", "migrate"] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+toml = "0.9"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace", "set-header", "compression-gzip", "limit"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+unicode-normalization = "0.1"
+utoipa = { version = "5", features = ["axum_extras", "chrono"] }
+wiremock = "0.6"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+opt-level = 3
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Keep pure PQC (SLH-DSA / ML-DSA / ML-KEM), Argon2id, and PKCS#8 scrypt
+# fast in debug tests and cargo-mutants.
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.cbc]
+opt-level = 3
+[profile.dev.package.digest]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.hybrid-array]
+opt-level = 3
+[profile.dev.package.keccak]
+opt-level = 3
+[profile.dev.package.ml-dsa]
+opt-level = 3
+[profile.dev.package.ml-kem]
+opt-level = 3
+[profile.dev.package.module-lattice]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.sha3]
+opt-level = 3
+[profile.dev.package.shake]
+opt-level = 3
+[profile.dev.package.slh-dsa]
+opt-level = 3
+[profile.dev.package.sponge-cursor]
+opt-level = 3
+# Generic SLH-DSA / ML-KEM / ML-DSA calls monomorphize into the calling crate;
+# optimizing hz-seal and hz-unseal keeps dev builds and `cargo test` fast
+# (~1.5 s per SLH-DSA-SHAKE-256s signature instead of ~40 s).
+[profile.dev.package.hz-seal]
+opt-level = 2
+[profile.dev.package.hz-unseal]
+opt-level = 2
+[profile.dev.package.hz-server]
+opt-level = 2

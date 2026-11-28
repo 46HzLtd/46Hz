@@ -1,0 +1,362 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:HzPage
+    x:Class="Hz46.WinUI.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Hz46.WinUI.Controls"
+    xmlns:local="using:Hz46.WinUI.Views"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:vm="using:Hz46.Core.ViewModels">
+
+    <!-- Settings in the Windows Settings style (design spec 8.3.7 (12)): anonymous profile, preferences (language,
+         theme, preferred reply type), transfer code (masked; rotation reveals the new code once), this server (change,
+         log out, log out everywhere), the keepsake vault, "my records", this server's privacy policy (in the browser), the
+         staff entry and About (version, font and software licences, open-source notices). -->
+    <ScrollViewer>
+        <StackPanel MaxWidth="1000" Style="{StaticResource HzPageColumnStyle}">
+            <TextBlock Style="{StaticResource HzPageTitleTextStyle}" Text="{x:Bind Strings.SettingsTitle, Mode=OneWay}" />
+            <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.SettingsSubtitle, Mode=OneWay}" />
+            <InfoBar IsClosable="False" IsOpen="True" Visibility="{x:Bind Vm.HasNotice, Mode=OneWay}" Message="{x:Bind Vm.NoticeText, Mode=OneWay}" Severity="Success" />
+            <InfoBar IsClosable="False" IsOpen="{x:Bind Vm.HasError, Mode=OneWay}" Visibility="{x:Bind Vm.HasError, Mode=OneWay}" Message="{x:Bind Vm.ErrorText, Mode=OneWay}" Severity="Error" />
+            <ProgressBar AutomationProperties.Name="{x:Bind Strings.CommonLoadingAria, Mode=OneWay}" IsIndeterminate="True" Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+
+            <!-- Anonymous profile. -->
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.SettingsProfileTitle, Mode=OneWay}" />
+                <toolkit:SettingsCard Header="{x:Bind Strings.SettingsAnonymousHandle, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE77B;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Vm.AnonymousHandle, Mode=OneWay}" />
+                </toolkit:SettingsCard>
+                <toolkit:SettingsCard Header="{x:Bind Strings.SettingsTrustScore, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE735;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Vm.TrustScoreText, Mode=OneWay}" />
+                </toolkit:SettingsCard>
+            </StackPanel>
+
+            <!-- Preferences. -->
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.SettingsPreferences, Mode=OneWay}" />
+                <toolkit:SettingsCard Header="{x:Bind Strings.LanguageLabel, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xF2B7;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <ComboBox
+                        x:Name="LocaleChoice"
+                        MinWidth="200"
+                        AutomationProperties.Name="{x:Bind Strings.LanguageLabel, Mode=OneWay}"
+                        ItemsSource="{x:Bind Vm.LocaleOptions}"
+                        SelectionChanged="LocaleChoice_SelectionChanged">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OptionItem">
+                                <TextBlock Text="{x:Bind Label, Mode=OneWay}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </toolkit:SettingsCard>
+                <toolkit:SettingsCard Header="{x:Bind Strings.ThemeLabel, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE790;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <ComboBox
+                        x:Name="ThemeChoice"
+                        MinWidth="200"
+                        AutomationProperties.Name="{x:Bind Strings.ThemeLabel, Mode=OneWay}"
+                        ItemsSource="{x:Bind Vm.ThemeOptions}"
+                        SelectionChanged="ThemeChoice_SelectionChanged">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OptionItem">
+                                <TextBlock Text="{x:Bind Label, Mode=OneWay}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </toolkit:SettingsCard>
+                <toolkit:SettingsCard Header="{x:Bind Strings.SettingsReplyPreference, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE8BD;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <ComboBox
+                        x:Name="ReplyTypeChoice"
+                        MinWidth="200"
+                        AutomationProperties.Name="{x:Bind Strings.SettingsReplyPreference, Mode=OneWay}"
+                        ItemsSource="{x:Bind Vm.ReplyTypeOptions}"
+                        SelectionChanged="ReplyTypeChoice_SelectionChanged">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OptionItem">
+                                <TextBlock Text="{x:Bind Label, Mode=OneWay}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </toolkit:SettingsCard>
+            </StackPanel>
+
+            <!-- Transfer code: masked for good; rotation reveals the new code once, below. -->
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.SettingsMigrationCode, Mode=OneWay}" />
+                <toolkit:SettingsExpander
+                    x:Name="TransferCodeExpander"
+                    Description="{x:Bind Strings.SettingsMigrationCodeHelp, Mode=OneWay}"
+                    Header="{x:Bind Strings.SettingsMigrationCode, Mode=OneWay}">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE8D7;" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <TextBlock
+                        FontSize="18"
+                        Style="{StaticResource HzCodeTextStyle}"
+                        Text="{x:Bind Vm.MaskedMigrationCode, Mode=OneWay}" />
+                    <toolkit:SettingsExpander.Items>
+                        <toolkit:SettingsCard Description="{x:Bind Strings.SettingsMigrationCodeMasked, Mode=OneWay}" Header="{x:Bind Strings.SettingsRegenerateMigrationCode, Mode=OneWay}">
+                            <Button
+                                x:Name="RotateCodeButton"
+                                Command="{x:Bind Vm.RotateCodeCommand}"
+                                Content="{x:Bind Strings.SettingsRegenerateMigrationCodeTitle, Mode=OneWay}" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard
+                            x:Name="SavedCodeCard"
+                            Header="{x:Bind Strings.SettingsSavedCodeNote, Mode=OneWay}"
+                            Visibility="{x:Bind Vm.HasSavedCode, Mode=OneWay}">
+                            <Button Command="{x:Bind Vm.ForgetSavedCodeCommand}" Content="{x:Bind Strings.SettingsForgetSavedCode, Mode=OneWay}" />
+                        </toolkit:SettingsCard>
+                    </toolkit:SettingsExpander.Items>
+                </toolkit:SettingsExpander>
+                <Border
+                    x:Name="NewCodeCard"
+                    Margin="0,12,0,0"
+                    Style="{StaticResource HzPaperStyle}"
+                    Visibility="{x:Bind Vm.IsNewCodeRevealed, Mode=OneWay}">
+                    <!-- The same pieces as the onboarding reveal: the code is its own accessible name, the confirmations
+                         are polite live regions the page announces when they show. -->
+                    <StackPanel Spacing="12">
+                        <TextBlock
+                            AutomationProperties.HeadingLevel="Level3"
+                            Style="{StaticResource HzSectionTitleTextStyle}"
+                            Text="{x:Bind Strings.SettingsMigrationCodeNewTitle, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.OnboardingCodeRevealBody, Mode=OneWay}" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            AutomationProperties.Name="{x:Bind Vm.NewMigrationCode, Mode=OneWay}"
+                            Style="{StaticResource HzCodeTextStyle}"
+                            TextAlignment="Center"
+                            Text="{x:Bind Vm.NewMigrationCode, Mode=OneWay}" />
+                        <controls:HzWrapPanel HorizontalSpacing="12">
+                            <Button Command="{x:Bind Vm.CopyNewCodeCommand}" Content="{x:Bind Strings.CommonCopy, Mode=OneWay}" />
+                            <TextBlock
+                                x:Name="CopiedText"
+                                VerticalAlignment="Center"
+                                AutomationProperties.LiveSetting="Polite"
+                                Foreground="{ThemeResource HzSuccessBrush}"
+                                Style="{StaticResource HzStrongTextStyle}"
+                                Text="{x:Bind Strings.CommonCopied, Mode=OneWay}"
+                                Visibility="{x:Bind Vm.IsNewCodeCopied, Mode=OneWay}" />
+                        </controls:HzWrapPanel>
+                        <Button
+                            x:Name="SaveSecurelyButton"
+                            Click="SaveSecurely_Click"
+                            Command="{x:Bind Vm.SaveNewCodeSecurelyCommand}"
+                            Content="{x:Bind Strings.OnboardingSaveCodeSecure, Mode=OneWay}"
+                            Visibility="{x:Bind local:HzPage.Hidden(Vm.IsNewCodeSavedSecurely), Mode=OneWay}" />
+                        <TextBlock
+                            x:Name="SavedSecurelyText"
+                            AutomationProperties.LiveSetting="Polite"
+                            Foreground="{ThemeResource HzSuccessBrush}"
+                            Style="{StaticResource HzStrongTextStyle}"
+                            Text="{x:Bind Strings.OnboardingCodeSavedSecure, Mode=OneWay}"
+                            Visibility="{x:Bind Vm.IsNewCodeSavedSecurely, Mode=OneWay}" />
+                        <Button
+                            x:Name="DismissCodeButton"
+                            Command="{x:Bind Vm.DismissNewCodeCommand}"
+                            Content="{x:Bind Strings.CommonConfirm, Mode=OneWay}"
+                            Style="{StaticResource HzAccentButtonStyle}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- This server: change it (the session stays stored for its origin), log out, log out everywhere. -->
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.SettingsServerTitle, Mode=OneWay}" />
+                <toolkit:SettingsCard Description="{x:Bind Vm.ServerAddress, Mode=OneWay}" Header="{x:Bind Vm.ServerName, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE774;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <Button Command="{x:Bind Vm.ChangeServerCommand}" Content="{x:Bind Strings.ServerChange, Mode=OneWay}" />
+                </toolkit:SettingsCard>
+                <TextBlock Margin="1,4,0,8" Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.ServerChangeHelp, Mode=OneWay}" />
+                <controls:HzSettingsCard
+                    Command="{x:Bind Vm.LogoutCommand}"
+                    Header="{x:Bind Strings.SettingsLeave, Mode=OneWay}"
+                    IsClickEnabled="True">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xF3B1;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                </controls:HzSettingsCard>
+                <controls:HzSettingsCard
+                    Command="{x:Bind Vm.LogoutEverywhereCommand}"
+                    Description="{x:Bind Strings.SettingsLogoutEverywhereConfirm, Mode=OneWay}"
+                    Header="{x:Bind Strings.SettingsLogoutEverywhere, Mode=OneWay}"
+                    IsClickEnabled="True">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE772;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                </controls:HzSettingsCard>
+            </StackPanel>
+
+            <!-- Keepsake vault. -->
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.VaultTitle, Mode=OneWay}" />
+                <toolkit:SettingsCard Header="{x:Bind Strings.VaultSubtitle, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE72E;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <!-- Wraps in a narrow window. Erasing is marked by the danger-coloured icon (3:1 is enough for an
+                         icon); its text keeps the default colour, which the dark danger tone would drop below 4.5:1. -->
+                    <controls:HzWrapPanel>
+                        <Button Command="{x:Bind Vm.ExportVaultCommand}" Content="{x:Bind Strings.VaultExport, Mode=OneWay}" />
+                        <Button AutomationProperties.Name="{x:Bind Strings.VaultErase, Mode=OneWay}" Command="{x:Bind Vm.EraseVaultCommand}">
+                            <!-- A grid, so the label wraps beside the icon at a large text size. -->
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    FontSize="16"
+                                    Foreground="{ThemeResource HzDangerBrush}"
+                                    Glyph="&#xE74D;" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Strings.VaultErase, Mode=OneWay}" TextWrapping="Wrap" />
+                            </Grid>
+                        </Button>
+                    </controls:HzWrapPanel>
+                </toolkit:SettingsCard>
+            </StackPanel>
+
+            <!-- My records: what the server keeps about this letterbox (consent date, records made when something was
+                 sent, how long they are kept). -->
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.RecordsTitle, Mode=OneWay}" />
+                <controls:HzSettingsCard
+                    Command="{x:Bind Vm.OpenRecordsCommand}"
+                    Description="{x:Bind Strings.RecordsSettingsDesc, Mode=OneWay}"
+                    Header="{x:Bind Strings.RecordsSettingsLink, Mode=OneWay}"
+                    IsClickEnabled="True">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE8A5;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                </controls:HzSettingsCard>
+            </StackPanel>
+
+            <!-- Privacy policy: this server's own page ({origin}/privacy) in the default browser, so the card carries the
+                 "opens outside the app" icon instead of the chevron. -->
+            <StackPanel Spacing="4" Visibility="{x:Bind Vm.HasPrivacyPolicy, Mode=OneWay}">
+                <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.PrivacyTitle, Mode=OneWay}" />
+                <controls:HzSettingsCard
+                    x:Name="PrivacyPolicyCard"
+                    Command="{x:Bind Vm.OpenPrivacyPolicyCommand}"
+                    Description="{x:Bind Vm.ServerAddress, Mode=OneWay}"
+                    Header="{x:Bind Strings.PrivacySettingsDesc, Mode=OneWay}"
+                    IsClickEnabled="True">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xEA18;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <toolkit:SettingsCard.ActionIcon>
+                        <FontIcon Glyph="&#xE8A7;" />
+                    </toolkit:SettingsCard.ActionIcon>
+                </controls:HzSettingsCard>
+            </StackPanel>
+
+            <!-- Staff: this server's staff console ({origin}/admin) in the default browser, where staff sign in with a
+                 passkey (the app holds no staff sign-in), so the card carries the "opens outside the app" icon. -->
+            <StackPanel Spacing="4" Visibility="{x:Bind Vm.HasStaffConsole, Mode=OneWay}">
+                <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.SettingsStaffTitle, Mode=OneWay}" />
+                <controls:HzSettingsCard
+                    x:Name="StaffConsoleCard"
+                    Command="{x:Bind Vm.OpenStaffConsoleCommand}"
+                    Description="{x:Bind Strings.SettingsOpenStaffConsoleDesc, Mode=OneWay}"
+                    Header="{x:Bind Strings.SettingsOpenStaffConsole, Mode=OneWay}"
+                    IsClickEnabled="True">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE7EF;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <toolkit:SettingsCard.ActionIcon>
+                        <FontIcon Glyph="&#xE8A7;" />
+                    </toolkit:SettingsCard.ActionIcon>
+                </controls:HzSettingsCard>
+            </StackPanel>
+
+            <!-- About: version, the NAVER and Chinese font notices, the AGPL licence and the open-source notices. -->
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.SettingsAboutTitle, Mode=OneWay}" />
+                <toolkit:SettingsCard Header="{x:Bind Strings.SettingsVersion, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE946;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind AppVersion}" />
+                </toolkit:SettingsCard>
+                <toolkit:SettingsExpander Description="{x:Bind Strings.LicenseFontSectionBadge, Mode=OneWay}" Header="{x:Bind Strings.LicenseFontSectionTitle, Mode=OneWay}">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE8D2;" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <!-- Long labels wrap (a narrow window or large text would clip them otherwise). -->
+                    <HyperlinkButton AutomationProperties.Name="{x:Bind Strings.LicenseFontOfficialLinkLabel, Mode=OneWay}" NavigateUri="https://help.naver.com/service/30016/contents/18088?osType=PC&amp;lang=ko">
+                        <TextBlock Text="{x:Bind Strings.LicenseFontOfficialLinkLabel, Mode=OneWay}" TextWrapping="Wrap" />
+                    </HyperlinkButton>
+                    <toolkit:SettingsExpander.Items>
+                        <toolkit:SettingsCard ContentAlignment="Vertical">
+                            <StackPanel Spacing="8">
+                                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.LicenseFontNoticeP1, Mode=OneWay}" />
+                                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.LicenseFontNoticeP2, Mode=OneWay}" />
+                                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.LicenseFontNoticeP3, Mode=OneWay}" />
+                                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.LicenseFontNoticeP4, Mode=OneWay}" />
+                            </StackPanel>
+                        </toolkit:SettingsCard>
+                    </toolkit:SettingsExpander.Items>
+                </toolkit:SettingsExpander>
+                <!-- Resource Han Rounded SC (SIL OFL 1.1): the copyright notice and the licence; the full text ships as
+                     Assets/Fonts/OFL-ResourceHanRounded.txt. -->
+                <toolkit:SettingsExpander Description="{x:Bind Strings.LicenseChineseFontSectionBadge, Mode=OneWay}" Header="{x:Bind Strings.LicenseChineseFontSectionTitle, Mode=OneWay}">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE8C1;" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <HyperlinkButton AutomationProperties.Name="{x:Bind Strings.LicenseChineseFontLinkLabel, Mode=OneWay}" NavigateUri="https://github.com/CyanoHao/Resource-Han-Rounded?tab=License-1-ov-file">
+                        <TextBlock Text="{x:Bind Strings.LicenseChineseFontLinkLabel, Mode=OneWay}" TextWrapping="Wrap" />
+                    </HyperlinkButton>
+                    <toolkit:SettingsExpander.Items>
+                        <toolkit:SettingsCard ContentAlignment="Vertical">
+                            <StackPanel Spacing="8">
+                                <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.LicenseChineseFontTitle, Mode=OneWay}" />
+                                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.LicenseChineseFontCopyright, Mode=OneWay}" />
+                                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.LicenseChineseFontNotice, Mode=OneWay}" />
+                            </StackPanel>
+                        </toolkit:SettingsCard>
+                    </toolkit:SettingsExpander.Items>
+                </toolkit:SettingsExpander>
+                <toolkit:SettingsCard
+                    ContentAlignment="Vertical"
+                    Description="{x:Bind Strings.LicenseAgplSummary, Mode=OneWay}"
+                    Header="{x:Bind Strings.LicenseAgplSectionTitle, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE943;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel Spacing="4">
+                        <HyperlinkButton AutomationProperties.Name="{x:Bind Strings.LicenseAgplExternalLink, Mode=OneWay}" NavigateUri="https://www.gnu.org/licenses/agpl-3.0.html">
+                            <TextBlock Text="{x:Bind Strings.LicenseAgplExternalLink, Mode=OneWay}" TextWrapping="Wrap" />
+                        </HyperlinkButton>
+                        <Button AutomationProperties.Name="{x:Bind Strings.LicenseAgplViewFullText, Mode=OneWay}" Click="ViewLicense_Click">
+                            <TextBlock Text="{x:Bind Strings.LicenseAgplViewFullText, Mode=OneWay}" TextWrapping="Wrap" />
+                        </Button>
+                    </StackPanel>
+                </toolkit:SettingsCard>
+                <toolkit:SettingsCard Description="{x:Bind Strings.LicenseLibsSectionDesc, Mode=OneWay}" Header="{x:Bind Strings.LicenseLibsSectionTitle, Mode=OneWay}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE8F1;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <Button Click="OpenNotices_Click" Content="{x:Bind Strings.SettingsOpenNotices, Mode=OneWay}" />
+                </toolkit:SettingsCard>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</local:HzPage>

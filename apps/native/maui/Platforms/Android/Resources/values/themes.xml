@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Material 3 Expressive theme of the Android app (UseMaterial3 in Hz46.Maui.csproj).
+
+  With UseMaterial3, MAUI applies Maui.Material3.Theme.NoActionBar, whose parent is Maui.Material3.Theme.Base. This
+  app resource replaces MAUI's definition of that base (app resources win over library resources): it keeps MAUI's
+  own items (Microsoft.Maui.aar res/values/styles-material3.xml) and switches the parent to the Expressive theme of
+  Material Components 1.14 (which MAUI 11 depends on), so buttons morph their shape on press, motion uses springs and
+  the larger corner scale applies. Re-check MAUI's items when Microsoft.Maui.Controls is upgraded (last checked:
+  MAUI 11.0.10, same items as 10.0.110).
+
+  Colors: the brand Material 3 roles in values{,-night}/hz_m3_colors.xml, generated from
+  shared/tokens/design-tokens.json (never edit those files; run `npm run codegen`).
+-->
+<resources>
+	<style name="Maui.Material3.Theme.Base" parent="Theme.Material3Expressive.DayNight">
+		<!-- MAUI's items, except edge-to-edge: Android 15+ draws apps behind the system bars (and ignores the opt-out
+		     for API 36 targets on Android 16), so the app always lays out edge-to-edge and MAUI's safe areas keep
+		     content clear of the bars. -->
+		<item name="maui_edgetoedge_optout">false</item>
+		<item name="maui_splash">false</item>
+		<item name="bottomNavigationViewStyle">@style/Hz.BottomNavigationView</item>
+		<item name="materialButtonStyle">@style/Hz.MaterialButton</item>
+
+		<!-- Brand Material 3 roles -->
+		<item name="colorPrimary">@color/hz_md_primary</item>
+		<item name="colorOnPrimary">@color/hz_md_on_primary</item>
+		<item name="colorPrimaryContainer">@color/hz_md_primary_container</item>
+		<item name="colorOnPrimaryContainer">@color/hz_md_on_primary_container</item>
+		<item name="colorPrimaryInverse">@color/hz_md_inverse_primary</item>
+		<item name="colorPrimaryFixed">@color/hz_md_primary_fixed</item>
+		<item name="colorPrimaryFixedDim">@color/hz_md_primary_fixed_dim</item>
+		<item name="colorOnPrimaryFixed">@color/hz_md_on_primary_fixed</item>
+		<item name="colorOnPrimaryFixedVariant">@color/hz_md_on_primary_fixed_variant</item>
+		<item name="colorSecondary">@color/hz_md_secondary</item>
+		<item name="colorOnSecondary">@color/hz_md_on_secondary</item>
+		<item name="colorSecondaryContainer">@color/hz_md_secondary_container</item>
+		<item name="colorOnSecondaryContainer">@color/hz_md_on_secondary_container</item>
+		<item name="colorSecondaryFixed">@color/hz_md_secondary_fixed</item>
+		<item name="colorSecondaryFixedDim">@color/hz_md_secondary_fixed_dim</item>
+		<item name="colorOnSecondaryFixed">@color/hz_md_on_secondary_fixed</item>
+		<item name="colorOnSecondaryFixedVariant">@color/hz_md_on_secondary_fixed_variant</item>
+		<item name="colorTertiary">@color/hz_md_tertiary</item>
+		<item name="colorOnTertiary">@color/hz_md_on_tertiary</item>
+		<item name="colorTertiaryContainer">@color/hz_md_tertiary_container</item>
+		<item name="colorOnTertiaryContainer">@color/hz_md_on_tertiary_container</item>
+		<item name="colorTertiaryFixed">@color/hz_md_tertiary_fixed</item>
+		<item name="colorTertiaryFixedDim">@color/hz_md_tertiary_fixed_dim</item>
+		<item name="colorOnTertiaryFixed">@color/hz_md_on_tertiary_fixed</item>
+		<item name="colorOnTertiaryFixedVariant">@color/hz_md_on_tertiary_fixed_variant</item>
+		<item name="colorError">@color/hz_md_error</item>
+		<item name="colorOnError">@color/hz_md_on_error</item>
+		<item name="colorErrorContainer">@color/hz_md_error_container</item>
+		<item name="colorOnErrorContainer">@color/hz_md_on_error_container</item>
+		<item name="android:colorBackground">@color/hz_md_background</item>
+		<item name="colorOnBackground">@color/hz_md_on_background</item>
+		<item name="colorSurface">@color/hz_md_surface</item>
+		<item name="colorOnSurface">@color/hz_md_on_surface</item>
+		<item name="colorSurfaceVariant">@color/hz_md_surface_variant</item>
+		<item name="colorOnSurfaceVariant">@color/hz_md_on_surface_variant</item>
+		<item name="colorSurfaceDim">@color/hz_md_surface_dim</item>
+		<item name="colorSurfaceBright">@color/hz_md_surface_bright</item>
+		<item name="colorSurfaceContainerLowest">@color/hz_md_surface_container_lowest</item>
+		<item name="colorSurfaceContainerLow">@color/hz_md_surface_container_low</item>
+		<item name="colorSurfaceContainer">@color/hz_md_surface_container</item>
+		<item name="colorSurfaceContainerHigh">@color/hz_md_surface_container_high</item>
+		<item name="colorSurfaceContainerHighest">@color/hz_md_surface_container_highest</item>
+		<item name="colorSurfaceInverse">@color/hz_md_inverse_surface</item>
+		<item name="colorOnSurfaceInverse">@color/hz_md_inverse_on_surface</item>
+		<item name="colorOutline">@color/hz_md_outline</item>
+		<item name="colorOutlineVariant">@color/hz_md_outline_variant</item>
+
+		<!-- System bars follow the surfaces: the top app bar and the navigation bar -->
+		<item name="android:statusBarColor">@color/hz_md_surface</item>
+		<item name="android:navigationBarColor">@color/hz_md_surface_container</item>
+		<item name="android:windowLightStatusBar">@bool/hz_light_system_bars</item>
+		<item name="android:windowLightNavigationBar">@bool/hz_light_system_bars</item>
+	</style>
+
+	<!-- Expressive button (shape morph on press). MAUI sizes and pads buttons itself: same zeroed items as MAUI's
+	     MauiMaterialButton. Leave Button.CornerRadius unset in XAML so the Expressive shape applies. -->
+	<style name="Hz.MaterialButton" parent="Widget.Material3Expressive.Button">
+		<item name="android:minWidth">0dp</item>
+		<item name="android:minHeight">0dp</item>
+		<item name="android:paddingLeft">0dp</item>
+		<item name="android:paddingRight">0dp</item>
+		<item name="android:paddingTop">0dp</item>
+		<item name="android:paddingBottom">0dp</item>
+		<item name="android:insetTop">0dp</item>
+		<item name="android:insetBottom">0dp</item>
+		<item name="android:insetLeft">0dp</item>
+		<item name="android:insetRight">0dp</item>
+		<item name="iconSize">0dp</item>
+	</style>
+
+	<!-- 64dp Expressive bar. MAUI 11 reserves the standard 80dp above it: BottomBarContentFit.cs fits the content. -->
+	<style name="Hz.BottomNavigationView" parent="Widget.Material3Expressive.BottomNavigationView" />
+</resources>

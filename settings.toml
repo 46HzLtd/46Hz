@@ -1,0 +1,150 @@
+# 46Hz canonical system settings (v1.0.0 Trinity)
+#
+# Hydrated by the Rust server (crates/hz-server) at boot:
+#   factory defaults -> settings.toml -> .settings.override.json -> system_settings DB row
+# Admin edits from /admin/settings (web) are validated, saved to the database and
+# mirrored into .settings.override.json; this file is never rewritten at runtime.
+# Secrets (AI API keys, session secret, migration-code pepper) never belong here: use env vars.
+# Staff sign in with passkeys (only their public keys are stored); the one-time enrollment
+# words are generated once and stored only as keyed digests in the database.
+
+[brand]
+# The service built on 46Hz is Zetin (representative's decision, 2026-11-21).
+name = "Zetin"
+title = "Zetin"
+tagline = "A quiet anonymous emotional support letterbox."
+
+[i18n]
+default_locale = "ko_KR"   # ko_KR | en_US | zh_CN
+default_theme = "system"   # system | light | dark
+
+[session]
+cookie_max_age_days = 180
+migration_code_prefix = "46HZ-"
+
+[resonance]
+# 7th Schumann harmonic (~45.9Hz) caps replies at 7; authors may consciously
+# expand to the 15th harmonic.
+default_max_replies = 7
+expanded_max_replies = 15
+
+[comments]
+# Passage comments one person may leave on one letter (5..30): its author and
+# each responder alike. Deleting one of them frees its place; lowering the cap
+# deletes nothing. Per person, so comments others cannot see yet never use up
+# anyone else's room, and a letter's detail stays bounded for every client.
+max_per_user = 20
+
+[claiming]
+# Exclusive reply lease (MatchStatus::Offered) duration.
+lease_duration_minutes = 15
+# Reply-pool abuse limits: active leases one responder may hold on other
+# letters at once (1..10), and claim attempts per responder per window.
+max_active_per_responder = 2
+max_requests = 20
+window_seconds = 300
+# Claim and refresh calls per client address (IPv4, or IPv6 /64) per lease
+# window: an active lease needs a call inside the window, so this bounds how
+# many leases one address holds at once, however many accounts it creates.
+# Raise it behind a large shared egress (carrier NAT, campus).
+max_per_client = 12
+
+[streaming]
+# Open event streams per client address for user sessions (staff and MCP-token
+# streams are exempt). Raise it behind a large shared egress.
+max_streams_per_ip = 128
+
+[delivery]
+# Schumann Resonance asynchronous delayed-delivery buffer applied after a
+# moderator approves a letter (peer visibility) or a reply (inbox arrival).
+delivery_delay_seconds = 2760
+
+[security.admin_login]
+# Staff passkey sign-ins, enrollments (options and completion), and passkey
+# additions per client address per window; only sign-in options and add-passkey
+# options requests are not counted.
+max_requests = 5
+window_seconds = 300
+
+[security.write_letter]
+max_requests = 10
+window_seconds = 60
+
+[security.coach_reply]
+max_requests = 10
+window_seconds = 60
+
+[staff]
+# Personal staff accounts sign in only with passkeys. A new or reset account gets
+# three enrollment words that enroll its first passkey once; they stay valid for
+# enrollment_days (1..30). passkeys_max is how many passkeys one account may hold
+# (1..20). The retired lockout keys login_max_failures and lock_minutes are
+# ignored (the server says to delete them).
+enrollment_days = 7
+passkeys_max = 10
+
+[compliance]
+# Months an ordinary origin record (one per letter, reply and comment; the network origin inside
+# is sealed) is kept before it is deleted (3-12).
+origin_retention_months = 3
+# Months a troubling origin record (or sealed backup of a deleted troubling letter) is kept from
+# the day it became troubling before it is deleted (12-36).
+troubling_retention_months = 12
+# Months staff access log entries are kept before expired entries are purged (24-60).
+staff_access_log_retention_months = 24
+# Days a mailbox may stay without any device session (expired after [session] cookie_max_age_days
+# without use, or all signed out) before the purge deletes its letters the way the author would;
+# a troubling or held letter keeps its sealed copy. Its transfer code reopens it until then (30-730).
+expired_mailbox_letter_days = 180
+# Days a database backup copy is kept: the privacy policy states it, and Backup-Hz46.ps1 reads it
+# from the running server unless it is given -KeepDays (7-90).
+backup_retention_days = 30
+# Days a preservation request from an authority keeps the named records from being deleted,
+# counted from the day it was received (1-90), and the days its one extension adds (1-90).
+preservation_hold_days = 60
+preservation_extension_days = 30
+# Days after an emergency provision from which the person may see it in "my records": the default
+# offered on the requests screen; the representative sets the date on each provision (0-365).
+disclosure_notice_delay_days = 30
+# Contact channel shown when a troubling letter is deleted and the author asks to object or inspect
+# sealed records (0-200 chars; empty tells users to see the contact in the privacy policy).
+retention_appeal_contact = ""
+legal_basis = "Disclosed only on a court-involved document (search warrant, court-approved communication data request, court order) or a written emergency request (Personal Information Protection Act, Art. 18(2)3); Protection of Communications Secrets Act."
+data_minimization_notice = "Zetin aims to keep no readable personal data: no legal names, email, phone numbers or passwords. Only because the law requires it, the network origin of each letter, reply and comment is recorded when it is submitted, sealed to the representative's offline key and never stored in clear; the server cannot open it."
+
+[privacy]
+# Company facts the public privacy policy (/privacy) states. Leave a value empty and the policy
+# says that item is not published yet. Retention periods on the policy come from [compliance].
+# The personal information controller (the operating company), 0-100 chars.
+operator_name = ""
+# The personal information protection officer (a name or a title), 0-100 chars.
+officer_name = ""
+# Where privacy questions and requests go (mail address, phone number or address), 0-200 chars.
+contact = ""
+# The AI provider letter text is entrusted to, with its contact, 0-200 chars.
+ai_processor_name = ""
+# Where that provider processes the text: "domestic" | "overseas" | "" (not published).
+ai_processing_region = ""
+# The country of processing, stated when ai_processing_region = "overseas", 0-80 chars.
+ai_processing_country = ""
+# The policy's effective date as YYYY-MM-DD, or "".
+policy_effective_date = ""
+
+[ai]
+enabled = true
+enable_risk_safety = true
+enable_anonymization = true
+enable_reply_coach = true
+enable_writing_sparks = true
+enable_resonance_match = true
+default_provider = "gemini"   # gemini | openai
+model = "gemini-3.8-flash"
+timeout_ms = 10000
+temperature = 0.7
+max_tokens = 4096
+thinking_level = "low"        # minimal | low | medium | high
+store_interactions = false
+
+[support_resources]
+# Show Mainland China (CN) hotlines on the EXIT screen.
+enable_china_support_info = false

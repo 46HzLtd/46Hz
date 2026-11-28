@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.ServerPickerPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:ServerPickerViewModel"
+              Title="{i18n:Translate Key=server.title}">
+    <ScrollView>
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <Label Text="{i18n:Translate Key=server.title}" Style="{StaticResource Title}" />
+            <Label Text="{i18n:Translate Key=server.subtitle}" Style="{StaticResource Muted}" />
+
+            <!-- Saved server first, with its last error and retry. -->
+            <Border IsVisible="{Binding HasSavedServer}" Style="{StaticResource WarningCard}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=server.saved}" Style="{StaticResource Heading}" />
+                    <Label Text="{Binding SavedServer.Name}" Style="{StaticResource Strong}" />
+                    <Label Text="{Binding SavedServer.Host}" Style="{StaticResource Muted}" />
+                    <Label Text="{Binding SavedServer.ErrorText}" IsVisible="{Binding SavedServer.HasError}" Style="{StaticResource ErrorBanner}" />
+                    <Button Text="{i18n:Translate Key=server.retrySaved}" Command="{Binding RetrySavedCommand}"
+                            SemanticProperties.Hint="{Binding SavedServer.Name}" />
+                    <Button Text="{i18n:Translate Key=server.openOffline}" Command="{Binding ReadOfflineCommand}"
+                            IsVisible="{Binding CanOpenOffline}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Label Text="{i18n:Translate Key=server.verified}" IsVisible="{Binding IsDirectoryVerified}"
+                       Style="{StaticResource NoticeBanner}" VerticalOptions="Center" />
+                <Button Grid.Column="1" Text="{i18n:Translate Key=server.refresh}" Command="{Binding RefreshCommand}"
+                        Style="{StaticResource SecondaryButton}" />
+            </Grid>
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                               SemanticProperties.Description="{i18n:Translate Key=server.connecting}" />
+            <Label Text="{Binding DirectoryErrorText}" IsVisible="{Binding HasDirectoryError}" Style="{StaticResource ErrorBanner}" />
+            <Label Text="{i18n:Translate Key=server.empty}" IsVisible="{Binding IsDirectoryEmpty}" Style="{StaticResource Muted}" />
+
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Servers}" Spacing="12">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ServerItemViewModel">
+                        <Border SemanticProperties.Description="{Binding AccessibleDescription}">
+                            <VerticalStackLayout Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <Label Text="{Binding Name}" Style="{StaticResource Heading}" />
+                                    <Border Grid.Column="1" Style="{StaticResource Chip}" VerticalOptions="Center">
+                                        <Label Text="{Binding StatusText}" FontSize="14" Style="{StaticResource Strong}" />
+                                    </Border>
+                                </Grid>
+                                <Label Text="{Binding Description}" IsVisible="{Binding Description, Converter={StaticResource HasValue}}" />
+                                <HorizontalStackLayout Spacing="12">
+                                    <Label Text="{Binding RegionText}" Style="{StaticResource Muted}" />
+                                    <Label Text="{Binding LatencyText}" Style="{StaticResource Muted}" />
+                                </HorizontalStackLayout>
+                                <Label Text="{Binding Host}" Style="{StaticResource Muted}" />
+                                <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+                                <Label Text="{i18n:Translate Key=server.offlineHint}" IsVisible="{Binding IsOffline}" Style="{StaticResource Muted}" />
+                                <Button Text="{i18n:Translate Key=server.connect}" IsEnabled="{Binding IsSelectable}"
+                                        IsVisible="{Binding IsSelectable}"
+                                        SemanticProperties.Hint="{Binding Name}"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ServerPickerViewModel}}, Path=SelectCommand, x:DataType=vm:ServerPickerViewModel}"
+                                        CommandParameter="{Binding .}" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+
+            <!-- Advanced: manual server (https only). -->
+            <Button Text="{i18n:Translate Key=server.manualTitle}" Command="{Binding ToggleManualCommand}" Style="{StaticResource SecondaryButton}" />
+            <Border IsVisible="{Binding IsManualVisible}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=server.manualLabel}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=server.manualHelp}" Style="{StaticResource Muted}" />
+                    <Entry Text="{Binding ManualUrl}" Keyboard="Url" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                           Placeholder="{i18n:Translate Key=server.manualPlaceholder}"
+                           SemanticProperties.Description="{i18n:Translate Key=server.manualLabel}"
+                           SemanticProperties.Hint="{i18n:Translate Key=server.manualHelp}"
+                           ReturnCommand="{Binding AddManualCommand}" />
+                    <Label Text="{Binding ManualErrorText}" IsVisible="{Binding HasManualError}" Style="{StaticResource ErrorBanner}" />
+                    <Button Text="{i18n:Translate Key=server.manualAdd}" Command="{Binding AddManualCommand}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Button Text="{i18n:Translate Key=home.crisisButton}" Style="{StaticResource ExitButton}"
+                    Clicked="OnExitClicked" />
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

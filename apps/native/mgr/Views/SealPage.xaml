@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Hz46.Mgr.Views.SealPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:services="using:Hz46.Mgr.Services"
+    xmlns:vm="using:Hz46.Mgr.Core.ViewModels"
+    Background="Transparent">
+
+    <!-- The origin seal keys and the origin record counts. There is no function here that opens a seal. -->
+    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="1040" HorizontalAlignment="Stretch" Spacing="8">
+
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Uid="SealTitle" Style="{StaticResource MgrPageTitleStyle}" AutomationProperties.HeadingLevel="Level1" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <ProgressRing
+                        Width="20"
+                        Height="20"
+                        IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsBusy), Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.BusyText, Mode=OneWay}" />
+                </StackPanel>
+                <Button
+                    x:Uid="SealRefreshButton"
+                    Grid.Column="2"
+                    Click="Refresh_Click"
+                    IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F5" />
+                    </Button.KeyboardAccelerators>
+                </Button>
+            </Grid>
+
+            <InfoBar x:Uid="SealNoOpenInfo" IsClosable="False" IsOpen="True" Severity="Informational" />
+
+            <ItemsRepeater ItemsSource="{x:Bind ViewModel.Notices}">
+                <ItemsRepeater.Layout>
+                    <StackLayout Spacing="8" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate x:DataType="vm:Notice">
+                        <InfoBar
+                            AutomationProperties.Name="{x:Bind AccessibleText}"
+                            IsClosable="False"
+                            IsOpen="True"
+                            Message="{x:Bind Message}"
+                            Severity="{x:Bind services:Bind.Severity(Severity)}"
+                            Title="{x:Bind Title}" />
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+
+            <!-- The keys. -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="SealKeysHeading" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind ViewModel.SealStateText, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.SealStateText), Mode=OneWay}" />
+                    <ItemsRepeater ItemsSource="{x:Bind ViewModel.Keys}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="12" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SealKeyItem">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind Role}" />
+                                    <TextBlock
+                                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                                        IsTextSelectionEnabled="True"
+                                        Text="{x:Bind Path}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                                        IsTextSelectionEnabled="True"
+                                        Text="{x:Bind FingerprintText}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock Text="{x:Bind ExpiryText}" Visibility="{x:Bind services:Bind.VisibleIfText(ExpiryText)}" />
+                                    <TextBlock Foreground="{x:Bind services:Bind.ProblemBrush(HasProblem)}" Text="{x:Bind StateText}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                </StackPanel>
+            </Border>
+
+            <!-- The origin records. -->
+            <Border Style="{StaticResource MgrCardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="SealRecordsHeading" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock
+                        Style="{StaticResource MgrValueStyle}"
+                        Text="{x:Bind ViewModel.RetentionText, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.RetentionText), Mode=OneWay}" />
+                    <Grid ColumnSpacing="12" Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.HasCounts), Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" MinWidth="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Uid="SealColumnState" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="SealColumn24Hours" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="SealColumn30Days" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="SealColumnAllTime" Grid.Column="3" HorizontalAlignment="Right" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    </Grid>
+                    <ItemsRepeater ItemsSource="{x:Bind ViewModel.Counts}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="6" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SealCountRow">
+                                <Grid AutomationProperties.Name="{x:Bind AccessibleText}" ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="2*" MinWidth="140" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Foreground="{x:Bind services:Bind.ProblemBrush(IsProblem)}" Text="{x:Bind StateLabel}" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{x:Bind Last24Text}" />
+                                    <TextBlock Grid.Column="2" HorizontalAlignment="Right" Text="{x:Bind Last30Text}" />
+                                    <TextBlock Grid.Column="3" HorizontalAlignment="Right" Text="{x:Bind AllTimeText}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                    <TextBlock
+                        Style="{StaticResource MgrValueStyle}"
+                        Text="{x:Bind ViewModel.NewestFailedText, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.NewestFailedText), Mode=OneWay}" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource MgrValueStyle}"
+                        Text="{x:Bind ViewModel.CountedAtText, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.CountedAtText), Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

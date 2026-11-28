@@ -1,0 +1,34 @@
+{
+  "about": "Responses signed by the real hz-indexer router (crates/hz-indexer/tests/signature_fixture.rs). Verified by that test and by the native client's tests. Public keys only.",
+  "alg": "ed25519",
+  "keyId": "fixture-2026",
+  "otherKeyId": "ed25519-c8780d4a599820aa",
+  "otherPublicKey": "eYVMTBLh1MC0QrZU0YfJIjytmecUeX7wPRjFf1nE128",
+  "publicKey": "_pJSWGVNwuE1cTV9vmaD_0AqQ2ls4zNKrQfPj_WZfFM",
+  "responses": [
+    {
+      "bodyBase64": "eyJpbmRleGVyIjp7Im5hbWUiOiI0Nmh6LWluZGV4ZXIiLCJ2ZXJzaW9uIjoiMS4wLjAifSwiZ2VuZXJhdGVkQXQiOiIyMDI2LTExLTAzVDA5OjMwOjAwLjAwMFoiLCJ0dGxTZWNvbmRzIjozMCwibG9jYWxlIjoiZW5fVVMiLCJzZXJ2ZXJzIjpbeyJpZCI6ImtyLXNlb3VsLTEiLCJuYW1lIjoiU2VvdWwgMSIsIm5hbWVzIjp7ImtvX0tSIjoi7ISc7Jq4IDEiLCJlbl9VUyI6IlNlb3VsIDEiLCJ6aF9DTiI6IummluWwlCAxIn0sImRlc2NyaXB0aW9uIjoiUHJpbWFyeSBzZXJ2ZXIuIiwidXJsIjoiaHR0cHM6Ly9zZW91bC40Nmh6LmtyIiwicmVnaW9uIjoiS1IiLCJ0YWdzIjpbIm9mZmljaWFsIl0sInN0YXR1cyI6Ik9OTElORSIsImxhdGVuY3lNcyI6NDIsInZlcnNpb24iOiIxLjAuMCIsImRiRW5naW5lIjoiZW1iZWRkZWQiLCJzY2hlbWFWZXJzaW9uIjoyLCJzZXJ2ZXJJZE1hdGNoZXMiOnRydWUsImNvbnNlY3V0aXZlRmFpbHVyZXMiOjAsImxhc3RDaGVja2VkQXQiOiIyMDI2LTExLTAzVDA5OjI5OjU4LjAwMFoiLCJsYXN0T25saW5lQXQiOiIyMDI2LTExLTAzVDA5OjI5OjU4LjAwMFoifSx7ImlkIjoiY24tc2hhbmdoYWktMSIsIm5hbWUiOiLsg4HtlZjsnbQgMSIsIm5hbWVzIjp7ImtvX0tSIjoi7IOB7ZWY7J20IDEiLCJ6aF9DTiI6IuS4iua1tyAxIn0sInVybCI6Imh0dHBzOi8vc2hhbmdoYWkuZXhhbXBsZS5jb20iLCJyZWdpb24iOiJDTiIsInRhZ3MiOltdLCJzdGF0dXMiOiJERUdSQURFRCIsImxhdGVuY3lNcyI6MTczMCwidmVyc2lvbiI6IjEuMC4wIiwiZGJFbmdpbmUiOiJlbWJlZGRlZCIsInNjaGVtYVZlcnNpb24iOjIsInNlcnZlcklkTWF0Y2hlcyI6dHJ1ZSwiY29uc2VjdXRpdmVGYWlsdXJlcyI6MCwibGFzdENoZWNrZWRBdCI6IjIwMjYtMTEtMDNUMDk6Mjk6NTguMDAwWiIsImxhc3RPbmxpbmVBdCI6IjIwMjYtMTEtMDNUMDk6Mjk6NTguMDAwWiJ9LHsiaWQiOiJrci1kYWVndS0xIiwibmFtZSI6IkRhZWd1IDEiLCJuYW1lcyI6eyJrb19LUiI6IuuMgOq1rCAxIiwiZW5fVVMiOiJEYWVndSAxIn0sInVybCI6Imh0dHBzOi8vZGFlZ3UuZXhhbXBsZS5jb206ODQ0MyIsInJlZ2lvbiI6IktSIiwidGFncyI6W10sInN0YXR1cyI6Ik9GRkxJTkUiLCJsYXRlbmN5TXMiOm51bGwsInZlcnNpb24iOiIxLjAuMCIsImRiRW5naW5lIjoiZW1iZWRkZWQiLCJzY2hlbWFWZXJzaW9uIjoyLCJzZXJ2ZXJJZE1hdGNoZXMiOm51bGwsImNvbnNlY3V0aXZlRmFpbHVyZXMiOjMsImxhc3RDaGVja2VkQXQiOiIyMDI2LTExLTAzVDA5OjI5OjU4LjAwMFoiLCJsYXN0T25saW5lQXQiOm51bGx9XX0=",
+      "header": "keyid=fixture-2026; alg=ed25519; sig=N4U0Ghg3Ddn8EefSdGxMFxd1jA-erIYc6ROw_-jSfl5v6iZ2obAnTFNwj1hOpCP1F7YhmJHTbstBS8oXYnnAAQ",
+      "name": "servers",
+      "path": "/api/v1/servers",
+      "request": "/api/v1/servers?locale=en_US",
+      "status": 200
+    },
+    {
+      "bodyBase64": "eyJpbmRleGVyIjp7Im5hbWUiOiI0Nmh6LWluZGV4ZXIiLCJ2ZXJzaW9uIjoiMS4wLjAifSwiZ2VuZXJhdGVkQXQiOiIyMDI2LTExLTAzVDA5OjMwOjAwLjAwMFoiLCJ0dGxTZWNvbmRzIjozMCwibG9jYWxlIjoia29fS1IiLCJzZXJ2ZXIiOnsiaWQiOiJrci1zZW91bC0xIiwibmFtZSI6IuyEnOyauCAxIiwibmFtZXMiOnsia29fS1IiOiLshJzsmrggMSIsImVuX1VTIjoiU2VvdWwgMSIsInpoX0NOIjoi6aaW5bCUIDEifSwiZGVzY3JpcHRpb24iOiLquLDrs7gg7ISc67KE7JiI7JqULiIsInVybCI6Imh0dHBzOi8vc2VvdWwuNDZoei5rciIsInJlZ2lvbiI6IktSIiwidGFncyI6WyJvZmZpY2lhbCJdLCJzdGF0dXMiOiJPTkxJTkUiLCJsYXRlbmN5TXMiOjQyLCJ2ZXJzaW9uIjoiMS4wLjAiLCJkYkVuZ2luZSI6ImVtYmVkZGVkIiwic2NoZW1hVmVyc2lvbiI6Miwic2VydmVySWRNYXRjaGVzIjp0cnVlLCJjb25zZWN1dGl2ZUZhaWx1cmVzIjowLCJsYXN0Q2hlY2tlZEF0IjoiMjAyNi0xMS0wM1QwOToyOTo1OC4wMDBaIiwibGFzdE9ubGluZUF0IjoiMjAyNi0xMS0wM1QwOToyOTo1OC4wMDBaIn19",
+      "header": "keyid=fixture-2026; alg=ed25519; sig=uoadh3eqKGi_894Zj_-DRdG5RRR04u26LkSmamwOZ3QRPgykQrX9nmxzV6zgFffZKv2X8w7i9FtMab5zRai9Aw",
+      "name": "server",
+      "path": "/api/v1/servers/kr-seoul-1",
+      "request": "/api/v1/servers/kr-seoul-1?locale=ko_KR",
+      "status": 200
+    },
+    {
+      "bodyBase64": "eyJlcnJvciI6eyJjb2RlIjoiTk9UX0ZPVU5EIn0sInBhdGgiOiIvYXBpL3YxL3NlcnZlcnMva3ItamVqdS0xIiwiZ2VuZXJhdGVkQXQiOiIyMDI2LTExLTAzVDEwOjE5OjEyLjc2OVoifQ==",
+      "header": "keyid=fixture-2026; alg=ed25519; sig=VkuOqnTGhJ7stM3C2WDaRu7Xg4u3mNCfIw350SV_X6z3IYZ9VuvERULyhnKxQBRuO3hykt_0pep_vjMUfC37Cg",
+      "name": "notFound",
+      "path": "/api/v1/servers/kr-jeju-1",
+      "request": "/api/v1/servers/kr-jeju-1?locale=ko_KR",
+      "status": 404
+    }
+  ]
+}

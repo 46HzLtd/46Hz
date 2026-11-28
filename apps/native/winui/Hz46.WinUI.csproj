@@ -1,0 +1,83 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The native WinUI 3 Windows client (design spec: private UI design doc, section 8.3). It holds views and platform
+    services only: every screen's logic is in Hz46.Core, shared with the MAUI Android client.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <RootNamespace>Hz46.WinUI</RootNamespace>
+    <AssemblyName>Hz46.WinUI</AssemblyName>
+    <AssemblyTitle>46Hz</AssemblyTitle>
+    <Product>46Hz</Product>
+    <!-- Shown in Settings > About; kept in step with the MAUI client's ApplicationDisplayVersion. -->
+    <Version>1.0.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Assets/AppIcon.ico and Assets/Images/AppIcon*.svg are written by scripts/brand.ts (npm run brand): 16 px from the
+         16 px drawing, 20-40 px from the one-wave drawing, 48-256 px from the full one. The .ico is the file's icon in
+         Explorer, and the window sets it for the taskbar (MainWindow). -->
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
+    <!-- The runtime follows the platform (the solution's ARM64 or x64), else the architecture of the build host. -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
+    <!-- Unpackaged (WindowsPackageType None), with the Windows App SDK runtime in the app folder
+         (WindowsAppSDKSelfContained), like the MAUI Windows build it replaced; MSIX packaging comes later. A release is
+         published with the .NET runtime too (dotnet publish -p:SelfContained=true, as the Windows test kit does), so a
+         .NET servicing fix reaches users only with a rebuilt app. EnableMsixTooling does not package the app: it is the Windows App SDK's own way to put the resource
+         index files (Hz46.WinUI.pri, Microsoft.UI.Xaml.Controls.pri, ...) into a dotnet publish. Without it the build
+         output has them but a published app does not, and it dies at start in Microsoft.UI.Xaml.dll (0xc000027b: no
+         compiled XAML to load). -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- dotnet publish precompiles the app and its packages (Hz46.Core, the toolkits, Polly, BouncyCastle), which
+         are otherwise JIT-compiled at every start: the window showed about a quarter sooner on Arm64 (2026-11-13), for
+         about 70 MB more. dotnet build compiles nothing ahead of time (restore only fetches the Crossgen2 pack). -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishTrimmed>false</PublishTrimmed>
+    <!-- Program.cs is the entry point (one instance per data folder: a second launch hands over to the running one). -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\core\Hz46.Core.csproj" />
+  </ItemGroup>
+
+  <!-- App assets. The brand fonts, their NAVER licence and the ISO 7010 EXIT sign are linked, never copied. -->
+  <ItemGroup>
+    <Content Include="Assets\**\*.svg" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)apps\web\fonts\NanumSquareRoundOTFB.otf" Link="Assets\Fonts\NanumSquareRoundOTFB.otf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)apps\web\fonts\NanumSquareRoundOTFEB.otf" Link="Assets\Fonts\NanumSquareRoundOTFEB.otf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)apps\web\fonts\MaruBuri-Regular.otf" Link="Assets\Fonts\MaruBuri-Regular.otf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)apps\web\fonts\MaruBuri-SemiBold.otf" Link="Assets\Fonts\MaruBuri-SemiBold.otf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)apps\web\fonts\LICENSE.txt" Link="Assets\Fonts\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Simplified Chinese: Resource Han Rounded SC (a 46Hz subset, SIL OFL 1.1; the licence travels with the files). -->
+    <Content Include="$(HzRepoRoot)apps\web\fonts\ResourceHanRoundedSC-Regular.ttf" Link="Assets\Fonts\ResourceHanRoundedSC-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)apps\web\fonts\ResourceHanRoundedSC-Bold.ttf" Link="Assets\Fonts\ResourceHanRoundedSC-Bold.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)apps\web\fonts\OFL-ResourceHanRounded.txt" Link="Assets\Fonts\OFL-ResourceHanRounded.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)apps\native\maui\Resources\Images\exit_sign.svg" Link="Assets\Images\exit_sign.svg" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The software licence and the open-source notices, opened from Settings > About. -->
+    <Content Include="$(HzRepoRoot)LICENSE" Link="Assets\Notices\LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)THIRD_PARTY_NOTICES.md" Link="Assets\Notices\THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

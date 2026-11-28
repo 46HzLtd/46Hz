@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:HzPage
+    x:Class="Hz46.WinUI.Views.MyRecordsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Hz46.WinUI.Controls"
+    xmlns:local="using:Hz46.WinUI.Views"
+    xmlns:vm="using:Hz46.Core.ViewModels"
+    NavigationCacheMode="Enabled">
+
+    <!-- "My records" (pushed from Settings): what the server keeps about this letterbox, as a reading column (at most
+         760 DIP, as the other reading pages). Read-only. The sealed items (address, port, User-Agent, exact device model
+         and OS, arrival address) never reach the app: a record says only that they are sealed and until when. The page is
+         cached, so the scroll position survives opening a letter and coming back. -->
+    <ScrollViewer>
+        <StackPanel MaxWidth="760" Style="{StaticResource HzPageColumnStyle}">
+
+            <!-- Header: title and subtitle, refresh (F5). -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="4">
+                    <TextBlock Style="{StaticResource HzPageTitleTextStyle}" Text="{x:Bind Strings.RecordsTitle, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.RecordsSubtitle, Mode=OneWay}" />
+                </StackPanel>
+                <CommandBar
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Background="Transparent"
+                    DefaultLabelPosition="Right">
+                    <!-- Click, not Command: a command disables its button while it runs, and focus would fall off it. -->
+                    <AppBarButton x:Name="RefreshButton" Click="Refresh_Click" Label="{x:Bind Strings.InboxRefresh, Mode=OneWay}">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xE72C;" />
+                        </AppBarButton.Icon>
+                        <AppBarButton.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="F5" />
+                        </AppBarButton.KeyboardAccelerators>
+                    </AppBarButton>
+                </CommandBar>
+            </Grid>
+
+            <!-- Retry hides the bar under the focus: the page moves focus on (code-behind). -->
+            <InfoBar
+                x:Name="ErrorBar"
+                IsClosable="False"
+                IsOpen="{x:Bind Vm.HasError, Mode=OneWay}"
+                Message="{x:Bind Vm.ErrorText, Mode=OneWay}"
+                Severity="Error"
+                Visibility="{x:Bind Vm.HasError, Mode=OneWay}">
+                <InfoBar.ActionButton>
+                    <Button Command="{x:Bind Vm.RefreshCommand}" Content="{x:Bind Strings.RecordsRetry, Mode=OneWay}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <StackPanel Spacing="6" Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}">
+                <ProgressBar AutomationProperties.Name="{x:Bind Strings.CommonLoadingAria, Mode=OneWay}" IsIndeterminate="True" />
+                <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.RecordsLoading, Mode=OneWay}" />
+            </StackPanel>
+
+            <!-- Shown once the server answered, so nothing reads as "none kept" before that. -->
+            <StackPanel Spacing="16" Visibility="{x:Bind Vm.HasLoaded, Mode=OneWay}">
+
+                <!-- The consent to the processing of sensitive information. -->
+                <Border Style="{StaticResource HzCardStyle}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.RecordsConsentTitle, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Vm.ConsentText, Mode=OneWay}" />
+                        <TextBlock
+                            Style="{StaticResource HzSecondaryTextStyle}"
+                            Text="{x:Bind Vm.ConsentVersionText, Mode=OneWay}"
+                            Visibility="{x:Bind Vm.HasConsentVersion, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- One record per letter, reply and passage comment sent. -->
+                <StackPanel Spacing="6">
+                    <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.RecordsOriginsTitle, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.RecordsOriginsDesc, Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource HzSecondaryTextStyle}"
+                        Text="{x:Bind Vm.RetentionNoteText, Mode=OneWay}"
+                        Visibility="{x:Bind Vm.HasRetentionNote, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.RecordsSealedExplain, Mode=OneWay}" />
+                </StackPanel>
+                <Border Style="{StaticResource HzCardStyle}" Visibility="{x:Bind Vm.ShowsOriginsEmpty, Mode=OneWay}">
+                    <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.RecordsOriginsEmpty, Mode=OneWay}" />
+                </Border>
+                <ItemsRepeater ItemsSource="{x:Bind Vm.Origins}">
+                    <ItemsRepeater.Layout>
+                        <StackLayout Spacing="12" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MyOriginRecordItemViewModel">
+                            <Border Style="{StaticResource HzCardStyle}">
+                                <StackPanel Spacing="6">
+                                    <!-- What was sent, and a text badge when it has been deleted since (never colour alone). -->
+                                    <controls:HzWrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.HeadingLevel="Level3"
+                                            Style="{StaticResource HzStrongTextStyle}"
+                                            Text="{x:Bind TypeText, Mode=OneWay}" />
+                                        <Border Style="{StaticResource HzBadgeStyle}" Visibility="{x:Bind IsTargetDeleted}">
+                                            <TextBlock
+                                                FontSize="13"
+                                                Foreground="{ThemeResource HzTextPrimaryBrush}"
+                                                Text="{x:Bind TargetDeletedText, Mode=OneWay}"
+                                                TextWrapping="Wrap" />
+                                        </Border>
+                                    </controls:HzWrapPanel>
+                                    <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind DetailsText, Mode=OneWay}" />
+                                    <TextBlock
+                                        Style="{StaticResource HzSecondaryTextStyle}"
+                                        Text="{x:Bind SealedItemsText, Mode=OneWay}"
+                                        Visibility="{x:Bind HasSealedItemsText}" />
+                                    <TextBlock
+                                        Style="{StaticResource HzStrongTextStyle}"
+                                        Text="{x:Bind SealedUntilText, Mode=OneWay}"
+                                        Visibility="{x:Bind HasSealedUntil}" />
+                                    <!-- Selectable: the person quotes the number when asking to see the sealed items. -->
+                                    <TextBlock
+                                        IsTextSelectionEnabled="True"
+                                        Style="{StaticResource HzCaptionTextStyle}"
+                                        Text="{x:Bind RecordIdText, Mode=OneWay}"
+                                        Visibility="{x:Bind HasRecordId}" />
+                                    <!-- Every record has this button, so each one names its record. -->
+                                    <Button
+                                        AutomationProperties.Name="{x:Bind OpenLetterDescription, Mode=OneWay}"
+                                        Click="OpenLetter_Click"
+                                        Content="{x:Bind OpenLetterText, Mode=OneWay}"
+                                        Tag="{x:Bind}"
+                                        Visibility="{x:Bind CanOpenLetter}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+                <TextBlock
+                    Style="{StaticResource HzSecondaryTextStyle}"
+                    Text="{x:Bind Vm.OriginsTruncatedText, Mode=OneWay}"
+                    Visibility="{x:Bind Vm.IsOriginsTruncated, Mode=OneWay}" />
+
+                <!-- Sealed copies of deleted letters that were held for a safety review. -->
+                <StackPanel Spacing="6">
+                    <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.RecordsSealedCopiesTitle, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.RecordsSealedCopiesDesc, Mode=OneWay}" />
+                </StackPanel>
+                <Border Style="{StaticResource HzCardStyle}" Visibility="{x:Bind Vm.ShowsSealedCopiesEmpty, Mode=OneWay}">
+                    <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.RecordsSealedCopiesEmpty, Mode=OneWay}" />
+                </Border>
+                <ItemsRepeater ItemsSource="{x:Bind Vm.SealedCopies}">
+                    <ItemsRepeater.Layout>
+                        <StackLayout Spacing="12" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MySealedCopyItemViewModel">
+                            <Border Style="{StaticResource HzCardStyle}">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Text, Mode=OneWay}" />
+                                    <TextBlock
+                                        IsTextSelectionEnabled="True"
+                                        Style="{StaticResource HzCaptionTextStyle}"
+                                        Text="{x:Bind RecordIdText, Mode=OneWay}"
+                                        Visibility="{x:Bind HasRecordId}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+
+                <!-- Provisions to authorities: only those that may be shown; one sentence when none is listed. -->
+                <StackPanel Spacing="6">
+                    <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.RecordsProvisionsTitle, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.RecordsProvisionsNote, Mode=OneWay}" />
+                </StackPanel>
+                <Border Style="{StaticResource HzCardStyle}" Visibility="{x:Bind Vm.ShowsProvisionsEmpty, Mode=OneWay}">
+                    <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.RecordsProvisionsEmpty, Mode=OneWay}" />
+                </Border>
+                <ItemsRepeater ItemsSource="{x:Bind Vm.Provisions}">
+                    <ItemsRepeater.Layout>
+                        <StackLayout Spacing="12" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MyProvisionItemViewModel">
+                            <Border Style="{StaticResource HzCardStyle}">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Text, Mode=OneWay}" />
+                                    <TextBlock
+                                        Style="{StaticResource HzSecondaryTextStyle}"
+                                        Text="{x:Bind ItemsText, Mode=OneWay}"
+                                        Visibility="{x:Bind HasItems}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+
+                <!-- Asking to see the sealed items. The contact is selectable (a mail address or a page address). -->
+                <Border Style="{StaticResource HzCardStyle}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.RecordsContactTitle, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.RecordsContactDesc, Mode=OneWay}" />
+                        <TextBlock
+                            IsTextSelectionEnabled="True"
+                            Style="{StaticResource HzStrongTextStyle}"
+                            Text="{x:Bind Vm.ContactText, Mode=OneWay}" />
+                        <!-- The server's privacy policy (where the contact fallback points), in the default browser. -->
+                        <HyperlinkButton
+                            x:Name="PrivacyLinkButton"
+                            Command="{x:Bind Vm.OpenPrivacyPolicyCommand}"
+                            Content="{x:Bind Strings.PrivacyLink, Mode=OneWay}"
+                            Visibility="{x:Bind Vm.HasPrivacyPolicy, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Deleting: a letter is deleted on its own page, reached from the letterbox. -->
+                <Border Style="{StaticResource HzCardStyle}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.RecordsEraseTitle, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.RecordsEraseDesc, Mode=OneWay}" />
+                        <Button
+                            x:Name="LetterboxButton"
+                            Command="{x:Bind Vm.OpenLetterboxCommand}"
+                            Content="{x:Bind Strings.RecordsEraseLink, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</local:HzPage>

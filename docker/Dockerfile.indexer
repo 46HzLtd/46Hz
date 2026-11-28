@@ -1,0 +1,74 @@
+# syntax=docker/dockerfile:1
+#
+# hz-indexer: the server discovery indexer (probes hz-server instances, serves a signed directory).
+# Build context: the repository root.
+#
+#   docker build -f docker/Dockerfile.indexer -t 46hz-indexer .
+#   docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile.indexer .
+#
+# - rustc runs on the build machine ($BUILDPLATFORM); arm64 is cross-compiled (no QEMU, no RUN in the runtime stage).
+# - Configuration is read from the working directory /etc/46hz/indexer: mount a DIRECTORY holding indexer.toml and
+#   servers.toml (a single-file bind mount would miss the atomic-rename hot reload of servers.toml). Keep the
+#   Ed25519 signing key outside the image as well (signing_key_file in indexer.toml, readable by uid 65532 only).
+# - Runtime: debian:bookworm-slim (matches the builder's glibc). The distroless images have no shell and
+#   hz-indexer has no healthcheck subcommand, so HEALTHCHECK uses bash's /dev/tcp.
+
+ARG RUST_VERSION=1.99
+ARG RUNTIME_IMAGE=debian:bookworm-slim
+
+FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-bookworm AS build
+ARG BUILDARCH
+ARG TARGETARCH
+WORKDIR /src
+RUN <<'EOF'
+set -eu
+case "$TARGETARCH" in
+  amd64) triple=x86_64-unknown-linux-gnu;  tool=x86_64-linux-gnu;  gcc_pkg=gcc-x86-64-linux-gnu;  libc_pkg=libc6-dev-amd64-cross ;;
+  arm64) triple=aarch64-unknown-linux-gnu; tool=aarch64-linux-gnu; gcc_pkg=gcc-aarch64-linux-gnu; libc_pkg=libc6-dev-arm64-cross ;;
+  *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;;
+esac
+rustup target add "$triple"
+env_file=/usr/local/share/hz-rust-env.sh
+echo "export HZ_RUST_TARGET=$triple" > "$env_file"
+if [ "$BUILDARCH" != "$TARGETARCH" ]; then
+  apt-get update
+  apt-get install -y --no-install-recommends "$gcc_pkg" "$libc_pkg"
+  rm -rf /var/lib/apt/lists/*
+  upper=$(echo "$triple" | tr 'a-z-' 'A-Z_')
+  lower=$(echo "$triple" | tr '-' '_')
+  {
+    echo "export CARGO_TARGET_${upper}_LINKER=${tool}-gcc"
+    echo "export CC_${lower}=${tool}-gcc"
+    echo "export AR_${lower}=${tool}-ar"
+  } >> "$env_file"
+fi
+mkdir -p /out/config
+EOF
+# hz-indexer does not depend on shared/ or hz-core, but cargo needs every workspace member's manifest.
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/src/target,id=hz-target-indexer-${TARGETARCH} \
+    . /usr/local/share/hz-rust-env.sh \
+    && cargo build --release --locked -p hz-indexer --target "$HZ_RUST_TARGET" \
+    && install -D "target/$HZ_RUST_TARGET/release/hz-indexer" /out/hz-indexer
+
+FROM ${RUNTIME_IMAGE} AS runtime
+LABEL org.opencontainers.image.title="46hz-indexer" \
+      org.opencontainers.image.description="46Hz server discovery indexer" \
+      org.opencontainers.image.source="https://github.com/46HzLtd/46Hz" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
+COPY --from=build /out/hz-indexer /usr/local/bin/hz-indexer
+COPY --from=build --chown=65532:65532 /out/config /etc/46hz/indexer
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/46hz/
+COPY indexer.example.toml servers.example.toml /usr/share/doc/46hz/examples/
+# Relative defaults (./indexer.toml, ./servers.toml) resolve here; bind-mount the real files over this directory.
+WORKDIR /etc/46hz/indexer
+EXPOSE 4647
+USER 65532:65532
+# GET /api/v1/health on 127.0.0.1 (port of HZ_INDEXER_BIND when set, else 4647); 200 only once the first probe round is done.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=5 \
+    CMD ["bash", "-c", "p=${HZ_INDEXER_BIND##*:}; exec 3<>/dev/tcp/127.0.0.1/${p:-4647} && printf 'GET /api/v1/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+ENTRYPOINT ["/usr/local/bin/hz-indexer"]
+CMD ["serve"]

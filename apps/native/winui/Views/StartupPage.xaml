@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:HzPage
+    x:Class="Hz46.WinUI.Views.StartupPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Hz46.WinUI.Views">
+
+    <!-- While the saved server is checked (or the signed directory fetched). -->
+    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="20">
+        <Image Width="88" Height="88" AutomationProperties.AccessibilityView="Raw">
+            <Image.Source>
+                <SvgImageSource UriSource="ms-appx:///Assets/Images/AppIcon.svg" RasterizePixelWidth="176" RasterizePixelHeight="176" />
+            </Image.Source>
+        </Image>
+        <ProgressRing
+            Width="32"
+            Height="32"
+            AutomationProperties.Name="{x:Bind Strings.CommonLoadingAria, Mode=OneWay}"
+            IsActive="True" />
+        <TextBlock
+            HorizontalAlignment="Center"
+            Style="{StaticResource HzSecondaryTextStyle}"
+            Text="{x:Bind Strings.ServerStarting, Mode=OneWay}" />
+    </StackPanel>
+</local:HzPage>

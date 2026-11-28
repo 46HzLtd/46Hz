@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<!--
+	  Tokens (SecureStorage) and the vault key must never leave the device: Auto Backup and device-to-device
+	  transfer are off, and the extraction rules exclude every domain for Android 12+.
+	  Cleartext traffic is governed by network_security_config: loopback / 10.0.2.2 only when HzAllowLoopbackHttp
+	  is true (Debug, or a phone test build), none otherwise. See Hz46.Maui.csproj.
+	  Predictive back (Android 14+ back previews): MAUI navigates back through AndroidX's OnBackPressedDispatcher.
+	  localeConfig lists the languages for the system's per-app language settings (AppLocaleSync).
+	-->
+	<application
+		android:allowBackup="false"
+		android:fullBackupContent="@xml/backup_rules"
+		android:dataExtractionRules="@xml/data_extraction_rules"
+		android:networkSecurityConfig="@xml/network_security_config"
+		android:localeConfig="@xml/locales_config"
+		android:enableOnBackInvokedCallback="true"
+		android:icon="@mipmap/appicon"
+		android:roundIcon="@mipmap/appicon_round"
+		android:supportsRtl="true" />
+	<uses-permission android:name="android.permission.INTERNET" />
+	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+	<uses-permission android:name="android.permission.VIBRATE" />
+	<!-- PhoneDialer opens the dialer (ACTION_DIAL needs no CALL_PHONE permission); visible on Android 11+.
+	     Browser opens the server's privacy policy and its staff console (staff sign in there with a passkey) in a Custom
+	     Tab, or in the browser itself when none offers one: both must be visible on Android 11+ (http only matters for a
+	     loopback test build). -->
+	<queries>
+		<intent>
+			<action android:name="android.intent.action.DIAL" />
+			<data android:scheme="tel" />
+		</intent>
+		<intent>
+			<action android:name="android.support.customtabs.action.CustomTabsService" />
+		</intent>
+		<intent>
+			<action android:name="android.intent.action.VIEW" />
+			<category android:name="android.intent.category.BROWSABLE" />
+			<data android:scheme="https" />
+		</intent>
+		<intent>
+			<action android:name="android.intent.action.VIEW" />
+			<category android:name="android.intent.category.BROWSABLE" />
+			<data android:scheme="http" />
+		</intent>
+	</queries>
+</manifest>

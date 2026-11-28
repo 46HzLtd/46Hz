@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Hz46.Mgr.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:services="using:Hz46.Mgr.Services"
+    xmlns:vm="using:Hz46.Mgr.Core.ViewModels"
+    Background="Transparent">
+
+    <!-- The environment file of hz-server, built from `config describe`. The cards are an ItemsControl (no recycling), so
+         the two-way editors never carry one variable's edit into another's card. -->
+    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="1040" HorizontalAlignment="Stretch" Spacing="8">
+
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Uid="SettingsTitle" Style="{StaticResource MgrPageTitleStyle}" AutomationProperties.HeadingLevel="Level1" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <ProgressRing
+                        Width="20"
+                        Height="20"
+                        IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsBusy), Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.BusyText, Mode=OneWay}" />
+                </StackPanel>
+            </Grid>
+
+            <TextBlock
+                FontFamily="{StaticResource MgrCodeFontFamily}"
+                Style="{StaticResource MgrValueStyle}"
+                Text="{x:Bind ViewModel.EnvFileText, Mode=OneWay}"
+                Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.EnvFileText), Mode=OneWay}" />
+            <TextBlock x:Uid="SettingsDescription" Style="{StaticResource MgrValueStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+            <!-- Save, check, discard, refresh: wraps in a narrow window. -->
+            <VariableSizedWrapGrid Orientation="Horizontal" ItemHeight="52" ItemWidth="168">
+                <Button
+                    x:Uid="SettingsSaveButton"
+                    HorizontalAlignment="Stretch"
+                    Click="Save_Click"
+                    IsEnabled="{x:Bind ViewModel.CanSave, Mode=OneWay}"
+                    Style="{StaticResource MgrAccentButtonStyle}">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="S" Modifiers="Control" />
+                    </Button.KeyboardAccelerators>
+                </Button>
+                <Button
+                    x:Uid="SettingsCheckButton"
+                    HorizontalAlignment="Stretch"
+                    Click="Check_Click"
+                    IsEnabled="{x:Bind ViewModel.CanCheck, Mode=OneWay}" />
+                <Button
+                    x:Uid="SettingsDiscardButton"
+                    HorizontalAlignment="Stretch"
+                    Click="Discard_Click"
+                    IsEnabled="{x:Bind ViewModel.CanDiscard, Mode=OneWay}" />
+                <Button
+                    x:Uid="SettingsRefreshButton"
+                    HorizontalAlignment="Stretch"
+                    Click="Refresh_Click"
+                    IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F5" />
+                    </Button.KeyboardAccelerators>
+                </Button>
+            </VariableSizedWrapGrid>
+            <TextBlock
+                AutomationProperties.LiveSetting="Polite"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Text="{x:Bind ViewModel.PendingText, Mode=OneWay}"
+                Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.PendingText), Mode=OneWay}" />
+
+            <!-- A saved change waits for a restart of the running service. -->
+            <InfoBar
+                x:Uid="RestartBanner"
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.IsRestartNeeded, Mode=OneWay}"
+                Message="{x:Bind ViewModel.RestartText, Mode=OneWay}"
+                Severity="Warning">
+                <InfoBar.ActionButton>
+                    <Button x:Uid="RestartBannerButton" Click="Restart_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
+            <!-- No file to edit yet. -->
+            <Border Style="{StaticResource MgrCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.NeedsSetup), Mode=OneWay}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="SettingsSetupPrompt" Style="{StaticResource MgrValueStyle}" />
+                    <Button x:Uid="SettingsOpenSetupButton" Click="OpenSetup_Click" Style="{StaticResource MgrAccentButtonStyle}" />
+                </StackPanel>
+            </Border>
+
+            <ItemsRepeater ItemsSource="{x:Bind ViewModel.Notices}">
+                <ItemsRepeater.Layout>
+                    <StackLayout Spacing="8" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate x:DataType="vm:Notice">
+                        <InfoBar
+                            AutomationProperties.Name="{x:Bind AccessibleText}"
+                            IsClosable="False"
+                            IsOpen="True"
+                            Message="{x:Bind Message}"
+                            Severity="{x:Bind services:Bind.Severity(Severity)}"
+                            Title="{x:Bind Title}" />
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+
+            <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.Groups}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SettingGroup">
+                        <StackPanel Margin="0,0,0,8" Spacing="4">
+                            <TextBlock AutomationProperties.HeadingLevel="Level2" Style="{StaticResource MgrSectionTitleStyle}" Text="{x:Bind Title}" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource MgrValueStyle}"
+                                Text="{x:Bind Description}"
+                                Visibility="{x:Bind services:Bind.VisibleIfText(Description)}" />
+                            <ItemsControl IsTabStop="False" ItemsSource="{x:Bind Items}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SettingItem">
+                                        <controls:SettingsCard
+                                            Margin="0,0,0,4"
+                                            AutomationProperties.Name="{x:Bind Name}"
+                                            Header="{x:Bind Name}">
+                                            <controls:SettingsCard.Description>
+                                                <StackPanel Spacing="2">
+                                                    <TextBlock Text="{x:Bind DescriptionText}" TextWrapping="Wrap" />
+                                                    <TextBlock
+                                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                        Text="{x:Bind BadgesText}"
+                                                        TextWrapping="Wrap"
+                                                        Visibility="{x:Bind services:Bind.VisibleIfText(BadgesText)}" />
+                                                    <TextBlock
+                                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                        Text="{x:Bind StateText, Mode=OneWay}"
+                                                        Visibility="{x:Bind services:Bind.VisibleIfText(StateText), Mode=OneWay}" />
+                                                    <TextBlock
+                                                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                        Text="{x:Bind ChangeText, Mode=OneWay}"
+                                                        TextWrapping="Wrap"
+                                                        Visibility="{x:Bind services:Bind.VisibleIfText(ChangeText), Mode=OneWay}" />
+                                                    <TextBlock
+                                                        Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                                        Text="{x:Bind ReplaceWarningText, Mode=OneWay}"
+                                                        TextWrapping="Wrap"
+                                                        Visibility="{x:Bind services:Bind.VisibleIfText(ReplaceWarningText), Mode=OneWay}" />
+                                                    <TextBlock
+                                                        Foreground="{x:Bind services:Bind.SeverityBrush(FindingSeverity), Mode=OneWay}"
+                                                        Text="{x:Bind FindingText, Mode=OneWay}"
+                                                        TextWrapping="Wrap"
+                                                        Visibility="{x:Bind services:Bind.VisibleIf(HasFinding), Mode=OneWay}" />
+                                                </StackPanel>
+                                            </controls:SettingsCard.Description>
+
+                                            <StackPanel MinWidth="240" MaxWidth="400" Spacing="8">
+                                                <TextBox
+                                                    AutomationProperties.HelpText="{x:Bind DescriptionText}"
+                                                    AutomationProperties.Name="{x:Bind Name}"
+                                                    FontFamily="{StaticResource MgrCodeFontFamily}"
+                                                    IsSpellCheckEnabled="False"
+                                                    PlaceholderText="{x:Bind PlaceholderText}"
+                                                    Text="{x:Bind Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                    Visibility="{x:Bind services:Bind.VisibleIf(IsTextKind)}" />
+                                                <ComboBox
+                                                    HorizontalAlignment="Stretch"
+                                                    AutomationProperties.HelpText="{x:Bind DescriptionText}"
+                                                    AutomationProperties.Name="{x:Bind Name}"
+                                                    DisplayMemberPath="Label"
+                                                    ItemsSource="{x:Bind Options, Mode=OneWay}"
+                                                    SelectedItem="{x:Bind SelectedOption, Mode=TwoWay}"
+                                                    Visibility="{x:Bind services:Bind.VisibleIf(IsChoiceKind)}" />
+                                                <!-- Write-only: the box starts empty, never reveals what is typed, and is cleared once saved. -->
+                                                <PasswordBox
+                                                    AutomationProperties.HelpText="{x:Bind DescriptionText}"
+                                                    AutomationProperties.Name="{x:Bind SecretBoxAccessibleName}"
+                                                    Password="{x:Bind NewSecret, Mode=TwoWay}"
+                                                    PasswordRevealMode="Hidden"
+                                                    PlaceholderText="{x:Bind PlaceholderText}"
+                                                    Visibility="{x:Bind services:Bind.VisibleIf(IsSecret)}" />
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <Button
+                                                        x:Uid="SettingGenerateButton"
+                                                        AutomationProperties.Name="{x:Bind GenerateAccessibleName}"
+                                                        Command="{x:Bind GenerateCommand}"
+                                                        Visibility="{x:Bind services:Bind.VisibleIf(CanGenerate)}" />
+                                                    <Button
+                                                        x:Uid="SettingRemoveButton"
+                                                        AutomationProperties.Name="{x:Bind RemoveAccessibleName}"
+                                                        Command="{x:Bind RemoveCommand}"
+                                                        Visibility="{x:Bind services:Bind.VisibleIf(CanRemove), Mode=OneWay}" />
+                                                    <Button
+                                                        x:Uid="SettingUndoButton"
+                                                        AutomationProperties.Name="{x:Bind UndoAccessibleName}"
+                                                        Command="{x:Bind UndoCommand}"
+                                                        Visibility="{x:Bind services:Bind.VisibleIf(HasChange), Mode=OneWay}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </controls:SettingsCard>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -1,0 +1,294 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Hz46.Mgr.Views.SetupPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:services="using:Hz46.Mgr.Services"
+    xmlns:vm="using:Hz46.Mgr.Core.ViewModels"
+    Background="Transparent">
+
+    <!-- First-run setup: one step at a time, each step's state read back from the installation. -->
+    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="1040" HorizontalAlignment="Stretch" Spacing="8">
+
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Uid="SetupTitle" Style="{StaticResource MgrPageTitleStyle}" AutomationProperties.HeadingLevel="Level1" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <ProgressRing
+                        Width="20"
+                        Height="20"
+                        IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsBusy), Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.BusyText, Mode=OneWay}" />
+                </StackPanel>
+                <Button
+                    x:Uid="SetupRefreshButton"
+                    Grid.Column="2"
+                    Click="Refresh_Click"
+                    IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F5" />
+                    </Button.KeyboardAccelerators>
+                </Button>
+            </Grid>
+            <TextBlock x:Uid="SetupDescription" Style="{StaticResource MgrValueStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+            <!-- The steps: a check mark once the installation shows the step done. -->
+            <ItemsRepeater ItemsSource="{x:Bind ViewModel.Steps}">
+                <ItemsRepeater.Layout>
+                    <UniformGridLayout
+                        ItemsStretch="Fill"
+                        MinColumnSpacing="8"
+                        MinItemHeight="52"
+                        MinItemWidth="160"
+                        MinRowSpacing="8" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SetupStepItem">
+                        <Button
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            AutomationProperties.Name="{x:Bind AccessibleText, Mode=OneWay}"
+                            Command="{x:Bind SelectCommand}">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="4" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    Width="4"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                    CornerRadius="2"
+                                    Visibility="{x:Bind services:Bind.VisibleIf(IsCurrent), Mode=OneWay}" />
+                                <FontIcon
+                                    Grid.Column="1"
+                                    FontSize="16"
+                                    Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                    Glyph="&#xE73E;"
+                                    Visibility="{x:Bind services:Bind.VisibleIf(IsDone), Mode=OneWay}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    HorizontalAlignment="Center"
+                                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                                    Text="{x:Bind NumberText}"
+                                    Visibility="{x:Bind services:Bind.CollapsedIf(IsDone), Mode=OneWay}" />
+                                <TextBlock
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    Text="{x:Bind Title}"
+                                    TextWrapping="Wrap" />
+                            </Grid>
+                        </Button>
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+
+            <TextBlock
+                Margin="0,8,0,0"
+                AutomationProperties.HeadingLevel="Level2"
+                AutomationProperties.LiveSetting="Polite"
+                Style="{StaticResource SubtitleTextBlockStyle}"
+                Text="{x:Bind ViewModel.StepHeading, Mode=OneWay}" />
+
+            <ItemsRepeater ItemsSource="{x:Bind ViewModel.Notices}">
+                <ItemsRepeater.Layout>
+                    <StackLayout Spacing="8" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate x:DataType="vm:Notice">
+                        <InfoBar
+                            AutomationProperties.Name="{x:Bind AccessibleText}"
+                            IsClosable="False"
+                            IsOpen="True"
+                            Message="{x:Bind Message}"
+                            Severity="{x:Bind services:Bind.Severity(Severity)}"
+                            Title="{x:Bind Title}" />
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+
+            <!-- 1. Environment file. -->
+            <Border Style="{StaticResource MgrCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsEnvFileStep), Mode=OneWay}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="SetupEnvFileIntro" Style="{StaticResource MgrValueStyle}" />
+                    <TextBlock
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind ViewModel.EnvFileStateText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <TextBox
+                        x:Uid="SetupEnvFileBox"
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        IsSpellCheckEnabled="False"
+                        Text="{x:Bind ViewModel.EnvFilePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <ToggleSwitch
+                        x:Uid="SetupProductionSwitch"
+                        MinHeight="{StaticResource MgrTouchTargetMin}"
+                        IsOn="{x:Bind ViewModel.UseProduction, Mode=TwoWay}" />
+                    <CheckBox x:Uid="SetupEncryptionKeyBox" IsChecked="{x:Bind ViewModel.CreateEncryptionKey, Mode=TwoWay}" />
+                    <Button
+                        x:Uid="SetupCreateEnvFileButton"
+                        Click="CreateEnvFile_Click"
+                        IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}"
+                        Style="{StaticResource MgrAccentButtonStyle}" />
+                </StackPanel>
+            </Border>
+
+            <!-- 2. Seal keys. -->
+            <Border Style="{StaticResource MgrCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsSealStep), Mode=OneWay}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="SetupSealIntro" Style="{StaticResource MgrValueStyle}" />
+
+                    <TextBlock x:Uid="SetupSigningHeading" AutomationProperties.HeadingLevel="Level3" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock FontFamily="{StaticResource MgrCodeFontFamily}" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.SigningKeyText, Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource MgrValueStyle}"
+                        Text="{x:Bind ViewModel.SigningPublicHalfText, Mode=OneWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIfText(ViewModel.SigningPublicHalfText), Mode=OneWay}" />
+                    <Button x:Uid="SetupCreateSigningKeyButton" Click="CreateSigningKey_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" />
+
+                    <TextBlock x:Uid="SetupPublicKeysHeading" AutomationProperties.HeadingLevel="Level3" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock x:Uid="SetupPublicKeysIntro" Style="{StaticResource MgrValueStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock FontFamily="{StaticResource MgrCodeFontFamily}" Style="{StaticResource MgrValueStyle}" Text="{x:Bind ViewModel.PublicKeysText, Mode=OneWay}" />
+                    <TextBox
+                        x:Uid="SetupPublicKeysBox"
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        IsSpellCheckEnabled="False"
+                        Text="{x:Bind ViewModel.PublicKeyPaths, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button x:Uid="SetupImportKeysButton" Click="ImportKeys_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}" />
+                    <TextBlock
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind ViewModel.SealStateText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- 3. Address and port. -->
+            <Border Style="{StaticResource MgrCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsAddressStep), Mode=OneWay}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="SetupAddressIntro" Style="{StaticResource MgrValueStyle}" />
+                    <TextBox
+                        x:Uid="SetupBindBox"
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        IsSpellCheckEnabled="False"
+                        PlaceholderText="{x:Bind ViewModel.BindPlaceholder, Mode=OneWay}"
+                        Text="{x:Bind ViewModel.BindAddress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox
+                        x:Uid="SetupServerIdBox"
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        IsSpellCheckEnabled="False"
+                        Text="{x:Bind ViewModel.ServerId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox
+                        x:Uid="SetupWebAuthnRpIdBox"
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        IsSpellCheckEnabled="False"
+                        Text="{x:Bind ViewModel.WebAuthnRpId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox
+                        x:Uid="SetupWebAuthnOriginsBox"
+                        FontFamily="{StaticResource MgrCodeFontFamily}"
+                        IsSpellCheckEnabled="False"
+                        Text="{x:Bind ViewModel.WebAuthnOrigins, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <ToggleSwitch
+                        x:Uid="SetupCookieSwitch"
+                        MinHeight="{StaticResource MgrTouchTargetMin}"
+                        IsOn="{x:Bind ViewModel.CookieSecure, Mode=TwoWay}" />
+                    <Button
+                        x:Uid="SetupSaveAddressButton"
+                        Click="SaveAddress_Click"
+                        IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}"
+                        Style="{StaticResource MgrAccentButtonStyle}" />
+                    <TextBlock
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind ViewModel.AddressStateText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- 4. Windows service. -->
+            <Border Style="{StaticResource MgrCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsServiceStep), Mode=OneWay}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="SetupServiceIntro" Style="{StaticResource MgrValueStyle}" />
+                    <TextBlock
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind ViewModel.ServiceStateText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Uid="SetupInstallServiceButton"
+                            Click="InstallService_Click"
+                            IsEnabled="{x:Bind services:Bind.Both(ViewModel.CanInstallService, ViewModel.IsIdle), Mode=OneWay}"
+                            Style="{StaticResource MgrAccentButtonStyle}" />
+                        <Button
+                            x:Uid="SetupStartServiceButton"
+                            Click="StartService_Click"
+                            IsEnabled="{x:Bind services:Bind.Both(ViewModel.CanStartService, ViewModel.IsIdle), Mode=OneWay}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 5. First admin. -->
+            <Border Style="{StaticResource MgrCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsAdminStep), Mode=OneWay}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="SetupAdminIntro" Style="{StaticResource MgrValueStyle}" />
+                    <TextBlock
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind ViewModel.AdminStateText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <TextBox
+                        x:Uid="SetupAdminLoginBox"
+                        IsSpellCheckEnabled="False"
+                        Text="{x:Bind ViewModel.AdminLoginId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox
+                        x:Uid="SetupAdminNameBox"
+                        IsSpellCheckEnabled="False"
+                        Text="{x:Bind ViewModel.AdminDisplayName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button
+                        x:Uid="SetupCreateAdminButton"
+                        Click="CreateAdmin_Click"
+                        IsEnabled="{x:Bind ViewModel.CanCreateAdmin, Mode=OneWay}"
+                        Style="{StaticResource MgrAccentButtonStyle}" />
+                </StackPanel>
+            </Border>
+
+            <!-- 6. Finish. -->
+            <Border Style="{StaticResource MgrCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(ViewModel.IsFinishStep), Mode=OneWay}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Uid="SetupFinishIntro" Style="{StaticResource MgrValueStyle}" />
+                    <TextBlock
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind ViewModel.FinishText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Uid="SetupOpenConsoleButton"
+                            Click="OpenConsole_Click"
+                            IsEnabled="{x:Bind ViewModel.CanOpenConsole, Mode=OneWay}"
+                            Style="{StaticResource MgrAccentButtonStyle}" />
+                        <Button x:Uid="SetupOpenOverviewButton" Click="OpenOverview_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Uid="SetupBackButton" Click="Back_Click" IsEnabled="{x:Bind ViewModel.CanGoBack, Mode=OneWay}" />
+                <Button x:Uid="SetupNextButton" Click="Next_Click" IsEnabled="{x:Bind ViewModel.CanGoNext, Mode=OneWay}" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

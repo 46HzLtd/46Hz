@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The testable core of the key-PC app Hz46.Unseal.exe (private spec: .agents/progress/handoff/unseal-ui-spec.md;
+    seal reset: .agents/progress/seal-v3/spec.md section 6.3): the process runner, the hz-unseal client (its
+    hz-unseal-v2 JSON commands), the text service over shared/locales and the view models of the wizard. It holds no
+    WinUI type, so Hz46.Tests (net11.0) tests it directly. Every rule stays in hz-unseal (Rust), which alone makes the
+    key, reads secret.asc and opens seals, all in memory. Nothing here reads a key file or touches the network. The one
+    secret it handles is the passphrase the representative types into the app's password field: read right before the
+    call, cleared at once, passed only on hz-unseal's standard input, and never stored, logged or shown.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Hz46.Unseal.Core</RootNamespace>
+    <AssemblyName>Hz46.Unseal.Core</AssemblyName>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+
+  <!-- The shared UI copy, linked (never copied): Hz46.Unseal.Core.Locales.{ko_KR,en_US,zh_CN}.json. -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(HzSharedDir)locales\*.json"
+                      Link="Localization\Locales\%(Filename)%(Extension)"
+                      LogicalName="Hz46.Unseal.Core.Locales.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- A desktop library (it starts processes and writes temporary folders; the app is Windows-only): the platform
+       analyzer checks it against the desktop systems, like Hz46.Mgr.Core. -->
+  <ItemGroup>
+    <SupportedPlatform Remove="@(SupportedPlatform)" />
+    <SupportedPlatform Include="Windows;Linux;macOS" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hz46.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The manager keeps the stock Fluent look. Only sizes change here: KWCAG 2.2 asks for interactive controls of at least
+  44 x 44 px (the Fluent defaults are 32-40). Controls keep their templates; only lightweight resources and BasedOn
+  styles are set.
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <x:Double x:Key="MgrTouchTargetMin">44</x:Double>
+
+    <StaticResource x:Key="TextControlThemeMinHeight" ResourceKey="MgrTouchTargetMin" />
+    <StaticResource x:Key="ComboBoxMinHeight" ResourceKey="MgrTouchTargetMin" />
+    <StaticResource x:Key="NavigationViewItemOnLeftMinHeight" ResourceKey="MgrTouchTargetMin" />
+    <!-- The pane toggle lives in the Tall title bar (MainWindow), 44 by 44 as in the 46Hz app. The TitleBar control is
+         48 high only when it carries header content (the 46Hz app's EXIT button); the manager has none, so its compact
+         height is the tall one too. -->
+    <x:Double x:Key="TitleBarCompactHeight">48</x:Double>
+    <StaticResource x:Key="TitleBarBackButtonWidth" ResourceKey="MgrTouchTargetMin" />
+    <StaticResource x:Key="TitleBarPaneToggleButtonWidth" ResourceKey="MgrTouchTargetMin" />
+    <!-- ContentDialog's template reads no button-height resource: Services/DialogService.cs raises its buttons. -->
+
+    <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="MinHeight" Value="{StaticResource MgrTouchTargetMin}" />
+        <Setter Property="MinWidth" Value="{StaticResource MgrTouchTargetMin}" />
+    </Style>
+    <Style x:Key="MgrAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+        <Setter Property="MinHeight" Value="{StaticResource MgrTouchTargetMin}" />
+        <Setter Property="MinWidth" Value="{StaticResource MgrTouchTargetMin}" />
+    </Style>
+    <Style TargetType="HyperlinkButton" BasedOn="{StaticResource DefaultHyperlinkButtonStyle}">
+        <Setter Property="MinHeight" Value="{StaticResource MgrTouchTargetMin}" />
+        <Setter Property="MinWidth" Value="{StaticResource MgrTouchTargetMin}" />
+    </Style>
+    <!-- A ToggleSwitch sets MinHeight="{StaticResource MgrTouchTargetMin}" where it is used. -->
+    <Style TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
+        <Setter Property="MinHeight" Value="{StaticResource MgrTouchTargetMin}" />
+    </Style>
+
+    <!-- Paths, log lines and fingerprints: fixed-width. -->
+    <FontFamily x:Key="MgrCodeFontFamily">Cascadia Mono, Consolas</FontFamily>
+
+    <Style x:Key="MgrPageTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
+        <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+    <Style x:Key="MgrSectionTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
+        <Setter Property="Margin" Value="0,16,0,8" />
+    </Style>
+    <Style x:Key="MgrLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+        <Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="Margin" Value="0,0,16,6" />
+    </Style>
+    <Style x:Key="MgrValueStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="IsTextSelectionEnabled" Value="True" />
+        <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+    <Style x:Key="MgrCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+        <Setter Property="Padding" Value="16" />
+        <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+</ResourceDictionary>

@@ -1,0 +1,206 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { ArrowRight, CheckCircle2, Inbox, Send } from "lucide-react";
+import { LetterCard } from "@/components/letter-card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorPanel } from "@/components/ui/error-panel";
+import { GuardFallback } from "@/components/ui/guard-fallback";
+import { PageSkeleton } from "@/components/ui/page-skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { getInbox } from "@/lib/api/endpoints";
+import { useApiQuery } from "@/lib/api/hooks";
+import { useConfig } from "@/lib/config/provider";
+import { useHzEvent } from "@/lib/events/provider";
+import { useRequireUser } from "@/lib/guards";
+import { useI18n } from "@/lib/i18n/context";
+import { usePageTitle } from "@/lib/use-page-title";
+import { formatDate } from "@/lib/utils";
+
+/** `?param` banners, in display order. */
+const BANNERS = [
+  ["deleted", "letter.deleteSuccess"],
+  ["submitted", "letter.submitSuccess"],
+  ["replySubmitted", "inbox.replySubmittedSuccess"],
+  ["restored", "inbox.restoredSuccess"]
+] as const;
+
+/** The banner text of `param`: a counselor-pool letter (`&counselor=1`) says a counselor will answer, maybe later. */
+export function bannerKey(param: (typeof BANNERS)[number][0], params: { get(name: string): string | null }): string {
+  if (param === "submitted" && params.get("counselor")) return "letter.counselorSubmitSuccess";
+  return BANNERS.find(([name]) => name === param)?.[1] ?? "letter.submitSuccess";
+}
+
+/** v0.2.2 showed the 10 newest sent replies. */
+const SENT_LIMIT = 10;
+
+/**
+ * `/inbox` — own letters (left) and sent replies (right); `reply.delivered` refetches with a polite announcement.
+ * A letter a counselor has answered (someone aged 14 to 17) says so on its card; the answer is read on the letter page,
+ * which shows it even while the letter is masked. Someone aged 14 to 17 is not pointed at the peer pool.
+ */
+export function InboxView() {
+  const guard = useRequireUser();
+  const { t, locale } = useI18n();
+  const headingRef = usePageTitle(t("inbox.title"));
+  const { config } = useConfig();
+  const params = useSearchParams();
+  const ready = guard.status === "ready";
+  const inbox = useApiQuery(ready ? "inbox" : null, (signal) => getInbox({ sentLimit: SENT_LIMIT }, { signal }), {
+    auth: "user"
+  });
+  const [liveMessage, setLiveMessage] = useState("");
+
+  useHzEvent(
+    "reply.delivered",
+    () => {
+      setLiveMessage(t("letter.newReplyArrived"));
+      void inbox.refetch();
+    },
+    { enabled: ready }
+  );
+  useHzEvent("resync", () => void inbox.refetch(), { enabled: ready });
+
+  if (!ready) return <GuardFallback guard={guard} />;
+  if (inbox.error && !inbox.data) return <ErrorPanel error={inbox.error} onRetry={() => void inbox.refetch()} />;
+  if (!inbox.data) return <PageSkeleton />;
+
+  const { letters } = inbox.data;
+  const ownReplies = inbox.data.sentReplies.slice(0, SENT_LIMIT);
+  const counselorReplied = new Set(
+    (inbox.data.receivedReplies ?? []).filter((reply) => reply.fromCounselor === true).map((reply) => reply.letterId)
+  );
+  const counselorOnly = guard.user?.counselorOnly === true;
+
+  return (
+    <div className="mx-auto max-w-4xl py-2">
+      {BANNERS.filter(([param]) => params.get(param)).map(([param]) => (
+        <div
+          key={param}
+          role="status"
+          aria-live="polite"
+          className="animate-entry mb-6 flex items-center gap-2.5 rounded-xl border border-border/80 bg-surface p-4 text-xs font-medium text-foreground shadow-xs"
+        >
+          <CheckCircle2 className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
+          <span>{t(bannerKey(param, params))}</span>
+        </div>
+      ))}
+      <div role="status" aria-live="polite" className="sr-only">
+        {liveMessage}
+      </div>
+
+      <section className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr]">
+        <div>
+          <div className="flex items-center gap-2 border-b border-border/60 pb-3 mb-5">
+            <div className="grid h-8 w-8 place-items-center rounded-xl bg-accent/10 text-accent">
+              <Inbox className="h-4.5 w-4.5" aria-hidden="true" />
+            </div>
+            <div>
+              <h1 ref={headingRef} tabIndex={-1} className="text-xl font-bold tracking-tight text-foreground">
+                {t("inbox.title")}
+              </h1>
+              <p className="text-xs text-muted-foreground">{t("inbox.subtitle")}</p>
+            </div>
+            <span className="ml-auto rounded-full bg-muted/70 px-2.5 py-0.5 text-xs font-semibold text-foreground">
+              <span aria-hidden="true">{letters.length}</span>
+              <span className="sr-only">{t("inbox.letterCountLabel", { count: String(letters.length) })}</span>
+            </span>
+          </div>
+
+          <div>
+            {letters.length === 0 ? (
+              <EmptyState
+                title={t("inbox.emptyLettersTitle")}
+                body={t("inbox.emptyLettersBody")}
+                href="/write"
+                action={t("home.write")}
+              />
+            ) : (
+              // role="list": Safari drops the list semantics of a list styled without markers.
+              <ul role="list" className="space-y-4">
+                {letters.map((letter) => (
+                  <li key={letter.id}>
+                    <LetterCard
+                      letter={{ ...letter, replies: letter.replyCount }}
+                      counselorReplied={counselorReplied.has(letter.id)}
+                      href={`/letters/${encodeURIComponent(letter.id)}`}
+                      expandedMaxReplies={config.resonance.expandedMaxReplies}
+                      locale={locale}
+                      t={t}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <aside>
+          <div className="flex items-center gap-2 border-b border-border/60 pb-3 mb-5">
+            <div className="grid h-8 w-8 place-items-center rounded-xl bg-muted text-muted-foreground">
+              <Send className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <h2 className="text-base font-bold tracking-tight text-foreground">{t("inbox.sentReplies")}</h2>
+            <span className="ml-auto rounded-full bg-muted/70 px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
+              <span aria-hidden="true">{ownReplies.length}</span>
+              <span className="sr-only">{t("letter.replyCountLabel", { count: String(ownReplies.length) })}</span>
+            </span>
+          </div>
+
+          <div>
+            {ownReplies.length === 0 ? (
+              counselorOnly ? (
+                // Someone aged 14 to 17 answers no peer letter: no way into the pool, the reason instead.
+                <EmptyState title={t("inbox.emptyRepliesTitle")} body={t("reply.counselorOnlyBody")} />
+              ) : (
+                <EmptyState
+                  title={t("inbox.emptyRepliesTitle")}
+                  body={t("inbox.emptyRepliesBody")}
+                  href="/reply"
+                  action={t("inbox.findLetter")}
+                />
+              )
+            ) : (
+              <ul role="list" className="space-y-3.5">
+                {ownReplies.map((reply) => (
+                  <li key={reply.id}>
+                    <Link
+                      href={`/letters/${encodeURIComponent(reply.letterId)}`}
+                      className="group block rounded-2xl border border-border/85 bg-surface p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-tactile active:scale-[0.99]"
+                    >
+                      <div className="flex items-center justify-between gap-3 border-b border-border/50 pb-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <StatusBadge tone="neutral">{t("inbox.othersLetter")}</StatusBadge>
+                          <StatusBadge tone={reply.status === "APPROVED" ? "good" : "neutral"}>
+                            {t(`status.${reply.status}`)}
+                          </StatusBadge>
+                        </div>
+                        <time dateTime={new Date(reply.createdAt).toISOString()} className="text-xs text-muted-foreground">
+                          {formatDate(reply.createdAt, locale)}
+                        </time>
+                      </div>
+                      <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                        {t("inbox.replyContext", {
+                          type: t(`replyType.${reply.letterDesiredReplyType ?? "COMFORT"}`).toLowerCase()
+                        })}
+                      </p>
+                      <p className="mt-2 font-letter text-xs leading-relaxed text-foreground/80 font-normal line-clamp-2 break-words">
+                        {reply.coachedText}
+                      </p>
+                      <div className="mt-3 flex items-center justify-end gap-1 text-2xs font-semibold text-accent group-hover:translate-x-0.5 transition-all">
+                        <span>{t("inbox.viewOthersLetterAndReplies")}</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </aside>
+      </section>
+    </div>
+  );
+}

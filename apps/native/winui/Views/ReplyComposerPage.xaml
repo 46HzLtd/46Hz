@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:HzPage
+    x:Class="Hz46.WinUI.Views.ReplyComposerPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:Hz46.WinUI"
+    xmlns:controls="using:Hz46.WinUI.Controls"
+    xmlns:local="using:Hz46.WinUI.Views"
+    xmlns:vm="using:Hz46.Core.ViewModels">
+
+    <!-- Reply composer (design spec 8.3.7 (10)): the peer's letter on the left and the composition on the right when
+         there is room, else one above the other. The lease countdown is quiet (no warning colour, no live reading);
+         the 5- and 1-minute reminders are spoken only. -->
+    <ScrollViewer>
+        <Grid
+            x:Name="RootGrid"
+            MaxWidth="1200"
+            Padding="24,16,24,32"
+            ColumnSpacing="24"
+            RowSpacing="16"
+            SizeChanged="RootGrid_SizeChanged">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="LetterColumn" Width="*" />
+                <ColumnDefinition x:Name="ComposeColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.ColumnSpan="2" Spacing="8">
+                <TextBlock Style="{StaticResource HzPageTitleTextStyle}" Text="{x:Bind Strings.ReplyTitle, Mode=OneWay}" />
+                <ProgressBar
+                    AutomationProperties.Name="{x:Bind Strings.CommonLoadingAria, Mode=OneWay}"
+                    IsIndeterminate="True"
+                    Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="{x:Bind Vm.HasError, Mode=OneWay}" Visibility="{x:Bind Vm.HasError, Mode=OneWay}"
+                    Message="{x:Bind Vm.ErrorText, Mode=OneWay}"
+                    Severity="Error" />
+
+                <!-- The lease is over, someone else holds the letter, it was already answered, its resonance is full, or
+                     it cannot be opened: each with its way on. Focus moves to that way on when the lease ends under it,
+                     and from Open the letter again to wherever reclaiming leads (code-behind). The lease-ended bar (like
+                     the coach notice below) stays open and only shows or hides: the view model announces it, and an
+                     InfoBar opening would announce it a second time. -->
+                <InfoBar
+                    x:Name="LeaseEndedBar"
+                    IsClosable="False"
+                    IsOpen="True" Visibility="{x:Bind Vm.IsLeaseEnded, Mode=OneWay}"
+                    Message="{x:Bind Strings.ReplyLeaseExpiredDesc, Mode=OneWay}"
+                    Severity="Warning"
+                    Title="{x:Bind Strings.ReplyLeaseExpiredTitle, Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="ReclaimButton" Command="{x:Bind Vm.ReclaimCommand}" Content="{x:Bind Strings.ReplyReclaimLease, Mode=OneWay}" Style="{StaticResource HzAccentButtonStyle}" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="{x:Bind Vm.IsReservedByOther, Mode=OneWay}" Visibility="{x:Bind Vm.IsReservedByOther, Mode=OneWay}"
+                    Message="{x:Bind Vm.ReservedByOtherText, Mode=OneWay}"
+                    Severity="Informational"
+                    Title="{x:Bind Strings.ReplyReservedByOtherTitle, Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="ReservedBackButton" Command="{x:Bind Vm.BackToPoolCommand}" Content="{x:Bind Strings.ReplyBrowseOtherLetters, Mode=OneWay}" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="{x:Bind Vm.IsAlreadyReplied, Mode=OneWay}" Visibility="{x:Bind Vm.IsAlreadyReplied, Mode=OneWay}"
+                    Message="{x:Bind Strings.ReplyAlreadyRepliedDesc, Mode=OneWay}"
+                    Severity="Success"
+                    Title="{x:Bind Strings.ReplyAlreadyRepliedTitle, Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="RepliedBackButton" Command="{x:Bind Vm.BackToPoolCommand}" Content="{x:Bind Strings.ReplyBrowseOtherLetters, Mode=OneWay}" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="{x:Bind Vm.IsResonanceFull, Mode=OneWay}" Visibility="{x:Bind Vm.IsResonanceFull, Mode=OneWay}"
+                    Message="{x:Bind Strings.ReplyResonanceFullDesc, Mode=OneWay}"
+                    Severity="Informational"
+                    Title="{x:Bind Strings.ReplyResonanceFullTitle, Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="FullBackButton" Command="{x:Bind Vm.BackToPoolCommand}" Content="{x:Bind Strings.ReplyBrowseOtherLetters, Mode=OneWay}" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="{x:Bind Vm.IsUnavailable, Mode=OneWay}" Visibility="{x:Bind Vm.IsUnavailable, Mode=OneWay}"
+                    Severity="Informational"
+                    Title="{x:Bind Strings.ReplyErrorNotAvailable, Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="UnavailableBackButton" Command="{x:Bind Vm.BackToPoolCommand}" Content="{x:Bind Strings.ReplyBrowseOtherLetters, Mode=OneWay}" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+            </StackPanel>
+
+            <!-- The peer's letter, under a level-2 heading. -->
+            <Border
+                x:Name="LetterCard"
+                Grid.Row="1"
+                VerticalAlignment="Top"
+                Style="{StaticResource HzPaperStyle}"
+                Visibility="{x:Bind local:ReplyComposerPage.HasLetter(Vm.Letter), Mode=OneWay}">
+                <StackPanel Spacing="10">
+                    <TextBlock AutomationProperties.HeadingLevel="Level2" Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterOthersTitle, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzLetterTextStyle}" Text="{x:Bind Vm.LetterText, Mode=OneWay}" />
+                    <Border HorizontalAlignment="Left" Style="{StaticResource HzBadgeStyle}">
+                        <TextBlock
+                            FontSize="13"
+                            Foreground="{ThemeResource HzTextPrimaryBrush}"
+                            Style="{StaticResource HzStrongTextStyle}"
+                            Text="{x:Bind Vm.DesiredReplyTypeText, Mode=OneWay}" />
+                    </Border>
+                    <!-- Tags wrap, each line as tall as its chips, at any text size. -->
+                    <ItemsControl ItemsPanel="{StaticResource HzWrapItemsPanel}" ItemsSource="{x:Bind Vm.Tags, Mode=OneWay}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Border Style="{StaticResource HzBadgeStyle}">
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource HzTextPrimaryBrush}" Text="{x:Bind}" TextWrapping="Wrap" />
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- The composition: a level-2 heading (it is also the editor's name, so the label is not shown twice), the
+                 lease, the editor, the coach and the actions. Once the lease ends the editors turn read-only rather than
+                 disabled, so focus does not fall to the title bar; if it was in here, it then moves to the banner's Open
+                 the letter again (code-behind). The tab order is editor, Coach, Send: a command that disables its button
+                 while it runs sends focus back to the editor, never on to Put back. -->
+            <StackPanel
+                x:Name="ComposePanel"
+                Grid.Row="2"
+                Spacing="16"
+                Visibility="{x:Bind local:ReplyComposerPage.HasLetter(Vm.Letter), Mode=OneWay}">
+                <TextBlock AutomationProperties.HeadingLevel="Level2" Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.ReplyYourReply, Mode=OneWay}" />
+                <Border Style="{StaticResource HzCardStyle}" Visibility="{x:Bind Vm.IsWriting, Mode=OneWay}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Vm.ReservedForYouText, Mode=OneWay}" />
+                        <TextBlock
+                            AutomationProperties.Name="{x:Bind Vm.RemainingText, Mode=OneWay}"
+                            Style="{StaticResource HzCodeTextStyle}"
+                            Text="{x:Bind Vm.RemainingTime, Mode=OneWay}" />
+                        <ProgressBar
+                            AutomationProperties.AccessibilityView="Raw"
+                            Maximum="100"
+                            Value="{x:Bind local:ReplyComposerPage.LeaseProgress(Vm.RemainingSeconds, Vm.LeaseMinutes), Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReplyGuidance, Mode=OneWay}" />
+                <Border Style="{StaticResource HzPaperStyle}">
+                    <TextBox
+                        x:Name="ReplyBox"
+                        MinHeight="200"
+                        AutomationProperties.HelpText="{x:Bind Strings.ReplyWritingPaceNote, Mode=OneWay}"
+                        AutomationProperties.Name="{x:Bind Strings.ReplyYourReply, Mode=OneWay}"
+                        Description="{x:Bind Vm.CounterText, Mode=OneWay}"
+                        IsReadOnly="{x:Bind local:HzPage.Not(Vm.IsWriting), Mode=OneWay}"
+                        PlaceholderText="{x:Bind Strings.ReplyPlaceholder, Mode=OneWay}"
+                        Style="{StaticResource HzLetterTextBoxStyle}"
+                        Text="{x:Bind Vm.ReplyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                </Border>
+                <Button
+                    x:Name="CoachButton"
+                    Command="{x:Bind Vm.CoachCommand}"
+                    Content="{x:Bind Strings.ReplyCoach, Mode=OneWay}"
+                    Visibility="{x:Bind Vm.CoachAvailable, Mode=OneWay}" />
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="True" Visibility="{x:Bind Vm.HasCoachNotice, Mode=OneWay}"
+                    Message="{x:Bind Vm.CoachNoticeText, Mode=OneWay}"
+                    Severity="Informational" />
+
+                <!-- The coach: three reframings, the tone meters, points to note, suggestions, and the final text. Focus
+                     moves in when it opens and back to Coach when Close hides it (code-behind). -->
+                <Border x:Name="CoachCard" Style="{StaticResource HzCardStyle}" Visibility="{x:Bind Vm.IsCoachOpen, Mode=OneWay}">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.ReplyReframingTitle, Mode=OneWay}" />
+                            <Button x:Name="CoachCloseButton" Grid.Column="1" Command="{x:Bind Vm.CloseCoachCommand}" Content="{x:Bind Strings.CommonClose, Mode=OneWay}" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReplyReframingDesc, Mode=OneWay}" />
+                        <ItemsRepeater x:Name="ReframingList" ItemsSource="{x:Bind Vm.Reframings}">
+                            <ItemsRepeater.Layout>
+                                <StackLayout Spacing="8" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ReframingItem">
+                                    <Border Padding="16" Style="{StaticResource HzPaperStyle}">
+                                        <StackPanel Spacing="8">
+                                            <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Label, Mode=OneWay}" />
+                                            <TextBlock Style="{StaticResource HzLetterTextStyle}" Text="{x:Bind Text}" />
+                                            <Button
+                                                AutomationProperties.HelpText="{x:Bind app:App.Strings.ReplyReframingDesc, Mode=OneWay}"
+                                                Click="ApplyReframing_Click"
+                                                Content="{x:Bind Label, Mode=OneWay}"
+                                                Tag="{x:Bind}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
+
+                        <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.ReplyToneRadar, Mode=OneWay}" />
+                        <Grid ColumnSpacing="12" RowSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock VerticalAlignment="Center" Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.ReplyEmpathyScore, Mode=OneWay}" />
+                            <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Vm.EmpathyText, Mode=OneWay}" />
+                            <ProgressBar Grid.Column="2" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" Maximum="100" Value="{x:Bind local:ReplyComposerPage.Metric(Vm.Metrics, 0), Mode=OneWay}" />
+                            <TextBlock Grid.Row="1" VerticalAlignment="Center" Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.ReplyGentlenessScore, Mode=OneWay}" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Vm.GentlenessText, Mode=OneWay}" />
+                            <ProgressBar Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" Maximum="100" Value="{x:Bind local:ReplyComposerPage.Metric(Vm.Metrics, 1), Mode=OneWay}" />
+                            <TextBlock Grid.Row="2" VerticalAlignment="Center" Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.ReplyNonJudgmentalScore, Mode=OneWay}" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Vm.NonJudgmentalText, Mode=OneWay}" />
+                            <ProgressBar Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" Maximum="100" Value="{x:Bind local:ReplyComposerPage.Metric(Vm.Metrics, 2), Mode=OneWay}" />
+                        </Grid>
+                        <ItemsRepeater ItemsSource="{x:Bind Vm.FlagTexts, Mode=OneWay}">
+                            <ItemsRepeater.Layout>
+                                <StackLayout Spacing="4" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind}" />
+                                </DataTemplate>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
+                        <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.ReplyCoachSuggestions, Mode=OneWay}" />
+                        <ItemsRepeater ItemsSource="{x:Bind Vm.Suggestions, Mode=OneWay}">
+                            <ItemsRepeater.Layout>
+                                <StackLayout Spacing="4" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind}" />
+                                </DataTemplate>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="FinalReplyCard" Style="{StaticResource HzPaperStyle}" Visibility="{x:Bind Vm.IsCoachOpen, Mode=OneWay}">
+                    <TextBox
+                        MinHeight="160"
+                        AutomationProperties.HelpText="{x:Bind Strings.ReplyCoachEditableNote, Mode=OneWay}"
+                        Header="{x:Bind Strings.ReplyFinal, Mode=OneWay}"
+                        IsReadOnly="{x:Bind local:HzPage.Not(Vm.IsWriting), Mode=OneWay}"
+                        Style="{StaticResource HzLetterTextBoxStyle}"
+                        Text="{x:Bind Vm.CoachedText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                </Border>
+
+                <!-- What is kept about this submission: plain text read before the button, never an alert. -->
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.OriginNoticeText, Mode=OneWay}" />
+
+                <!-- Wraps in a narrow window or at a large text size. -->
+                <controls:HzWrapPanel HorizontalSpacing="12">
+                    <Button
+                        Command="{x:Bind Vm.SubmitCommand}"
+                        Content="{x:Bind Strings.ReplySend, Mode=OneWay}"
+                        Style="{StaticResource HzAccentButtonStyle}" />
+                    <Button Command="{x:Bind Vm.ReleaseCommand}" Content="{x:Bind Strings.ReplySkipClaim, Mode=OneWay}" />
+                </controls:HzWrapPanel>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</local:HzPage>

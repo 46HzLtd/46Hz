@@ -1,0 +1,130 @@
+// Zero-dependency JSON client for the hz-server API (`/api/v1`, same origin by default).
+//
+// - Credentials are the HttpOnly cookies set by hz-server (`46hz_session`, `46hz_admin`); this client never reads,
+//   stores or sends tokens itself.
+// - Every request carries `X-Hz-Client: web` so the server keeps tokens out of JSON bodies.
+// - Errors become `ApiError { status, code, fields, retryAfter }`; render them with `t(errorKey(error))`.
+import { ErrorCodeValues, type ErrorCode, type FieldError } from "./types.gen";
+
+export type { ErrorCode, FieldError };
+
+export const CLIENT_HEADER = "X-Hz-Client";
+export const CLIENT_KIND = "web";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: ErrorCode;
+  readonly fields?: FieldError[];
+  readonly retryAfter?: number;
+
+  constructor(status: number, code: ErrorCode, fields?: FieldError[], retryAfter?: number) {
+    super(code);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.fields = fields;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export function isApiError(error: unknown, code?: ErrorCode): error is ApiError {
+  return error instanceof ApiError && (code === undefined || error.code === code);
+}
+
+/** True for 404 / `NOT_FOUND` / `DRAFT_NOT_FOUND` (render the not-found view, not an error panel). */
+export function isNotFoundError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 404 || error.code === "NOT_FOUND" || error.code === "DRAFT_NOT_FOUND");
+}
+
+export function isAbortError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "AbortError";
+}
+
+/** Locale key for any error: `error.<CODE>` for API errors, `error.INTERNAL` otherwise. */
+export function errorKey(error: unknown): `error.${ErrorCode}` {
+  return `error.${error instanceof ApiError ? error.code : "INTERNAL"}`;
+}
+
+/** `NEXT_PUBLIC_API_BASE_URL` (cross-origin deployments) or same origin, always ending in `/api/v1`. */
+export function apiBase(): string {
+  const origin = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  return `${origin}/api/v1`;
+}
+
+export type QueryParams = Record<string, string | number | boolean | null | undefined>;
+
+export function toQuery(query?: QueryParams): string {
+  if (!query) return "";
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null || value === "") continue;
+    search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
+export interface ApiRequest extends RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  query?: QueryParams;
+}
+
+const KNOWN_CODES = new Set<string>(ErrorCodeValues);
+
+function errorCodeOf(status: number, json: unknown): ErrorCode {
+  const code = (json as { error?: { code?: unknown } } | null)?.error?.code;
+  if (typeof code === "string" && KNOWN_CODES.has(code)) return code as ErrorCode;
+  if (status === 401) return "UNAUTHENTICATED";
+  if (status === 403) return "FORBIDDEN";
+  if (status === 404) return "NOT_FOUND";
+  if (status === 429) return "RATE_LIMITED";
+  return status >= 500 ? "INTERNAL" : "BAD_REQUEST";
+}
+
+function retryAfterOf(response: Response): number | undefined {
+  const value = Number(response.headers.get("Retry-After"));
+  return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/** Performs one API call. `path` is relative to `/api/v1` and starts with `/`. */
+export async function api<T>(path: string, options: ApiRequest = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json", [CLIENT_HEADER]: CLIENT_KIND };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+
+  let response: Response;
+  try {
+    response = await fetch(apiBase() + path + toQuery(options.query), {
+      method: options.method ?? "GET",
+      credentials: "include",
+      cache: "no-store",
+      signal: options.signal,
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+    });
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    throw new ApiError(0, "INTERNAL");
+  }
+
+  if (response.status === 204 || response.status === 205) return undefined as T;
+  const text = await response.text().catch(() => "");
+  let json: unknown = null;
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+  }
+  if (!response.ok) {
+    const fields = (json as { error?: { fields?: FieldError[] | null } } | null)?.error?.fields ?? undefined;
+    throw new ApiError(response.status, errorCodeOf(response.status, json), fields ?? undefined, retryAfterOf(response));
+  }
+  if (json === null && text) throw new ApiError(response.status, "INTERNAL");
+  return (json ?? undefined) as T;
+}

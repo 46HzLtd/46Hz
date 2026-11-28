@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Hz46.Unseal.Views.KeyView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:services="using:Hz46.Unseal.Services"
+    xmlns:views="using:Hz46.Unseal.Views">
+
+    <!-- Step 1: the secret key (described by hz-unseal where it lies, no passphrase yet) and, for a bundle, the server
+         stamp. Each fingerprint is compared with the paper before Next is offered. -->
+    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="760" Padding="24,8,24,32" Spacing="16">
+            <TextBlock
+                AutomationProperties.HeadingLevel="Level1"
+                Style="{StaticResource UnsealPageTitleStyle}"
+                Text="{x:Bind Vm.Text.KeyTitle, Mode=OneWay}" />
+            <TextBlock Style="{StaticResource UnsealIntroStyle}" Text="{x:Bind Vm.Text.KeyIntro, Mode=OneWay}" />
+
+            <!-- The secret key. -->
+            <Border Style="{StaticResource UnsealCardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource UnsealSectionTitleStyle}"
+                        Text="{x:Bind Vm.Text.KeySecretLabel, Mode=OneWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button
+                            AutomationProperties.Name="{x:Bind Vm.Key.PickSecretText, Mode=OneWay}"
+                            Command="{x:Bind Vm.Key.PickSecretCommand}"
+                            Style="{x:Bind services:Bind.PrimaryUnless(Vm.Key.HasSecretKey), Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="16" Glyph="&#xE8D7;" />
+                                <TextBlock Text="{x:Bind Vm.Key.PickSecretText, Mode=OneWay}" />
+                            </StackPanel>
+                        </Button>
+                        <ProgressRing
+                            Width="20"
+                            Height="20"
+                            IsActive="{x:Bind Vm.Key.IsBusy, Mode=OneWay}"
+                            Visibility="{x:Bind services:Bind.VisibleIf(Vm.Key.IsBusy), Mode=OneWay}" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            AutomationProperties.LiveSetting="Polite"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind Vm.Key.BusyText, Mode=OneWay}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE72E;" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind Vm.Text.KeyPassphraseNote, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <views:NoticeBar Notice="{x:Bind Vm.Key.SecretNotice, Mode=OneWay}" />
+
+                    <Grid ColumnSpacing="12" Visibility="{x:Bind services:Bind.VisibleIf(Vm.Key.HasSecretKey), Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MinWidth="120" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource UnsealLabelStyle}" Text="{x:Bind Vm.Text.KeyFingerprint, Mode=OneWay}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource UnsealFingerprintStyle}" Text="{x:Bind Vm.Key.SecretFingerprint, Mode=OneWay}" />
+                        <TextBlock Grid.Row="1" Style="{StaticResource UnsealLabelStyle}" Text="{x:Bind Vm.Text.KeyUserId, Mode=OneWay}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource UnsealValueStyle}" Text="{x:Bind Vm.Key.SecretUserIds, Mode=OneWay}" />
+                        <TextBlock Grid.Row="2" Style="{StaticResource UnsealLabelStyle}" Text="{x:Bind Vm.Text.KeyEncryptionSubkey, Mode=OneWay}" />
+                        <TextBlock
+                            Grid.Row="2"
+                            Grid.Column="1"
+                            FontFamily="{StaticResource UnsealCodeFontFamily}"
+                            Style="{StaticResource UnsealValueStyle}"
+                            Text="{x:Bind Vm.Key.SecretSubkey, Mode=OneWay}" />
+                        <TextBlock Grid.Row="3" Style="{StaticResource UnsealLabelStyle}" Text="{x:Bind Vm.Text.KeyExpires, Mode=OneWay}" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource UnsealValueStyle}" Text="{x:Bind Vm.Key.SecretExpires, Mode=OneWay}" />
+                    </Grid>
+                    <InfoBar
+                        IsClosable="False"
+                        IsOpen="{x:Bind Vm.Key.HasSecretExpiresSoon, Mode=OneWay}"
+                        Message="{x:Bind Vm.Key.SecretExpiresSoon, Mode=OneWay}"
+                        Severity="Warning" />
+                    <CheckBox
+                        Content="{x:Bind Vm.Text.KeyConfirmSecret, Mode=OneWay}"
+                        IsChecked="{x:Bind Vm.Key.SecretConfirmed, Mode=TwoWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIf(Vm.Key.HasSecretKey), Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+
+            <!-- The server stamp (bundle mode). -->
+            <Border Style="{StaticResource UnsealCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(Vm.Key.ShowSigner), Mode=OneWay}">
+                <StackPanel Spacing="12">
+                    <TextBlock
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource UnsealSectionTitleStyle}"
+                        Text="{x:Bind Vm.Text.KeySignerLabel, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource UnsealIntroStyle}" Text="{x:Bind Vm.Text.KeySignerHelp, Mode=OneWay}" />
+                    <Button AutomationProperties.Name="{x:Bind Vm.Key.PickSignerText, Mode=OneWay}" Command="{x:Bind Vm.Key.PickSignerCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="16" Glyph="&#xE8E5;" />
+                            <TextBlock Text="{x:Bind Vm.Key.PickSignerText, Mode=OneWay}" />
+                        </StackPanel>
+                    </Button>
+                    <views:NoticeBar Notice="{x:Bind Vm.Key.SignerNotice, Mode=OneWay}" />
+                    <Grid ColumnSpacing="12" Visibility="{x:Bind services:Bind.VisibleIf(Vm.Key.HasSigner), Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MinWidth="120" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource UnsealLabelStyle}" Text="{x:Bind Vm.Text.KeyFingerprint, Mode=OneWay}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource UnsealFingerprintStyle}" Text="{x:Bind Vm.Key.SignerFingerprintText, Mode=OneWay}" />
+                    </Grid>
+                    <CheckBox
+                        Content="{x:Bind Vm.Text.KeyConfirmSigner, Mode=OneWay}"
+                        IsChecked="{x:Bind Vm.Key.SignerConfirmed, Mode=TwoWay}"
+                        Visibility="{x:Bind services:Bind.VisibleIf(Vm.Key.HasSigner), Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

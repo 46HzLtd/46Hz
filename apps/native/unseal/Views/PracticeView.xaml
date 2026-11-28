@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Hz46.Unseal.Views.PracticeView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:services="using:Hz46.Unseal.Services"
+    xmlns:views="using:Hz46.Unseal.Views">
+
+    <!-- The practice: the passphrase once, then hz-unseal seals samples to the chosen key, opens and checks them in memory
+         and checks the OpenSSL emergency copy beside the key. The password field is read right before the call and cleared. -->
+    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="760" Padding="24,8,24,32" Spacing="16">
+            <TextBlock
+                AutomationProperties.HeadingLevel="Level1"
+                Style="{StaticResource UnsealPageTitleStyle}"
+                Text="{x:Bind Vm.Text.PracticeTitle, Mode=OneWay}" />
+            <TextBlock Style="{StaticResource UnsealIntroStyle}" Text="{x:Bind Vm.Text.PracticeIntro, Mode=OneWay}" />
+
+            <Border Style="{StaticResource UnsealCardStyle}" Visibility="{x:Bind services:Bind.CollapsedIf(Vm.Practice.Succeeded), Mode=OneWay}">
+                <StackPanel Spacing="12">
+                    <TextBlock Style="{StaticResource UnsealIntroStyle}" Text="{x:Bind Vm.Text.PassphraseUnlockHelp, Mode=OneWay}" />
+                    <PasswordBox
+                        x:Name="PassphraseBox"
+                        MinWidth="320"
+                        MaxWidth="480"
+                        HorizontalAlignment="Left"
+                        Header="{x:Bind Vm.Text.PassphraseLabel, Mode=OneWay}"
+                        IsEnabled="{x:Bind Vm.Practice.IsIdle, Mode=OneWay}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE72E;" />
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Vm.Text.KeyPassphraseNote, Mode=OneWay}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button
+                    AutomationProperties.Name="{x:Bind Vm.Text.PracticeRun, Mode=OneWay}"
+                    Command="{x:Bind Vm.Practice.RunCommand}"
+                    CommandParameter="{x:Bind Passphrase}"
+                    Style="{x:Bind services:Bind.PrimaryUnless(Vm.Practice.Succeeded), Mode=OneWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="16" Glyph="&#xE768;" />
+                        <TextBlock Text="{x:Bind Vm.Text.PracticeRun, Mode=OneWay}" />
+                    </StackPanel>
+                </Button>
+                <ProgressRing
+                    Width="20"
+                    Height="20"
+                    IsActive="{x:Bind Vm.Practice.IsBusy, Mode=OneWay}"
+                    Visibility="{x:Bind services:Bind.VisibleIf(Vm.Practice.IsBusy), Mode=OneWay}" />
+                <TextBlock
+                    VerticalAlignment="Center"
+                    AutomationProperties.LiveSetting="Polite"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind Vm.Practice.BusyText, Mode=OneWay}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+            <views:NoticeBar Notice="{x:Bind Vm.Practice.Notice, Mode=OneWay}" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

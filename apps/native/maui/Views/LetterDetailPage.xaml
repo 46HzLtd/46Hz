@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.LetterDetailPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:LetterDetailViewModel"
+              Title="{i18n:Translate Key=letter.title}">
+    <ScrollView x:Name="PageScrollView">
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" Style="{StaticResource NoticeBanner}" />
+            <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                               SemanticProperties.Description="{i18n:Translate Key=common.loadingAria}" />
+
+            <Border IsVisible="{Binding IsNotFound}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=notfound.title}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=notfound.desc}" />
+                    <Button Text="{i18n:Translate Key=letter.backToInbox}" Command="{Binding BackCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <VerticalStackLayout Spacing="14" IsVisible="{Binding IsLoaded}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label Text="{i18n:Translate Key=letter.title}" Style="{StaticResource Title}" IsVisible="{Binding IsAuthor}" />
+                    <Label Text="{i18n:Translate Key=letter.othersTitle}" Style="{StaticResource Title}" IsVisible="{Binding IsAuthor, Converter={StaticResource Not}}" />
+                    <Border Grid.Column="1" Style="{StaticResource Chip}" VerticalOptions="Center">
+                        <Label Text="{Binding StatusText}" FontSize="14" Style="{StaticResource Strong}" />
+                    </Border>
+                </Grid>
+                <Label Text="{Binding DateText}" Style="{StaticResource Muted}" />
+                <Label Text="{Binding MaskedText}" IsVisible="{Binding IsMasked}" Style="{StaticResource Muted}" />
+
+                <HorizontalStackLayout Spacing="8" IsVisible="{Binding ShowsViewModes}" SemanticProperties.Description="{i18n:Translate Key=letter.viewModeAria}">
+                    <Button Text="{i18n:Translate Key=letter.viewProcessed}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsProcessedMode}"
+                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:LetterViewMode.Processed}" />
+                    <Button Text="{i18n:Translate Key=letter.viewRaw}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsRawMode}"
+                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:LetterViewMode.Raw}" />
+                    <Button Text="{i18n:Translate Key=letter.viewComparison}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsCompareMode}"
+                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:LetterViewMode.Compare}" />
+                </HorizontalStackLayout>
+
+                <Border IsVisible="{Binding IsProcessedMode}" Style="{StaticResource LetterCard}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{i18n:Translate Key=letter.processedBadge}" Style="{StaticResource Muted}" />
+                        <Label Text="{Binding ProcessedText}" Style="{StaticResource LetterText}" />
+                    </VerticalStackLayout>
+                </Border>
+                <Border IsVisible="{Binding IsRawMode}" Style="{StaticResource LetterCard}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{i18n:Translate Key=letter.rawDraftBadge}" Style="{StaticResource Muted}" />
+                        <Label Text="{Binding RawText}" Style="{StaticResource LetterText}" />
+                        <Button Text="{i18n:Translate Key=letter.copyRaw}" Command="{Binding CopyRawCommand}" Style="{StaticResource SecondaryButton}" />
+                    </VerticalStackLayout>
+                </Border>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsVisible="{Binding IsCompareMode}">
+                    <Border Style="{StaticResource LetterCard}">
+                        <Label FormattedText="{Binding RawSegments, Converter={StaticResource DiffText}}" Style="{StaticResource LetterText}" />
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource LetterCard}">
+                        <Label FormattedText="{Binding ProcessedSegments, Converter={StaticResource DiffText}}" Style="{StaticResource LetterText}" />
+                    </Border>
+                </Grid>
+
+                <FlexLayout BindableLayout.ItemsSource="{Binding Tags}" Wrap="Wrap">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Border Style="{StaticResource Chip}" Margin="0,0,6,6">
+                                <Label Text="{Binding .}" FontSize="14" />
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </FlexLayout>
+
+                <!-- Resonance meter: 7 nodes by default, 15 once expanded. Not for a masked letter (as on the web). -->
+                <Border IsVisible="{Binding ShowsResonance}">
+                    <VerticalStackLayout Spacing="10" SemanticProperties.Description="{Binding ProgressText}">
+                        <Label Text="{i18n:Translate Key=resonance.title}" Style="{StaticResource Heading}" />
+                        <Label Text="{Binding MeterText}" Style="{StaticResource Strong}" />
+                        <FlexLayout BindableLayout.ItemsSource="{Binding ResonanceNodes}" Wrap="Wrap">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ResonanceNodeViewModel">
+                                    <!-- Start, not the default Fill: a fixed-size view that fills is centered in the slot
+                                         FlexLayout gives it, which leaves out the margin, so every node moved 3 dp left
+                                         and the first one was clipped. -->
+                                    <Grid Margin="0,0,6,6" WidthRequest="44" HeightRequest="44" HorizontalOptions="Start" VerticalOptions="Start"
+                                          SemanticProperties.Description="{Binding Title}" ToolTipProperties.Text="{Binding Title}">
+                                        <Ellipse StrokeThickness="2"
+                                                 Stroke="{AppThemeBinding Light={StaticResource AccentLight}, Dark={StaticResource AccentDark}}"
+                                                 Fill="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}" />
+                                        <Ellipse Margin="8" IsVisible="{Binding IsFilled}"
+                                                 Fill="{AppThemeBinding Light={StaticResource AccentLight}, Dark={StaticResource AccentDark}}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </FlexLayout>
+                        <Label Text="{Binding DefaultDescText}" IsVisible="{Binding CanExpand}" Style="{StaticResource Muted}" />
+                        <Label Text="{Binding ExpandedDescText}" IsVisible="{Binding IsExpanded}" Style="{StaticResource Muted}" />
+                        <Label Text="{i18n:Translate Key=resonance.fulfilledDesc}" IsVisible="{Binding IsFulfilled}" Style="{StaticResource Muted}" />
+                        <Button Text="{Binding ExpandButtonText}" Command="{Binding ExpandCommand}" IsVisible="{Binding CanExpand}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Desired reply type (author) -->
+                <VerticalStackLayout Spacing="8" IsVisible="{Binding IsAuthor}">
+                    <Label Text="{i18n:Translate Key=letter.changeDesiredReplyType}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=letter.desiredReplyTypeHelp}" Style="{StaticResource Muted}" />
+                    <FlexLayout BindableLayout.ItemsSource="{Binding ReplyTypeOptions}" Wrap="Wrap">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OptionItem">
+                                <RadioButton GroupName="desiredReplyType" Content="{Binding Label}" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                             Style="{StaticResource ChoiceChip}"
+                                             CheckedChanged="OnReplyTypeChecked" />
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                </VerticalStackLayout>
+
+                <!-- Replies -->
+                <Label Text="{i18n:Translate Key=letter.approvedReplies}" Style="{StaticResource Heading}" />
+                <Border IsVisible="{Binding ArePeerRepliesClosed}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{i18n:Translate Key=letter.noPeerRepliesTitle}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=letter.noPeerRepliesBody}" Style="{StaticResource Muted}" />
+                    </VerticalStackLayout>
+                </Border>
+                <Border IsVisible="{Binding ShowsNoRepliesYet}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{i18n:Translate Key=letter.noRepliesTitle}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=letter.noRepliesBody}" Style="{StaticResource Muted}" />
+                    </VerticalStackLayout>
+                </Border>
+                <!-- A letter of the counselor pool (14 to 17): a counselor answers it, not a peer. -->
+                <Border IsVisible="{Binding ShowsCounselorPoolNote}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{i18n:Translate Key=letter.noRepliesTitle}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=letter.counselorPoolNote}" Style="{StaticResource Muted}" />
+                    </VerticalStackLayout>
+                </Border>
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Replies}" Spacing="12">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ReplyItemViewModel">
+                            <Border>
+                                <VerticalStackLayout Spacing="8">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <Label Text="{Binding BadgeText}" Style="{StaticResource Strong}" />
+                                        <Label Grid.Column="1" Text="{Binding DateText}" Style="{StaticResource Muted}" />
+                                    </Grid>
+                                    <Label Text="{Binding Text}" Style="{StaticResource LetterText}" />
+                                    <Label Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={StaticResource HasValue}}" Style="{StaticResource Muted}" />
+
+                                    <VerticalStackLayout Spacing="4" IsVisible="{Binding CanGiveFeedback}">
+                                        <Label Text="{i18n:Translate Key=letter.replyFeedbackTitle}" Style="{StaticResource Strong}" />
+                                        <VerticalStackLayout IsVisible="{Binding FeedbackGiven, Converter={StaticResource Not}}" Spacing="2">
+                                            <HorizontalStackLayout Spacing="4">
+                                                <CheckBox IsChecked="{Binding FeltUnderstood}" SemanticProperties.Description="{i18n:Translate Key=feedback.feltUnderstood}" />
+                                                <Label Text="{i18n:Translate Key=feedback.feltUnderstood}" VerticalOptions="Center" />
+                                            </HorizontalStackLayout>
+                                            <HorizontalStackLayout Spacing="4">
+                                                <CheckBox IsChecked="{Binding Helpful}" SemanticProperties.Description="{i18n:Translate Key=feedback.helpful}" />
+                                                <Label Text="{i18n:Translate Key=feedback.helpful}" VerticalOptions="Center" />
+                                            </HorizontalStackLayout>
+                                            <HorizontalStackLayout Spacing="4">
+                                                <CheckBox IsChecked="{Binding TooJudgmental}" SemanticProperties.Description="{i18n:Translate Key=feedback.judgmental}" />
+                                                <Label Text="{i18n:Translate Key=feedback.judgmental}" VerticalOptions="Center" />
+                                            </HorizontalStackLayout>
+                                            <HorizontalStackLayout Spacing="4">
+                                                <CheckBox IsChecked="{Binding TooMuchAdvice}" SemanticProperties.Description="{i18n:Translate Key=feedback.tooMuchAdvice}" />
+                                                <Label Text="{i18n:Translate Key=feedback.tooMuchAdvice}" VerticalOptions="Center" />
+                                            </HorizontalStackLayout>
+                                            <Button Text="{i18n:Translate Key=feedback.save}" Style="{StaticResource SecondaryButton}"
+                                                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:LetterDetailViewModel}}, Path=SendFeedbackCommand, x:DataType=vm:LetterDetailViewModel}"
+                                                    CommandParameter="{Binding .}" />
+                                        </VerticalStackLayout>
+                                        <Label Text="{i18n:Translate Key=feedback.saved}" IsVisible="{Binding FeedbackGiven}" Style="{StaticResource NoticeBanner}" />
+                                    </VerticalStackLayout>
+
+                                    <Button Text="{i18n:Translate Key=vault.keep}" IsVisible="{Binding IsKept, Converter={StaticResource Not}}"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type vm:LetterDetailViewModel}}, Path=ToggleKeepReplyCommand, x:DataType=vm:LetterDetailViewModel}"
+                                            CommandParameter="{Binding .}" />
+                                    <Button Text="{i18n:Translate Key=vault.unkeep}" IsVisible="{Binding IsKept}"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type vm:LetterDetailViewModel}}, Path=ToggleKeepReplyCommand, x:DataType=vm:LetterDetailViewModel}"
+                                            CommandParameter="{Binding .}" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+
+                <!-- Passage comments: not for a masked letter, whose text cannot be quoted (as on the web). -->
+                <VerticalStackLayout Spacing="14" IsVisible="{Binding ShowsComments}">
+                    <Label Text="{i18n:Translate Key=comment.title}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=comment.subtitle}" Style="{StaticResource Muted}" />
+                    <Border IsVisible="{Binding IsOffline, Converter={StaticResource Not}}">
+                        <VerticalStackLayout Spacing="8">
+                            <Entry Text="{Binding NewCommentQuote}" Placeholder="{i18n:Translate Key=comment.quotePlaceholder}"
+                                   SemanticProperties.Description="{i18n:Translate Key=comment.selectedQuote}" />
+                            <Editor Text="{Binding NewCommentText}" Placeholder="{i18n:Translate Key=comment.placeholder}" MinimumHeightRequest="88"
+                                    SemanticProperties.Description="{i18n:Translate Key=comment.contentLabel}" />
+                            <!-- What is kept about this submission: plain text read before the button, never an alert. -->
+                            <Label Text="{Binding OriginNoticeText}" Style="{StaticResource Muted}" />
+                            <Button Text="{i18n:Translate Key=comment.submit}" Command="{Binding AddCommentCommand}" />
+                            <!-- Why the comment was not saved, next to the form (the page's error banner is far above). -->
+                            <Label Text="{Binding CommentErrorText}" IsVisible="{Binding HasCommentError}" Style="{StaticResource ErrorBanner}" />
+                            <!-- A comment the crisis screen kept back: the EXIT screen its message names, one press away. -->
+                            <Button Text="{i18n:Translate Key=home.crisisButton}" Command="{Binding OpenExitCommand}"
+                                    IsVisible="{Binding CommentNeedsSupport}" Style="{StaticResource ExitButton}" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Label Text="{i18n:Translate Key=comment.emptyTitle}" IsVisible="{Binding HasComments, Converter={StaticResource Not}}" Style="{StaticResource Muted}" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Comments}" Spacing="10">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CommentItemViewModel">
+                                <Border>
+                                    <VerticalStackLayout Spacing="6">
+                                        <Label Text="{Binding Quote}" IsVisible="{Binding HasQuote}" FontAttributes="Italic" Style="{StaticResource Muted}" />
+                                        <Label Text="{Binding Content}" />
+                                        <Label Text="{Binding DateText}" Style="{StaticResource Muted}" />
+                                        <HorizontalStackLayout Spacing="8">
+                                            <Button Text="{i18n:Translate Key=vault.keep}" IsVisible="{Binding IsKept, Converter={StaticResource Not}}" Style="{StaticResource SecondaryButton}"
+                                                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:LetterDetailViewModel}}, Path=ToggleKeepCommentCommand, x:DataType=vm:LetterDetailViewModel}"
+                                                    CommandParameter="{Binding .}" />
+                                            <Button Text="{i18n:Translate Key=vault.unkeep}" IsVisible="{Binding IsKept}" Style="{StaticResource SecondaryButton}"
+                                                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:LetterDetailViewModel}}, Path=ToggleKeepCommentCommand, x:DataType=vm:LetterDetailViewModel}"
+                                                    CommandParameter="{Binding .}" />
+                                            <Button Text="{i18n:Translate Key=comment.delete}" IsVisible="{Binding CanDelete}" Style="{StaticResource DangerButton}"
+                                                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:LetterDetailViewModel}}, Path=DeleteCommentCommand, x:DataType=vm:LetterDetailViewModel}"
+                                                    CommandParameter="{Binding .}" />
+                                        </HorizontalStackLayout>
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+
+                <Button x:Name="DeleteLetterButton" Text="{i18n:Translate Key=letter.delete}" Command="{Binding RequestDeleteCommand}"
+                        IsVisible="{Binding ShowsDeleteLetterButton}" Style="{StaticResource DangerButton}" />
+                <Border x:Name="RetainedDeleteCard" IsVisible="{Binding IsConfirmingRetainedDelete}"
+                        Style="{StaticResource WarningCard}">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="{i18n:Translate Key=letter.deleteRetainedTitle}" Style="{StaticResource Heading}" />
+                        <Label Text="{i18n:Translate Key=letter.deleteRetainedDesc}" />
+                        <Label Text="{Binding RetainedReasonText}" Style="{StaticResource Strong}" />
+                        <Label Text="{Binding RetainedUntilText}" IsVisible="{Binding HasRetainedUntil}" Style="{StaticResource Strong}" />
+                        <Label Text="{Binding RetainedAppealText}" Style="{StaticResource Muted}" />
+                        <Button x:Name="ConfirmRetainedDeleteButton" Text="{i18n:Translate Key=letter.deleteConfirmButton}"
+                                Command="{Binding ConfirmRetainedDeleteCommand}" Style="{StaticResource DangerButton}" />
+                        <Button x:Name="CancelRetainedDeleteButton" Text="{i18n:Translate Key=common.cancel}"
+                                Command="{Binding CancelRetainedDeleteCommand}" Clicked="OnCancelRetainedDeleteClicked"
+                                Style="{StaticResource SecondaryButton}" />
+                    </VerticalStackLayout>
+                </Border>
+                <Button Text="{i18n:Translate Key=letter.backToInbox}" Command="{Binding BackCommand}" Style="{StaticResource SecondaryButton}" />
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark theme splash (Android 12+ system splash and MAUI's splash window): the dark surface role instead of the warm
+     paper of MauiSplashScreen, so a night launch does not flash light. -->
+<resources>
+	<color name="maui_splash_color">@color/hz_md_surface</color>
+</resources>

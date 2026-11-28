@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:HzPage
+    x:Class="Hz46.WinUI.Views.InboxPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:Hz46.WinUI"
+    xmlns:controls="using:Hz46.WinUI.Controls"
+    xmlns:local="using:Hz46.WinUI.Views"
+    xmlns:vm="using:Hz46.Core.ViewModels"
+    NavigationCacheMode="Enabled">
+
+    <!-- Inbox (design spec 8.3.7 (5), decision D4): list-details. From 880 DIP of content width the list (360) and the
+         letter detail sit side by side; narrower, the list fills the page and a letter opens as its own screen. The page
+         is cached, so the chosen tab and the scroll position survive opening a letter and coming back. -->
+    <Grid x:Name="RootGrid" SizeChanged="RootGrid_SizeChanged">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header: title and subtitle, refresh (F5) and a new letter (Ctrl+N). The commands get half the row, not
+             their natural width: in a narrow window or at a large text size they move into the More menu instead of
+             squeezing the title. -->
+        <Grid Padding="24,16,16,8" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource HzPageTitleTextStyle}" Text="{x:Bind Strings.InboxTitle, Mode=OneWay}" />
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.InboxSubtitle, Mode=OneWay}" />
+            </StackPanel>
+            <CommandBar
+                Grid.Column="1"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Background="Transparent"
+                DefaultLabelPosition="Right">
+                <!-- Click, not Command: a command disables its button while it runs, and from the page's first control
+                     focus would fall to the next action (Write); the click runs it unless it is already running. -->
+                <AppBarButton x:Name="RefreshButton" Click="Refresh_Click" Label="{x:Bind Strings.InboxRefresh, Mode=OneWay}">
+                    <AppBarButton.Icon>
+                        <FontIcon Glyph="&#xE72C;" />
+                    </AppBarButton.Icon>
+                    <AppBarButton.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F5" />
+                    </AppBarButton.KeyboardAccelerators>
+                </AppBarButton>
+                <AppBarButton Command="{x:Bind Vm.WriteCommand}" Label="{x:Bind Strings.HomeWrite, Mode=OneWay}">
+                    <AppBarButton.Icon>
+                        <FontIcon Glyph="&#xE70F;" />
+                    </AppBarButton.Icon>
+                    <AppBarButton.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="N" Modifiers="Control" />
+                    </AppBarButton.KeyboardAccelerators>
+                </AppBarButton>
+            </CommandBar>
+        </Grid>
+
+        <!-- Notices, errors (retry reloads) and progress. -->
+        <StackPanel Grid.Row="1" Padding="24,0,24,8" Spacing="8">
+            <InfoBar
+                IsClosable="False"
+                IsOpen="True" Visibility="{x:Bind local:HzPage.NoticeVisibility(Vm.HasNotice, Vm.NoticeKey, Session.IsOffline), Mode=OneWay}"
+                Message="{x:Bind Vm.NoticeText, Mode=OneWay}"
+                Severity="Informational" />
+            <!-- Retry closes the bar with its button: focus moves on to the reloaded list (InboxPage.xaml.cs). -->
+            <InfoBar
+                x:Name="ErrorBar"
+                IsClosable="False"
+                IsOpen="{x:Bind Vm.HasError, Mode=OneWay}" Visibility="{x:Bind Vm.HasError, Mode=OneWay}"
+                Message="{x:Bind Vm.ErrorText, Mode=OneWay}"
+                Severity="Error">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Name="RetryButton"
+                        Command="{x:Bind Vm.RefreshCommand}"
+                        Content="{x:Bind Strings.CommonRetry, Mode=OneWay}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <ProgressBar
+                AutomationProperties.Name="{x:Bind Strings.CommonLoadingAria, Mode=OneWay}"
+                IsIndeterminate="True"
+                Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+        </StackPanel>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="ListColumn" Width="*" />
+                <ColumnDefinition x:Name="DetailColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+
+            <!-- The lists: my letters / the replies I sent. -->
+            <Grid Padding="16,0,8,0" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <!-- A SelectorBar never wraps: at a large text size the tabs scroll sideways (focus brings a clipped
+                     tab into view) instead of cutting off the last one. -->
+                <ScrollViewer
+                    HorizontalScrollBarVisibility="Auto"
+                    HorizontalScrollMode="Enabled"
+                    VerticalScrollBarVisibility="Disabled"
+                    VerticalScrollMode="Disabled">
+                    <SelectorBar
+                        x:Name="ListSelector"
+                        AutomationProperties.Name="{x:Bind Strings.InboxTitle, Mode=OneWay}"
+                        SelectionChanged="ListSelector_SelectionChanged">
+                        <SelectorBarItem
+                            x:Name="LettersTab"
+                            Padding="12,13,12,10"
+                            IsSelected="True"
+                            Text="{x:Bind Strings.InboxLettersTab, Mode=OneWay}" />
+                        <SelectorBarItem
+                            x:Name="RepliesTab"
+                            Padding="12,13,12,10"
+                            Text="{x:Bind Strings.InboxSentReplies, Mode=OneWay}" />
+                    </SelectorBar>
+                </ScrollViewer>
+
+                <Grid x:Name="LettersPanel" Grid.Row="1">
+                    <ListView
+                        x:Name="LettersList"
+                        AutomationProperties.Name="{x:Bind Strings.InboxLettersTab, Mode=OneWay}"
+                        ContainerContentChanging="LettersList_ContainerContentChanging"
+                        IsItemClickEnabled="True"
+                        ItemClick="LettersList_ItemClick"
+                        ItemsSource="{x:Bind Vm.Letters}"
+                        SelectionChanged="LettersList_SelectionChanged"
+                        SelectionMode="None"
+                        Visibility="{x:Bind Vm.HasLetters, Mode=OneWay}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:InboxLetterItemViewModel">
+                                <StackPanel Padding="0,12" Spacing="6">
+                                    <!-- Date and status: the badge moves under the date in a narrow list instead of
+                                         squeezing it. -->
+                                    <controls:HzWrapPanel VerticalSpacing="4">
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind DateText, Mode=OneWay}" />
+                                        <Border Style="{StaticResource HzBadgeStyle}">
+                                            <TextBlock
+                                                FontSize="12"
+                                                Foreground="{ThemeResource HzTextPrimaryBrush}"
+                                                Style="{StaticResource HzStrongTextStyle}"
+                                                Text="{x:Bind StatusText, Mode=OneWay}" />
+                                        </Border>
+                                    </controls:HzWrapPanel>
+                                    <TextBlock
+                                        MaxLines="3"
+                                        Style="{StaticResource HzLetterExcerptTextStyle}"
+                                        Text="{x:Bind Excerpt, Mode=OneWay}"
+                                        Visibility="{x:Bind local:HzPage.Hidden(IsMasked)}" />
+                                    <TextBlock
+                                        Style="{StaticResource BodyTextBlockStyle}"
+                                        Text="{x:Bind Excerpt, Mode=OneWay}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{x:Bind IsMasked}" />
+                                    <TextBlock
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Text="{x:Bind TagsText, Mode=OneWay}"
+                                        Visibility="{x:Bind local:HzPage.HasText(TagsText), Mode=OneWay}" />
+                                    <controls:HzWrapPanel HorizontalSpacing="12" VerticalSpacing="2">
+                                        <TextBlock
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind ReplyCountText, Mode=OneWay}"
+                                            Visibility="{x:Bind ShowsReplyCount}" />
+                                        <TextBlock
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind app:App.Strings.VaultKeptBadge, Mode=OneWay}"
+                                            Visibility="{x:Bind IsFromVault}" />
+                                    </controls:HzWrapPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <Border
+                        VerticalAlignment="Top"
+                        Style="{StaticResource HzCardStyle}"
+                        Visibility="{x:Bind local:InboxPage.EmptyState(Vm.HasLetters, Vm.IsBusy), Mode=OneWay}">
+                        <StackPanel Spacing="10">
+                            <FontIcon
+                                HorizontalAlignment="Left"
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontSize="28"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="&#xE715;" />
+                            <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.InboxEmptyLettersTitle, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.InboxEmptyLettersBody, Mode=OneWay}" />
+                            <Button
+                                x:Name="EmptyWriteButton"
+                                Command="{x:Bind Vm.WriteCommand}"
+                                Content="{x:Bind Strings.HomeWrite, Mode=OneWay}"
+                                Style="{StaticResource HzAccentButtonStyle}" />
+                            <Button Command="{x:Bind Vm.BrowsePoolCommand}" Content="{x:Bind Strings.HomeBrowseLetters, Mode=OneWay}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <Grid x:Name="RepliesPanel" Grid.Row="1" Visibility="Collapsed">
+                    <ListView
+                        x:Name="RepliesList"
+                        AutomationProperties.Name="{x:Bind Strings.InboxSentReplies, Mode=OneWay}"
+                        ContainerContentChanging="RepliesList_ContainerContentChanging"
+                        IsItemClickEnabled="True"
+                        ItemClick="RepliesList_ItemClick"
+                        ItemsSource="{x:Bind Vm.SentReplies}"
+                        SelectionChanged="RepliesList_SelectionChanged"
+                        SelectionMode="None"
+                        Visibility="{x:Bind Vm.HasSentReplies, Mode=OneWay}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SentReplyItemViewModel">
+                                <StackPanel Padding="0,12" Spacing="6">
+                                    <controls:HzWrapPanel VerticalSpacing="4">
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind DateText, Mode=OneWay}" />
+                                        <Border Style="{StaticResource HzBadgeStyle}">
+                                            <TextBlock
+                                                FontSize="12"
+                                                Foreground="{ThemeResource HzTextPrimaryBrush}"
+                                                Style="{StaticResource HzStrongTextStyle}"
+                                                Text="{x:Bind StatusText, Mode=OneWay}" />
+                                        </Border>
+                                    </controls:HzWrapPanel>
+                                    <TextBlock
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Text="{x:Bind ContextText, Mode=OneWay}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        MaxLines="3"
+                                        Style="{StaticResource HzLetterExcerptTextStyle}"
+                                        Text="{x:Bind Excerpt, Mode=OneWay}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <Border
+                        VerticalAlignment="Top"
+                        Style="{StaticResource HzCardStyle}"
+                        Visibility="{x:Bind local:InboxPage.EmptyState(Vm.HasSentReplies, Vm.IsBusy), Mode=OneWay}">
+                        <StackPanel Spacing="10">
+                            <FontIcon
+                                HorizontalAlignment="Left"
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontSize="28"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="&#xE8BD;" />
+                            <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.InboxEmptyRepliesTitle, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.InboxEmptyRepliesBody, Mode=OneWay}" />
+                            <Button
+                                x:Name="EmptyRepliesBrowseButton"
+                                Command="{x:Bind Vm.BrowsePoolCommand}"
+                                Content="{x:Bind Strings.HomeBrowseLetters, Mode=OneWay}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- The letter detail, side by side with the list only. -->
+            <Grid
+                x:Name="DetailPane"
+                Grid.Column="1"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="1,0,0,0"
+                Visibility="Collapsed">
+                <Frame x:Name="DetailHost" />
+                <StackPanel
+                    x:Name="DetailPlaceholder"
+                    MaxWidth="380"
+                    Padding="24"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="8">
+                    <FontIcon
+                        AutomationProperties.AccessibilityView="Raw"
+                        FontSize="40"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Glyph="&#xE715;" />
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        Style="{StaticResource HzStrongTextStyle}"
+                        Text="{x:Bind Strings.InboxSelectLetterTitle, Mode=OneWay}"
+                        TextAlignment="Center" />
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        Style="{StaticResource HzSecondaryTextStyle}"
+                        Text="{x:Bind Strings.InboxSelectLetterBody, Mode=OneWay}"
+                        TextAlignment="Center" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</local:HzPage>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  Root routes: startup (splash / auto-connect), servers (picker), onboarding, and the main tabs. Detail pages are
+  pushed routes registered in AppShell.xaml.cs. EXIT support is a tab and a pushed page (reachable everywhere).
+-->
+<Shell x:Class="Hz46.Maui.AppShell"
+       xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+       xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+       xmlns:views="clr-namespace:Hz46.Maui.Views"
+       FlyoutBehavior="Disabled">
+
+    <ShellContent Route="startup" Shell.NavBarIsVisible="False" Shell.TabBarIsVisible="False"
+                  ContentTemplate="{DataTemplate views:StartupPage}" />
+
+    <ShellContent Route="servers" Shell.TabBarIsVisible="False"
+                  Title="{i18n:Translate Key=server.title}"
+                  ContentTemplate="{DataTemplate views:ServerPickerPage}" />
+
+    <ShellContent Route="onboarding" Shell.TabBarIsVisible="False"
+                  Title="{i18n:Translate Key=onboarding.title}"
+                  ContentTemplate="{DataTemplate views:OnboardingPage}" />
+
+    <TabBar Route="main">
+        <Tab Route="inbox" Title="{i18n:Translate Key=nav.inbox}" Icon="nav_inbox.png">
+            <ShellContent ContentTemplate="{DataTemplate views:InboxPage}" />
+        </Tab>
+        <Tab Route="write" Title="{i18n:Translate Key=nav.write}" Icon="nav_write.png">
+            <ShellContent ContentTemplate="{DataTemplate views:WriteLetterPage}" />
+        </Tab>
+        <Tab Route="pool" Title="{i18n:Translate Key=nav.reply}" Icon="nav_pool.png">
+            <ShellContent ContentTemplate="{DataTemplate views:ReplyPoolPage}" />
+        </Tab>
+        <Tab Route="exit" Title="{i18n:Translate Key=nav.exit}" Icon="nav_exit.png">
+            <ShellContent ContentTemplate="{DataTemplate views:ExitSupportPage}" />
+        </Tab>
+        <Tab Route="settings" Title="{i18n:Translate Key=nav.settings}" Icon="nav_settings.png">
+            <ShellContent ContentTemplate="{DataTemplate views:SettingsPage}" />
+        </Tab>
+    </TabBar>
+</Shell>

@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:HzPage
+    x:Class="Hz46.WinUI.Views.ReplyPoolPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:Hz46.WinUI"
+    xmlns:controls="using:Hz46.WinUI.Controls"
+    xmlns:local="using:Hz46.WinUI.Views"
+    xmlns:vm="using:Hz46.Core.ViewModels"
+    NavigationCacheMode="Enabled">
+
+    <!-- Reply pool (design spec 8.3.7 (9)): the approved letters open for replies as a reading column of cards (at most
+         760 DIP, as the other reading pages), refreshed live by the event stream. The page is cached, so the scroll
+         position survives opening a letter and coming back. -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header: title and subtitle, refresh (F5). -->
+        <Grid MaxWidth="760" Padding="24,16,16,8" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource HzPageTitleTextStyle}" Text="{x:Bind Strings.ReplyOpportunitiesTitle, Mode=OneWay}" />
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReplyOpportunitiesSubtitle, Mode=OneWay}" Visibility="{x:Bind Vm.ShowsPool, Mode=OneWay}" />
+                <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Vm.ReservedNoteText, Mode=OneWay}" Visibility="{x:Bind Vm.ShowsPool, Mode=OneWay}" />
+            </StackPanel>
+            <CommandBar
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Background="Transparent"
+                DefaultLabelPosition="Right">
+                <!-- Click, not Command: a command disables its button while it runs, and from the page's first control
+                     focus would fall to the next action (a letter's Reply); the click runs it unless it is already running. -->
+                <AppBarButton x:Name="RefreshButton" Click="Refresh_Click" Label="{x:Bind Strings.InboxRefresh, Mode=OneWay}">
+                    <AppBarButton.Icon>
+                        <FontIcon Glyph="&#xE72C;" />
+                    </AppBarButton.Icon>
+                    <AppBarButton.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F5" />
+                    </AppBarButton.KeyboardAccelerators>
+                </AppBarButton>
+            </CommandBar>
+        </Grid>
+
+        <StackPanel Grid.Row="1" MaxWidth="760" Padding="24,0,24,8" Spacing="8">
+            <!-- Retry hides the bar under the focus: the page moves focus on (code-behind). -->
+            <InfoBar
+                x:Name="ErrorBar"
+                IsClosable="False"
+                IsOpen="{x:Bind Vm.HasError, Mode=OneWay}" Visibility="{x:Bind Vm.HasError, Mode=OneWay}"
+                Message="{x:Bind Vm.ErrorText, Mode=OneWay}"
+                Severity="Error">
+                <InfoBar.ActionButton>
+                    <Button Command="{x:Bind Vm.RefreshCommand}" Content="{x:Bind Strings.CommonRetry, Mode=OneWay}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <ProgressBar
+                AutomationProperties.Name="{x:Bind Strings.CommonLoadingAria, Mode=OneWay}"
+                IsIndeterminate="True"
+                Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+        </StackPanel>
+
+        <ScrollViewer x:Name="ListScroller" Grid.Row="2">
+            <!-- The column's width follows the scroller's (code-behind), as HzPage does for a page that is one scroller. -->
+            <StackPanel x:Name="ListColumn" MaxWidth="760" Padding="24,0,24,32" Spacing="12">
+                <!-- 14 to 17 on a server with the counselor pool: no peer letters to answer; counselors answer theirs.
+                     The section stays in the navigation (no runtime changes there): this card stands in for the list. -->
+                <Border Style="{StaticResource HzCardStyle}" Visibility="{x:Bind Vm.IsCounselorOnly, Mode=OneWay}">
+                    <StackPanel Spacing="6">
+                        <TextBlock
+                            AutomationProperties.HeadingLevel="Level2"
+                            Style="{StaticResource HzSectionTitleTextStyle}"
+                            Text="{x:Bind Strings.ReplyCounselorOnlyTitle, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.ReplyCounselorOnlyBody, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Empty: nothing to reply to right now. -->
+                <Border Style="{StaticResource HzCardStyle}" Visibility="{x:Bind Vm.IsEmpty, Mode=OneWay}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.ReplyNoLettersTitle, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReplyNoLettersBody, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- The cards: reply type, the AI resonance badge, an excerpt in the letter face, tags, the reply count.
+                     One under the other, each as tall as its own content (a uniform grid gave every card the first
+                     card's height and cut the taller ones' excerpt and Reply button off). -->
+                <ItemsRepeater x:Name="LetterList" ItemsSource="{x:Bind Vm.Letters}">
+                    <ItemsRepeater.Layout>
+                        <StackLayout Spacing="12" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PoolLetterItemViewModel">
+                            <Border Style="{StaticResource HzCardStyle}">
+                                <Grid RowSpacing="10">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <!-- The badges and the tags wrap at a large text size instead of being cut off. -->
+                                    <controls:HzWrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                                        <Border Style="{StaticResource HzBadgeStyle}">
+                                            <TextBlock
+                                                FontSize="13"
+                                                Foreground="{ThemeResource HzTextPrimaryBrush}"
+                                                Style="{StaticResource HzStrongTextStyle}"
+                                                Text="{x:Bind ReplyTypeText, Mode=OneWay}" />
+                                        </Border>
+                                        <Border Style="{StaticResource HzBadgeStyle}" Visibility="{x:Bind IsRecommended}">
+                                            <TextBlock
+                                                FontSize="13"
+                                                Foreground="{ThemeResource HzTextPrimaryBrush}"
+                                                Text="{x:Bind app:App.Strings.ReplyAiResonanceBadge, Mode=OneWay}"
+                                                TextWrapping="Wrap" />
+                                        </Border>
+                                    </controls:HzWrapPanel>
+                                    <TextBlock
+                                        Grid.Row="1"
+                                        Foreground="{ThemeResource HzTextPrimaryBrush}"
+                                        MaxLines="4"
+                                        Style="{StaticResource HzLetterExcerptTextStyle}"
+                                        Text="{x:Bind Excerpt}" />
+                                    <ItemsControl Grid.Row="2" ItemsPanel="{StaticResource HzWrapItemsPanel}" ItemsSource="{x:Bind Tags, Mode=OneWay}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <Border Style="{StaticResource HzBadgeStyle}">
+                                                    <TextBlock FontSize="12" Foreground="{ThemeResource HzTextPrimaryBrush}" Text="{x:Bind}" TextWrapping="Wrap" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Grid.Row="3" Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind ReplyCountText, Mode=OneWay}" />
+                                    <Button
+                                        Grid.Row="4"
+                                        AutomationProperties.HelpText="{x:Bind Excerpt}"
+                                        Click="Reply_Click"
+                                        Content="{x:Bind app:App.Strings.ReplyTitle, Mode=OneWay}"
+                                        Style="{StaticResource HzAccentButtonStyle}"
+                                        Tag="{x:Bind}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</local:HzPage>

@@ -1,0 +1,44 @@
+<Project>
+  <!-- Central package management: every PackageReference under apps/native takes its version from here. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup Label="Core: networking and discovery">
+    <PackageVersion Include="BouncyCastle.Cryptography" Version="2.6.2" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+  </ItemGroup>
+  <ItemGroup Label="Core: keepsake vault">
+    <!-- sqlite-net (the provider-free base package) over SQLite3 Multiple Ciphers, whose author publishes it with each
+         SQLite release; the vault keeps the SQLCipher 4 file format (KeepsakeVaultService). It replaced
+         SQLitePCLRaw.bundle_e_sqlcipher, whose SQLCipher build (4.5.2) is unmaintained. -->
+    <PackageVersion Include="sqlite-net-base" Version="1.9.172" />
+    <PackageVersion Include="SQLite3MC.PCLRaw.bundle" Version="2.6.1" />
+  </ItemGroup>
+  <ItemGroup Label="Core: view models">
+    <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+  <ItemGroup Label="App (MAUI)">
+    <!-- Microsoft.Maui.Controls: MAUI 11 (the maui-android workload of the .NET 11 SDK). MAUI 11 itself depends on
+         Material Components 1.14 (Xamarin.Google.Android.Material), which carries the Material 3 Expressive themes
+         and components the app's Material 3 design uses, so the app no longer pins Material or the AndroidX Ktx
+         packages that had to follow it. -->
+    <PackageVersion Include="Microsoft.Maui.Controls" Version="11.0.10" />
+    <PackageVersion Include="CommunityToolkit.Maui" Version="17.0.0" />
+  </ItemGroup>
+  <ItemGroup Label="App (WinUI)">
+    <!-- Only the WinUI app uses the Windows App SDK (the MAUI app has no Windows head). 2.x brings the TitleBar control
+         with automatic drag regions for interactive content (the EXIT button). Self-contained, so the installed runtime
+         is not used. -->
+    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
+    <PackageVersion Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
+    <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
+  </ItemGroup>
+  <ItemGroup Label="Tests">
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+</Project>

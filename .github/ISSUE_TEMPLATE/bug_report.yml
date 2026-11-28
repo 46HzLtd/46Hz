@@ -1,0 +1,59 @@
+name: 버그 신고 (Bug report)
+description: 서버, 웹, 앱, 빌드나 배포에서 생긴 문제를 알려 주세요. Report a problem in the server, web, apps, build or deployment.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        이슈는 누구나 볼 수 있고 기술만 다뤄요. 고민이나 힘든 이야기, 편지 내용, 개인정보, 비밀 값(토큰, 키, IP 주소)은 글에도 화면 사진에도 넣지 말아 주세요.
+        지금 힘든 일이 있다면 가까운 응급 서비스나 지원 기관에 연락해 주세요. https://zetin.46hz.kr/support-resources
+        보안 취약점은 여기에 올리지 말고 `SECURITY.md`에 적힌 방법으로 알려 주세요.
+
+        Issues are public and technical only. Do not include worries, letter content, personal data or secrets (tokens, keys, IP addresses), in text or in screenshots.
+        If you need support now, contact your local emergency service or a support organization. https://zetin.46hz.kr/support-resources
+        Report security problems privately as `SECURITY.md` describes.
+  - type: dropdown
+    id: area
+    attributes:
+      label: 어느 부분인가요? (Area)
+      options:
+        - 서버 (hz-server, hz-indexer)
+        - 웹 (apps/web)
+        - Android 앱 (MAUI)
+        - Windows 앱 (WinUI)
+        - 빌드, 설치, 배포 (build, install, deployment)
+        - 문서 (documents)
+        - 기타 (other)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 버그 설명 (Describe the bug)
+      description: 프로그램에서 기대한 동작과 실제 동작을 적어 주세요. What you expected the software to do and what it did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 다시 일으키는 방법 (Steps to reproduce)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 버전 또는 커밋 (Version or commit)
+      description: 앱의 버전, 서버의 버전, 또는 git 커밋. The app or server version, or the git commit.
+  - type: textarea
+    id: environment
+    attributes:
+      label: 환경 (Environment)
+      description: 운영체제, 브라우저나 기기, 저장 엔진(SQLite 또는 PostgreSQL). Operating system, browser or device, storage engine.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 확인 (Check)
+      options:
+        - label: 개인정보, 편지 내용, 비밀 값을 적지 않았어요. (No personal data, letter content or secrets.)
+          required: true

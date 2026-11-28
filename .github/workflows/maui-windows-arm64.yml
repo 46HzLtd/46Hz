@@ -1,0 +1,202 @@
+name: MAUI on Windows Arm64
+
+# The MAUI client built natively on Windows on Arm: the Android head, Hz46.Tests and the live end-to-end run
+# (scripts/verify_maui.ts) against a freshly built hz-server and hz-indexer. The Windows client is the WinUI 3 app
+# (apps/native/winui), checked in winui-windows-arm64.yml; the MAUI app has no Windows head any more.
+#
+# Toolchain choice (see scripts/windows-arm64/README.md for the local gnullvm setup): the hosted
+# windows-11-arm image ships rustup with the native aarch64-pc-windows-msvc toolchain, Visual Studio 2022 and the
+# Windows SDK, so Rust uses MSVC here instead of downloading llvm-mingw. .NET 11 and JDK 21 (the version .NET 11 for
+# Android uses) come from setup-dotnet and setup-java; the Android SDK is installed by the MAUI build target.
+# A self-hosted runner installs none of that: the job uses the machine's own toolchain from
+# scripts/windows-arm64/Enter-DevShell.ps1 (gnullvm Rust, the system .NET SDK with its MAUI workloads, JDK 21 and
+# the Android SDK), like a developer shell there.
+#
+# Public repositories run on the hosted windows-11-arm runner. A private repository runs the job only when a
+# repository variable names an Arm64 Windows runner label: HZ_SELF_HOSTED_RUNNER (a self-hosted machine, shared
+# with ci.yml; it wins when both are set) or HZ_WINDOWS_ARM_RUNNER (the hosted windows-11-arm works there too).
+#
+# Like ci.yml, it runs on pull requests and pushes to main that touch the paths below, and on demand
+# (workflow_dispatch), so a push to a pull request's branch runs it at most once. The paths include the web fonts the
+# app links and every crate the end-to-end run's hz-server and hz-indexer build from.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/native/core/**"
+      - "apps/native/maui/**"
+      - "apps/native/tests/**"
+      - "apps/native/Directory.Build.props"
+      - "apps/native/Directory.Packages.props"
+      - "apps/native/Hz46.Maui.sln"
+      - "apps/web/fonts/**"
+      - "shared/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".cargo/**"
+      - "scripts/verify_maui.ts"
+      - "scripts/windows-arm64/Enter-DevShell.ps1"
+      - "global.json"
+      - ".github/actions/**"
+      - ".github/workflows/maui-windows-arm64.yml"
+  pull_request:
+    paths:
+      - "apps/native/core/**"
+      - "apps/native/maui/**"
+      - "apps/native/tests/**"
+      - "apps/native/Directory.Build.props"
+      - "apps/native/Directory.Packages.props"
+      - "apps/native/Hz46.Maui.sln"
+      - "apps/web/fonts/**"
+      - "shared/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".cargo/**"
+      - "scripts/verify_maui.ts"
+      - "scripts/windows-arm64/Enter-DevShell.ps1"
+      - "global.json"
+      - ".github/actions/**"
+      - ".github/workflows/maui-windows-arm64.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  win-arm64:
+    name: Android build, tests and E2E
+    if: ${{ vars.HZ_SELF_HOSTED_RUNNER != '' || vars.HZ_WINDOWS_ARM_RUNNER != '' || github.event.repository.private == false }}
+    runs-on: ${{ github.event.repository.private && (vars.HZ_SELF_HOSTED_RUNNER || vars.HZ_WINDOWS_ARM_RUNNER) || 'windows-11-arm' }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        if: runner.environment == 'github-hosted'
+        with:
+          persist-credentials: false
+
+      # Same as in ci.yml: actions/checkout runs `git submodule foreach`, a Git Bash script, and Git Bash cannot fork
+      # on the self-hosted machine without an exploit-protection exception, so the commit is fetched with plain git there (emptied workspace, one commit, the
+      # token only in this step's environment, masked).
+      - name: Check out (self-hosted)
+        if: runner.environment == 'self-hosted'
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+          GCM_INTERACTIVE: Never
+        run: |
+          $ws = $env:GITHUB_WORKSPACE
+          Get-ChildItem -LiteralPath $ws -Force | Remove-Item -Recurse -Force
+          $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:CHECKOUT_TOKEN"))
+          "::add-mask::$basic"
+          git init -q $ws
+          if ($LASTEXITCODE -ne 0) { throw 'git init failed' }
+          git -C $ws remote add origin "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"
+          $n = [int]$env:GIT_CONFIG_COUNT
+          Set-Item "env:GIT_CONFIG_KEY_$n" 'http.extraheader'
+          Set-Item "env:GIT_CONFIG_VALUE_$n" "AUTHORIZATION: basic $basic"
+          $env:GIT_CONFIG_COUNT = $n + 1
+          git -C $ws fetch -q --no-tags --depth=1 origin $env:GITHUB_SHA
+          $fetched = $LASTEXITCODE
+          $env:GIT_CONFIG_COUNT = $n
+          if ($fetched -ne 0) { throw "git fetch of $env:GITHUB_SHA failed" }
+          git -C $ws checkout -q --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'git checkout failed' }
+          git -C $ws log -1 --format='%H %s'
+
+      - uses: ./.github/actions/windows-arm64-devshell
+
+      - uses: actions/setup-node@v7
+        if: runner.environment == 'github-hosted'
+        with:
+          node-version: "26"
+
+      - name: Rust (native aarch64-pc-windows-msvc)
+        if: runner.environment == 'github-hosted'
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          $info = rustc -vV | Out-String
+          Write-Host $info
+          $hostTriple = ($info | Select-String '(?m)^host: (.+)$').Matches.Groups[1].Value.Trim()
+          if ($hostTriple -ne 'aarch64-pc-windows-msvc') { throw "expected the native aarch64-pc-windows-msvc toolchain, got $hostTriple" }
+          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($info))).Substring(0, 12).ToLowerInvariant()
+          "hash=$hash" >> $env:GITHUB_OUTPUT
+
+      - name: Cache cargo registry and target/
+        if: runner.environment == 'github-hosted'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-maui-${{ steps.rust.outputs.hash }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ runner.arch }}-maui-${{ steps.rust.outputs.hash }}-
+
+      # Self-hosted: the machine's gnullvm toolchain, with target/ kept on disk between runs.
+      - uses: ./.github/actions/setup-rust
+        if: runner.environment == 'self-hosted'
+        with:
+          cache-key: maui
+
+      - uses: actions/setup-dotnet@v6
+        if: runner.environment == 'github-hosted'
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-java@v6
+        if: runner.environment == 'github-hosted'
+        with:
+          distribution: microsoft
+          java-version: "21"
+
+      - name: Cache NuGet packages
+        if: runner.environment == 'github-hosted'
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          # Its own segment, as the cargo cache has: a bare nuget-<os>-<arch>- prefix would also restore the WinUI cache.
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-maui-${{ hashFiles('apps/native/core/*.csproj', 'apps/native/maui/*.csproj', 'apps/native/tests/*.csproj', 'apps/native/Directory.Packages.props') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-maui-
+
+      - name: MAUI workloads
+        if: runner.environment == 'github-hosted'
+        run: dotnet workload install maui-android
+
+      - name: Android SDK
+        if: runner.environment == 'github-hosted'
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'android-sdk'
+          New-Item -ItemType Directory -Force $sdk | Out-Null
+          dotnet build apps/native/maui/Hz46.Maui.csproj -t:InstallAndroidDependencies -f net11.0-android "-p:AndroidSdkDirectory=$sdk" "-p:JavaSdkDirectory=$env:JAVA_HOME" -p:AcceptAndroidSDKLicenses=True
+          if ($LASTEXITCODE -ne 0) { throw 'Android SDK installation failed' }
+          "ANDROID_HOME=$sdk" >> $env:GITHUB_ENV
+
+      - name: Build the solution (Android head, Release)
+        run: dotnet build apps/native/Hz46.Maui.sln -c Release
+
+      - name: Hz46.Tests
+        run: dotnet test apps/native/tests -c Release --no-build
+
+      - name: verify_maui (live hz-server and hz-indexer)
+        run: node scripts/verify_maui.ts

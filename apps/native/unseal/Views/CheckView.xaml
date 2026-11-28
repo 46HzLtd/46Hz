@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Hz46.Unseal.Views.CheckView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:services="using:Hz46.Unseal.Services"
+    xmlns:views="using:Hz46.Unseal.Views"
+    xmlns:vm="using:Hz46.Unseal.Core.ViewModels">
+
+    <!-- Step 3: the passphrase once, then hz-unseal opens every item in memory and checks it against the signed list;
+         only when all match are the documents written. The password field is read right before the call and cleared. -->
+    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="760" Padding="24,8,24,32" Spacing="16">
+            <TextBlock
+                AutomationProperties.HeadingLevel="Level1"
+                Style="{StaticResource UnsealPageTitleStyle}"
+                Text="{x:Bind Vm.Text.CheckTitle, Mode=OneWay}" />
+            <TextBlock Style="{StaticResource UnsealIntroStyle}" Text="{x:Bind Vm.Text.CheckIntro, Mode=OneWay}" />
+
+            <Border Style="{StaticResource UnsealCardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind Vm.Text.CheckFolder, Mode=OneWay}" />
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontFamily="{StaticResource UnsealCodeFontFamily}"
+                            IsTextSelectionEnabled="True"
+                            Text="{x:Bind Vm.Check.OutputFolder, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                        <Button Grid.Column="1" Command="{x:Bind Vm.Check.ChangeFolderCommand}" Content="{x:Bind Vm.Text.CheckChangeFolder, Mode=OneWay}" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock VerticalAlignment="Center" Text="{x:Bind Vm.Text.CheckLanguage, Mode=OneWay}" />
+                        <ComboBox
+                            AutomationProperties.Name="{x:Bind Vm.Text.CheckLanguage, Mode=OneWay}"
+                            IsEnabled="{x:Bind Vm.Check.CanChangeSettings, Mode=OneWay}"
+                            ItemsSource="{x:Bind Vm.Check.DocumentLanguages}"
+                            SelectedIndex="{x:Bind Vm.Check.DocumentLanguageIndex, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:LanguageOption">
+                                    <TextBlock Text="{x:Bind Name}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <InfoBar
+                        IsClosable="False"
+                        IsOpen="{x:Bind Vm.Check.OutputSynced, Mode=OneWay}"
+                        Message="{x:Bind Vm.Text.CheckSyncedWarning, Mode=OneWay}"
+                        Severity="Warning" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource UnsealCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(Vm.Check.CanChangeSettings), Mode=OneWay}">
+                <StackPanel Spacing="12">
+                    <TextBlock Style="{StaticResource UnsealIntroStyle}" Text="{x:Bind Vm.Text.BundleOpenHelp, Mode=OneWay}" />
+                    <PasswordBox
+                        x:Name="PassphraseBox"
+                        MaxWidth="480"
+                        HorizontalAlignment="Left"
+                        Header="{x:Bind Vm.Text.PassphraseLabel, Mode=OneWay}"
+                        IsEnabled="{x:Bind Vm.Check.IsIdle, Mode=OneWay}"
+                        MinWidth="320" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE72E;" />
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Vm.Text.KeyPassphraseNote, Mode=OneWay}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button
+                    AutomationProperties.Name="{x:Bind Vm.Text.CheckRun, Mode=OneWay}"
+                    Command="{x:Bind Vm.Check.RunCommand}"
+                    CommandParameter="{x:Bind Passphrase}"
+                    Style="{x:Bind services:Bind.PrimaryUnless(Vm.Check.Succeeded), Mode=OneWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="16" Glyph="&#xE9D5;" />
+                        <TextBlock Text="{x:Bind Vm.Text.CheckRun, Mode=OneWay}" />
+                    </StackPanel>
+                </Button>
+                <ProgressRing
+                    Width="20"
+                    Height="20"
+                    IsActive="{x:Bind Vm.Check.IsBusy, Mode=OneWay}"
+                    Visibility="{x:Bind services:Bind.VisibleIf(Vm.Check.IsBusy), Mode=OneWay}" />
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind Vm.Text.CheckRunning, Mode=OneWay}"
+                    Visibility="{x:Bind services:Bind.VisibleIf(Vm.Check.IsBusy), Mode=OneWay}" />
+            </StackPanel>
+            <views:NoticeBar Notice="{x:Bind Vm.Check.Notice, Mode=OneWay}" />
+
+            <!-- Each item's result. -->
+            <Border Style="{StaticResource UnsealCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(Vm.Check.HasResults), Mode=OneWay}">
+                <ItemsRepeater ItemsSource="{x:Bind Vm.Check.Results}">
+                    <ItemsRepeater.Layout>
+                        <StackLayout Spacing="10" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CheckItemRow">
+                            <!-- Read as one line from the kind's text (panels get no automation peer); the rest is decoration. -->
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="32" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind PositionText}" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock
+                                        AutomationProperties.Name="{x:Bind AccessibleText}"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                        Text="{x:Bind KindText}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="{x:Bind TargetText}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                        Text="{x:Bind Problem}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{x:Bind services:Bind.VisibleIfText(Problem)}" />
+                                </StackPanel>
+                                <StackPanel
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    Orientation="Horizontal"
+                                    Spacing="6">
+                                    <FontIcon FontSize="14" Foreground="{x:Bind services:Bind.MatchBrush(Matches)}" Glyph="{x:Bind services:Bind.MatchGlyph(Matches)}" />
+                                    <TextBlock Foreground="{x:Bind services:Bind.MatchBrush(Matches)}" Text="{x:Bind StatusText}" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+            </Border>
+
+            <!-- What was written. -->
+            <Border Style="{StaticResource UnsealCardStyle}" Visibility="{x:Bind services:Bind.VisibleIf(Vm.Check.Succeeded), Mode=OneWay}">
+                <StackPanel Spacing="12">
+                    <TextBlock
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource UnsealSectionTitleStyle}"
+                        Text="{x:Bind Vm.Text.CheckFiles, Mode=OneWay}" />
+                    <ItemsRepeater ItemsSource="{x:Bind Vm.Check.Files}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="8" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="vm:WrittenFileRow">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind Label}" />
+                                    <TextBlock
+                                        FontFamily="{StaticResource UnsealCodeFontFamily}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        IsTextSelectionEnabled="True"
+                                        Text="{x:Bind FileName}"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind Vm.Text.CheckBundleSha, Mode=OneWay}" />
+                        <TextBlock
+                            FontFamily="{StaticResource UnsealCodeFontFamily}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            IsTextSelectionEnabled="True"
+                            Text="{x:Bind Vm.Check.BundleSha256, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button HorizontalAlignment="Left" AutomationProperties.Name="{x:Bind Vm.Text.CheckOpenFolder, Mode=OneWay}" Command="{x:Bind Vm.Check.OpenFolderCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="16" Glyph="&#xE838;" />
+                            <TextBlock Text="{x:Bind Vm.Text.CheckOpenFolder, Mode=OneWay}" />
+                        </StackPanel>
+                    </Button>
+                    <InfoBar IsClosable="False" IsOpen="True" Message="{x:Bind Vm.Text.CheckNextSteps, Mode=OneWay}" Severity="Informational" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

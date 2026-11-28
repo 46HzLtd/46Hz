@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.ReviewDiffPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:ReviewDiffViewModel"
+              Title="{i18n:Translate Key=review.title}">
+    <ScrollView>
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <Label Text="{i18n:Translate Key=review.title}" Style="{StaticResource Title}" />
+            <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+            <Label Text="{i18n:Translate Key=review.noDraftTitle}" IsVisible="{Binding HasDraft, Converter={StaticResource Not}}" Style="{StaticResource Heading}" />
+
+            <VerticalStackLayout Spacing="14" IsVisible="{Binding HasDraft}">
+                <Label Text="{i18n:Translate Key=review.aiDraftNotice}" Style="{StaticResource Muted}" />
+
+                <!-- Safety routing notice -->
+                <Border IsVisible="{Binding IsSafetyRouted}" Style="{StaticResource ExitCard}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="{i18n:Translate Key=review.supportNoticeTitle}" Style="{StaticResource Heading}" />
+                        <Label Text="{i18n:Translate Key=review.safetyRouted}" />
+                        <Button Text="{i18n:Translate Key=review.routeSupport}" Command="{Binding OpenExitCommand}" Style="{StaticResource ExitButton}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <HorizontalStackLayout Spacing="8" SemanticProperties.Description="{i18n:Translate Key=letter.viewModeAria}">
+                    <Button Text="{i18n:Translate Key=review.tabComparison}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsCompareMode}"
+                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:ReviewViewMode.Compare}" />
+                    <Button Text="{i18n:Translate Key=review.tabProcessed}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsProcessedMode}"
+                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:ReviewViewMode.Processed}" />
+                    <Button Text="{i18n:Translate Key=review.tabRaw}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsRawMode}"
+                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:ReviewViewMode.Raw}" />
+                </HorizontalStackLayout>
+
+                <!-- Side by side: raw (removed runs struck through) | processed (added runs underlined). -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsVisible="{Binding IsCompareMode}">
+                    <Border>
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="{i18n:Translate Key=letter.rawDraftBadge}" Style="{StaticResource Muted}" />
+                            <Label FormattedText="{Binding RawSegments, Converter={StaticResource DiffText}}" Style="{StaticResource LetterText}" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1">
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="{i18n:Translate Key=letter.processedBadge}" Style="{StaticResource Muted}" />
+                            <Label FormattedText="{Binding ProcessedSegments, Converter={StaticResource DiffText}}" Style="{StaticResource LetterText}" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+                <Label Text="{i18n:Translate Key=review.comparisonHint}" IsVisible="{Binding IsCompareMode}" Style="{StaticResource Muted}" />
+
+                <VerticalStackLayout Spacing="6" IsVisible="{Binding IsRawMode}">
+                    <Label Text="{i18n:Translate Key=review.rawNotice}" Style="{StaticResource Muted}" />
+                    <Border>
+                        <Label Text="{Binding RawText}" Style="{StaticResource LetterText}" />
+                    </Border>
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="{i18n:Translate Key=review.editable}" Style="{StaticResource Heading}" />
+                    <!-- In a letter card like the editors of the write and reply pages: on Android the bare Editor has
+                         no field of its own. -->
+                    <Border Style="{StaticResource LetterCard}" Padding="10,4">
+                        <Editor Text="{Binding ProcessedText}" SemanticProperties.Description="{i18n:Translate Key=review.editable}" />
+                    </Border>
+                    <Button Text="{i18n:Translate Key=review.resetEdits}" Command="{Binding ResetEditsCommand}"
+                            IsVisible="{Binding IsEdited}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="6" IsVisible="{Binding HasFlaggedTerms}">
+                    <Label Text="{i18n:Translate Key=review.flaggedTerms}" Style="{StaticResource Heading}" />
+                    <FlexLayout BindableLayout.ItemsSource="{Binding FlaggedTerms}" Wrap="Wrap">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Border Style="{StaticResource Chip}" Margin="0,0,6,6">
+                                    <Label Text="{Binding .}" FontSize="14" TextDecorations="Strikethrough" />
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                </VerticalStackLayout>
+
+                <FlexLayout BindableLayout.ItemsSource="{Binding TagTexts}" Wrap="Wrap">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Border Style="{StaticResource Chip}" Margin="0,0,6,6">
+                                <Label Text="{Binding .}" FontSize="14" />
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </FlexLayout>
+
+                <Label Text="{Binding DeliveryNoteText}" Style="{StaticResource Muted}" />
+                <!-- What is kept about this submission: plain text read before the button, never an alert. -->
+                <Label Text="{Binding OriginNoticeText}" Style="{StaticResource Muted}" />
+                <Button Text="{i18n:Translate Key=review.submit}" Command="{Binding ConfirmCommand}" />
+                <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                                   SemanticProperties.Description="{i18n:Translate Key=common.processingSrOnly}" />
+                <Button Text="{i18n:Translate Key=review.discard}" Command="{Binding DiscardCommand}" Style="{StaticResource DangerButton}" />
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

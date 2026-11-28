@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Hz46.Mgr.exe, the server manager (private spec: .agents/progress/handoff/server-manager-spec.md). A WinUI 3 operator
+    tool for the server PC: it calls hz-server.exe and hz-indexer.exe next to it with their JSON commands and shows
+    the result, so every rule stays in Rust. Stock WinUI 3 controls, no paper theme, English only (its own
+    Strings/en-US/Resources.resw, not shared/locales). Its testable logic is Core/ (Hz46.Mgr.Core), tested by
+    apps/native/tests. It runs elevated (app.manifest): the service environment file is readable only by
+    Administrators, SYSTEM and the service, and controlling a service needs the rights.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <RootNamespace>Hz46.Mgr</RootNamespace>
+    <AssemblyName>Hz46.Mgr</AssemblyName>
+    <AssemblyTitle>46Hz Server Manager</AssemblyTitle>
+    <Product>46Hz</Product>
+    <!-- Kept in step with the Cargo workspace version, like the other native apps. -->
+    <Version>1.0.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The brand icon, linked from the WinUI letter app (never copied). -->
+    <ApplicationIcon>$(HzRepoRoot)apps\native\winui\Assets\AppIcon.ico</ApplicationIcon>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
+    <!-- The runtime follows the platform (the solution's ARM64 or x64), else the architecture of the build host. -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
+    <!-- Unpackaged and self-contained (the .NET runtime and the Windows App SDK runtime in the app folder), so the server
+         PC needs nothing installed. EnableMsixTooling packages nothing: it is the Windows App SDK's way to put the
+         resource index (Hz46.Mgr.pri, which holds Resources.resw) into a dotnet publish (see Hz46.WinUI.csproj). -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+    <!-- English only: the resource index has one language, and every other display language falls back to it. -->
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <!-- Core/ is its own project (Hz46.Mgr.Core): keep its sources and build output out of this project's globs. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Core\Hz46.Mgr.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="$(HzRepoRoot)apps\native\winui\Assets\AppIcon.ico" Link="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The title bar's icon, the same file as the 46Hz app's (written by scripts/brand.ts). -->
+    <Content Include="$(HzRepoRoot)apps\native\winui\Assets\Images\AppIconSmall.svg" Link="Assets\Images\AppIconSmall.svg" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)LICENSE" Link="Assets\Notices\LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)THIRD_PARTY_NOTICES.md" Link="Assets\Notices\THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

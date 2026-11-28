@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.WriteLetterPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:WriteLetterViewModel"
+              Title="{i18n:Translate Key=write.title}">
+    <ScrollView>
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <Label Text="{i18n:Translate Key=write.title}" Style="{StaticResource Title}" />
+            <Label Text="{i18n:Translate Key=write.subtitle}" Style="{StaticResource Muted}" />
+
+            <Label Text="{i18n:Translate Key=write.sparks}" Style="{StaticResource Heading}" />
+            <FlexLayout BindableLayout.ItemsSource="{Binding Prompts}" Wrap="Wrap" JustifyContent="Start">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:OptionItem">
+                        <Button Text="{Binding Label}" Style="{StaticResource ChipButton}" Margin="0,0,8,8"
+                                Command="{Binding Source={RelativeSource AncestorType={x:Type vm:WriteLetterViewModel}}, Path=InsertPromptCommand, x:DataType=vm:WriteLetterViewModel}"
+                                CommandParameter="{Binding .}" />
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </FlexLayout>
+
+            <Label Text="{i18n:Translate Key=write.label}" Style="{StaticResource Heading}" />
+            <Border Style="{StaticResource LetterCard}" Padding="10,4">
+                <Editor Text="{Binding Text}" Placeholder="{i18n:Translate Key=write.placeholder}"
+                        MaxLength="{Binding MaxLength}"
+                        SemanticProperties.Description="{i18n:Translate Key=write.label}"
+                        SemanticProperties.Hint="{i18n:Translate Key=write.peacePacing}" />
+            </Border>
+            <Label Text="{Binding CounterText}" Style="{StaticResource Muted}" HorizontalTextAlignment="End" />
+            <Label Text="{i18n:Translate Key=write.privacyAssurance}" Style="{StaticResource Muted}" />
+
+            <!-- On-device safety preview (advisory). -->
+            <Border IsVisible="{Binding HasSafetyNotes}" Style="{StaticResource WarningCard}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=safety.preview.title}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=safety.preview.piiFound}" IsVisible="{Binding ShowPiiWarning}" />
+                    <Label Text="{Binding PiiLabelsText}" IsVisible="{Binding ShowPiiWarning}" Style="{StaticResource Strong}" />
+                    <Label Text="{i18n:Translate Key=safety.preview.sensitive}" IsVisible="{Binding ShowSensitiveWarning}" />
+                    <Label Text="{i18n:Translate Key=safety.preview.crisis}" IsVisible="{Binding ShowCrisisWarning}" Style="{StaticResource Strong}" />
+                    <Button Text="{i18n:Translate Key=home.crisisButton}" IsVisible="{Binding ShowCrisisWarning}"
+                            Command="{Binding OpenExitCommand}" Style="{StaticResource ExitButton}" />
+                    <Label Text="{i18n:Translate Key=safety.preview.advisory}" Style="{StaticResource Muted}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+            <Button Text="{i18n:Translate Key=write.review}" Command="{Binding ReviewCommand}" />
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                               SemanticProperties.Description="{i18n:Translate Key=common.processingSrOnly}" />
+
+            <!-- Writing sparks (hidden when the server disables them). -->
+            <Border IsVisible="{Binding SparksEnabled}">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="{i18n:Translate Key=write.aiSparksTitle}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=write.aiSparksDesc}" Style="{StaticResource Muted}" />
+                    <FlexLayout BindableLayout.ItemsSource="{Binding Moods}" Wrap="Wrap" JustifyContent="Start">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OptionItem">
+                                <RadioButton GroupName="sparkMood" Content="{Binding Label}" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                             Style="{StaticResource ChoiceChip}" CheckedChanged="OnMoodChecked" />
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                    <Button Text="{i18n:Translate Key=write.aiSparksGet}" Command="{Binding GetSparksCommand}" Style="{StaticResource SecondaryButton}" />
+                    <Label Text="{i18n:Translate Key=write.aiSparksLoading}" IsVisible="{Binding IsLoadingSparks}" Style="{StaticResource Muted}" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Sparks}" Spacing="8">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SparkItem">
+                                <Border>
+                                    <VerticalStackLayout Spacing="6">
+                                        <Label Text="{Binding Prompt}" Style="{StaticResource Muted}" />
+                                        <Label Text="{Binding Text}" Style="{StaticResource LetterText}" />
+                                        <Button Text="{i18n:Translate Key=write.aiSparksInsert}" Style="{StaticResource SecondaryButton}"
+                                                Command="{Binding Source={RelativeSource AncestorType={x:Type vm:WriteLetterViewModel}}, Path=InsertSparkCommand, x:DataType=vm:WriteLetterViewModel}"
+                                                CommandParameter="{Binding .}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                    <Label Text="{i18n:Translate Key=write.aiSparksRecommendedTags}" IsVisible="{Binding SuggestedTags, Converter={StaticResource HasValue}}" Style="{StaticResource Muted}" />
+                    <FlexLayout BindableLayout.ItemsSource="{Binding SuggestedTags}" Wrap="Wrap">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Border Style="{StaticResource Chip}" Margin="0,0,6,6">
+                                    <Label Text="{Binding .}" FontSize="14" />
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                </VerticalStackLayout>
+            </Border>
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

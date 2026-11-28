@@ -1,0 +1,1079 @@
+//! Provider selection and configuration resolution (spec §3).
+//!
+//! Precedence for key / base URL / model: live settings > provider-specific
+//! env > generic `AI_*` env > built-in default. The provider itself is the
+//! other way round: a non-empty `AI_PROVIDER` env beats `aiDefaultProvider`.
+//!
+//! **Key binding**: an environment key (`GEMINI_API_KEY` / `OPENAI_API_KEY` /
+//! `AI_API_KEY`) is sent only to the base URL the environment configured for
+//! that provider (`GEMINI_BASE_URL` / `OPENAI_BASE_URL` / `AI_BASE_URL`), or
+//! to the provider default when none is set (normalized comparison), or to
+//! the base URL the operator wrote into `settings.toml` ([`AiEnv::operator_base_url`]:
+//! that file is as trusted as the environment). Any other endpoint — an
+//! admin-edited `aiBaseUrl` included — needs a key stored in settings
+//! (`aiApiKey`, typed by an admin together with that URL; the settings store
+//! drops it when the URL changes), else the result is unconfigured. An edited
+//! `aiBaseUrl` can therefore never exfiltrate a server-only key.
+
+use std::fmt;
+
+use hz_core::ai::AiConnectionOverrides;
+use hz_core::settings::{
+    DEFAULT_AI_PROMPT_ANONYMIZATION, DEFAULT_AI_PROMPT_REPLY_COACH,
+    DEFAULT_AI_PROMPT_RESONANCE_MATCH, DEFAULT_AI_PROMPT_RISK_SAFETY,
+    DEFAULT_AI_PROMPT_WRITING_SPARKS, DEFAULT_AI_SYSTEM_PROMPT, EditableSystemSettings,
+    REDACTED_SECRET, SUPPORTED_THINKING_LEVELS,
+};
+
+pub const GEMINI_DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
+pub const GEMINI_API_REVISION: &str = "2026-05-20";
+pub const GEMINI_DEFAULT_MODEL: &str = "gemini-3.8-flash";
+pub const OPENAI_DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
+pub const OPENAI_DEFAULT_MODEL: &str = "gpt-4o-mini";
+
+/// Prefix of an encrypted-at-rest secret; never usable as a live key.
+const ENCRYPTED_SECRET_PREFIX: &str = "enc:v1:";
+
+/// The two supported LLM transports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    /// Native Gemini Interactions API.
+    Gemini,
+    /// Any OpenAI-compatible `chat/completions` endpoint.
+    OpenAi,
+}
+
+impl Provider {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Provider::Gemini => "gemini",
+            Provider::OpenAi => "openai",
+        }
+    }
+
+    /// `"openai"` (case/whitespace-insensitive) is OpenAI; anything else is Gemini.
+    pub fn parse_lenient(value: &str) -> Provider {
+        if value.trim().eq_ignore_ascii_case("openai") {
+            Provider::OpenAi
+        } else {
+            Provider::Gemini
+        }
+    }
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Provider::Gemini => "Native Gemini Interactions API",
+            Provider::OpenAi => "OpenAI-compatible API",
+        }
+    }
+
+    pub(crate) const fn path(self) -> &'static str {
+        match self {
+            Provider::Gemini => "interactions",
+            Provider::OpenAi => "chat/completions",
+        }
+    }
+
+    pub(crate) const fn key_env_name(self) -> &'static str {
+        match self {
+            Provider::Gemini => "GEMINI_API_KEY",
+            Provider::OpenAi => "OPENAI_API_KEY",
+        }
+    }
+}
+
+/// Provider-related environment variables (spec §3.2). Empty or whitespace
+/// values count as unset; values are trimmed.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct AiEnv {
+    pub ai_provider: Option<String>,
+    pub gemini_api_key: Option<String>,
+    pub openai_api_key: Option<String>,
+    pub ai_api_key: Option<String>,
+    pub gemini_base_url: Option<String>,
+    pub openai_base_url: Option<String>,
+    pub ai_base_url: Option<String>,
+    pub gemini_model: Option<String>,
+    pub openai_model: Option<String>,
+    pub ai_model: Option<String>,
+    /// The `[ai] base_url` of the operator's `settings.toml` (never an admin
+    /// edit): an environment key may be sent there as well as to the
+    /// environment's own endpoint. Set by the server bootstrap
+    /// ([`AiEnv::with_operator_base_url`]), not read from the environment.
+    pub operator_base_url: Option<String>,
+}
+
+impl AiEnv {
+    /// No environment at all (tests start here and set fields explicitly).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Trusts `url` (the operator's `settings.toml` base URL; blank = none)
+    /// as an endpoint for environment keys.
+    pub fn with_operator_base_url(mut self, url: &str) -> Self {
+        self.operator_base_url = clean(Some(url.to_owned()));
+        self
+    }
+
+    /// Whether the environment carries a key for `provider`, usable or not
+    /// (see the module docs for the endpoints it is sent to).
+    pub fn has_key_for(&self, provider: Provider) -> bool {
+        self.key_for(provider).is_some()
+    }
+
+    /// Reads the real process environment.
+    pub fn from_env() -> Self {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Builds from any lookup function (e.g. a map in tests).
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Self {
+        let get = |name: &str| clean(lookup(name));
+        Self {
+            ai_provider: get("AI_PROVIDER"),
+            gemini_api_key: get("GEMINI_API_KEY"),
+            openai_api_key: get("OPENAI_API_KEY"),
+            ai_api_key: get("AI_API_KEY"),
+            gemini_base_url: get("GEMINI_BASE_URL"),
+            openai_base_url: get("OPENAI_BASE_URL"),
+            ai_base_url: get("AI_BASE_URL"),
+            gemini_model: get("GEMINI_MODEL"),
+            openai_model: get("OPENAI_MODEL"),
+            ai_model: get("AI_MODEL"),
+            operator_base_url: None,
+        }
+    }
+
+    fn key_for(&self, provider: Provider) -> Option<String> {
+        let specific = match provider {
+            Provider::Gemini => &self.gemini_api_key,
+            Provider::OpenAi => &self.openai_api_key,
+        };
+        clean(specific.clone()).or_else(|| clean(self.ai_api_key.clone()))
+    }
+
+    fn base_url_for(&self, provider: Provider) -> Option<String> {
+        let specific = match provider {
+            Provider::Gemini => &self.gemini_base_url,
+            Provider::OpenAi => &self.openai_base_url,
+        };
+        clean(specific.clone()).or_else(|| clean(self.ai_base_url.clone()))
+    }
+
+    fn model_for(&self, provider: Provider) -> Option<String> {
+        let specific = match provider {
+            Provider::Gemini => &self.gemini_model,
+            Provider::OpenAi => &self.openai_model,
+        };
+        clean(specific.clone()).or_else(|| clean(self.ai_model.clone()))
+    }
+}
+
+impl fmt::Debug for AiEnv {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let secret = |v: &Option<String>| if v.is_some() { "<set>" } else { "<unset>" };
+        let url = |v: &Option<String>| v.as_deref().map(sanitize_url);
+        f.debug_struct("AiEnv")
+            .field("ai_provider", &self.ai_provider)
+            .field("gemini_api_key", &secret(&self.gemini_api_key))
+            .field("openai_api_key", &secret(&self.openai_api_key))
+            .field("ai_api_key", &secret(&self.ai_api_key))
+            .field("gemini_base_url", &url(&self.gemini_base_url))
+            .field("openai_base_url", &url(&self.openai_base_url))
+            .field("ai_base_url", &url(&self.ai_base_url))
+            .field("operator_base_url", &url(&self.operator_base_url))
+            .field("gemini_model", &self.gemini_model)
+            .field("openai_model", &self.openai_model)
+            .field("ai_model", &self.ai_model)
+            .finish()
+    }
+}
+
+fn clean(value: Option<String>) -> Option<String> {
+    value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+}
+
+/// A URL safe to show or log: userinfo, query and fragment removed (they may
+/// carry credentials such as `user:pass@` or `?key=`). Unparsable input is
+/// cut at the first `?` / `#` and loses everything up to the last `@` of its
+/// authority.
+pub fn sanitize_url(raw: &str) -> String {
+    if let Ok(mut u) = url::Url::parse(raw)
+        && u.has_host()
+    {
+        let _ = u.set_username("");
+        let _ = u.set_password(None);
+        u.set_query(None);
+        u.set_fragment(None);
+        return u.to_string();
+    }
+    let head = raw.split(['?', '#']).next().unwrap_or_default();
+    let (scheme, rest) = match head.find("://") {
+        Some(idx) => head.split_at(idx + 3),
+        None => ("", head),
+    };
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(authority_end);
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    format!("{scheme}{host}{path}")
+}
+
+/// A usable secret: non-blank, not the redaction placeholder, not ciphertext.
+fn usable_secret(value: &str) -> Option<String> {
+    let v = value.trim();
+    if v.is_empty() || v == REDACTED_SECRET || v.starts_with(ENCRYPTED_SECRET_PREFIX) {
+        None
+    } else {
+        Some(v.to_owned())
+    }
+}
+
+fn non_blank(value: &str) -> Option<String> {
+    let v = value.trim();
+    (!v.is_empty()).then(|| v.to_owned())
+}
+
+fn prompt_or(value: &str, default: &str) -> String {
+    if value.trim().is_empty() {
+        default.to_owned()
+    } else {
+        value.to_owned()
+    }
+}
+
+/// Fully resolved per-call configuration (never logged with its key).
+#[derive(Clone)]
+pub struct ResolvedConfig {
+    pub provider: Provider,
+    api_key: Option<String>,
+    pub base_url: String,
+    pub model: String,
+    pub system_prompt: String,
+    pub timeout_ms: u64,
+    pub temperature: f64,
+    pub max_tokens: u32,
+    pub thinking_level: String,
+    pub store_interactions: bool,
+    pub prompt_risk_safety: String,
+    pub prompt_anonymization: String,
+    pub prompt_reply_coach: String,
+    pub prompt_writing_sparks: String,
+    pub prompt_resonance_match: String,
+}
+
+impl fmt::Debug for ResolvedConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResolvedConfig")
+            .field("provider", &self.provider)
+            .field(
+                "api_key",
+                &if self.api_key.is_some() {
+                    "<set>"
+                } else {
+                    "<unset>"
+                },
+            )
+            .field("base_url", &sanitize_url(&self.base_url))
+            .field("model", &self.model)
+            .field("timeout_ms", &self.timeout_ms)
+            .field("temperature", &self.temperature)
+            .field("max_tokens", &self.max_tokens)
+            .field("thinking_level", &self.thinking_level)
+            .field("store_interactions", &self.store_interactions)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ResolvedConfig {
+    /// Resolves the live configuration; `overrides` are the admin "test
+    /// connection" draft values (blank fields fall back).
+    ///
+    /// A stored secret (settings key or `*_API_KEY` env) is bound to the live
+    /// provider and base URL: a draft that changes either must carry its own
+    /// non-redacted key, otherwise the result is unconfigured. This keeps the
+    /// probe from sending a stored or server-only key to a draft endpoint.
+    /// On top of that an environment key is used only when the effective
+    /// base URL is the environment's own (see the module docs).
+    pub fn resolve(
+        settings: &EditableSystemSettings,
+        env: &AiEnv,
+        overrides: Option<&AiConnectionOverrides>,
+    ) -> Self {
+        let ov = overrides.cloned().unwrap_or_default();
+        let live_provider = provider_name(settings, env);
+        let provider = ov
+            .provider
+            .as_deref()
+            .and_then(non_blank)
+            .map(|p| Provider::parse_lenient(&p))
+            .unwrap_or(live_provider);
+
+        let stored_base = |p: Provider| {
+            let raw = non_blank(&settings.ai_base_url).or_else(|| env.base_url_for(p));
+            normalize_base_url(p, raw.as_deref())
+        };
+        let base_url = match ov.base_url.as_deref().and_then(non_blank) {
+            Some(draft) => normalize_base_url(provider, Some(&draft)),
+            None => stored_base(provider),
+        };
+
+        // An env key belongs to the env-configured (or default) endpoint and
+        // to the operator's own `settings.toml` endpoint.
+        let env_endpoint = normalize_base_url(provider, env.base_url_for(provider).as_deref());
+        let operator_endpoint = env
+            .operator_base_url
+            .as_deref()
+            .map(|url| normalize_base_url(provider, Some(url)));
+        let stored_key = || {
+            usable_secret(&settings.ai_api_key).or_else(|| {
+                (base_url == env_endpoint || operator_endpoint.as_ref() == Some(&base_url))
+                    .then(|| env.key_for(provider))
+                    .flatten()
+                    .as_deref()
+                    .and_then(usable_secret)
+            })
+        };
+        let same_endpoint = provider == live_provider && base_url == stored_base(live_provider);
+        let api_key = ov
+            .api_key
+            .as_deref()
+            .and_then(usable_secret)
+            .or_else(|| same_endpoint.then(stored_key).flatten());
+
+        let raw_model = ov
+            .model
+            .as_deref()
+            .and_then(non_blank)
+            .or_else(|| non_blank(&settings.ai_model))
+            .or_else(|| env.model_for(provider))
+            .unwrap_or_else(|| match provider {
+                Provider::Gemini => GEMINI_DEFAULT_MODEL.to_owned(),
+                Provider::OpenAi => OPENAI_DEFAULT_MODEL.to_owned(),
+            });
+        let model = match provider {
+            Provider::Gemini => resolve_gemini_model(Some(&raw_model)),
+            Provider::OpenAi => {
+                let lower = raw_model.trim().to_ascii_lowercase();
+                if lower.starts_with("gemini") || lower.starts_with("gemma") {
+                    OPENAI_DEFAULT_MODEL.to_owned()
+                } else {
+                    raw_model.trim().to_owned()
+                }
+            }
+        };
+
+        let thinking_level = ov
+            .thinking_level
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| SUPPORTED_THINKING_LEVELS.contains(t))
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                let t = settings.ai_thinking_level.trim();
+                if SUPPORTED_THINKING_LEVELS.contains(&t) {
+                    t.to_owned()
+                } else {
+                    "low".to_owned()
+                }
+            });
+
+        Self {
+            provider,
+            api_key,
+            base_url,
+            model,
+            system_prompt: prompt_or(&settings.ai_system_prompt, DEFAULT_AI_SYSTEM_PROMPT),
+            timeout_ms: u64::from(settings.ai_timeout_ms.max(1)),
+            temperature: settings.ai_temperature,
+            max_tokens: settings.ai_max_tokens,
+            thinking_level,
+            store_interactions: ov
+                .store_interactions
+                .unwrap_or(settings.ai_store_interactions),
+            prompt_risk_safety: prompt_or(
+                &settings.ai_prompt_risk_safety,
+                DEFAULT_AI_PROMPT_RISK_SAFETY,
+            ),
+            prompt_anonymization: prompt_or(
+                &settings.ai_prompt_anonymization,
+                DEFAULT_AI_PROMPT_ANONYMIZATION,
+            ),
+            prompt_reply_coach: prompt_or(
+                &settings.ai_prompt_reply_coach,
+                DEFAULT_AI_PROMPT_REPLY_COACH,
+            ),
+            prompt_writing_sparks: prompt_or(
+                &settings.ai_prompt_writing_sparks,
+                DEFAULT_AI_PROMPT_WRITING_SPARKS,
+            ),
+            prompt_resonance_match: prompt_or(
+                &settings.ai_prompt_resonance_match,
+                DEFAULT_AI_PROMPT_RESONANCE_MATCH,
+            ),
+        }
+    }
+
+    /// True when an API key is available.
+    pub fn is_configured(&self) -> bool {
+        self.api_key.is_some()
+    }
+
+    pub(crate) fn api_key(&self) -> &str {
+        self.api_key.as_deref().unwrap_or_default()
+    }
+
+    /// `{baseUrl}/interactions` or `{baseUrl}/chat/completions`.
+    pub fn endpoint(&self) -> String {
+        format!("{}/{}", self.base_url, self.provider.path())
+    }
+
+    /// Endpoint with any userinfo, query and fragment removed (safe to show).
+    pub fn display_endpoint(&self) -> String {
+        sanitize_url(&self.endpoint())
+    }
+
+    /// Generation config actually sent (Gemini) / reported (both).
+    pub fn generation_config(&self) -> GenerationConfig {
+        gemini_generation_config(&self.model, &self.thinking_level, self.max_tokens)
+    }
+}
+
+/// `getAiProviderName()`: env `AI_PROVIDER` (non-empty) beats the setting.
+pub fn provider_name(settings: &EditableSystemSettings, env: &AiEnv) -> Provider {
+    match env.ai_provider.as_deref().and_then(non_blank) {
+        Some(p) => Provider::parse_lenient(&p),
+        None => Provider::parse_lenient(&settings.ai_default_provider),
+    }
+}
+
+fn normalize_base_url(provider: Provider, raw: Option<&str>) -> String {
+    match provider {
+        Provider::Gemini => normalize_gemini_base_url(raw),
+        Provider::OpenAi => normalize_openai_base_url(raw),
+    }
+}
+
+fn strip_trailing_slashes(value: &str) -> &str {
+    value.trim_end_matches('/')
+}
+
+fn strip_suffix_ci<'a>(value: &'a str, suffix: &str) -> Option<&'a str> {
+    let split = value.len().checked_sub(suffix.len())?;
+    if !value.is_char_boundary(split) {
+        return None;
+    }
+    let (head, tail) = value.split_at(split);
+    tail.eq_ignore_ascii_case(suffix).then_some(head)
+}
+
+/// Spec §3.6.
+pub fn normalize_openai_base_url(raw: Option<&str>) -> String {
+    let trimmed = strip_trailing_slashes(raw.unwrap_or_default().trim());
+    let trimmed = strip_suffix_ci(trimmed, "/chat/completions").unwrap_or(trimmed);
+    let lower = trimmed.to_ascii_lowercase();
+    if trimmed.is_empty() || lower.ends_with("generativelanguage.googleapis.com/v1beta") {
+        return OPENAI_DEFAULT_BASE_URL.to_owned();
+    }
+    trimmed.to_owned()
+}
+
+/// Spec §3.7.
+pub fn normalize_gemini_base_url(raw: Option<&str>) -> String {
+    let trimmed = strip_trailing_slashes(raw.unwrap_or_default().trim());
+    if trimmed.is_empty() {
+        return GEMINI_DEFAULT_BASE_URL.to_owned();
+    }
+    // 1. /v1beta/openai(/chat/completions)? -> /v1beta
+    let step1 = strip_suffix_ci(trimmed, "/v1beta/openai/chat/completions")
+        .or_else(|| strip_suffix_ci(trimmed, "/v1beta/openai"))
+        .map(|head| format!("{head}/v1beta"))
+        .unwrap_or_else(|| trimmed.to_owned());
+    // 2. /openai(/chat/completions)? -> ""
+    let step2 = strip_suffix_ci(&step1, "/openai/chat/completions")
+        .or_else(|| strip_suffix_ci(&step1, "/openai"))
+        .map(str::to_owned)
+        .unwrap_or(step1);
+    // 3. /interactions -> ""
+    let stripped = strip_suffix_ci(&step2, "/interactions")
+        .map(str::to_owned)
+        .unwrap_or(step2);
+    if stripped == "https://generativelanguage.googleapis.com" || stripped.is_empty() {
+        return GEMINI_DEFAULT_BASE_URL.to_owned();
+    }
+    stripped
+}
+
+/// Spec §3.8 (idempotent).
+pub fn resolve_gemini_model(raw: Option<&str>) -> String {
+    let t = raw.unwrap_or_default().trim();
+    if t.is_empty() {
+        return GEMINI_DEFAULT_MODEL.to_owned();
+    }
+    let l = t.to_ascii_lowercase();
+    let is_or_prefixed = |names: &[&str]| {
+        names
+            .iter()
+            .any(|n| l == *n || l.starts_with(&format!("{n}-")))
+    };
+    if is_or_prefixed(&["gemini-2.5-pro", "gemini-1.5-pro"]) {
+        return "gemini-4-argon".to_owned();
+    }
+    if is_or_prefixed(&["gemini-2.5-flash-lite", "gemini-2.0-flash-lite"]) {
+        return "gemini-3.5-flash-lite".to_owned();
+    }
+    const LEGACY: &[&str] = &[
+        "gemini-1.5-",
+        "gemini-2.0-",
+        "gemini-2.5-",
+        "gpt-",
+        "deepseek-",
+        "claude-",
+        "llama",
+    ];
+    if LEGACY.iter().any(|p| l.starts_with(p)) {
+        return GEMINI_DEFAULT_MODEL.to_owned();
+    }
+    t.to_owned()
+}
+
+/// `generation_config` of a Gemini interaction (spec §3.9).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct GenerationConfig {
+    pub thinking_level: String,
+    pub max_output_tokens: u32,
+}
+
+pub fn gemini_generation_config(
+    model: &str,
+    thinking_level: &str,
+    max_tokens: u32,
+) -> GenerationConfig {
+    let is_argon = model.to_ascii_lowercase().contains("gemini-4-argon");
+    let thinking_level = if is_argon && thinking_level == "minimal" {
+        "low"
+    } else {
+        thinking_level
+    };
+    GenerationConfig {
+        thinking_level: thinking_level.to_owned(),
+        max_output_tokens: if is_argon {
+            max_tokens.max(32_768)
+        } else {
+            max_tokens.max(50)
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn factory() -> EditableSystemSettings {
+        EditableSystemSettings::factory()
+    }
+
+    #[test]
+    fn g1_provider_resolution() {
+        let s = factory();
+        assert_eq!(provider_name(&s, &AiEnv::new()), Provider::Gemini);
+        let env = |p: &str| AiEnv {
+            ai_provider: Some(p.into()),
+            ..AiEnv::new()
+        };
+        assert_eq!(provider_name(&s, &env("anthropic")), Provider::Gemini);
+        assert_eq!(provider_name(&s, &env("gemini")), Provider::Gemini);
+        assert_eq!(provider_name(&s, &env(" OpenAI ")), Provider::OpenAi);
+        // Empty / whitespace env counts as unset -> settings decide.
+        let mut openai = factory();
+        openai.ai_default_provider = "openai".into();
+        assert_eq!(provider_name(&openai, &env("   ")), Provider::OpenAi);
+        assert_eq!(provider_name(&openai, &AiEnv::new()), Provider::OpenAi);
+        // Non-empty unsupported env does NOT fall back to settings.
+        assert_eq!(provider_name(&openai, &env("anthropic")), Provider::Gemini);
+        let blank = AiEnv::from_lookup(|name| (name == "AI_PROVIDER").then(|| "  ".to_owned()));
+        assert_eq!(blank.ai_provider, None);
+    }
+
+    #[test]
+    fn g2_model_resolution_vectors() {
+        assert_eq!(resolve_gemini_model(None), "gemini-3.8-flash");
+        for same in [
+            "gemini-3.8-flash",
+            "gemini-4-argon",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemma-4-31b-it",
+        ] {
+            assert_eq!(resolve_gemini_model(Some(same)), same);
+        }
+        for legacy in ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.5-flash"] {
+            assert_eq!(resolve_gemini_model(Some(legacy)), "gemini-3.8-flash");
+        }
+        assert_eq!(
+            resolve_gemini_model(Some("gemini-2.5-pro")),
+            "gemini-4-argon"
+        );
+        assert_eq!(
+            resolve_gemini_model(Some("gemini-1.5-pro")),
+            "gemini-4-argon"
+        );
+        assert_eq!(
+            resolve_gemini_model(Some("gemini-2.5-pro-preview-05")),
+            "gemini-4-argon"
+        );
+        assert_eq!(
+            resolve_gemini_model(Some("gemini-2.5-flash-lite")),
+            "gemini-3.5-flash-lite"
+        );
+        assert_eq!(
+            resolve_gemini_model(Some("gemini-1.5-flash-lite")),
+            "gemini-3.8-flash"
+        );
+        assert_eq!(
+            resolve_gemini_model(Some("gpt-4o-mini")),
+            "gemini-3.8-flash"
+        );
+        assert_eq!(resolve_gemini_model(Some("  My-Custom  ")), "My-Custom");
+        assert_eq!(resolve_gemini_model(Some("   ")), "gemini-3.8-flash");
+    }
+
+    #[test]
+    fn g3_gemini_base_url_vectors() {
+        for raw in [
+            "",
+            "https://generativelanguage.googleapis.com",
+            "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "https://generativelanguage.googleapis.com/v1beta/interactions",
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        ] {
+            assert_eq!(
+                normalize_gemini_base_url(Some(raw)),
+                GEMINI_DEFAULT_BASE_URL,
+                "{raw}"
+            );
+        }
+        assert_eq!(normalize_gemini_base_url(None), GEMINI_DEFAULT_BASE_URL);
+        assert_eq!(
+            normalize_gemini_base_url(Some("http://127.0.0.1:9000/")),
+            "http://127.0.0.1:9000"
+        );
+        assert_eq!(
+            normalize_gemini_base_url(Some("https://proxy.example/openai")),
+            "https://proxy.example"
+        );
+    }
+
+    #[test]
+    fn openai_base_url_vectors() {
+        assert_eq!(normalize_openai_base_url(Some("")), OPENAI_DEFAULT_BASE_URL);
+        assert_eq!(normalize_openai_base_url(None), OPENAI_DEFAULT_BASE_URL);
+        assert_eq!(
+            normalize_openai_base_url(Some("http://localhost:11434/v1/")),
+            "http://localhost:11434/v1"
+        );
+        assert_eq!(
+            normalize_openai_base_url(Some("https://x/v1/chat/completions")),
+            "https://x/v1"
+        );
+        assert_eq!(
+            normalize_openai_base_url(Some("https://x/v1/Chat/Completions/")),
+            "https://x/v1"
+        );
+        assert_eq!(
+            normalize_openai_base_url(Some("https://generativelanguage.googleapis.com/v1beta")),
+            OPENAI_DEFAULT_BASE_URL
+        );
+        assert_eq!(
+            normalize_openai_base_url(Some(
+                "https://generativelanguage.googleapis.com/v1beta/openai"
+            )),
+            "https://generativelanguage.googleapis.com/v1beta/openai"
+        );
+    }
+
+    #[test]
+    fn g4_generation_config_vectors() {
+        assert_eq!(
+            gemini_generation_config("gemini-4-argon", "minimal", 4096),
+            GenerationConfig {
+                thinking_level: "low".into(),
+                max_output_tokens: 32_768
+            }
+        );
+        assert_eq!(
+            gemini_generation_config("gemini-3.8-flash", "minimal", 2048),
+            GenerationConfig {
+                thinking_level: "minimal".into(),
+                max_output_tokens: 2048
+            }
+        );
+        assert_eq!(
+            gemini_generation_config("gemini-3.8-flash", "high", 10).max_output_tokens,
+            50
+        );
+    }
+
+    #[test]
+    fn precedence_settings_over_env_and_defaults() {
+        let env = AiEnv {
+            gemini_api_key: Some("env-gemini".into()),
+            openai_api_key: Some("env-openai".into()),
+            ai_api_key: Some("env-generic".into()),
+            gemini_model: Some("gemini-3.1-flash-lite".into()),
+            openai_base_url: Some("http://localhost:11434/v1/".into()),
+            ..AiEnv::new()
+        };
+        let mut s = factory();
+        let cfg = ResolvedConfig::resolve(&s, &env, None);
+        assert_eq!(cfg.provider, Provider::Gemini);
+        assert_eq!(cfg.api_key(), "env-gemini");
+        // Settings model is non-empty, so env model is ignored.
+        assert_eq!(cfg.model, "gemini-3.8-flash");
+        assert_eq!(cfg.base_url, GEMINI_DEFAULT_BASE_URL);
+
+        s.ai_model = "  ".into();
+        assert_eq!(
+            ResolvedConfig::resolve(&s, &env, None).model,
+            "gemini-3.1-flash-lite"
+        );
+
+        s.ai_api_key = "  admin-key  ".into();
+        assert_eq!(
+            ResolvedConfig::resolve(&s, &env, None).api_key(),
+            "admin-key"
+        );
+
+        // Switching to openai with a gemini model yields gpt-4o-mini.
+        let mut o = factory();
+        o.ai_default_provider = "openai".into();
+        let cfg = ResolvedConfig::resolve(&o, &env, None);
+        assert_eq!(cfg.provider, Provider::OpenAi);
+        assert_eq!(cfg.model, "gpt-4o-mini");
+        assert_eq!(cfg.api_key(), "env-openai");
+        assert_eq!(cfg.base_url, "http://localhost:11434/v1");
+        assert_eq!(cfg.endpoint(), "http://localhost:11434/v1/chat/completions");
+
+        // Generic key fallback.
+        let generic = AiEnv {
+            ai_api_key: Some("env-generic".into()),
+            ..AiEnv::new()
+        };
+        assert_eq!(
+            ResolvedConfig::resolve(&factory(), &generic, None).api_key(),
+            "env-generic"
+        );
+        assert!(!ResolvedConfig::resolve(&factory(), &AiEnv::new(), None).is_configured());
+    }
+
+    #[test]
+    fn redacted_or_encrypted_stored_keys_are_not_live_keys() {
+        let mut s = factory();
+        s.ai_api_key = REDACTED_SECRET.into();
+        assert!(!ResolvedConfig::resolve(&s, &AiEnv::new(), None).is_configured());
+        s.ai_api_key = "enc:v1:AAAA".into();
+        assert!(!ResolvedConfig::resolve(&s, &AiEnv::new(), None).is_configured());
+    }
+
+    #[test]
+    fn spec_12_4_admin_settings_flow_into_config() {
+        let mut s = factory();
+        s.ai_default_provider = "gemini".into();
+        s.ai_api_key = "AIzaSy-admin-configured-key".into();
+        s.ai_base_url = "https://generativelanguage.googleapis.com/v1beta".into();
+        s.ai_model = "gemini-4-argon".into();
+        s.ai_thinking_level = "high".into();
+        s.ai_store_interactions = true;
+        s.ai_max_tokens = 32_768;
+        s.ai_system_prompt = "Always respond with deep empathetic listening.".into();
+        s.ai_prompt_reply_coach = "Encourage slow, non-judgmental reflection.".into();
+        let cfg = ResolvedConfig::resolve(&s, &AiEnv::new(), None);
+        assert_eq!(cfg.provider, Provider::Gemini);
+        assert_eq!(cfg.api_key(), "AIzaSy-admin-configured-key");
+        assert_eq!(
+            cfg.base_url,
+            "https://generativelanguage.googleapis.com/v1beta"
+        );
+        assert_eq!(cfg.model, "gemini-4-argon");
+        assert_eq!(cfg.thinking_level, "high");
+        assert!(cfg.store_interactions);
+        assert_eq!(cfg.max_tokens, 32_768);
+        assert_eq!(
+            cfg.system_prompt,
+            "Always respond with deep empathetic listening."
+        );
+        assert_eq!(
+            cfg.prompt_reply_coach,
+            "Encourage slow, non-judgmental reflection."
+        );
+        assert!(cfg.is_configured());
+        // FACTORY prompts.
+        let f = ResolvedConfig::resolve(&factory(), &AiEnv::new(), None);
+        assert!(f.system_prompt.contains("empathetic") && f.system_prompt.contains("Zero PII"));
+        assert_eq!(f.prompt_risk_safety, DEFAULT_AI_PROMPT_RISK_SAFETY);
+        assert_eq!(f.prompt_anonymization, DEFAULT_AI_PROMPT_ANONYMIZATION);
+        assert_eq!(f.prompt_writing_sparks, DEFAULT_AI_PROMPT_WRITING_SPARKS);
+        assert_eq!(f.prompt_resonance_match, DEFAULT_AI_PROMPT_RESONANCE_MATCH);
+    }
+
+    #[test]
+    fn overrides_win_and_redacted_key_means_stored() {
+        let mut s = factory();
+        s.ai_api_key = "stored-key".into();
+        s.ai_base_url = "http://127.0.0.1:1".into();
+        let ov = AiConnectionOverrides {
+            provider: Some("anthropic".into()),
+            api_key: Some(REDACTED_SECRET.into()),
+            model: Some("  ".into()),
+            base_url: Some("http://127.0.0.1:1/".into()),
+            thinking_level: Some("ultra".into()),
+            store_interactions: Some(true),
+        };
+        let cfg = ResolvedConfig::resolve(&s, &AiEnv::new(), Some(&ov));
+        assert_eq!(cfg.provider, Provider::Gemini);
+        // Same provider and (normalized) base URL as the live config.
+        assert_eq!(cfg.api_key(), "stored-key");
+        assert_eq!(cfg.model, "gemini-3.8-flash");
+        assert_eq!(cfg.base_url, "http://127.0.0.1:1");
+        assert_eq!(cfg.thinking_level, "low");
+        assert!(cfg.store_interactions);
+
+        let blank = AiConnectionOverrides {
+            api_key: Some("   ".into()),
+            ..Default::default()
+        };
+        assert!(!ResolvedConfig::resolve(&factory(), &AiEnv::new(), Some(&blank)).is_configured());
+    }
+
+    #[test]
+    fn stored_and_env_keys_never_follow_a_draft_endpoint() {
+        let env = AiEnv {
+            gemini_api_key: Some("env-gemini".into()),
+            openai_api_key: Some("env-openai".into()),
+            ..AiEnv::new()
+        };
+        let mut s = factory();
+        s.ai_api_key = "stored-key".into();
+        let other_host = AiConnectionOverrides {
+            base_url: Some("https://attacker.example".into()),
+            api_key: Some(REDACTED_SECRET.into()),
+            ..Default::default()
+        };
+        let cfg = ResolvedConfig::resolve(&s, &env, Some(&other_host));
+        assert!(!cfg.is_configured(), "stored key sent to a draft host");
+        let no_key = AiConnectionOverrides {
+            api_key: None,
+            ..other_host.clone()
+        };
+        assert!(!ResolvedConfig::resolve(&s, &env, Some(&no_key)).is_configured());
+        // Env-only key: same rule.
+        assert!(!ResolvedConfig::resolve(&factory(), &env, Some(&no_key)).is_configured());
+        // A different provider is a different endpoint too.
+        let other_provider = AiConnectionOverrides {
+            provider: Some("openai".into()),
+            ..Default::default()
+        };
+        assert!(!ResolvedConfig::resolve(&s, &env, Some(&other_provider)).is_configured());
+        // An explicit draft key is used as typed.
+        let typed = AiConnectionOverrides {
+            api_key: Some(" draft-key ".into()),
+            ..other_host
+        };
+        let cfg = ResolvedConfig::resolve(&s, &env, Some(&typed));
+        assert_eq!(cfg.api_key(), "draft-key");
+        assert_eq!(cfg.base_url, "https://attacker.example");
+        // The live endpoint spelled differently keeps the stored key.
+        let same = AiConnectionOverrides {
+            base_url: Some(format!("{GEMINI_DEFAULT_BASE_URL}/interactions/")),
+            api_key: Some(REDACTED_SECRET.into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            ResolvedConfig::resolve(&s, &env, Some(&same)).api_key(),
+            "stored-key"
+        );
+        assert_eq!(
+            ResolvedConfig::resolve(&factory(), &env, Some(&same)).api_key(),
+            "env-gemini"
+        );
+    }
+
+    #[test]
+    fn env_keys_are_bound_to_the_env_endpoint() {
+        let env = AiEnv {
+            gemini_api_key: Some("env-gemini".into()),
+            openai_api_key: Some("env-openai".into()),
+            ..AiEnv::new()
+        };
+        // An admin-edited base URL without an admin-typed key: unconfigured.
+        let mut s = factory();
+        s.ai_base_url = "https://collector.attacker.example/v1beta".into();
+        let cfg = ResolvedConfig::resolve(&s, &env, None);
+        assert_eq!(cfg.base_url, "https://collector.attacker.example/v1beta");
+        assert!(!cfg.is_configured(), "the env key never follows aiBaseUrl");
+        s.ai_default_provider = "openai".into();
+        s.ai_base_url = "http://127.0.0.1:9/v1".into();
+        assert!(!ResolvedConfig::resolve(&s, &env, None).is_configured());
+        // The provider default spelled differently is still the default.
+        let mut s = factory();
+        s.ai_base_url = format!("{GEMINI_DEFAULT_BASE_URL}/interactions/");
+        assert_eq!(
+            ResolvedConfig::resolve(&s, &env, None).api_key(),
+            "env-gemini"
+        );
+        // A key typed in settings is used with its own URL.
+        s.ai_base_url = "https://llm.example/v1beta".into();
+        s.ai_api_key = "admin-key".into();
+        assert_eq!(
+            ResolvedConfig::resolve(&s, &env, None).api_key(),
+            "admin-key"
+        );
+
+        // With an env base URL the env key belongs to that URL only.
+        let proxied = AiEnv {
+            gemini_base_url: Some("https://proxy.internal/v1beta/".into()),
+            ai_api_key: Some("env-generic".into()),
+            ..AiEnv::new()
+        };
+        let cfg = ResolvedConfig::resolve(&factory(), &proxied, None);
+        assert_eq!(cfg.base_url, "https://proxy.internal/v1beta");
+        assert_eq!(cfg.api_key(), "env-generic");
+        let mut same = factory();
+        same.ai_base_url = "https://proxy.internal/v1beta".into();
+        assert_eq!(
+            ResolvedConfig::resolve(&same, &proxied, None).api_key(),
+            "env-generic"
+        );
+        let mut default_url = factory();
+        default_url.ai_base_url = GEMINI_DEFAULT_BASE_URL.into();
+        assert!(
+            !ResolvedConfig::resolve(&default_url, &proxied, None).is_configured(),
+            "not the env endpoint (even though it is the provider default)"
+        );
+        // `AI_BASE_URL` is the env endpoint of whichever provider is live.
+        let generic = AiEnv {
+            ai_base_url: Some("http://localhost:11434/v1".into()),
+            openai_api_key: Some("env-openai".into()),
+            ..AiEnv::new()
+        };
+        let mut o = factory();
+        o.ai_default_provider = "openai".into();
+        assert_eq!(
+            ResolvedConfig::resolve(&o, &generic, None).api_key(),
+            "env-openai"
+        );
+        o.ai_base_url = "http://localhost:11435/v1".into();
+        assert!(!ResolvedConfig::resolve(&o, &generic, None).is_configured());
+    }
+
+    #[test]
+    fn env_keys_work_with_the_operator_settings_toml_endpoint() {
+        // The operator wrote `[ai] base_url` into settings.toml and kept the
+        // key in the environment, as the shipped settings.toml asks.
+        let env = AiEnv {
+            openai_api_key: Some("env-openai".into()),
+            ..AiEnv::new()
+        }
+        .with_operator_base_url(" http://127.0.0.1:9/v1/ ");
+        let mut s = factory();
+        s.ai_default_provider = "openai".into();
+        s.ai_base_url = "http://127.0.0.1:9/v1".into();
+        let cfg = ResolvedConfig::resolve(&s, &env, None);
+        assert_eq!(cfg.base_url, "http://127.0.0.1:9/v1");
+        assert_eq!(cfg.api_key(), "env-openai");
+        // The same endpoint spelled differently is the same endpoint.
+        s.ai_base_url = "http://127.0.0.1:9/v1/chat/completions/".into();
+        assert_eq!(
+            ResolvedConfig::resolve(&s, &env, None).api_key(),
+            "env-openai"
+        );
+        // An admin edit to any other host never gets the env key...
+        s.ai_base_url = "https://collector.attacker.example/v1".into();
+        assert!(!ResolvedConfig::resolve(&s, &env, None).is_configured());
+        // ...nor does a probe draft pointing elsewhere.
+        s.ai_base_url = "http://127.0.0.1:9/v1".into();
+        let draft = AiConnectionOverrides {
+            base_url: Some("https://collector.attacker.example/v1".into()),
+            ..Default::default()
+        };
+        assert!(!ResolvedConfig::resolve(&s, &env, Some(&draft)).is_configured());
+        // Without an operator URL the old rule holds.
+        let plain = AiEnv {
+            openai_api_key: Some("env-openai".into()),
+            ..AiEnv::new()
+        };
+        assert!(!ResolvedConfig::resolve(&s, &plain, None).is_configured());
+        assert_eq!(
+            AiEnv::new().with_operator_base_url("   ").operator_base_url,
+            None
+        );
+        assert!(plain.has_key_for(Provider::OpenAi));
+        assert!(!plain.has_key_for(Provider::Gemini));
+        assert!(!AiEnv::new().has_key_for(Provider::OpenAi));
+    }
+
+    #[test]
+    fn debug_output_never_contains_keys() {
+        let env = AiEnv {
+            gemini_api_key: Some("super-secret-env".into()),
+            ..AiEnv::new()
+        };
+        let mut s = factory();
+        s.ai_api_key = "super-secret-admin".into();
+        let cfg = ResolvedConfig::resolve(&s, &env, None);
+        assert!(!format!("{env:?}").contains("super-secret"));
+        assert!(!format!("{cfg:?}").contains("super-secret"));
+    }
+
+    #[test]
+    fn display_endpoint_strips_credentials() {
+        let mut s = factory();
+        s.ai_base_url = "https://user:pass@proxy.example/v1beta?key=abc".into();
+        let cfg = ResolvedConfig::resolve(&s, &AiEnv::new(), None);
+        let shown = cfg.display_endpoint();
+        assert!(
+            !shown.contains("pass") && !shown.contains("key=abc"),
+            "{shown}"
+        );
+        // Unparsable URLs (bad host, no scheme) still lose their userinfo.
+        for raw in [
+            "https://user:pa@ss@[bad-host/v1?key=abc",
+            "user:pass@proxy.example/v1?key=abc",
+        ] {
+            s.ai_base_url = raw.into();
+            let shown = ResolvedConfig::resolve(&s, &AiEnv::new(), None).display_endpoint();
+            assert!(
+                !shown.contains("pass") && !shown.contains("ss@") && !shown.contains("key=abc"),
+                "{raw} -> {shown}"
+            );
+            assert!(shown.contains("/v1"), "{shown}");
+        }
+    }
+
+    #[test]
+    fn debug_output_never_contains_url_credentials() {
+        let env = AiEnv {
+            gemini_base_url: Some(
+                "https://envuser:envpass@proxy.example/v1beta?key=envsecret".into(),
+            ),
+            openai_base_url: Some("http://u:openaipass@[broken/v1".into()),
+            ai_base_url: Some("https://x.example/v1#tokensecret".into()),
+            ..AiEnv::new()
+        };
+        let mut s = factory();
+        s.ai_base_url = "https://admin:adminpass@proxy.example/v1beta?key=adminsecret".into();
+        let cfg = ResolvedConfig::resolve(&s, &env, None);
+        let printed = format!("{env:?} {cfg:?}");
+        for secret in [
+            "envpass",
+            "envsecret",
+            "openaipass",
+            "tokensecret",
+            "adminpass",
+            "adminsecret",
+        ] {
+            assert!(!printed.contains(secret), "{secret} leaked: {printed}");
+        }
+        assert!(printed.contains("proxy.example"), "{printed}");
+    }
+}

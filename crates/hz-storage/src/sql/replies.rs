@@ -1,0 +1,151 @@
+//! Reply submission under the responder's own active lease.
+//!
+//! The caller screened the reply; this stores its risk and applies
+//! `hz_core::routing::reply_routing`: NORMAL, SENSITIVE and HIGH wait for a
+//! moderator (`PENDING`), BLOCKED is stored `REJECTED`, and HIGH or BLOCKED
+//! escalate the reply's origin to troubling and write `SAFETY_ROUTED`.
+
+use chrono::{DateTime, Utc};
+use hz_core::lease::ClaimError;
+use hz_core::moderation::{action, reason, troubling_reason};
+use hz_core::routing::reply_routing;
+use hz_core::{Match, ModerationTargetType, OriginTargetType, Reply, RiskLevel};
+
+use super::lease::evaluate;
+use super::origins::{escalate_origin_to_troubling_tx, insert_origin};
+use super::{
+    Audit, AuditActor, Conn, Dialect, MATCH_COLS, SqlStorage, insert_event, match_from_row, ms,
+};
+use crate::engine::SubmitReply;
+use crate::error::{StorageError, StorageResult};
+
+impl SqlStorage {
+    pub(super) async fn submit_reply_impl(
+        &self,
+        input: SubmitReply,
+        now: DateTime<Utc>,
+        lease_minutes: u32,
+    ) -> StorageResult<Reply> {
+        let mut w = self.begin_write("submit_reply").await?;
+        let result = submit_tx(w.conn(), self.dialect, &input, now, lease_minutes).await;
+        w.finish(result).await
+    }
+
+    pub(super) async fn get_match_impl(
+        &self,
+        letter_id: &str,
+        responder_id: &str,
+    ) -> StorageResult<Option<Match>> {
+        let sql = format!(
+            "SELECT {MATCH_COLS} FROM matches m WHERE m.letter_id = $1 AND m.responder_id = $2"
+        );
+        let row = sqlx::query(&sql)
+            .bind(letter_id)
+            .bind(responder_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(match_from_row).transpose()
+    }
+}
+
+async fn submit_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    input: &SubmitReply,
+    now: DateTime<Utc>,
+    lease_minutes: u32,
+) -> StorageResult<Reply> {
+    // Every eligibility rule is re-checked under the letter lock.
+    let e = evaluate(
+        conn,
+        d,
+        &input.letter_id,
+        &input.responder_id,
+        now,
+        lease_minutes,
+        true,
+    )
+    .await?;
+    if e.own_active_lease(now, lease_minutes).is_none() {
+        return Err(StorageError::LeaseRequired);
+    }
+    if input.reply_id.is_empty() {
+        return Err(StorageError::validation("replyId", "required"));
+    }
+    // The origin belongs to the reply's responder.
+    if input.origin.user_id != input.responder_id {
+        return Err(StorageError::validation("origin.userId", "mismatch"));
+    }
+    let id = input.reply_id.clone();
+    let routing = reply_routing(input.risk_level);
+    let inserted = sqlx::query(
+        "INSERT INTO replies (id, letter_id, responder_id, raw_text, coached_text, status, risk_level, \
+         delivered_at, dispatched_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, $8, $8)",
+    )
+    .bind(id.as_str())
+    .bind(input.letter_id.as_str())
+    .bind(input.responder_id.as_str())
+    .bind(input.raw_text.as_str())
+    .bind(input.coached_text.as_str())
+    .bind(routing.submit_status.as_str())
+    .bind(input.risk_level.as_str())
+    .bind(ms(now))
+    .execute(&mut *conn)
+    .await;
+    match inserted.map_err(StorageError::from) {
+        Ok(_) => {}
+        // The unique (letter_id, responder_id) index is the last line of defence.
+        Err(StorageError::Conflict(_)) => return Err(ClaimError::AlreadyReplied.into()),
+        Err(other) => return Err(other),
+    }
+    insert_origin(conn, OriginTargetType::Reply, &id, &input.origin).await?;
+    if let Some(troubling) = match input.risk_level {
+        RiskLevel::High => Some(troubling_reason::REPLY_SUBMITTED_HIGH_RISK),
+        RiskLevel::Blocked => Some(troubling_reason::REPLY_SUBMITTED_BLOCKED),
+        RiskLevel::Normal | RiskLevel::Sensitive => None,
+    } {
+        escalate_origin_to_troubling_tx(conn, OriginTargetType::Reply, &id, now, troubling).await?;
+    }
+    // The lease is used up either way: a held or blocked reply still counts
+    // as this responder's one reply to the letter.
+    sqlx::query(
+        "UPDATE matches SET status = 'RESPONDED' WHERE letter_id = $1 AND responder_id = $2",
+    )
+    .bind(input.letter_id.as_str())
+    .bind(input.responder_id.as_str())
+    .execute(&mut *conn)
+    .await?;
+    let (act, why) = if routing.alert {
+        (action::SAFETY_ROUTED, reason::REPLY_SAFETY_ROUTED)
+    } else {
+        (action::SUBMITTED, reason::REPLY_SUBMITTED)
+    };
+    insert_event(
+        conn,
+        Audit {
+            target_type: ModerationTargetType::Reply,
+            target_id: &id,
+            actor: AuditActor::System,
+            action: act,
+            reason: Some(why),
+            previous_status: None,
+            new_status: Some(routing.submit_status.as_str()),
+        },
+        now,
+    )
+    .await?;
+    Ok(Reply {
+        id,
+        letter_id: input.letter_id.clone(),
+        responder_id: input.responder_id.clone(),
+        raw_text: input.raw_text.clone(),
+        coached_text: input.coached_text.clone(),
+        status: routing.submit_status,
+        risk_level: Some(input.risk_level),
+        delivered_at: None,
+        dispatched_at: None,
+        created_at: now,
+        updated_at: now,
+    })
+}

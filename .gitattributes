@@ -1,0 +1,7 @@
+# Keep LF in the repository and working tree across all OSes; Visual Studio solutions and batch files keep CRLF.
+* text=auto eol=lf
+# Shell scripts run inside WSL2 and Linux CI straight from the checkout: keep them LF on every platform.
+*.sh text eol=lf
+*.sln text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf

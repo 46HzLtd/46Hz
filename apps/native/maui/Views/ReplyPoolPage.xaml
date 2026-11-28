@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.ReplyPoolPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:ReplyPoolViewModel"
+              Title="{i18n:Translate Key=reply.poolTitle}">
+    <RefreshView Command="{Binding RefreshCommand}" IsRefreshing="{Binding IsBusy, Mode=OneWay}">
+        <ScrollView>
+            <VerticalStackLayout Style="{StaticResource PageStack}">
+                <Label Text="{i18n:Translate Key=reply.opportunitiesTitle}" Style="{StaticResource Title}" />
+                <Label Text="{i18n:Translate Key=reply.opportunitiesSubtitle}" IsVisible="{Binding ShowsPool}" Style="{StaticResource Muted}" />
+                <Label Text="{Binding ReservedNoteText}" IsVisible="{Binding ShowsPool}" Style="{StaticResource Muted}" />
+                <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+                <Button Text="{i18n:Translate Key=server.refresh}" Command="{Binding RefreshCommand}" Style="{StaticResource SecondaryButton}" />
+
+                <!-- 14 to 17 on a server with the counselor pool: no peer letters to answer; counselors answer theirs.
+                     The tab stays (no runtime tab changes): this card stands in for the list. -->
+                <Border IsVisible="{Binding IsCounselorOnly}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{i18n:Translate Key=reply.counselorOnlyTitle}" Style="{StaticResource Heading}" />
+                        <Label Text="{i18n:Translate Key=reply.counselorOnlyBody}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border IsVisible="{Binding IsEmpty}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{i18n:Translate Key=reply.noLettersTitle}" Style="{StaticResource Heading}" />
+                        <Label Text="{i18n:Translate Key=reply.noLettersBody}" Style="{StaticResource Muted}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Letters}" Spacing="12">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PoolLetterItemViewModel">
+                            <Border>
+                                <VerticalStackLayout Spacing="8">
+                                    <HorizontalStackLayout Spacing="8">
+                                        <Border Style="{StaticResource Chip}">
+                                            <Label Text="{Binding ReplyTypeText}" FontSize="14" Style="{StaticResource Strong}" />
+                                        </Border>
+                                        <Border Style="{StaticResource Chip}" IsVisible="{Binding IsRecommended}">
+                                            <Label Text="{i18n:Translate Key=reply.aiResonanceBadge}" FontSize="14" />
+                                        </Border>
+                                    </HorizontalStackLayout>
+                                    <Label Text="{Binding Excerpt}" Style="{StaticResource LetterText}" />
+                                    <Label Text="{Binding TagsText}" Style="{StaticResource Muted}" />
+                                    <Label Text="{Binding ReplyCountText}" Style="{StaticResource Muted}" />
+                                    <Button Text="{i18n:Translate Key=reply.title}" SemanticProperties.Hint="{Binding Excerpt}"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ReplyPoolViewModel}}, Path=OpenCommand, x:DataType=vm:ReplyPoolViewModel}"
+                                            CommandParameter="{Binding .}" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
+        </ScrollView>
+    </RefreshView>
+</views:HzPage>

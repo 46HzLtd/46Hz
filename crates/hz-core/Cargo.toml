@@ -1,0 +1,32 @@
+[package]
+name = "hz-core"
+description = "46Hz domain model, live settings, Zero-PII credentials, harmonic lease rules and the 46HZ-LE-PACKET-V1 generator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Exposes `hz_core::passkey::testing` (a software passkey authenticator) to
+# downstream crates' tests.
+testing = []
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+chrono.workspace = true
+cuid2.workspace = true
+hex.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+toml.workspace = true
+utoipa.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

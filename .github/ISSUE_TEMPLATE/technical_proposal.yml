@@ -1,0 +1,32 @@
+name: 기술 제안과 질문 (Technical proposal or question)
+description: 기능이나 구조, 문서를 이렇게 바꾸면 좋겠다는 제안이나 기술 질문을 적어 주세요. Propose a change to a feature, the design or the documents, or ask a technical question.
+title: "[proposal] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        이슈는 누구나 볼 수 있고 기술만 다뤄요. 고민이나 힘든 이야기, 편지 내용, 개인정보는 적지 말아 주세요.
+        지금 힘든 일이 있다면 가까운 응급 서비스나 지원 기관에 연락해 주세요. https://zetin.46hz.kr/support-resources
+
+        Issues are public and technical only. Do not include worries, letter content or personal data.
+        If you need support now, contact your local emergency service or a support organization. https://zetin.46hz.kr/support-resources
+  - type: textarea
+    id: problem
+    attributes:
+      label: 풀고 싶은 기술 문제나 질문 (The technical problem or question)
+      description: 지금 46Hz의 어느 부분이 불편하거나 모자란가요? 또는 무엇이 궁금한가요? What in the software is hard to use or missing, or what do you want to know?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 제안 (The proposal)
+      description: 제안이 있다면 어떻게 바꾸면 좋을지 적어 주세요. 다른 방법을 생각해 봤다면 함께 적어 주세요. If you have a proposal, what you propose and alternatives you considered.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 확인 (Check)
+      options:
+        - label: 개인정보와 편지 내용을 적지 않았어요. (No personal data or letter content.)
+          required: true

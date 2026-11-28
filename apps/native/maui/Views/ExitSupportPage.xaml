@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.ExitSupportPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:ExitSupportViewModel"
+              Title="{i18n:Translate Key=resources.title}">
+    <ScrollView>
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <!-- EXIT emblem: the ISO 7010 E001 emergency exit sign, the same vector as the web app. -->
+            <Image Source="exit_sign.png" HeightRequest="96" WidthRequest="96" HorizontalOptions="Start"
+                   SemanticProperties.Description="{i18n:Translate Key=resources.helplineBadge}" />
+
+            <Label Text="{i18n:Translate Key=resources.title}" Style="{StaticResource Title}" />
+            <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" Style="{StaticResource NoticeBanner}" />
+            <Label Text="{i18n:Translate Key=resources.exitSlogan}" Style="{StaticResource Strong}" />
+            <Label Text="{i18n:Translate Key=resources.intro}" Style="{StaticResource Muted}" />
+
+            <!-- Quick calls -->
+            <Border Style="{StaticResource ExitCard}">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="{i18n:Translate Key=resources.emergencyBannerTitle}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=resources.emergencyBannerSubtitle}" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding QuickCalls}" Spacing="8">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:HotlineItemViewModel">
+                                <Button Text="{Binding Number}" Style="{StaticResource ExitButton}"
+                                        SemanticProperties.Description="{Binding CallDescription}"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ExitSupportViewModel}}, Path=CallCommand, x:DataType=vm:ExitSupportViewModel}"
+                                        CommandParameter="{Binding .}" />
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                    <Label Text="{i18n:Translate Key=resources.privacyFreeBadge}" Style="{StaticResource Muted}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- 4-5-4 breathing -->
+            <Border>
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="{i18n:Translate Key=resources.exitBreathPrompt}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=resources.exitBreathPattern}" Style="{StaticResource Muted}" />
+                    <!-- The text stays inside the smallest inner circle (scale 0.7 of 200 = 140 wide, minus the stroke). -->
+                    <Grid HeightRequest="240" WidthRequest="240" HorizontalOptions="Center"
+                          SemanticProperties.Description="{i18n:Translate Key=resources.breathingRingAria}">
+                        <Ellipse StrokeThickness="2" Stroke="{AppThemeBinding Light={StaticResource MdOutlineVariantLight}, Dark={StaticResource MdOutlineVariantDark}}" />
+                        <Ellipse Scale="{Binding RingScale}" Margin="20"
+                                 Fill="{AppThemeBinding Light={StaticResource MdSecondaryContainerLight}, Dark={StaticResource MdSecondaryContainerDark}}"
+                                 Stroke="{AppThemeBinding Light={StaticResource ExitLight}, Dark={StaticResource ExitBeaconDark}}" StrokeThickness="4" />
+                        <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="2" MaximumWidthRequest="112">
+                            <Label Text="{Binding PhaseText}" Style="{StaticResource Strong}" FontSize="15" HorizontalTextAlignment="Center"
+                                   TextColor="{AppThemeBinding Light={StaticResource MdOnSecondaryContainerLight}, Dark={StaticResource MdOnSecondaryContainerDark}}" />
+                            <Label Text="{Binding SecondsText}" FontSize="22" HorizontalTextAlignment="Center"
+                                   IsVisible="{Binding SecondsText, Converter={StaticResource HasValue}}"
+                                   TextColor="{AppThemeBinding Light={StaticResource MdOnSecondaryContainerLight}, Dark={StaticResource MdOnSecondaryContainerDark}}" />
+                            <Label Text="{Binding CycleText}" Style="{StaticResource Muted}" FontSize="13" HorizontalTextAlignment="Center"
+                                   IsVisible="{Binding CycleText, Converter={StaticResource HasValue}}" />
+                        </VerticalStackLayout>
+                    </Grid>
+                    <Button Text="{Binding BreathToggleText}" Command="{Binding ToggleBreathingCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- EXIT steps -->
+            <Label Text="{i18n:Translate Key=resources.exitStep1Title}" Style="{StaticResource Heading}" />
+            <Label Text="{i18n:Translate Key=resources.exitStep1Desc}" />
+            <Label Text="{i18n:Translate Key=resources.exitStep2Title}" Style="{StaticResource Heading}" />
+            <Label Text="{i18n:Translate Key=resources.exitStep2Desc}" />
+            <Label Text="{i18n:Translate Key=resources.exitStep3Title}" Style="{StaticResource Heading}" />
+            <Label Text="{i18n:Translate Key=resources.exitStep3Desc}" />
+
+            <!-- All bundled hotlines (KR; CN when enabled) -->
+            <Label Text="{i18n:Translate Key=resources.directoryTitle}" Style="{StaticResource Heading}" />
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Hotlines}" Spacing="12">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:HotlineItemViewModel">
+                        <Border Style="{StaticResource ExitCard}">
+                            <VerticalStackLayout Spacing="6">
+                                <Label Text="{Binding RegionText}" Style="{StaticResource Muted}" />
+                                <Label Text="{Binding Title}" Style="{StaticResource Heading}" />
+                                <Label Text="{Binding Subtitle}" Style="{StaticResource Strong}" />
+                                <Label Text="{Binding Description}" />
+                                <Label Text="{Binding Hours}" Style="{StaticResource Muted}" />
+                                <Button Text="{Binding Number}" Style="{StaticResource ExitButton}"
+                                        SemanticProperties.Description="{Binding CallDescription}"
+                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ExitSupportViewModel}}, Path=CallCommand, x:DataType=vm:ExitSupportViewModel}"
+                                        CommandParameter="{Binding .}" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+            <Label Text="{i18n:Translate Key=resources.supportCounselorAvailableNotice}" Style="{StaticResource Muted}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Lightweight styling for EXIT buttons (Controls/ExitButton): the accent button template in the theme-invariant
+  ISO 7010 E001 green with white text, in Light and Dark alike. High contrast keeps the system's accent-button colours,
+  and EXIT stays recognisable by its label.
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <StaticResource x:Key="AccentButtonBackground" ResourceKey="HzExitFillBrush" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="{StaticResource HzExitColor}" Opacity="0.9" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="{StaticResource HzExitColor}" Opacity="0.8" />
+            <StaticResource x:Key="AccentButtonForeground" ResourceKey="HzExitTextBrush" />
+            <StaticResource x:Key="AccentButtonForegroundPointerOver" ResourceKey="HzExitTextBrush" />
+            <StaticResource x:Key="AccentButtonForegroundPressed" ResourceKey="HzExitTextBrush" />
+            <StaticResource x:Key="AccentButtonBorderBrush" ResourceKey="HzExitFillBrush" />
+            <StaticResource x:Key="AccentButtonBorderBrushPointerOver" ResourceKey="HzExitFillBrush" />
+            <StaticResource x:Key="AccentButtonBorderBrushPressed" ResourceKey="HzExitFillBrush" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <StaticResource x:Key="AccentButtonBackground" ResourceKey="HzExitFillBrush" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="{StaticResource HzExitColor}" Opacity="0.9" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="{StaticResource HzExitColor}" Opacity="0.8" />
+            <StaticResource x:Key="AccentButtonForeground" ResourceKey="HzExitTextBrush" />
+            <StaticResource x:Key="AccentButtonForegroundPointerOver" ResourceKey="HzExitTextBrush" />
+            <StaticResource x:Key="AccentButtonForegroundPressed" ResourceKey="HzExitTextBrush" />
+            <StaticResource x:Key="AccentButtonBorderBrush" ResourceKey="HzExitFillBrush" />
+            <StaticResource x:Key="AccentButtonBorderBrushPointerOver" ResourceKey="HzExitFillBrush" />
+            <StaticResource x:Key="AccentButtonBorderBrushPressed" ResourceKey="HzExitFillBrush" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="HighContrast" />
+    </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

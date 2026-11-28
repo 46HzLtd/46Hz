@@ -1,0 +1,381 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<?xaml-comp compile="true" ?>
+<!--
+  Material 3 Expressive styles of the Android app, merged after Styles.xaml on Android only (App.xaml.cs), so every
+  key here replaces the shared one; the iOS / Mac Catalyst heads keep Styles.xaml. Native controls take their Material 3 look from the
+  theme (Platforms/Android/Resources/values/themes.xml); these styles cover what MAUI draws itself and the colors
+  that must follow the brand roles (Md* colors, generated from shared/tokens/design-tokens.json).
+
+  - Type: NanumSquareRound for interface text (UiRegular / UiBold / UiExtraBold), MaruBuri for letters, on the
+    Material 3 type scale (headline 32, title 20, body 16 / 15).
+  - Shape: cards 24, chips 12; buttons keep the Expressive shape of the theme (never set Button.CornerRadius here,
+    it would stop the shape morph on press).
+  - Size: every interactive control is at least 44 x 44 (KWCAG 2.2); filled buttons are 52 tall.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                    xmlns:views="clr-namespace:Hz46.Maui.Views"
+                    x:Class="Hz46.Maui.Resources.Styles.Material3">
+
+    <!-- Self-contained: this dictionary is created from code, before it has a parent to look colors up in. -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Colors.g.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <x:Double x:Key="TouchTarget">44</x:Double>
+
+    <!-- Surfaces -->
+    <Style TargetType="Page" ApplyToDerivedTypes="True">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSurfaceLight}, Dark={StaticResource MdSurfaceDark}}" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+
+    <Style TargetType="Shell" ApplyToDerivedTypes="True">
+        <Setter Property="Shell.BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSurfaceLight}, Dark={StaticResource MdSurfaceDark}}" />
+        <Setter Property="Shell.ForegroundColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+        <Setter Property="Shell.TitleColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+        <Setter Property="Shell.TabBarBackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSurfaceContainerLight}, Dark={StaticResource MdSurfaceContainerDark}}" />
+        <Setter Property="Shell.TabBarForegroundColor" Value="{AppThemeBinding Light={StaticResource MdOnSecondaryContainerLight}, Dark={StaticResource MdOnSecondaryContainerDark}}" />
+        <Setter Property="Shell.TabBarTitleColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+        <Setter Property="Shell.TabBarUnselectedColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceVariantLight}, Dark={StaticResource MdOnSurfaceVariantDark}}" />
+        <Setter Property="Shell.UnselectedColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceVariantLight}, Dark={StaticResource MdOnSurfaceVariantDark}}" />
+        <Setter Property="Shell.DisabledColor" Value="{AppThemeBinding Light={StaticResource MdOutlineLight}, Dark={StaticResource MdOutlineDark}}" />
+    </Style>
+
+    <!-- Type scale -->
+    <Style TargetType="Label">
+        <Setter Property="FontFamily" Value="UiRegular" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="LineHeight" Value="1.45" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+    </Style>
+
+    <!-- Headline large: the page title (the top app bar shows no title, see HzPage). -->
+    <Style x:Key="Title" TargetType="Label">
+        <Setter Property="FontFamily" Value="UiExtraBold" />
+        <Setter Property="FontSize" Value="32" />
+        <Setter Property="LineHeight" Value="1.2" />
+        <Setter Property="Margin" Value="0,4,0,0" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+    </Style>
+
+    <!-- Title large: sections. -->
+    <Style x:Key="Heading" TargetType="Label">
+        <Setter Property="FontFamily" Value="UiExtraBold" />
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="LineHeight" Value="1.3" />
+        <Setter Property="Margin" Value="0,12,0,0" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level2" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+    </Style>
+
+    <!-- Title medium: card titles and emphasized lines (a real bold face, never synthetic bold). -->
+    <Style x:Key="Strong" TargetType="Label">
+        <Setter Property="FontFamily" Value="UiExtraBold" />
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="LineHeight" Value="1.4" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+    </Style>
+
+    <!-- Body medium in on-surface-variant: supporting text. -->
+    <Style x:Key="Muted" TargetType="Label">
+        <Setter Property="FontFamily" Value="UiRegular" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="LineHeight" Value="1.45" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceVariantLight}, Dark={StaticResource MdOnSurfaceVariantDark}}" />
+    </Style>
+
+    <!-- Letters and replies: MaruBuri, roomy leading, like stationery. -->
+    <Style x:Key="LetterText" TargetType="Label">
+        <Setter Property="FontFamily" Value="LetterRegular" />
+        <Setter Property="FontSize" Value="18" />
+        <Setter Property="LineHeight" Value="1.7" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+    </Style>
+
+    <Style x:Key="ErrorBanner" TargetType="Label">
+        <Setter Property="FontFamily" Value="UiBold" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdErrorLight}, Dark={StaticResource MdErrorDark}}" />
+    </Style>
+
+    <Style x:Key="NoticeBanner" TargetType="Label">
+        <Setter Property="FontFamily" Value="UiBold" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdPrimaryLight}, Dark={StaticResource MdPrimaryDark}}" />
+    </Style>
+
+    <!-- Buttons: filled (default), tonal (SecondaryButton), outlined, text, chip, danger and EXIT. -->
+    <Style TargetType="Button">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdPrimaryLight}, Dark={StaticResource MdPrimaryDark}}" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnPrimaryLight}, Dark={StaticResource MdOnPrimaryDark}}" />
+        <Setter Property="FontFamily" Value="UiBold" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="Padding" Value="24,0" />
+        <Setter Property="BorderWidth" Value="0" />
+        <Setter Property="MinimumHeightRequest" Value="52" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+        <Setter Property="LineBreakMode" Value="WordWrap" />
+        <Setter Property="VisualStateManager.VisualStateGroups">
+            <VisualStateGroupList>
+                <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="Disabled">
+                        <VisualState.Setters>
+                            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSurfaceContainerHighestLight}, Dark={StaticResource MdSurfaceContainerHighestDark}}" />
+                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOutlineLight}, Dark={StaticResource MdOutlineDark}}" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="PointerOver" />
+                </VisualStateGroup>
+            </VisualStateGroupList>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SecondaryButton" TargetType="Button">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSecondaryContainerLight}, Dark={StaticResource MdSecondaryContainerDark}}" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSecondaryContainerLight}, Dark={StaticResource MdOnSecondaryContainerDark}}" />
+        <Setter Property="FontFamily" Value="UiBold" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="Padding" Value="24,0" />
+        <Setter Property="BorderWidth" Value="0" />
+        <Setter Property="MinimumHeightRequest" Value="52" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+        <Setter Property="LineBreakMode" Value="WordWrap" />
+    </Style>
+
+    <Style x:Key="OutlinedButton" TargetType="Button">
+        <Setter Property="BackgroundColor" Value="Transparent" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdPrimaryLight}, Dark={StaticResource MdPrimaryDark}}" />
+        <Setter Property="BorderColor" Value="{AppThemeBinding Light={StaticResource MdOutlineVariantLight}, Dark={StaticResource MdOutlineVariantDark}}" />
+        <Setter Property="BorderWidth" Value="1" />
+        <Setter Property="FontFamily" Value="UiBold" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="Padding" Value="24,0" />
+        <Setter Property="MinimumHeightRequest" Value="52" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+        <Setter Property="LineBreakMode" Value="WordWrap" />
+    </Style>
+
+    <Style x:Key="TextButton" TargetType="Button">
+        <Setter Property="BackgroundColor" Value="Transparent" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdPrimaryLight}, Dark={StaticResource MdPrimaryDark}}" />
+        <Setter Property="BorderWidth" Value="0" />
+        <Setter Property="FontFamily" Value="UiBold" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource TouchTarget}" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+        <Setter Property="LineBreakMode" Value="WordWrap" />
+    </Style>
+
+    <!-- Suggestion chip (writing prompts). -->
+    <Style x:Key="ChipButton" TargetType="Button">
+        <Setter Property="BackgroundColor" Value="Transparent" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceVariantLight}, Dark={StaticResource MdOnSurfaceVariantDark}}" />
+        <!-- A control boundary (WCAG 1.4.11): the inputBorder token, at least 3:1 on the page and the cards. -->
+        <Setter Property="BorderColor" Value="{AppThemeBinding Light={StaticResource InputBorderLight}, Dark={StaticResource InputBorderDark}}" />
+        <Setter Property="BorderWidth" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="FontFamily" Value="UiRegular" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Padding" Value="16,0" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource TouchTarget}" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+        <!-- The selected one of a single-choice row, as a selected Material 3 filter chip (like ChoiceChip). -->
+        <Style.Triggers>
+            <Trigger TargetType="Button" Property="views:ChipState.IsSelected" Value="True">
+                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSecondaryContainerLight}, Dark={StaticResource MdSecondaryContainerDark}}" />
+                <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSecondaryContainerLight}, Dark={StaticResource MdOnSecondaryContainerDark}}" />
+                <Setter Property="BorderColor" Value="Transparent" />
+                <Setter Property="FontFamily" Value="UiBold" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Destructive: tonal error. -->
+    <Style x:Key="DangerButton" TargetType="Button">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdErrorContainerLight}, Dark={StaticResource MdErrorContainerDark}}" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnErrorContainerLight}, Dark={StaticResource MdOnErrorContainerDark}}" />
+        <Setter Property="BorderWidth" Value="0" />
+        <Setter Property="FontFamily" Value="UiBold" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="Padding" Value="24,0" />
+        <Setter Property="MinimumHeightRequest" Value="52" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+        <Setter Property="LineBreakMode" Value="WordWrap" />
+    </Style>
+
+    <!-- EXIT: the ISO 7010 safe-condition green, theme-invariant, always the most prominent action. -->
+    <Style x:Key="ExitButton" TargetType="Button">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource ExitLight}, Dark={StaticResource ExitDark}}" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource ExitInkLight}, Dark={StaticResource ExitInkDark}}" />
+        <Setter Property="BorderWidth" Value="0" />
+        <Setter Property="FontFamily" Value="UiExtraBold" />
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="Padding" Value="24,0" />
+        <Setter Property="MinimumHeightRequest" Value="56" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+        <Setter Property="LineBreakMode" Value="WordWrap" />
+    </Style>
+
+    <!-- The EXIT shortcut in the top app bar (HzPage). -->
+    <Style x:Key="ExitPillButton" TargetType="Button" BasedOn="{StaticResource ExitButton}">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Padding" Value="16,0" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource TouchTarget}" />
+    </Style>
+
+    <!-- Inputs: native Material 3 outlined fields (never set BackgroundColor, it would replace the field). -->
+    <Style TargetType="Entry">
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+        <Setter Property="PlaceholderColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceVariantLight}, Dark={StaticResource MdOnSurfaceVariantDark}}" />
+        <Setter Property="FontFamily" Value="UiRegular" />
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="MinimumHeightRequest" Value="56" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+    </Style>
+
+    <Style TargetType="Editor">
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+        <Setter Property="PlaceholderColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceVariantLight}, Dark={StaticResource MdOnSurfaceVariantDark}}" />
+        <Setter Property="FontFamily" Value="LetterRegular" />
+        <Setter Property="FontSize" Value="18" />
+        <Setter Property="AutoSize" Value="TextChanges" />
+        <Setter Property="MinimumHeightRequest" Value="200" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+    </Style>
+
+    <!-- Never a box behind the radio: it would not match the card it sits on. -->
+    <Style TargetType="RadioButton">
+        <Setter Property="BackgroundColor" Value="Transparent" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceLight}, Dark={StaticResource MdOnSurfaceDark}}" />
+        <Setter Property="FontFamily" Value="UiRegular" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="MinimumHeightRequest" Value="48" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+    </Style>
+
+    <!-- Switch and CheckBox take their Material 3 colors from the theme. -->
+    <Style TargetType="Switch">
+        <Setter Property="MinimumHeightRequest" Value="48" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+    </Style>
+
+    <Style TargetType="CheckBox">
+        <Setter Property="MinimumHeightRequest" Value="48" />
+        <Setter Property="MinimumWidthRequest" Value="48" />
+    </Style>
+
+    <Style TargetType="ActivityIndicator">
+        <Setter Property="Color" Value="{AppThemeBinding Light={StaticResource MdPrimaryLight}, Dark={StaticResource MdPrimaryDark}}" />
+    </Style>
+
+    <Style TargetType="RefreshView">
+        <Setter Property="RefreshColor" Value="{AppThemeBinding Light={StaticResource MdPrimaryLight}, Dark={StaticResource MdPrimaryDark}}" />
+    </Style>
+
+    <!-- Cards: filled (default), outlined, letter, warning (tertiary container), EXIT. -->
+    <Style TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSurfaceContainerLight}, Dark={StaticResource MdSurfaceContainerDark}}" />
+        <Setter Property="Stroke" Value="Transparent" />
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 24" />
+        <Setter Property="Padding" Value="20" />
+    </Style>
+
+    <Style x:Key="OutlinedCard" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSurfaceLight}, Dark={StaticResource MdSurfaceDark}}" />
+        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource MdOutlineVariantLight}, Dark={StaticResource MdOutlineVariantDark}}" />
+        <Setter Property="StrokeThickness" Value="1" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 24" />
+        <Setter Property="Padding" Value="20" />
+    </Style>
+
+    <!-- Letter and reply bodies: the lightest surface, like a sheet of paper. -->
+    <Style x:Key="LetterCard" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSurfaceContainerLowestLight}, Dark={StaticResource MdSurfaceContainerHighDark}}" />
+        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource MdOutlineVariantLight}, Dark={StaticResource MdSurfaceContainerHighDark}}" />
+        <Setter Property="StrokeThickness" Value="1" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 24" />
+        <Setter Property="Padding" Value="22" />
+    </Style>
+
+    <Style x:Key="Chip" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSecondaryContainerLight}, Dark={StaticResource MdSecondaryContainerDark}}" />
+        <Setter Property="Stroke" Value="Transparent" />
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 10" />
+        <Setter Property="Padding" Value="12,5" />
+    </Style>
+
+    <Style x:Key="WarningCard" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdTertiaryContainerLight}, Dark={StaticResource MdTertiaryContainerDark}}" />
+        <Setter Property="Stroke" Value="Transparent" />
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 24" />
+        <Setter Property="Padding" Value="20" />
+    </Style>
+
+    <Style x:Key="ExitCard" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSurfaceContainerLowLight}, Dark={StaticResource MdSurfaceContainerLowDark}}" />
+        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource ExitLight}, Dark={StaticResource ExitBeaconDark}}" />
+        <Setter Property="StrokeThickness" Value="2" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 24" />
+        <Setter Property="Padding" Value="20" />
+    </Style>
+
+    <!-- Single-select choices as Material 3 filter chips (RadioButton keeps the radio-group semantics). Unchecked, the
+         outline is the only boundary of the control, so it takes the inputBorder token (at least 3:1), not outline-variant. -->
+    <ControlTemplate x:Key="ChoiceChipTemplate">
+        <Border x:Name="chip" StrokeShape="RoundRectangle 12" StrokeThickness="1" Padding="14,0"
+                MinimumHeightRequest="{StaticResource TouchTarget}" BackgroundColor="Transparent"
+                Stroke="{AppThemeBinding Light={StaticResource InputBorderLight}, Dark={StaticResource InputBorderDark}}">
+            <VisualStateManager.VisualStateGroups>
+                <VisualStateGroupList>
+                    <VisualStateGroup x:Name="CheckedStates">
+                        <VisualState x:Name="Checked">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSecondaryContainerLight}, Dark={StaticResource MdSecondaryContainerDark}}" />
+                                <Setter Property="Stroke" Value="Transparent" />
+                                <Setter TargetName="check" Property="IsVisible" Value="True" />
+                                <Setter TargetName="label" Property="Label.TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSecondaryContainerLight}, Dark={StaticResource MdOnSecondaryContainerDark}}" />
+                                <Setter TargetName="label" Property="Label.FontFamily" Value="UiBold" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Unchecked">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="Transparent" />
+                                <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource InputBorderLight}, Dark={StaticResource InputBorderDark}}" />
+                                <Setter TargetName="check" Property="IsVisible" Value="False" />
+                                <Setter TargetName="label" Property="Label.TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSurfaceVariantLight}, Dark={StaticResource MdOnSurfaceVariantDark}}" />
+                                <Setter TargetName="label" Property="Label.FontFamily" Value="UiRegular" />
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                </VisualStateGroupList>
+            </VisualStateManager.VisualStateGroups>
+            <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
+                <Path x:Name="check" IsVisible="False" VerticalOptions="Center" WidthRequest="16" HeightRequest="16"
+                      Data="M 2 8.5 L 6.5 13 L 14 4" StrokeThickness="2.2" StrokeLineCap="Round" StrokeLineJoin="Round"
+                      Stroke="{AppThemeBinding Light={StaticResource MdOnSecondaryContainerLight}, Dark={StaticResource MdOnSecondaryContainerDark}}" />
+                <Label x:Name="label" Text="{Binding Content, Source={RelativeSource TemplatedParent}, x:DataType=RadioButton}"
+                       FontSize="15" VerticalOptions="Center" LineBreakMode="NoWrap" />
+            </HorizontalStackLayout>
+        </Border>
+    </ControlTemplate>
+
+    <Style x:Key="ChoiceChip" TargetType="RadioButton">
+        <Setter Property="ControlTemplate" Value="{StaticResource ChoiceChipTemplate}" />
+        <Setter Property="Margin" Value="0,0,8,8" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource TouchTarget}" />
+        <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
+    </Style>
+
+    <Style x:Key="PageStack" TargetType="VerticalStackLayout">
+        <Setter Property="Padding" Value="20,24,20,40" />
+        <Setter Property="Spacing" Value="16" />
+        <Setter Property="MaximumWidthRequest" Value="760" />
+    </Style>
+</ResourceDictionary>

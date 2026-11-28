@@ -1,0 +1,54 @@
+# Build context hygiene for docker/Dockerfile.{server,web,indexer} (context = repository root).
+# Keep out: dependencies and build output, VCS/CI metadata, local data, and anything secret.
+# Must stay IN the context: crates/, shared/, settings.toml, LICENSE, THIRD_PARTY_NOTICES.md,
+# Cargo.toml/Cargo.lock, package.json/package-lock.json and apps/web (incl. apps/web/fonts).
+
+# dependencies and build output
+**/node_modules
+**/.next
+**/coverage
+apps/web/out
+target
+
+# not needed by any image
+.git
+.github
+.agents
+.claude
+.worktrees
+apps/native
+scripts
+deploy
+docs
+docker
+compose.yaml
+**/*.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+
+# local state and secrets (never bake into an image)
+data
+config
+**/*.db
+**/*.db-wal
+**/*.db-shm
+# database backups (hz-server backup, Backup-Hz46.ps1) and PostgreSQL dumps
+**/46hz-backup-*
+**/*.dump
+**/.env
+**/.env.*
+!.env.example
+**/*.env
+logs
+**/.settings.override.json
+indexer.toml
+servers.toml
+**/*.pem
+**/*.key
+**/*.pk8
+# OpenPGP keys (origin seal; the hz-seal test fixtures are not needed in an image)
+keys
+**/*.asc
+**/*.gpg
+npm-debug.log*
+.DS_Store

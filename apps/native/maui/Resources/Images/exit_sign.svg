@@ -1,0 +1,10 @@
+<svg viewBox="0 0 120 120" width="120" height="120" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- ISO 7010 E001 emergency exit sign, the same vector as the web app's ExitIsoIcon (apps/web/components/exit-sign-emblem.tsx). -->
+  <rect x="2" y="2" width="116" height="116" rx="8" fill="#FFFFFF" stroke="#146C43" stroke-width="2"/>
+  <rect x="8" y="8" width="104" height="104" rx="4" fill="#17794B"/>
+  <path d="M32 22H92V98L99 106H40L32 98V22Z" fill="#FFFFFF"/>
+  <polygon points="43,99 56,99 63,106 49,106" fill="#17794B"/>
+  <circle cx="53.5" cy="34" r="7.5" fill="#17794B"/>
+  <path d="M52 44H74C76.5 44 78.5 45.2 79.8 47.4L86.5 59.2C87.8 61.5 87 64.4 84.7 65.7C82.4 67 79.5 66.2 78.2 63.9L72.8 54.2H66.5L71.5 67.5L72.8 84H94.5C98.5 84 101.5 87.2 101.5 91.2V92.5H70C66.8 92.5 64.5 90.3 64.2 87.1L63 72.5L48.5 96.5H39L55.5 65.5L50.5 53.5L43.5 61.5C42.2 63 40.3 63.8 38.3 63.8H26V55.2H36.8L46.5 45.8C48 44.5 49.9 44 52 44Z" fill="#17794B"/>
+  <path d="M92 82.2H95C100 82.2 103.5 86 103.5 91.2V94.2H92" stroke="#FFFFFF" stroke-width="2.6" fill="#17794B"/>
+</svg>

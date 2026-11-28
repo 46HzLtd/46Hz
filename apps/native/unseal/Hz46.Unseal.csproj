@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Hz46.Unseal.exe, the key-PC app (private spec: .agents/progress/handoff/unseal-ui-spec.md; seal reset:
+    .agents/progress/seal-v3/spec.md section 6.3). A WinUI 3 wizard for the representative's offline work: create the
+    post-quantum seal key (two USB copies, the fingerprint card, the GnuPG transfer copy), practise with it, and open the
+    bundle the server exported on an authority's request, check it and write the provision documents. It calls
+    hz-unseal.exe of its kit (hz-unseal-v2 JSON), which alone makes the key, reads secret.asc and opens seals, all in
+    memory; GnuPG is only the documented fallback, outside the app. The passphrase is typed into the app's password
+    fields, read right before the call, cleared at once and passed only on hz-unseal's standard input: never stored,
+    logged, shown or put in an argument. Korean first, its text from shared/locales (unseal.*). Stock WinUI 3
+    controls, no network code. Its testable logic is Core/ (Hz46.Unseal.Core), tested by apps/native/tests. It runs as
+    the user (asInvoker): it needs no administrator rights.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <RootNamespace>Hz46.Unseal</RootNamespace>
+    <AssemblyName>Hz46.Unseal</AssemblyName>
+    <AssemblyTitle>46Hz Unseal</AssemblyTitle>
+    <Product>46Hz</Product>
+    <!-- Kept in step with the Cargo workspace version, like the other native apps. -->
+    <Version>1.0.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The brand icon, linked from the WinUI letter app (never copied). -->
+    <ApplicationIcon>$(HzRepoRoot)apps\native\winui\Assets\AppIcon.ico</ApplicationIcon>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
+    <!-- The runtime follows the platform (the solution's ARM64 or x64), else the architecture of the build host. -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
+    <!-- Unpackaged and self-contained (the .NET runtime and the Windows App SDK runtime in the app folder), so the key PC
+         needs nothing installed. EnableMsixTooling packages nothing: it puts the resource index
+         (Hz46.Unseal.pri) into a dotnet publish, as for the server manager. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+    <DefaultLanguage>ko-KR</DefaultLanguage>
+    <!-- Core/ is its own project (Hz46.Unseal.Core): keep its sources and build output out of this project's globs. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Core\Hz46.Unseal.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="$(HzRepoRoot)apps\native\winui\Assets\AppIcon.ico" Link="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The title bar's icon, the same file as the 46Hz app's (written by scripts/brand.ts). -->
+    <Content Include="$(HzRepoRoot)apps\native\winui\Assets\Images\AppIconSmall.svg" Link="Assets\Images\AppIconSmall.svg" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)LICENSE" Link="Assets\Notices\LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)THIRD_PARTY_NOTICES.md" Link="Assets\Notices\THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

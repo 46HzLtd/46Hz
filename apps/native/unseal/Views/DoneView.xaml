@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Hz46.Unseal.Views.DoneView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:services="using:Hz46.Unseal.Services">
+
+    <!-- The end. After a bundle or a practice: what stays (the documents) and the key to put away; nothing else of the
+         run is left, since hz-unseal opened everything in memory. After creating the key: what both drives hold and what
+         alone leaves the PC. -->
+    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="760" Padding="24,8,24,32" Spacing="16">
+
+            <!-- After a bundle or a practice. -->
+            <StackPanel Spacing="16" Visibility="{x:Bind services:Bind.VisibleIf(Vm.Done.IsUnseal), Mode=OneWay}">
+                <TextBlock
+                    AutomationProperties.HeadingLevel="Level1"
+                    Style="{StaticResource UnsealPageTitleStyle}"
+                    Text="{x:Bind Vm.Text.DoneTitle, Mode=OneWay}" />
+                <StackPanel Spacing="12" Visibility="{x:Bind services:Bind.VisibleIf(Vm.Done.HasResults), Mode=OneWay}">
+                    <TextBlock IsTextSelectionEnabled="True" Text="{x:Bind Vm.Done.ResultsKeptText, Mode=OneWay}" TextWrapping="Wrap" />
+                    <Button HorizontalAlignment="Left" AutomationProperties.Name="{x:Bind Vm.Text.CheckOpenFolder, Mode=OneWay}" Command="{x:Bind Vm.Done.OpenResultsCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="16" Glyph="&#xE838;" />
+                            <TextBlock Text="{x:Bind Vm.Text.CheckOpenFolder, Mode=OneWay}" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="True"
+                    Severity="Warning"
+                    Title="{x:Bind Vm.Text.DoneRemoveUsb, Mode=OneWay}" />
+            </StackPanel>
+
+            <!-- After creating the key. -->
+            <StackPanel Spacing="16" Visibility="{x:Bind services:Bind.VisibleIf(Vm.Done.IsCreate), Mode=OneWay}">
+                <TextBlock
+                    AutomationProperties.HeadingLevel="Level1"
+                    Style="{StaticResource UnsealPageTitleStyle}"
+                    Text="{x:Bind Vm.Text.CreateDoneTitle, Mode=OneWay}" />
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="True"
+                    Message="{x:Bind Vm.Text.CreateDoneBody, Mode=OneWay}"
+                    Severity="Success" />
+                <Border Style="{StaticResource UnsealCardStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock
+                            AutomationProperties.HeadingLevel="Level2"
+                            Style="{StaticResource UnsealSectionTitleStyle}"
+                            Text="{x:Bind Vm.Text.CreateFilesTitle, Mode=OneWay}" />
+                        <TextBlock FontFamily="{StaticResource UnsealCodeFontFamily}" Text="{x:Bind Vm.Text.CreateFileSecret, Mode=OneWay}" TextWrapping="Wrap" />
+                        <TextBlock FontFamily="{StaticResource UnsealCodeFontFamily}" Text="{x:Bind Vm.Text.CreateFileTransfer, Mode=OneWay}" TextWrapping="Wrap" />
+                        <TextBlock FontFamily="{StaticResource UnsealCodeFontFamily}" Text="{x:Bind Vm.Text.CreateFilePublic, Mode=OneWay}" TextWrapping="Wrap" />
+                        <TextBlock FontFamily="{StaticResource UnsealCodeFontFamily}" Text="{x:Bind Vm.Text.CreateFileRevocation, Mode=OneWay}" TextWrapping="Wrap" />
+                        <TextBlock FontFamily="{StaticResource UnsealCodeFontFamily}" Text="{x:Bind Vm.Text.CreateFileFingerprint, Mode=OneWay}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource UnsealCardStyle}">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" MinWidth="120" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource UnsealLabelStyle}" Text="{x:Bind Vm.Text.CreateFolderLabel, Mode=OneWay}" />
+                        <TextBlock
+                            Grid.Column="1"
+                            FontFamily="{StaticResource UnsealCodeFontFamily}"
+                            Style="{StaticResource UnsealValueStyle}"
+                            Text="{x:Bind Vm.Create.KeyFolderText, Mode=OneWay}" />
+                        <TextBlock Grid.Row="1" Style="{StaticResource UnsealLabelStyle}" Text="{x:Bind Vm.Text.CreateBackupFolderLabel, Mode=OneWay}" />
+                        <TextBlock
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            FontFamily="{StaticResource UnsealCodeFontFamily}"
+                            Style="{StaticResource UnsealValueStyle}"
+                            Text="{x:Bind Vm.Create.BackupFolderText, Mode=OneWay}" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+
+            <Button
+                HorizontalAlignment="Left"
+                Command="{x:Bind Vm.StartOverCommand}"
+                Content="{x:Bind Vm.Text.NavHome, Mode=OneWay}"
+                Style="{StaticResource UnsealAccentButtonStyle}" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

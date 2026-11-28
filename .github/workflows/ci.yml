@@ -1,0 +1,375 @@
+name: CI
+
+# Runs on pull requests, on pushes to main and on demand (workflow_dispatch). A push to any other branch starts
+# nothing, so a push to a pull request's branch runs CI once, as the pull_request run that tests the branch merged
+# into its base (GitHub skips that run while the pull request has merge conflicts). Run a branch that has no pull
+# request by hand: `gh workflow run ci.yml --ref <branch>`.
+# No secrets are used and nothing is published: the Docker job builds every image for linux/amd64 and linux/arm64
+# without pushing. The MAUI Android build and its live end-to-end run on Windows on Arm live in maui-windows-arm64.yml,
+# the WinUI 3 Windows client's builds and launch check in winui-windows-arm64.yml.
+#
+# Self-hosted runner: while the repository is private and the repository variable HZ_SELF_HOSTED_RUNNER names a
+# runner label (a Windows on Arm machine set up as in scripts/windows-arm64/README.md), the platform-independent
+# jobs run there on the machine's own toolchain (the windows-arm64-devshell action) and use no GitHub-hosted
+# minutes. The jobs that need Linux (Docker, compose, static Linux binaries) run on a second self-hosted runner
+# when the repository variable HZ_LINUX_RUNNER names its label (a runner inside WSL2 on the same PC, set up as in
+# scripts/wsl/README.md), and are skipped when it is empty. Clear both variables to run everything on GitHub-hosted
+# runners again. A public repository always selects GitHub-hosted runners here. That alone does not protect a
+# registered runner, because a pull request from a fork can edit this file: never register a self-hosted runner on
+# a public repository.
+#
+# Steps run in bash on GitHub-hosted Linux and in pwsh on the self-hosted Windows runner, where Git Bash cannot
+# fork without an exploit-protection exception (scripts/windows-arm64/README.md), so CI does not rely on it. Keep
+# every run step of those jobs a single command, so it fails the
+# same way in both shells.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+  RUST_BACKTRACE: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  NODE_VERSION: "26"
+  # The .NET SDK comes from global.json (setup-dotnet's global-json-file on GitHub-hosted runners).
+
+jobs:
+  rust-lint:
+    name: Rust fmt and clippy
+    runs-on: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && vars.HZ_SELF_HOSTED_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      # The three steps below open every job that can run on the self-hosted runner (the anchors are reused).
+      - &checkout
+        uses: actions/checkout@v7
+        if: runner.environment == 'github-hosted'
+        with:
+          persist-credentials: false
+      # actions/checkout runs `git submodule foreach`, a Git Bash script, so a self-hosted runner fetches the commit
+      # with plain git instead: an emptied workspace and one commit, like actions/checkout. The token stays in this
+      # step's environment, masked, and is never written to the repository's config.
+      - &checkout-self-hosted
+        name: Check out (self-hosted)
+        if: runner.environment == 'self-hosted'
+        shell: pwsh
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+          GCM_INTERACTIVE: Never
+        run: |
+          $ws = $env:GITHUB_WORKSPACE
+          Get-ChildItem -LiteralPath $ws -Force | Remove-Item -Recurse -Force
+          $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:CHECKOUT_TOKEN"))
+          "::add-mask::$basic"
+          git init -q $ws
+          if ($LASTEXITCODE -ne 0) { throw 'git init failed' }
+          git -C $ws remote add origin "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"
+          $n = [int]$env:GIT_CONFIG_COUNT
+          Set-Item "env:GIT_CONFIG_KEY_$n" 'http.extraheader'
+          Set-Item "env:GIT_CONFIG_VALUE_$n" "AUTHORIZATION: basic $basic"
+          $env:GIT_CONFIG_COUNT = $n + 1
+          git -C $ws fetch -q --no-tags --depth=1 origin $env:GITHUB_SHA
+          $fetched = $LASTEXITCODE
+          $env:GIT_CONFIG_COUNT = $n
+          if ($fetched -ne 0) { throw "git fetch of $env:GITHUB_SHA failed" }
+          git -C $ws checkout -q --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'git checkout failed' }
+          git -C $ws log -1 --format='%H %s'
+      - &devshell
+        uses: ./.github/actions/windows-arm64-devshell
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: rustfmt clippy
+          cache-key: lint
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy (workspace)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Clippy (hz-server with the embedded web UI)
+        run: cargo clippy -p hz-server --all-targets --features embed-web --locked -- -D warnings
+
+  rust-test-sqlite:
+    name: Rust tests (SQLite) and verify_backend
+    runs-on: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && vars.HZ_SELF_HOSTED_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *checkout-self-hosted
+      - *devshell
+      - uses: actions/setup-node@v7
+        if: runner.environment == 'github-hosted'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: test
+      # HZ_TEST_DATABASE_URL is unset, so the storage suites run on the embedded engine only.
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: End-to-end check against a live hz-server (embedded database)
+        run: npm run verify:backend
+
+  rust-test-postgres:
+    name: Rust tests (PostgreSQL)
+    runs-on: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && vars.HZ_SELF_HOSTED_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    # A self-hosted runner starts no service container (the empty image skips it). It tests against the PostgreSQL
+    # its machine provides instead (scripts/windows-arm64: Install-PostgresArm64.ps1, then TestPostgres.ps1 init),
+    # as the role hz46, whose password stays in the pgpass file that Enter-DevShell.ps1 points PGPASSFILE at. The
+    # run gets its own database, hz46_ci, emptied first: the harness leaves one schema per test behind, and the
+    # developer's hz46_test stays out of it.
+    services:
+      postgres:
+        image: ${{ !(vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && 'postgres:18-alpine' || '' }}
+        env:
+          POSTGRES_USER: hz46
+          POSTGRES_PASSWORD: hz46
+          POSTGRES_DB: hz46_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hz46 -d hz46_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      HZ_TEST_DATABASE_URL: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && 'postgres://hz46@localhost:5432/hz46_ci' || 'postgres://hz46:hz46@localhost:5432/hz46_test' }}
+    steps:
+      - *checkout
+      - *checkout-self-hosted
+      - *devshell
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: test
+      - name: Empty the CI database (self-hosted)
+        if: runner.environment == 'self-hosted'
+        run: ./scripts/windows-arm64/TestPostgres.ps1 reset -Database hz46_ci
+      - name: Tests (embedded engine and PostgreSQL)
+        run: cargo test --workspace --locked
+
+  contracts:
+    name: Shared contracts and launcher
+    runs-on: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && vars.HZ_SELF_HOSTED_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *checkout-self-hosted
+      - *devshell
+      - uses: actions/setup-node@v7
+        if: runner.environment == 'github-hosted'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/setup-dotnet@v6
+        if: runner.environment == 'github-hosted'
+        with:
+          global-json-file: global.json
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: web
+      # typescript (type-checks the generated TS in the test suite) comes from the web workspace.
+      - run: npm ci
+      - name: Emit the OpenAPI document
+        run: cargo run -q --locked -p hz-server -- emit-openapi shared/openapi/openapi.v1.json
+      - name: The committed OpenAPI document is what hz-server emits
+        run: git diff --exit-code -- shared/openapi
+      - name: sync-contracts --check
+        run: node shared/scripts/sync-contracts.ts --check
+      - name: Contract generator tests
+        run: node --test shared/scripts/
+      - name: Launcher tests
+        run: node --test start.test.ts
+      - name: Verification script tests
+        run: node --test scripts/
+
+  web:
+    name: Web (lint, tests, builds, verify_web)
+    runs-on: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && vars.HZ_SELF_HOSTED_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *checkout-self-hosted
+      - *devshell
+      - uses: actions/setup-node@v7
+        if: runner.environment == 'github-hosted'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+      # verify_web builds and starts a real hz-server.
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: web
+      - run: npm ci
+      - name: Lint (tsc --noEmit)
+        run: npm run lint -w apps/web
+      - name: Unit tests
+        run: npm run test:run -w apps/web
+      - name: Build (standalone)
+        run: npm run build -w apps/web
+      - name: Build (static export)
+        run: npm run build:export -w apps/web
+      # Standalone server through the Next proxy, then the static export embedded in hz-server.
+      - name: verify_web
+        run: npm run verify:web -- --embedded
+
+  maui-tests:
+    name: Native core tests (Hz46.Tests)
+    runs-on: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && vars.HZ_SELF_HOSTED_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *checkout-self-hosted
+      - *devshell
+      - uses: actions/setup-dotnet@v6
+        if: runner.environment == 'github-hosted'
+        with:
+          global-json-file: global.json
+      # Only on GitHub-hosted runners: on a self-hosted one ~/.nuget/packages belongs to the machine's user.
+      - name: Cache NuGet packages
+        if: runner.environment == 'github-hosted'
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/native/**/*.csproj', 'apps/native/Directory.Packages.props') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-
+      # Hz46.Tests references Hz46.Core only (net11.0, no MAUI workload); the live E2E tests skip themselves
+      # without HZ46_E2E=1 and run in maui-windows-arm64.yml through scripts/verify_maui.ts.
+      - name: Tests
+        run: dotnet test apps/native/tests -c Release
+
+  docker:
+    name: Docker build (${{ matrix.name }})
+    # Needs Linux with Docker and buildx: the self-hosted Linux runner (HZ_LINUX_RUNNER) or a GitHub-hosted one;
+    # skipped while CI uses the self-hosted Windows runner and no Linux runner is named.
+    if: ${{ vars.HZ_SELF_HOSTED_RUNNER == '' || !github.event.repository.private || vars.HZ_LINUX_RUNNER != '' }}
+    runs-on: ${{ (vars.HZ_LINUX_RUNNER != '' && github.event.repository.private) && vars.HZ_LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: server
+            file: docker/Dockerfile.server
+            target: server
+          - name: server-api-only
+            file: docker/Dockerfile.server
+            target: api-only
+          - name: web
+            file: docker/Dockerfile.web
+            target: runner
+          - name: indexer
+            file: docker/Dockerfile.indexer
+            target: runtime
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+        if: runner.environment == 'github-hosted'
+      # Nothing is pushed or loaded. rustc and Next.js run on the builder's own platform and the runtime stages have
+      # no RUN instruction, so the other platform's images need no QEMU emulation.
+      - name: Build linux/amd64 and linux/arm64
+        if: runner.environment == 'github-hosted'
+        uses: docker/build-push-action@v7
+        env:
+          # No build record artifact per run: nothing is published from this job.
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      # The self-hosted Linux runner keeps one buildx builder between runs, and with it the layer cache (no GitHub
+      # cache storage is used). `docker buildx rm hz46-ci` on that machine frees it.
+      - name: Build linux/amd64 and linux/arm64 (self-hosted)
+        if: runner.environment == 'self-hosted'
+        env:
+          FILE: ${{ matrix.file }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          docker buildx inspect hz46-ci >/dev/null 2>&1 || docker buildx create --name hz46-ci --driver docker-container >/dev/null
+          docker buildx build --builder hz46-ci --platform linux/amd64,linux/arm64 -f "$FILE" --target "$TARGET" --output type=cacheonly .
+
+  compose:
+    name: Compose file
+    # Needs the docker CLI with compose: the self-hosted Linux runner or a GitHub-hosted one (see the docker job).
+    if: ${{ vars.HZ_SELF_HOSTED_RUNNER == '' || !github.event.repository.private || vars.HZ_LINUX_RUNNER != '' }}
+    runs-on: ${{ (vars.HZ_LINUX_RUNNER != '' && github.event.repository.private) && vars.HZ_LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The two required variables get CI-only placeholders; the file is only rendered, nothing starts.
+      - name: docker compose config (all profiles)
+        env:
+          POSTGRES_PASSWORD: ci-only-placeholder
+          HZ_MIGRATION_CODE_PEPPER: ci-only-placeholder-ci-only-placeholder
+        run: docker compose --profile web --profile indexer config --quiet
+
+  # The same build release.yml ships: hz-server (static web UI embedded) and hz-indexer, release profile, for x86_64
+  # and aarch64 Linux as fully static musl executables, so they run on any distribution and on Android (root
+  # shell, Termux or a chroot). Both are cross-compiled with clang and rust-lld, no QEMU in the build. The script
+  # then checks that they are static and smoke-tests them (verify_backend.ts end to end, the embedded web UI, a
+  # signed hz-indexer directory); the aarch64 smoke test runs under qemu-user. Artifacts keep no file mode:
+  # `chmod +x hz-server hz-indexer` after downloading. The script needs a Linux host (apt-get, qemu-user): the
+  # self-hosted Linux runner (its own Node.js and Rust from scripts/wsl/setup-toolchain.sh; the smoke test of the
+  # other architecture runs under qemu-user there as well, and no artifact is uploaded, to use no GitHub storage)
+  # or a GitHub-hosted one.
+  linux-binaries:
+    name: Linux binaries (${{ matrix.arch }})
+    if: ${{ vars.HZ_SELF_HOSTED_RUNNER == '' || !github.event.repository.private || vars.HZ_LINUX_RUNNER != '' }}
+    runs-on: ${{ (vars.HZ_LINUX_RUNNER != '' && github.event.repository.private) && vars.HZ_LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-musl
+          - arch: aarch64
+            target: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        if: runner.environment == 'github-hosted'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: linux-musl-${{ matrix.arch }}
+      - name: Build, check and smoke-test hz-server (embedded web UI) and hz-indexer
+        env:
+          TARGET: ${{ matrix.target }}
+          HZ_SMOKE_TEST: "1"
+        run: bash scripts/ci/build-linux-binaries.sh "$TARGET" "$RUNNER_TEMP/bin"
+      - name: Upload the binaries
+        if: runner.environment == 'github-hosted'
+        uses: actions/upload-artifact@v7
+        with:
+          name: hz-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/bin/
+          if-no-files-found: error
+          retention-days: 7

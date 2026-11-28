@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 보안 취약점 (Security vulnerability)
+    url: https://github.com/46HzLtd/46Hz/security/policy
+    about: 공개 이슈로 올리지 말고 비공개로 알려 주세요. Please report it privately, not in a public issue.
+  - name: 마음이 힘들 때 (Emotional support, not technical help)
+    url: https://zetin.46hz.kr/support-resources
+    about: 이슈는 누구나 볼 수 있고 기술만 다뤄요. 고민이나 위기 상황은 이슈에 적지 말고 지원 정보를 이용해 주세요. Issues are public and technical only. For worries or a crisis, use the support resources or your local emergency service, not an issue.

@@ -1,0 +1,21 @@
+{
+  "format": "46hz-origin-v4",
+  "binding": {
+    "recordId": "fixture-record-v4",
+    "kind": "comment",
+    "targetId": "fixture-comment",
+    "collectedAt": "2026-11-24T12:00:00Z",
+    "bodySha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "origin": {
+    "ip": "192.0.2.46",
+    "port": 46046,
+    "userAgent": "hz-seal fixture v4",
+    "reportedDeviceModel": "hz-seal fixture device",
+    "reportedOs": "Fixture OS 4",
+    "server": {
+      "ip": "192.0.2.1",
+      "port": 443
+    }
+  }
+}

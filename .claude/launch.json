@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "apps/web"],
+      "port": 3000
+    },
+    {
+      "name": "brief-site",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["../46hz-brief/tools/serve.mjs", "../46hz-brief/site", "4700"],
+      "port": 4700
+    },
+    {
+      "name": "company-site",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["../46hz-company/tools/serve.mjs", "../46hz-company/site", "4701"],
+      "port": 4701
+    }
+  ]
+}

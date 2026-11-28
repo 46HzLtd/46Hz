@@ -1,0 +1,27 @@
+[package]
+name = "hz-ai"
+description = "46Hz AI middleware: Gemini Native Interactions and OpenAI-compatible transports with a deterministic offline Zero-PII and crisis safety net"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hz-core.workspace = true
+async-trait.workspace = true
+fancy-regex.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+tracing-subscriber.workspace = true
+wiremock.workspace = true

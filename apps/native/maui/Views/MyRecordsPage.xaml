@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.MyRecordsPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:MyRecordsViewModel"
+              Title="{i18n:Translate Key=records.title}">
+    <!-- "My records" (pushed from Settings): what the server keeps about this letterbox. Read-only. The sealed items
+         (address, port, User-Agent, exact device model and OS, arrival address) never reach the app: a record says only
+         that they are sealed and until when. -->
+    <ScrollView>
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <Label Text="{i18n:Translate Key=records.title}" Style="{StaticResource Title}" />
+            <Label Text="{i18n:Translate Key=records.subtitle}" Style="{StaticResource Muted}" />
+            <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+            <Button Text="{i18n:Translate Key=records.retry}" Command="{Binding RefreshCommand}" IsVisible="{Binding HasError}"
+                    Style="{StaticResource SecondaryButton}" />
+            <HorizontalStackLayout Spacing="8" IsVisible="{Binding IsBusy}">
+                <ActivityIndicator IsRunning="{Binding IsBusy}" SemanticProperties.Description="{i18n:Translate Key=common.loadingAria}" />
+                <Label Text="{i18n:Translate Key=records.loading}" VerticalOptions="Center" Style="{StaticResource Muted}" />
+            </HorizontalStackLayout>
+
+            <VerticalStackLayout Spacing="16" IsVisible="{Binding HasLoaded}">
+                <!-- The consent to the processing of sensitive information -->
+                <Border>
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{i18n:Translate Key=records.consentTitle}" Style="{StaticResource Heading}" />
+                        <Label Text="{Binding ConsentText}" />
+                        <Label Text="{Binding ConsentVersionText}" IsVisible="{Binding HasConsentVersion}" Style="{StaticResource Muted}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- One record per letter, reply and passage comment sent -->
+                <Label Text="{i18n:Translate Key=records.originsTitle}" Style="{StaticResource Heading}" />
+                <Label Text="{i18n:Translate Key=records.originsDesc}" Style="{StaticResource Muted}" />
+                <Label Text="{Binding RetentionNoteText}" IsVisible="{Binding HasRetentionNote}" Style="{StaticResource Muted}" />
+                <Label Text="{i18n:Translate Key=records.sealedExplain}" Style="{StaticResource Muted}" />
+                <Border IsVisible="{Binding ShowsOriginsEmpty}">
+                    <Label Text="{i18n:Translate Key=records.originsEmpty}" />
+                </Border>
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Origins}" Spacing="12">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MyOriginRecordItemViewModel">
+                            <Border>
+                                <VerticalStackLayout Spacing="6">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <Label Text="{Binding TypeText}" Style="{StaticResource Strong}" VerticalOptions="Center" />
+                                        <Border Grid.Column="1" Style="{StaticResource Chip}" IsVisible="{Binding IsTargetDeleted}">
+                                            <Label Text="{Binding TargetDeletedText}" FontSize="14" Style="{StaticResource Strong}" />
+                                        </Border>
+                                    </Grid>
+                                    <Label Text="{Binding DetailsText}" />
+                                    <Label Text="{Binding SealedItemsText}" IsVisible="{Binding HasSealedItemsText}" Style="{StaticResource Muted}" />
+                                    <Label Text="{Binding SealedUntilText}" IsVisible="{Binding HasSealedUntil}" Style="{StaticResource Strong}" />
+                                    <Label Text="{Binding RecordIdText}" IsVisible="{Binding HasRecordId}" Style="{StaticResource Muted}" />
+                                    <Button Text="{Binding OpenLetterText}" IsVisible="{Binding CanOpenLetter}"
+                                            SemanticProperties.Description="{Binding OpenLetterDescription}"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type vm:MyRecordsViewModel}}, Path=OpenLetterCommand, x:DataType=vm:MyRecordsViewModel}"
+                                            CommandParameter="{Binding .}" Style="{StaticResource SecondaryButton}" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+                <Label Text="{Binding OriginsTruncatedText}" IsVisible="{Binding IsOriginsTruncated}" Style="{StaticResource Muted}" />
+
+                <!-- Sealed copies of deleted letters that were held for a safety review -->
+                <Label Text="{i18n:Translate Key=records.sealedCopiesTitle}" Style="{StaticResource Heading}" />
+                <Label Text="{i18n:Translate Key=records.sealedCopiesDesc}" Style="{StaticResource Muted}" />
+                <Border IsVisible="{Binding ShowsSealedCopiesEmpty}">
+                    <Label Text="{i18n:Translate Key=records.sealedCopiesEmpty}" />
+                </Border>
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding SealedCopies}" Spacing="12">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MySealedCopyItemViewModel">
+                            <Border>
+                                <VerticalStackLayout Spacing="6">
+                                    <Label Text="{Binding Text}" />
+                                    <Label Text="{Binding RecordIdText}" IsVisible="{Binding HasRecordId}" Style="{StaticResource Muted}" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+
+                <!-- Provisions to authorities: only those that may be shown; one sentence when none is listed -->
+                <Label Text="{i18n:Translate Key=records.provisionsTitle}" Style="{StaticResource Heading}" />
+                <Label Text="{i18n:Translate Key=records.provisionsNote}" Style="{StaticResource Muted}" />
+                <Border IsVisible="{Binding ShowsProvisionsEmpty}">
+                    <Label Text="{i18n:Translate Key=records.provisionsEmpty}" />
+                </Border>
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Provisions}" Spacing="12">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MyProvisionItemViewModel">
+                            <Border>
+                                <VerticalStackLayout Spacing="6">
+                                    <Label Text="{Binding Text}" />
+                                    <Label Text="{Binding ItemsText}" IsVisible="{Binding HasItems}" Style="{StaticResource Muted}" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+
+                <!-- Asking to see the sealed items -->
+                <Border>
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{i18n:Translate Key=records.contactTitle}" Style="{StaticResource Heading}" />
+                        <Label Text="{i18n:Translate Key=records.contactDesc}" />
+                        <Label Text="{Binding ContactText}" Style="{StaticResource Strong}" />
+                        <!-- The server's privacy policy (where the contact fallback points), in the system browser -->
+                        <Button Text="{i18n:Translate Key=privacy.link}" Command="{Binding OpenPrivacyPolicyCommand}" IsVisible="{Binding HasPrivacyPolicy}"
+                                Style="{StaticResource SecondaryButton}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Deleting: a letter is deleted on its own page, reached from the letterbox -->
+                <Border>
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="{i18n:Translate Key=records.eraseTitle}" Style="{StaticResource Heading}" />
+                        <Label Text="{i18n:Translate Key=records.eraseDesc}" />
+                        <Button Text="{i18n:Translate Key=records.eraseLink}" Command="{Binding OpenLetterboxCommand}"
+                                Style="{StaticResource SecondaryButton}" />
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

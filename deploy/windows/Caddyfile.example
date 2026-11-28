@@ -1,0 +1,148 @@
+# Caddy in front of hz-server on the same Windows Server (Cloudflare DNS-only, no tunnel).
+#
+# Copy this file to C:\Caddy\Caddyfile next to caddy.exe and put your domain(s) on the site line
+# below. caddy.exe is the 46Hz build (deploy/caddy/Build-Caddy.ps1 in the repository: Caddy with the
+# Cloudflare DNS module and the 46Hz key exchange module) or the stock one from caddyserver.com
+# (then see "TLS key exchange" below). Then, from an elevated PowerShell, run Caddy as a service under
+# the low-privilege LocalService account (never LocalSystem; Windows needs no privilege for 80/443):
+#   New-Item -ItemType Directory C:\Caddy\logs
+#   icacls C:\Caddy /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-19:(OI)(CI)RX"
+#   icacls C:\Caddy\logs /grant "*S-1-5-19:(OI)(CI)M"
+# (only Administrators and SYSTEM can change C:\Caddy; LocalService, S-1-5-19, reads it and writes logs)
+#   sc.exe create caddy start= auto obj= "NT AUTHORITY\LocalService" binPath= "C:\Caddy\caddy.exe run --config C:\Caddy\Caddyfile"
+#   sc.exe start caddy
+# The admin API is off (below), so after editing this file restart the service
+# (Restart-Service caddy) instead of `caddy reload`. Caddy obtains and renews the HTTPS certificate
+# itself; open TCP ports 80 and 443 in the firewall (UDP 443 only for HTTP/3, see below).
+#
+# hz-server.env must match:
+#   HZ_BIND=127.0.0.1:4646                (only Caddy on this machine can reach hz-server)
+#   HZ_CLIENT_IP_HEADER=x-forwarded-for   (Caddy replaces what clients send with the address it saw)
+#   HZ_CLIENT_PORT_HEADER=x-hz-client-port (safe only because header_up below overwrites it)
+#   HZ_SERVER_IP_HEADER=x-hz-server-ip     (the same: header_up below overwrites it)
+#   HZ_SERVER_PORT_HEADER=x-hz-server-port (the same)
+#   HZ_HTTP_PROTO_HEADER=x-hz-http-proto   (display-only on /diagnosis, never sealed or logged; overwritten below)
+#   HZ_TLS_VERSION_HEADER=x-hz-tls-version (the same)
+#   HZ_TLS_CIPHER_HEADER=x-hz-tls-cipher   (the same)
+#   HZ_TLS_ECH_HEADER=x-hz-tls-ech         (the same)
+#   HZ_TLS_GROUP_HEADER=x-hz-tls-group     (the same; the value needs the 46Hz caddy.exe, see below)
+#   HZ_COOKIE_SECURE=true
+#   HZ_WEBAUTHN_RP_ID=zetin.46hz.kr        (the site name below: every staff passkey is bound to it)
+#   HZ_WEBAUTHN_ORIGINS=https://zetin.46hz.kr (the https origin staff open the console at)
+# Staff sign in with passkeys, which need this https site: register and use them at
+# https://<site>/admin, never at http://127.0.0.1:4646 on the server PC.
+# hz-server believes these headers only from a peer on this machine (HZ_TRUSTED_PROXIES defaults
+# to loopback), so a client that reaches it some other way cannot choose its own address.
+# The two server headers need Caddy 2.8.0 or newer (the {http.request.local.*} placeholders), and
+# {http.request.tls.ech} needs Caddy 2.10.0 or newer (earlier releases leave an unexpanded placeholder,
+# which hz-server ignores). Without Caddy 2.8.0+, hz-server records no arrival address (it never guesses).
+#
+# Privacy: visitor addresses must not land in Caddy's logs in clear, since the sealed origins exist
+# to avoid exactly that.
+# - Never add a `log` directive to the site: that is the access log, one line per visitor.
+# - Caddy's error log (http.log.error, e.g. a 502 while hz-server restarts) and the HTTP library's
+#   messages (http.stdlib, e.g. TLS handshake errors) name the visitor's address, port and
+#   User-Agent, so the runtime log below leaves both out. The reverse proxy's warnings
+#   (http.handlers.reverse_proxy, e.g. "aborting with incomplete response" when a visitor closes an
+#   event stream) carry remote_ip too, so they are left out as well (found on production
+#   2026-11-21). hz-server's own log and the service state show when it is down.
+# - Check it once: stop hz-server, open the site (Caddy answers 502), start hz-server again,
+#   open https://<site>/diagnosis, then `Select-String -Path C:\Caddy\logs\caddy.log -Pattern remote_ip`
+#   must print nothing. (/diagnosis echoes only the visitor's own current request in its no-store
+#   response; nothing is stored or logged.)
+# Real-time events (text/event-stream) are passed through at once; nothing else is needed for them.
+#
+# TLS key exchange: `hz_tls_info` in the site block sets {hz.tls.group} to the key exchange the
+# visitor's TLS connection used (e.g. X25519MLKEM768, the hybrid post-quantum one), and the
+# `header_up X-Hz-Tls-Group` line passes it to /diagnosis (display-only, like the cipher suite). Caddy's
+# own placeholders have no key exchange, so this needs the 46Hz caddy.exe (deploy/caddy/Build-Caddy.ps1);
+# the module places itself before reverse_proxy, no `order` option is needed. The stock caddy.exe lacks
+# the module and refuses to start on `hz_tls_info`: then leave that line out. Keep the header_up line
+# anyway: it then overwrites the header with the unexpanded placeholder, which hz-server ignores, so a
+# visitor still cannot choose the value.
+#
+# HTTP/3 is optional and off in this file (`protocols h1 h2` below, UDP 443 closed): on Windows a QUIC
+# socket listening on :: cannot tell which address a request arrived at, so HTTP/3 submissions would be
+# sealed without the arrival address (seen on production 2026-11-21: /diagnosis showed no arrival address
+# over h3). Bound to the server's exact address with `default_bind`, the arrival address is known over h3
+# too (verified on production 2026-11-22). To turn it on:
+# - in the global options below, uncomment `default_bind` with this server's IPv4 address (add its IPv6
+#   address on the same line if the site has AAAA records: default_bind binds every listener, TCP 80 and
+#   443 included, to the listed addresses only) and change `protocols h1 h2` to `protocols h1 h2 h3`.
+#   An IPv6 address on that line must be static: the watcher below follows the IPv4 address only and
+#   leaves an IPv6 address as it is, so Caddy stops listening if that one changes;
+# - open UDP 443 for caddy.exe (firewall rule "46Hz Caddy HTTP/3", CHECKLIST.md section 3);
+# - give each site name's HTTPS DNS record alpn="h3,h2" (keep its ech= value), so browsers use HTTP/3 from
+#   the first visit; Caddy also announces it in Alt-Svc. With ECH, Caddy rewrites alpn only when it
+#   publishes new ECH keys, so set it by hand once;
+# - when the address comes from DHCP, register the watcher: `Watch-CaddyBind.ps1 -Install` (in the release
+#   package). At startup and every 5 minutes it compares default_bind with the IPv4 address of the
+#   interface holding the default route; when the address changed it validates a copy with the new address,
+#   swaps it in only when it passes and restarts Caddy (bound to an address the PC no longer has, Caddy
+#   cannot listen at all). It also starts a stopped Caddy whose address is fine, and -Install runs a one-off
+#   check that SYSTEM can validate this file (CHECKLIST.md section 4: look at its result).
+#
+# Optional, Encrypted ClientHello (ECH): browsers then encrypt the name they open, and the network
+# sees only one outer name for all your sites. It needs:
+# - a caddy.exe with a DNS provider module, for Cloudflare: the 46Hz build has it (or
+#   `caddy add-package github.com/caddy-dns/cloudflare`, or `xcaddy build --with github.com/caddy-dns/cloudflare`).
+#   Every later Caddy upgrade must keep that module, or the `dns` line below stops Caddy from starting;
+# - a Cloudflare API token allowed only Zone Read and DNS Write on this zone and only from this
+#   server's address, in a file no one else can read, e.g. C:\Caddy\secrets\cloudflare-api-token:
+#     sc.exe sidtype caddy unrestricted   (the service gets its own SID, NT SERVICE\caddy)
+#     then let only Administrators, SYSTEM and NT SERVICE\caddy read C:\Caddy\secrets;
+# - a DNS-only A record (not a CNAME) for every site name.
+# Then add two lines to the global options below and restart:
+#   dns cloudflare {file.C:/Caddy/secrets/cloudflare-api-token}
+#   ech <outer name, e.g. your apex domain>
+# Caddy makes the keys, rotates them every 30 days and publishes them as HTTPS records (ech=) for
+# every site name. Certificates still come from the HTTP and TLS-ALPN challenges. Open
+# https://<site>/diagnosis to confirm TLS version, cipher suite, key exchange, ECH accepted and the
+# arrival address.
+
+{
+	# No admin endpoint: no local process can reconfigure Caddy.
+	admin off
+
+	log {
+		output file C:/Caddy/logs/caddy.log {
+			roll_keep 5
+		}
+		level WARN
+		exclude http.log.error http.stdlib http.handlers.reverse_proxy
+	}
+
+	# HTTP/1.1 and HTTP/2 only (see HTTP/3 above). For HTTP/3, uncomment the next line with this
+	# server's address and use `protocols h1 h2 h3`.
+	# default_bind 203.0.113.10
+	servers {
+		protocols h1 h2
+	}
+}
+
+# List every domain of the service on this one line so all of them keep the header_up lines, e.g.
+#   zetin.46hz.kr, other.example {
+zetin.46hz.kr {
+	# Sets {hz.tls.group}, the TLS key exchange of the visitor's connection, for the last header_up
+	# line. Needs the 46Hz caddy.exe; leave this one line out with the stock Caddy (see above).
+	hz_tls_info
+	reverse_proxy 127.0.0.1:4646 {
+		# The visitor's source port, sealed together with the address in each origin record.
+		# This overwrites any X-Hz-Client-Port a visitor sends.
+		header_up X-Hz-Client-Port {remote_port}
+		# The address and port of this server that the visitor connected to (the public
+		# listener, e.g. this machine's address and 443), sealed in the same record: with
+		# the visitor's address and port it names one connection. These overwrite any
+		# X-Hz-Server-IP and X-Hz-Server-Port a visitor sends.
+		header_up X-Hz-Server-IP {http.request.local.host}
+		header_up X-Hz-Server-Port {http.request.local.port}
+		# Display-only connection details echoed solely to the caller on /diagnosis (never sealed,
+		# stored, or logged). These overwrite any X-Hz-Http-Proto / X-Hz-Tls-* a visitor sends.
+		# {http.request.tls.ech} requires Caddy 2.10.0 or newer; {hz.tls.group} comes from hz_tls_info.
+		header_up X-Hz-Http-Proto {http.request.proto}
+		header_up X-Hz-Tls-Version {http.request.tls.version}
+		header_up X-Hz-Tls-Cipher {http.request.tls.cipher_suite}
+		header_up X-Hz-Tls-Ech {http.request.tls.ech}
+		header_up X-Hz-Tls-Group {hz.tls.group}
+	}
+}

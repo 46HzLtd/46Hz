@@ -1,0 +1,56 @@
+# hz-indexer configuration (copy to indexer.toml).
+#
+# Located by `hz-indexer --config <path>`, else $HZ_INDEXER_CONFIG, else
+# ./indexer.toml. Every key can be overridden by HZ_INDEXER_<KEY IN UPPER CASE>,
+# e.g. HZ_INDEXER_BIND=127.0.0.1:4647. Relative paths resolve against the
+# working directory. Validate with `hz-indexer check-config`.
+
+# Friendly indexer name echoed as `indexer.name` in responses.
+name = "46hz-indexer"
+
+# Listen address (ip:port).
+bind = "0.0.0.0:4647"
+
+# Directory of hz-server instances (see servers.example.toml). Hot-reloaded.
+servers_file = "./servers.toml"
+
+# Probe cadence and classification.
+probe_interval_seconds = 30   # 1..=3600
+probe_timeout_ms = 3000       # 100..=60000; slower probes are OFFLINE
+degraded_latency_ms = 1500    # 1..=probe_timeout_ms; slower healthy servers are DEGRADED
+max_concurrent_probes = 16    # 1..=256
+
+# Ed25519 response signing. Generate a key OUTSIDE any source checkout, e.g.
+# `hz-indexer keygen /etc/46hz/indexer.pk8` (prints the base64url public key to
+# pin in the client; owner-only permissions on Unix and Windows). Without a key,
+# responses are unsigned and clients that pin a key reject them.
+# signing_key_file = "/etc/46hz/indexer.pk8"
+# key_id = "kr-2026"          # [A-Za-z0-9._-]{1,64}; default: ed25519-<sha256(pubkey)[..8] hex>
+
+# `ttlSeconds` in responses and `Cache-Control: public, max-age=<ttl>`.
+# Defaults to probe_interval_seconds.
+# cache_ttl_seconds = 30
+
+# Light per-client-IP sliding-window rate limit (in memory; IPs are never logged).
+rate_limit_requests = 120     # per window; 0 disables
+rate_limit_window_seconds = 60
+
+# Where the client IP comes from: none (socket peer, default) | x-forwarded-for
+# (right-most entry, i.e. the one your single trusted reverse proxy appended) |
+# cf-connecting-ip | x-real-ip. Keep `none` when the indexer is exposed directly
+# (the default bind): any header would be client-controlled and could be spoofed
+# to dodge the limit. Switch only when a proxy you control sets the header.
+client_ip_header = "none"
+
+# Open client connections at most (1..=65536); more clients wait in the listen
+# backlog. Request headers must arrive within 10s and a connection lives at
+# most 5 minutes, so slow or idle clients cannot hold slots forever.
+max_connections = 1024
+
+# Daily log files (<log_dir>/hz-indexer.<YYYY-MM-DD>.log, UTC dates) instead of
+# stdout. A Windows service (`hz-indexer service install`) without it logs to
+# `logs` next to this file. On Windows write paths in single quotes
+# ('C:\46Hz\indexer\logs') or with forward slashes: in double quotes a
+# backslash starts an escape sequence.
+# log_dir = "./logs"
+log_retention_days = 14       # 1..=3650 days of log files kept, today included

@@ -1,0 +1,7 @@
+# Windows LLVM-MinGW targets: link the unwinder statically so release binaries
+# run without the toolchain's libunwind.dll on PATH (UCRT is a system DLL).
+[target.aarch64-pc-windows-gnullvm]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.x86_64-pc-windows-gnullvm]
+rustflags = ["-C", "target-feature=+crt-static"]

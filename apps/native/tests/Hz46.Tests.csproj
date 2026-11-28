@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- xUnit tests for Hz46.Core (services and view models), Hz46.Mgr.Core (the server manager's logic, Manager/) and
+       Hz46.Unseal.Core (the key-PC app's logic, Unseal/; also against the cargo-built hz-unseal when it is there).
+       No MAUI or WinUI dependency. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Hz46.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\core\Hz46.Core.csproj" />
+    <ProjectReference Include="..\mgr\Core\Hz46.Mgr.Core.csproj" />
+    <ProjectReference Include="..\unseal\Core\Hz46.Unseal.Core.csproj" />
+  </ItemGroup>
+
+  <!-- The WinUI client's window placement: pure arithmetic with no WinUI type, compiled in from the app's own source
+       (the app itself is a WinUI project the tests cannot reference). -->
+  <ItemGroup>
+    <Compile Include="..\winui\Services\WindowPlacement.cs" Link="WinUI\WindowPlacement.cs" />
+  </ItemGroup>
+
+  <!-- The server manager's English strings, so the tests read the real text and check every TextKeys name. -->
+  <ItemGroup>
+    <None Include="..\mgr\Strings\en-US\Resources.resw"
+          Link="Fixtures\Mgr\Resources.resw"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Cross-language parity fixtures (shared with the Rust tests), linked into Fixtures/ next to the test assembly. -->
+  <ItemGroup>
+    <None Include="$(HzSharedDir)fixtures\*.json"
+          Link="Fixtures\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

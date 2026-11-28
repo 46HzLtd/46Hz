@@ -1,0 +1,60 @@
+# hz-indexer servers file (copy to servers.toml next to indexer.toml).
+#
+# The indexer probes `GET {url}/api/v1/health` of every enabled server and
+# publishes a signed, sorted directory for native clients. The file is
+# re-read automatically when it changes (checked every probe cycle); an
+# invalid edit, or a file left without any [[server]] while servers are in
+# service, is logged and the previous list stays in service. Save edits
+# atomically: write a temporary file next to this one and rename it over it.
+# To take a server out of the directory, set `enabled = false`.
+#
+# Rules:
+#   id      [a-z0-9-]{1,64}, unique. Should equal the server's HZ_SERVER_ID
+#           (reported as `serverId` in its health document).
+#   url     http(s) origin only: no path, query, fragment or credentials.
+#           Use https for anything that is not a local development server.
+#   region  "KR" or "CN" (selects the crisis-resource boundary on the client).
+#   enabled optional, default true. Disabled servers are not probed or listed.
+#   tags    optional, [a-z0-9-]{1,32}, at most 16.
+#   [server.name]         ko_KR required; en_US / zh_CN optional (<= 80 chars).
+#   [server.description]  optional; ko_KR required when present (<= 280 chars).
+
+[[server]]
+id = "kr-seoul-1"
+url = "https://seoul.46hz.kr"
+region = "KR"
+tags = ["official"]
+
+[server.name]
+ko_KR = "서울 1"
+en_US = "Seoul 1"
+zh_CN = "首尔 1"
+
+[server.description]
+ko_KR = "한국에서 운영하는 기본 서버예요."
+en_US = "Primary server operated in Korea."
+zh_CN = "在韩国运营的主服务器。"
+
+[[server]]
+id = "cn-shanghai-1"
+url = "https://shanghai.example.com"
+region = "CN"
+enabled = false
+
+[server.name]
+ko_KR = "상하이 1"
+en_US = "Shanghai 1"
+zh_CN = "上海 1"
+
+[[server]]
+# Local development hz-server (`cargo run -p hz-server`).
+id = "local-dev"
+url = "http://127.0.0.1:4646"
+region = "KR"
+enabled = false
+tags = ["dev"]
+
+[server.name]
+ko_KR = "로컬 개발 서버"
+en_US = "Local development"
+zh_CN = "本地开发服务器"

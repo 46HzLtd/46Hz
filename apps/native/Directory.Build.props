@@ -1,0 +1,18 @@
+<Project>
+  <!-- Shared build settings for every project under apps/native (Hz46.Core, Hz46.Tests, Hz46.Maui, Hz46.WinUI).
+       Package versions live in Directory.Packages.props. The C# version is the target framework's default (C# 15 for
+       net11.0), not `latest`, so a newer SDK on some machine cannot change the language; the repository's global.json
+       requires a .NET 11 SDK (11.0.100 or later). -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <MSBuildTreatWarningsAsErrors>true</MSBuildTreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Repository root (contains shared/ contracts and the brand fonts in apps/web/fonts). -->
+    <HzRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\'))</HzRepoRoot>
+    <HzSharedDir>$(HzRepoRoot)shared\</HzSharedDir>
+  </PropertyGroup>
+</Project>

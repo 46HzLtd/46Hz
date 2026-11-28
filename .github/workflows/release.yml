@@ -1,0 +1,220 @@
+name: Release
+
+# Runs when a v* tag is pushed and on manual dispatch.
+#
+#   binaries  hz-server (web UI embedded) and hz-indexer for x86_64 and aarch64 Linux as fully static musl
+#             executables (any distribution, Android too), built, checked and smoke-tested by
+#             scripts/ci/build-linux-binaries.sh and packaged as .tar.gz together with the musl license.
+#   images    docker/Dockerfile.server, Dockerfile.web and Dockerfile.indexer for linux/amd64 and linux/arm64,
+#             pushed to ghcr.io/<owner>/<repo>-server, -web and -indexer.
+#   release   SHA256SUMS plus a GitHub release with the archives attached. Its notes are
+#             .github/release-notes/<tag>.md when that file exists, else gh release create --generate-notes.
+#             The Windows Server zips (npm run package:windows, package:windows:x64) are built on Windows and
+#             uploaded by hand; an existing release keeps them and its notes, and SHA256SUMS keeps their lines.
+#
+# Only a run on a tag publishes anything. A manual dispatch from a branch is a dry run: the binaries are built and
+# kept as workflow artifacts (7 days) and the images are built without being pushed. Dispatching with a tag
+# selected behaves like the tag push. Re-running a failed release job is safe: an existing release only gets its
+# assets replaced.
+#
+# Only official actions (actions/*, docker/*), this repository's own composite action and the gh CLI that ships
+# on the runner are used. The token is read-only by default: packages: write exists only on the images job and
+# contents: write only on the release job.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+  RUST_BACKTRACE: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  NODE_VERSION: "26"
+
+jobs:
+  binaries:
+    name: Linux binaries (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-musl
+          - arch: aarch64
+            target: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: linux-musl-${{ matrix.arch }}
+      - name: Build, check and smoke-test hz-server (embedded web UI) and hz-indexer
+        env:
+          TARGET: ${{ matrix.target }}
+          HZ_SMOKE_TEST: "1"
+        run: bash scripts/ci/build-linux-binaries.sh "$TARGET" "$RUNNER_TEMP/bin"
+      - name: Package
+        env:
+          ARCH: ${{ matrix.arch }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version="${REF_NAME//\//-}"
+          name="46hz-${version}-linux-${ARCH}"
+          stage="$RUNNER_TEMP/stage/$name"
+          mkdir -p "$stage" dist
+          install -m 0755 -t "$stage" "$RUNNER_TEMP/bin/hz-server" "$RUNNER_TEMP/bin/hz-indexer"
+          cp LICENSE THIRD_PARTY_NOTICES.md settings.toml indexer.example.toml servers.example.toml \
+            "$RUNNER_TEMP/bin/musl-COPYRIGHT" apps/web/fonts/OFL-ResourceHanRounded.txt "$stage/"
+          # hz-server embeds the web UI and with it these fonts, so their full licences ship too.
+          cp apps/web/fonts/LICENSE.txt "$stage/NAVER-FONTS-LICENSE.txt"
+          tar --owner=0 --group=0 --numeric-owner --sort=name -C "$RUNNER_TEMP/stage" -czf "dist/${name}.tar.gz" "$name"
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  images:
+    name: Image 46hz-${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: server
+            file: docker/Dockerfile.server
+            target: server
+          - name: web
+            file: docker/Dockerfile.web
+            target: runner
+          - name: indexer
+            file: docker/Dockerfile.indexer
+            target: runtime
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Registry paths must be lowercase and github.repository keeps its case (owner/Repo).
+      - name: Image name
+        id: image
+        env:
+          NAME: ${{ matrix.name }}
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-${NAME}" >> "$GITHUB_OUTPUT"
+      # The runtime stages have no RUN instruction and rustc and Next.js run on the amd64 builder
+      # (cross-compiled arm64), so no QEMU is needed, exactly as in ci.yml.
+      - uses: docker/setup-buildx-action@v4
+      - name: Log in to ghcr.io
+        if: github.ref_type == 'tag'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.image.outputs.name }}
+          flavor: |
+            latest=auto
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=ref,event=tag
+            type=sha,enable=${{ github.ref_type != 'tag' }}
+      # labels: only revision and version; the Dockerfiles carry the other org.opencontainers.image.* labels.
+      - name: Build linux/amd64 and linux/arm64 (push on tags only)
+        uses: docker/build-push-action@v7
+        env:
+          # No build record artifact per run: the images themselves are the output.
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.ref_type == 'tag' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+          # hz-server serves the commit as brand.commit (the build context has no .git); other images ignore it.
+          build-args: HZ_BUILD_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  release:
+    name: GitHub release
+    if: github.ref_type == 'tag'
+    needs: binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      # Only for the curated notes in .github/release-notes.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/release-notes
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-linux-*
+          path: dist
+          merge-multiple: true
+      - name: SHA256SUMS
+        working-directory: dist
+        run: |
+          sha256sum -- *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create the release (or refresh its assets)
+        run: |
+          prerelease=()
+          case "$TAG" in
+            *-*) prerelease=(--prerelease) ;;
+          esac
+          # Curated notes when .github/release-notes/<tag>.md exists, else GitHub's generated list.
+          notes_file=".github/release-notes/${TAG}.md"
+          notes=(--generate-notes)
+          if [ -f "$notes_file" ]; then
+            notes=(--notes-file "$notes_file")
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # An existing release (made by hand or by an earlier run) keeps its notes and other assets; its
+            # SHA256SUMS keeps the lines of the files this run does not build (the Windows zips).
+            if gh release download "$TAG" --pattern SHA256SUMS --dir "$RUNNER_TEMP/old" >/dev/null 2>&1; then
+              # A SHA256SUMS edited on Windows may end its lines in CRLF.
+              tr -d '\r' < "$RUNNER_TEMP/old/SHA256SUMS" | grep -v '\.tar\.gz$' >> dist/SHA256SUMS || true
+            fi
+            gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS \
+              --verify-tag --title "46Hz $TAG" "${notes[@]}" "${prerelease[@]}"
+          fi

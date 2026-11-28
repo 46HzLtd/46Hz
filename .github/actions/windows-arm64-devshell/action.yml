@@ -1,0 +1,29 @@
+name: Windows on Arm dev shell
+description: >-
+  On a self-hosted Windows runner, load scripts/windows-arm64/Enter-DevShell.ps1 into the rest of the job, so it
+  builds with the machine's own toolchain exactly like a developer shell there: llvm-mingw and cargo with the
+  stable-aarch64-pc-windows-gnullvm toolchain, the system .NET SDK with its MAUI workloads, PostgreSQL, JDK 21 and
+  the Android SDK. Does nothing on GitHub-hosted runners.
+
+runs:
+  using: composite
+  steps:
+    - name: Load Enter-DevShell.ps1 into the job
+      if: runner.environment == 'self-hosted' && runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        # The variables written below show in every later step header of the job log; keep the runner account's
+        # profile path out of it.
+        Write-Output "::add-mask::$env:USERPROFILE"
+        Write-Output "::add-mask::$($env:USERPROFILE -replace '\\', '/')"
+        $oldPath = $env:PATH -split ';'
+        $oldEnv = @{}
+        Get-ChildItem env: | ForEach-Object { $oldEnv[$_.Name] = $_.Value }
+        . ./scripts/windows-arm64/Enter-DevShell.ps1
+        # GITHUB_PATH prepends each entry, so the new ones are written last-first to keep the dev shell's order.
+        $added = @($env:PATH -split ';' | Where-Object { $_ -and $oldPath -notcontains $_ })
+        [array]::Reverse($added)
+        foreach ($dir in $added) { Add-Content -LiteralPath $env:GITHUB_PATH -Value $dir }
+        foreach ($var in Get-ChildItem env: | Where-Object { $_.Name -ne 'PATH' -and $oldEnv[$_.Name] -cne $_.Value }) {
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "$($var.Name)=$($var.Value)"
+        }

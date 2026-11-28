@@ -1,0 +1,397 @@
+//! Staff moderation of letters and replies, including the Schumann delay stamp.
+//!
+//! Dispatch re-arming: the dispatcher hands out matured APPROVED letters of
+//! any risk once and the scheduler announces only peer-visible (NORMAL) ones.
+//! Whenever an APPROVED letter (re-)enters the peer pool — it becomes APPROVED,
+//! or its risk goes back to NORMAL — `dispatched_at` is cleared so the next
+//! tick hands it out again and `letter.available` is published, and the
+//! Schumann buffer restarts (`available_at = now + delay`, spec-api §7.25):
+//! a letter cleared hours after its approval is still buffered like a new one.
+
+use chrono::{DateTime, Utc};
+use hz_core::moderation::{
+    action, can_transition_letter, can_transition_reply, reason, status_risk_label,
+    troubling_reason,
+};
+use hz_core::routing::reply_approval_needs_lower_risk;
+use hz_core::{
+    Letter, LetterStatus, ModerationTargetType, OriginTargetType, Reply, ReplyStatus, RiskLevel,
+    StaffActor, StaffRole,
+};
+
+use super::origins::{escalate_origin_to_troubling_tx, supersede_automatic_reply_reason_tx};
+use super::{
+    Audit, AuditActor, Conn, Dialect, SqlStorage, clean_reason, fetch_letter, fetch_reply,
+    insert_event, ms,
+};
+use crate::engine::{ModerateLetter, ModerateReply, OverrideLetterRisk, delivery_delay};
+use crate::error::{StorageError, StorageResult};
+
+/// The audit action of a moderation (a COUNSELOR never gets this far:
+/// [`may_moderate`] refuses first).
+const fn moderated_action(actor: &StaffActor) -> &'static str {
+    match actor.role {
+        StaffRole::Admin => action::ADMIN_MODERATED,
+        StaffRole::Moderator | StaffRole::Counselor => action::MODERATOR_MODERATED,
+    }
+}
+
+const fn risk_override_action(actor: &StaffActor) -> &'static str {
+    match actor.role {
+        StaffRole::Admin => action::RISK_OVERRIDDEN,
+        StaffRole::Moderator | StaffRole::Counselor => action::MODERATOR_RISK_OVERRIDDEN,
+    }
+}
+
+/// Only ADMIN and MODERATOR moderate (`Forbidden` for a COUNSELOR).
+fn may_moderate(actor: &StaffActor) -> StorageResult<()> {
+    if actor.role.can_moderate() {
+        Ok(())
+    } else {
+        Err(StorageError::Forbidden)
+    }
+}
+
+/// An APPROVED letter whose risk changes from non-NORMAL to NORMAL re-enters
+/// the peer pool and must be announced again.
+fn reenters_pool(status: LetterStatus, previous: RiskLevel, next: RiskLevel) -> bool {
+    status == LetterStatus::Approved && previous != RiskLevel::Normal && next == RiskLevel::Normal
+}
+
+impl SqlStorage {
+    pub(super) async fn moderate_letter_impl(
+        &self,
+        input: ModerateLetter,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Letter> {
+        may_moderate(&input.actor)?;
+        let mut w = self.begin_write("moderate_letter").await?;
+        let result =
+            moderate_letter_tx(w.conn(), self.dialect, input, now, delivery_delay_seconds).await;
+        w.finish(result).await
+    }
+
+    /// `delay_seconds`: `Some` restarts the Schumann buffer when the letter
+    /// re-enters the pool; `None` keeps `available_at` (legacy contract).
+    pub(super) async fn override_letter_risk_impl(
+        &self,
+        input: OverrideLetterRisk,
+        now: DateTime<Utc>,
+        delay_seconds: Option<u32>,
+    ) -> StorageResult<Letter> {
+        may_moderate(&input.actor)?;
+        let mut w = self.begin_write("override_letter_risk").await?;
+        let result = override_tx(w.conn(), self.dialect, input, now, delay_seconds).await;
+        w.finish(result).await
+    }
+
+    pub(super) async fn moderate_reply_impl(
+        &self,
+        input: ModerateReply,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Reply> {
+        may_moderate(&input.actor)?;
+        let mut w = self.begin_write("moderate_reply").await?;
+        let result =
+            moderate_reply_tx(w.conn(), self.dialect, input, now, delivery_delay_seconds).await;
+        w.finish(result).await
+    }
+}
+
+async fn moderate_letter_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    input: ModerateLetter,
+    now: DateTime<Utc>,
+    delay_seconds: u32,
+) -> StorageResult<Letter> {
+    let mut letter = fetch_letter(conn, d, &input.letter_id, true)
+        .await?
+        .ok_or(StorageError::NotFound)?;
+    let (from, to) = (letter.status, input.status);
+    // Same status is allowed: a risk-only edit.
+    if from != to && !can_transition_letter(from, to) {
+        return Err(StorageError::InvalidTransition {
+            from: from.as_str().into(),
+            to: to.as_str().into(),
+        });
+    }
+    let previous = status_risk_label(from, letter.risk_level);
+    let next = status_risk_label(to, input.risk_level);
+    if from != LetterStatus::Approved && to == LetterStatus::Approved {
+        // Entering APPROVED starts the Schumann buffer; re-arm the dispatcher.
+        let available_at = now + delivery_delay(delay_seconds);
+        sqlx::query(
+            "UPDATE letters SET status = $1, risk_level = $2, available_at = $3, dispatched_at = NULL, \
+             updated_at = $4 WHERE id = $5",
+        )
+        .bind(to.as_str())
+        .bind(input.risk_level.as_str())
+        .bind(ms(available_at))
+        .bind(ms(now))
+        .bind(letter.id.as_str())
+        .execute(&mut *conn)
+        .await?;
+        letter.available_at = available_at;
+        letter.dispatched_at = None;
+    } else if from == to && reenters_pool(to, letter.risk_level, input.risk_level) {
+        // Same-status APPROVED edit clearing the risk back to NORMAL: the
+        // letter re-enters the pool, so the Schumann buffer restarts and
+        // dispatch is re-armed.
+        let available_at = now + delivery_delay(delay_seconds);
+        sqlx::query(
+            "UPDATE letters SET status = $1, risk_level = $2, available_at = $3, dispatched_at = NULL, \
+             updated_at = $4 WHERE id = $5",
+        )
+        .bind(to.as_str())
+        .bind(input.risk_level.as_str())
+        .bind(ms(available_at))
+        .bind(ms(now))
+        .bind(letter.id.as_str())
+        .execute(&mut *conn)
+        .await?;
+        letter.available_at = available_at;
+        letter.dispatched_at = None;
+    } else {
+        sqlx::query(
+            "UPDATE letters SET status = $1, risk_level = $2, updated_at = $3 WHERE id = $4",
+        )
+        .bind(to.as_str())
+        .bind(input.risk_level.as_str())
+        .bind(ms(now))
+        .bind(letter.id.as_str())
+        .execute(&mut *conn)
+        .await?;
+    }
+    if let Some(troubling) = if to == LetterStatus::Rejected {
+        Some(troubling_reason::LETTER_REJECTED)
+    } else if matches!(input.risk_level, RiskLevel::High | RiskLevel::Blocked) {
+        Some(troubling_reason::LETTER_HIGH_RISK)
+    } else {
+        None
+    } {
+        escalate_origin_to_troubling_tx(conn, OriginTargetType::Letter, &letter.id, now, troubling)
+            .await?;
+    }
+    let why = clean_reason(input.reason);
+    insert_event(
+        conn,
+        Audit {
+            target_type: ModerationTargetType::Letter,
+            target_id: &letter.id,
+            actor: AuditActor::Staff(&input.actor),
+            action: moderated_action(&input.actor),
+            reason: why.as_deref(),
+            previous_status: Some(&previous),
+            new_status: Some(&next),
+        },
+        now,
+    )
+    .await?;
+    letter.status = to;
+    letter.risk_level = input.risk_level;
+    letter.updated_at = now;
+    Ok(letter)
+}
+
+async fn override_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    input: OverrideLetterRisk,
+    now: DateTime<Utc>,
+    delay_seconds: Option<u32>,
+) -> StorageResult<Letter> {
+    let mut letter = fetch_letter(conn, d, &input.letter_id, true)
+        .await?
+        .ok_or(StorageError::NotFound)?;
+    let previous = letter.risk_level;
+    let rearm = reenters_pool(letter.status, previous, input.risk_level);
+    match (rearm, delay_seconds) {
+        (true, Some(delay)) => {
+            let available_at = now + delivery_delay(delay);
+            sqlx::query(
+                "UPDATE letters SET risk_level = $1, available_at = $2, dispatched_at = NULL, \
+                 updated_at = $3 WHERE id = $4",
+            )
+            .bind(input.risk_level.as_str())
+            .bind(ms(available_at))
+            .bind(ms(now))
+            .bind(letter.id.as_str())
+            .execute(&mut *conn)
+            .await?;
+            letter.available_at = available_at;
+            letter.dispatched_at = None;
+        }
+        (true, None) => {
+            sqlx::query(
+                "UPDATE letters SET risk_level = $1, dispatched_at = NULL, updated_at = $2 WHERE id = $3",
+            )
+            .bind(input.risk_level.as_str())
+            .bind(ms(now))
+            .bind(letter.id.as_str())
+            .execute(&mut *conn)
+            .await?;
+            letter.dispatched_at = None;
+        }
+        (false, _) => {
+            sqlx::query("UPDATE letters SET risk_level = $1, updated_at = $2 WHERE id = $3")
+                .bind(input.risk_level.as_str())
+                .bind(ms(now))
+                .bind(letter.id.as_str())
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    if matches!(input.risk_level, RiskLevel::High | RiskLevel::Blocked) {
+        escalate_origin_to_troubling_tx(
+            conn,
+            OriginTargetType::Letter,
+            &letter.id,
+            now,
+            troubling_reason::LETTER_RISK_OVERRIDDEN,
+        )
+        .await?;
+    }
+    let why =
+        clean_reason(input.reason).unwrap_or_else(|| reason::RISK_OVERRIDE_DEFAULT.to_owned());
+    insert_event(
+        conn,
+        Audit {
+            target_type: ModerationTargetType::Letter,
+            target_id: &letter.id,
+            actor: AuditActor::Staff(&input.actor),
+            action: risk_override_action(&input.actor),
+            reason: Some(&why),
+            previous_status: Some(previous.as_str()),
+            new_status: Some(input.risk_level.as_str()),
+        },
+        now,
+    )
+    .await?;
+    letter.risk_level = input.risk_level;
+    letter.updated_at = now;
+    Ok(letter)
+}
+
+async fn moderate_reply_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    input: ModerateReply,
+    now: DateTime<Utc>,
+    delay_seconds: u32,
+) -> StorageResult<Reply> {
+    let mut reply = fetch_reply(conn, d, &input.reply_id, true)
+        .await?
+        .ok_or(StorageError::NotFound)?;
+    let (from, to) = (reply.status, input.status);
+    if from != to && !can_transition_reply(from, to) {
+        return Err(StorageError::InvalidTransition {
+            from: from.as_str().into(),
+            to: to.as_str().into(),
+        });
+    }
+    // A moderator names a reply's risk only to lower it (NORMAL or SENSITIVE);
+    // raising one is the screen's job, which also escalates and alerts.
+    if input
+        .risk_level
+        .is_some_and(|named| !matches!(named, RiskLevel::Normal | RiskLevel::Sensitive))
+    {
+        return Err(StorageError::validation("riskLevel", "invalid"));
+    }
+    // A rejection never relabels the reply: the screen's risk stays on it.
+    let named_risk = input.risk_level.filter(|_| to != ReplyStatus::Rejected);
+    // A reply the screen found HIGH is delivered only when a moderator names
+    // a lower risk; no reply is delivered at HIGH or BLOCKED.
+    let risk = named_risk.or(reply.risk_level);
+    if to == ReplyStatus::Approved && reply_approval_needs_lower_risk(risk) {
+        return Err(StorageError::validation("riskLevel", "required"));
+    }
+    let risk_text = risk.map(RiskLevel::as_str);
+    if from != to && to == ReplyStatus::Approved {
+        let delivered_at = now + delivery_delay(delay_seconds);
+        sqlx::query(
+            "UPDATE replies SET status = $1, risk_level = $2, delivered_at = $3, dispatched_at = NULL, \
+             updated_at = $4 WHERE id = $5",
+        )
+        .bind(to.as_str())
+        .bind(risk_text)
+        .bind(ms(delivered_at))
+        .bind(ms(now))
+        .bind(reply.id.as_str())
+        .execute(&mut *conn)
+        .await?;
+        reply.delivered_at = Some(delivered_at);
+        reply.dispatched_at = None;
+    } else if from != to && to == ReplyStatus::Rejected {
+        sqlx::query(
+            "UPDATE replies SET status = $1, risk_level = $2, delivered_at = NULL, updated_at = $3 \
+             WHERE id = $4",
+        )
+        .bind(to.as_str())
+        .bind(risk_text)
+        .bind(ms(now))
+        .bind(reply.id.as_str())
+        .execute(&mut *conn)
+        .await?;
+        reply.delivered_at = None;
+    } else {
+        sqlx::query(
+            "UPDATE replies SET status = $1, risk_level = $2, updated_at = $3 WHERE id = $4",
+        )
+        .bind(to.as_str())
+        .bind(risk_text)
+        .bind(ms(now))
+        .bind(reply.id.as_str())
+        .execute(&mut *conn)
+        .await?;
+    }
+    if to == ReplyStatus::Rejected {
+        escalate_origin_to_troubling_tx(
+            conn,
+            OriginTargetType::Reply,
+            &reply.id,
+            now,
+            troubling_reason::REPLY_REJECTED,
+        )
+        .await?;
+        if from != to {
+            // A moderator rejecting a reply the screen held: the decision
+            // counts for the letter, as any rejection did before screening.
+            supersede_automatic_reply_reason_tx(conn, &reply.id, troubling_reason::REPLY_REJECTED)
+                .await?;
+        }
+    }
+    let why = clean_reason(input.reason);
+    // A decision that names a risk records it like a letter's (`STATUS/RISK`);
+    // one without keeps the plain status, as before replies were screened.
+    let (previous, next) = match named_risk {
+        Some(new_risk) => (
+            match reply.risk_level {
+                Some(old_risk) => format!("{}/{}", from.as_str(), old_risk.as_str()),
+                None => from.as_str().to_owned(),
+            },
+            format!("{}/{}", to.as_str(), new_risk.as_str()),
+        ),
+        None => (from.as_str().to_owned(), to.as_str().to_owned()),
+    };
+    insert_event(
+        conn,
+        Audit {
+            target_type: ModerationTargetType::Reply,
+            target_id: &reply.id,
+            actor: AuditActor::Staff(&input.actor),
+            action: moderated_action(&input.actor),
+            reason: why.as_deref(),
+            previous_status: Some(&previous),
+            new_status: Some(&next),
+        },
+        now,
+    )
+    .await?;
+    reply.status = to;
+    reply.risk_level = risk;
+    reply.updated_at = now;
+    Ok(reply)
+}

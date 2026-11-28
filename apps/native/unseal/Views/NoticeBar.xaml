@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Hz46.Unseal.Views.NoticeBar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Visibility="Collapsed">
+
+    <!-- One notice: the app's words as the InfoBar's title and message, and hz-unseal's English words behind
+         "Details" (selectable, to copy into a report). -->
+    <InfoBar x:Name="Bar" IsClosable="False" IsOpen="False">
+        <InfoBar.Content>
+            <Expander
+                x:Name="DetailsExpander"
+                Margin="0,0,0,12"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                Visibility="Collapsed">
+                <Expander.Header>
+                    <TextBlock x:Name="DetailsHeader" />
+                </Expander.Header>
+                <TextBlock
+                    x:Name="DetailsText"
+                    FontFamily="{StaticResource UnsealCodeFontFamily}"
+                    IsTextSelectionEnabled="True"
+                    TextWrapping="Wrap" />
+            </Expander>
+        </InfoBar.Content>
+    </InfoBar>
+</UserControl>

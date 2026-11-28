@@ -1,0 +1,54 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Home, PenLine, HeartHandshake, Inbox, Settings } from "lucide-react";
+import { useI18n } from "@/lib/i18n/context";
+import { isActivePath } from "@/lib/routing";
+import { useSession } from "@/lib/session/provider";
+
+export function MobileBottomNav() {
+  const pathname = usePathname();
+  const { t } = useI18n();
+  const { user } = useSession();
+  // Someone aged 14 to 17 answers no peer letter: the pool tab is left out for them.
+  const showPool = user?.counselorOnly !== true;
+
+  const navItems = [
+    { href: "/", label: t("nav.home"), icon: Home, exact: true },
+    { href: "/write", label: t("nav.write"), icon: PenLine, exact: false },
+    { href: "/reply", label: t("nav.reply"), icon: HeartHandshake, exact: false },
+    { href: "/inbox", label: t("nav.inbox"), icon: Inbox, exact: false },
+    { href: "/settings", label: t("nav.settings"), icon: Settings, exact: false }
+  ].filter((item) => showPool || item.href !== "/reply");
+
+  return (
+    <nav
+      aria-label={t("nav.mobileAriaLabel")}
+      className="mobile-nav-bar fixed bottom-0 inset-x-0 z-40 border-t border-border/80 bg-surface/92 backdrop-blur-lg sm:hidden pb-safe shadow-tactile transition-colors"
+    >
+      {/* `mobile-nav-bar` (globals.css) pads the bar clear of notches in landscape. */}
+      {/* One row of tabs; with very large text on a narrow screen they wrap to a second row rather than overflow. */}
+      <div className="flex min-h-16 flex-wrap items-center justify-around max-w-lg mx-auto">
+        {navItems.map(({ href, label, icon: Icon, exact }) => {
+          const isActive = isActivePath(pathname, href, exact);
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-label={label}
+              aria-current={isActive ? "page" : undefined}
+              className={`relative flex min-h-[48px] min-w-[56px] flex-col items-center justify-center gap-1 rounded-xl transition-all duration-150 active:scale-90 ${
+                isActive ? "text-accent font-bold" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Icon className={`h-5 w-5 transition-transform ${isActive ? "scale-110" : ""}`} aria-hidden="true" />
+              <span className="text-center text-3xs leading-tight tracking-tight">{label}</span>
+              {isActive && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" aria-hidden="true" />}
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}

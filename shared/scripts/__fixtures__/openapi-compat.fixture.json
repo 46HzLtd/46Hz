@@ -1,0 +1,129 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "46Hz API compatibility fixture",
+    "version": "0.0.0-fixture"
+  },
+  "paths": {
+    "/api/v1/notes": {
+      "post": {
+        "operationId": "createNote",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NoteRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored note.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NoteResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/notes/{id}/mood": {
+      "put": {
+        "operationId": "setMood",
+        "requestBody": { "$ref": "#/components/requestBodies/MoodUpdate" },
+        "responses": {
+          "200": {
+            "description": "The mood as stored.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MoodUpdate" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "requestBodies": {
+      "MoodUpdate": {
+        "required": true,
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MoodUpdate" } } }
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "A validation problem.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      }
+    },
+    "schemas": {
+      "Mood": { "type": "string", "enum": ["CALM", "HEAVY"] },
+      "MoodUpdate": {
+        "type": "object",
+        "description": "Body of the request and of the response of PUT /notes/{id}/mood.",
+        "required": ["mood"],
+        "properties": {
+          "mood": { "$ref": "#/components/schemas/Mood" },
+          "note": { "type": ["string", "null"] }
+        }
+      },
+      "Note": {
+        "type": "object",
+        "required": ["text", "editedAt"],
+        "properties": {
+          "text": { "type": "string" },
+          "editedAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "NoteCreated": {
+        "type": "object",
+        "description": "A server-sent event: no operation references it (like the SSE events of hz-server).",
+        "required": ["noteId", "at"],
+        "properties": {
+          "noteId": { "type": "string" },
+          "at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "NoteRequest": {
+        "type": "object",
+        "required": ["body", "mood", "pinned"],
+        "properties": {
+          "body": { "type": "string" },
+          "mood": { "$ref": "#/components/schemas/Mood" },
+          "pinned": { "type": "boolean" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "visibility": { "$ref": "#/components/schemas/Visibility" },
+          "format": { "type": "string", "description": "An inline enum of a request body.", "enum": ["PLAIN", "MARKDOWN"] }
+        }
+      },
+      "NoteResponse": {
+        "type": "object",
+        "required": ["id", "note", "createdAt", "author", "pinned", "mood", "tags", "words"],
+        "properties": {
+          "id": { "type": "string" },
+          "note": { "$ref": "#/components/schemas/Note" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "author": {
+            "type": "object",
+            "description": "An inline object, keyed NoteResponse/properties/author in the baseline.",
+            "required": ["handle", "since"],
+            "properties": {
+              "handle": { "type": "string" },
+              "since": { "type": "string", "format": "date-time" }
+            }
+          },
+          "pinned": { "type": "boolean" },
+          "mood": { "$ref": "#/components/schemas/Mood" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "words": { "type": "integer", "format": "int32" },
+          "format": { "type": "string", "description": "An inline enum of a response.", "enum": ["PLAIN", "MARKDOWN"] },
+          "history": { "type": "array", "items": { "$ref": "#/components/schemas/Mood" } }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "required": ["code", "fields"],
+        "properties": {
+          "code": { "type": "string" },
+          "fields": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "Visibility": {
+        "type": "string",
+        "description": "Only request bodies use it.",
+        "enum": ["PRIVATE", "SHARED"]
+      }
+    }
+  }
+}

@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.OnboardingPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:OnboardingViewModel"
+              Title="{i18n:Translate Key=onboarding.title}">
+    <ScrollView x:Name="Scroller">
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <!-- Step 1: choose, consent and start -->
+            <VerticalStackLayout Spacing="14" IsVisible="{Binding ShowsChoices}">
+                <Label Text="{i18n:Translate Key=onboarding.title}" Style="{StaticResource Title}" />
+                <Label Text="{i18n:Translate Key=onboarding.subtitle}" Style="{StaticResource Muted}" />
+                <HorizontalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=server.current}" Style="{StaticResource Muted}" />
+                    <Label Text="{Binding ServerName}" Style="{StaticResource Strong}" />
+                </HorizontalStackLayout>
+
+                <Label Text="{i18n:Translate Key=onboarding.ageRange}" Style="{StaticResource Heading}" />
+                <FlexLayout BindableLayout.ItemsSource="{Binding AgeOptions}" Wrap="Wrap" JustifyContent="Start">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="vm:OptionItem">
+                            <RadioButton GroupName="ageRange" Content="{Binding Label}" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                         Style="{StaticResource ChoiceChip}" CheckedChanged="OnAgeChecked" />
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </FlexLayout>
+                <!-- "Under 18" on a server with the counselor pool: counselors answer, no peer letters, the band stays. -->
+                <Label Text="{i18n:Translate Key=onboarding.under18CounselorNote}" IsVisible="{Binding ShowsUnder18CounselorNote}"
+                       Style="{StaticResource NoticeBanner}" />
+
+                <Label Text="{i18n:Translate Key=onboarding.replyPreference}" Style="{StaticResource Heading}" />
+                <FlexLayout BindableLayout.ItemsSource="{Binding ReplyTypeOptions}" Wrap="Wrap" JustifyContent="Start">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="vm:OptionItem">
+                            <RadioButton GroupName="replyType" Content="{Binding Label}" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                         Style="{StaticResource ChoiceChip}" CheckedChanged="OnReplyTypeChecked" />
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </FlexLayout>
+
+                <!-- The separate consent to the processing of sensitive information: purpose, items, retention (the
+                     server's live months) and the right to refuse, then the box. -->
+                <Border>
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="{i18n:Translate Key=onboarding.consentTitle}" Style="{StaticResource Heading}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentIntro}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentPurposeLabel}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentPurpose}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentItemsLabel}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentItems}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentRetentionLabel}" IsVisible="{Binding HasConsentRetention}" Style="{StaticResource Strong}" />
+                        <Label Text="{Binding ConsentRetentionText}" IsVisible="{Binding HasConsentRetention}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentRefuseLabel}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentRefuse}" />
+                        <!-- The chosen server's privacy policy, readable before consenting (system browser). -->
+                        <Label Text="{i18n:Translate Key=privacy.onboardingNote}" IsVisible="{Binding HasPrivacyPolicy}" Style="{StaticResource Muted}" />
+                        <Button Text="{i18n:Translate Key=privacy.link}" Command="{Binding OpenPrivacyPolicyCommand}" IsVisible="{Binding HasPrivacyPolicy}"
+                                Style="{StaticResource SecondaryButton}" />
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <CheckBox IsChecked="{Binding HasConsented}" VerticalOptions="Center"
+                                      MinimumHeightRequest="44" MinimumWidthRequest="44"
+                                      SemanticProperties.Description="{i18n:Translate Key=onboarding.consentCheckbox}" />
+                            <!-- Tapping the sentence ticks the box too; TalkBack reads the box, which carries the sentence. -->
+                            <Label Grid.Column="1" Text="{i18n:Translate Key=onboarding.consentCheckbox}" VerticalOptions="Center"
+                                   Style="{StaticResource Strong}" AutomationProperties.IsInAccessibleTree="False">
+                                <Label.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnConsentLabelTapped" />
+                                </Label.GestureRecognizers>
+                            </Label>
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+                <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" Style="{StaticResource NoticeBanner}" />
+                <Button Text="{i18n:Translate Key=onboarding.startSession}" Command="{Binding StartCommand}" />
+                <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                                   SemanticProperties.Description="{i18n:Translate Key=common.processingSrOnly}" />
+                <Button Text="{i18n:Translate Key=onboarding.haveCode}" Command="{Binding OpenRecoveryCommand}" Style="{StaticResource SecondaryButton}" />
+                <Button Text="{i18n:Translate Key=server.change}" Command="{Binding ChangeServerCommand}" Style="{StaticResource SecondaryButton}" />
+            </VerticalStackLayout>
+
+            <!-- Under 14: no letterbox is made and nothing is stored. The youth line and the way to the support screen,
+                 all bundled with the app (no server needed). -->
+            <VerticalStackLayout Spacing="14" IsVisible="{Binding IsUnder14Blocked}">
+                <Label Text="{i18n:Translate Key=onboarding.under14Title}" Style="{StaticResource Title}" />
+                <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" Style="{StaticResource NoticeBanner}" />
+                <Label Text="{i18n:Translate Key=onboarding.under14Body}" />
+                <Border Style="{StaticResource ExitCard}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{i18n:Translate Key=onboarding.under14Youth}" Style="{StaticResource Strong}" />
+                        <Label Text="{Binding YouthLine.Title}" Style="{StaticResource Heading}" />
+                        <Label Text="{Binding YouthLine.Description}" />
+                        <Label Text="{Binding YouthLine.Hours}" Style="{StaticResource Muted}" />
+                        <Button Text="{Binding YouthLine.Number}" Style="{StaticResource ExitButton}"
+                                SemanticProperties.Description="{Binding YouthLine.CallDescription}"
+                                Command="{Binding CallYouthLineCommand}" />
+                    </VerticalStackLayout>
+                </Border>
+                <Button Text="{i18n:Translate Key=onboarding.under14Support}" Command="{Binding OpenSupportCommand}" />
+                <Label Text="{i18n:Translate Key=onboarding.under14NoAccount}" Style="{StaticResource Muted}" />
+                <Label Text="{Binding Under14RetryText}" Style="{StaticResource Muted}" />
+                <Button Text="{i18n:Translate Key=onboarding.haveCode}" Command="{Binding OpenRecoveryCommand}" Style="{StaticResource SecondaryButton}" />
+            </VerticalStackLayout>
+
+            <!-- Step 2: the migration code, shown once -->
+            <Border IsVisible="{Binding IsCodeRevealed}" Style="{StaticResource WarningCard}">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="{i18n:Translate Key=onboarding.codeRevealTitle}" Style="{StaticResource Title}" />
+                    <Label Text="{i18n:Translate Key=onboarding.codeRevealBody}" />
+                    <Label Text="{Binding MigrationCode}" FontSize="26" FontAttributes="Bold" FontFamily="monospace"
+                           HorizontalTextAlignment="Center" SemanticProperties.Description="{Binding MigrationCode}" />
+                    <Button Text="{i18n:Translate Key=common.copy}" Command="{Binding CopyCodeCommand}" Style="{StaticResource SecondaryButton}" />
+                    <Label Text="{i18n:Translate Key=common.copied}" IsVisible="{Binding IsCodeCopied}" Style="{StaticResource NoticeBanner}" />
+                    <Button Text="{i18n:Translate Key=onboarding.saveCodeSecure}" Command="{Binding SaveCodeSecurelyCommand}"
+                            IsVisible="{Binding IsCodeSavedSecurely, Converter={StaticResource Not}}" Style="{StaticResource SecondaryButton}" />
+                    <Label Text="{i18n:Translate Key=onboarding.codeSavedSecure}" IsVisible="{Binding IsCodeSavedSecurely}" Style="{StaticResource NoticeBanner}" />
+                    <Label Text="{i18n:Translate Key=settings.migrationCodeHelp}" Style="{StaticResource Muted}" />
+                    <Button Text="{i18n:Translate Key=onboarding.codeRevealContinue}" Command="{Binding ContinueCommand}" />
+                </VerticalStackLayout>
+            </Border>
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

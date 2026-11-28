@@ -1,0 +1,355 @@
+//! Moderation state machines, trust scoring and the audit-event vocabulary.
+//!
+//! Audit `reason` strings are stable English *data* (an immutable trail shown
+//! raw to staff and exported in compliance packets), not user-facing copy;
+//! clients localize by `action` code.
+
+use crate::domain::{LetterStatus, ReplyStatus};
+
+/// Legal letter transitions. Self-transitions are handled by callers
+/// (a staff risk-only change keeps the status). Nothing returns to `DRAFT`.
+pub const fn can_transition_letter(from: LetterStatus, to: LetterStatus) -> bool {
+    use LetterStatus::*;
+    matches!(
+        (from, to),
+        (Draft, Pending | RoutedToSupport | Rejected)
+            | (Pending, Approved | Rejected | RoutedToSupport)
+            | (Approved, Rejected)
+            | (RoutedToSupport, Approved | Rejected)
+    )
+}
+
+pub const fn can_transition_reply(from: ReplyStatus, to: ReplyStatus) -> bool {
+    use ReplyStatus::*;
+    matches!(
+        (from, to),
+        (Pending, Approved | Rejected) | (Approved, Rejected)
+    )
+}
+
+/// Feedback flags left by a letter author on an approved reply.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FeedbackSignals {
+    pub felt_understood: bool,
+    pub helpful: bool,
+    pub too_judgmental: bool,
+    pub too_much_advice: bool,
+    pub reported: bool,
+}
+
+impl FeedbackSignals {
+    /// Trust delta in [-16, +7].
+    pub const fn delta(self) -> i32 {
+        (if self.felt_understood { 4 } else { 0 }) + (if self.helpful { 3 } else { 0 })
+            - (if self.too_judgmental { 5 } else { 0 })
+            - (if self.too_much_advice { 3 } else { 0 })
+            - (if self.reported { 8 } else { 0 })
+    }
+}
+
+pub const TRUST_MIN: i32 = 0;
+pub const TRUST_MAX: i32 = 100;
+pub const TRUST_DEFAULT: i32 = 50;
+
+/// `clamp(0, 100, current + delta)`.
+pub fn next_responder_trust_score(current: i32, signals: FeedbackSignals) -> i32 {
+    (current + signals.delta()).clamp(TRUST_MIN, TRUST_MAX)
+}
+
+/// Stable audit action codes written to `moderation_events.action`.
+pub mod action {
+    pub const SUBMITTED: &str = "SUBMITTED";
+    pub const SAFETY_ROUTED: &str = "SAFETY_ROUTED";
+    pub const ADMIN_MODERATED: &str = "ADMIN_MODERATED";
+    pub const MODERATOR_MODERATED: &str = "MODERATOR_MODERATED";
+    pub const RISK_OVERRIDDEN: &str = "RISK_OVERRIDDEN";
+    pub const MODERATOR_RISK_OVERRIDDEN: &str = "MODERATOR_RISK_OVERRIDDEN";
+    pub const RESONANCE_EXPANDED: &str = "RESONANCE_EXPANDED";
+    pub const DELETED_BY_AUTHOR: &str = "DELETED_BY_AUTHOR";
+    /// The purge daemon deleted the letter because its mailbox had no device
+    /// session for `expiredMailboxLetterDays` after the last one ended.
+    pub const DELETED_MAILBOX_EXPIRED: &str = "DELETED_MAILBOX_EXPIRED";
+    pub const DESIRED_REPLY_TYPE_UPDATED: &str = "DESIRED_REPLY_TYPE_UPDATED";
+    pub const MIGRATION_CODE_REGENERATED: &str = "MIGRATION_CODE_REGENERATED";
+    pub const REPORTED: &str = "REPORTED";
+    pub const SUSPENDED: &str = "SUSPENDED";
+    pub const UNSUSPENDED: &str = "UNSUSPENDED";
+    pub const RESOURCE_SAVED: &str = "RESOURCE_SAVED";
+    pub const RESOURCE_DELETED: &str = "RESOURCE_DELETED";
+    pub const SYSTEM_SETTINGS_UPDATED: &str = "SYSTEM_SETTINGS_UPDATED";
+    pub const SYSTEM_SETTINGS_RESET: &str = "SYSTEM_SETTINGS_RESET";
+    /// A counselor answered a counselor-pool letter from the staff console
+    /// (on the reply, and on the letter when the reply approved it).
+    pub const COUNSELOR_REPLIED: &str = "COUNSELOR_REPLIED";
+}
+
+/// Canonical audit reasons (byte-identical to v0.2.2 where they existed).
+pub mod reason {
+    use crate::settings::EditableSystemSettings;
+
+    pub const LETTER_SUBMITTED: &str = "Writer confirmed the AI-processed letter.";
+    pub const LETTER_SAFETY_ROUTED: &str = "Risk routing kept the letter out of peer matching.";
+    pub const LETTER_DELETED_BY_AUTHOR: &str = "Author chose to permanently delete their letter.";
+    pub const LETTER_DELETED_MAILBOX_EXPIRED: &str = "The mailbox stayed without a device session past the retention period; its letters were deleted.";
+    pub const REPLY_SUBMITTED: &str = "Responder confirmed AI-coached reply.";
+    pub const REPLY_SAFETY_ROUTED: &str =
+        "Risk screening held the reply from delivery and showed its writer support resources.";
+    pub const COUNSELOR_REPLIED: &str = "A counselor answered the letter from the staff console; it is delivered after the usual delay.";
+    pub const COUNSELOR_APPROVED_LETTER: &str =
+        "A counselor's reply approved the pending counselor-pool letter.";
+    pub const MIGRATION_CODE_REGENERATED: &str = "User regenerated migration code to prevent credential leakage or unauthorized account transfer.";
+    pub const RISK_OVERRIDE_DEFAULT: &str = "Risk override";
+    pub const ADMIN_SUSPENSION_DEFAULT: &str = "Admin suspension";
+    pub const SETTINGS_RESET: &str = "Restored system settings to factory default values";
+
+    pub fn resonance_expanded(expanded_max_replies: i32) -> String {
+        format!(
+            "Author explicitly consented to expand resonance capacity to {expanded_max_replies} replies."
+        )
+    }
+
+    pub fn desired_reply_type_updated(from: &str, to: &str) -> String {
+        format!("Author updated desired reply type from {from} to {to}.")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn settings_updated(
+        default_max: i32,
+        expanded_max: i32,
+        lease_minutes: u32,
+        provider: &str,
+        model: &str,
+        cn_support: bool,
+        origin_retention_months: u32,
+        troubling_retention_months: u32,
+        appeal_contact_note: Option<&str>,
+    ) -> String {
+        let cn = if cn_support { "ON" } else { "OFF" };
+        match appeal_contact_note {
+            Some(note) => format!(
+                "Updated system settings (Replies: {default_max}->{expanded_max}, Lease: {lease_minutes}m, AI: {provider}/{model}, CN Support: {cn}, Origin retention: {origin_retention_months}m, Troubling retention: {troubling_retention_months}m, Appeal contact: {note})"
+            ),
+            None => format!(
+                "Updated system settings (Replies: {default_max}->{expanded_max}, Lease: {lease_minutes}m, AI: {provider}/{model}, CN Support: {cn}, Origin retention: {origin_retention_months}m, Troubling retention: {troubling_retention_months}m)"
+            ),
+        }
+    }
+
+    /// Formats the system-settings audit trail message from the live snapshot,
+    /// including both origin retention windows, any change/presence of the
+    /// retention appeal contact and a change of the privacy-policy facts,
+    /// without echoing free-form text.
+    pub fn settings_updated_for(
+        previous: Option<&EditableSystemSettings>,
+        next: &EditableSystemSettings,
+    ) -> String {
+        let base = settings_updated_core(previous, next);
+        let policy_changed =
+            previous.is_some_and(|p| p.privacy_policy_facts() != next.privacy_policy_facts());
+        if policy_changed && let Some(open) = base.strip_suffix(')') {
+            return format!("{open}, Privacy policy: updated)");
+        }
+        base
+    }
+
+    fn settings_updated_core(
+        previous: Option<&EditableSystemSettings>,
+        next: &EditableSystemSettings,
+    ) -> String {
+        let prev_contact = previous.map(|p| p.retention_appeal_contact.trim());
+        let next_contact = next.retention_appeal_contact.trim();
+        let appeal_note = match prev_contact {
+            Some(prev) if prev != next_contact => {
+                if next_contact.is_empty() {
+                    Some("cleared")
+                } else {
+                    Some("updated")
+                }
+            }
+            _ if !next_contact.is_empty() => Some("set"),
+            _ => None,
+        };
+        settings_updated(
+            next.default_max_replies,
+            next.expanded_max_replies,
+            next.lease_duration_minutes,
+            &next.ai_default_provider,
+            &next.ai_model,
+            next.enable_china_support_info,
+            next.origin_retention_months,
+            next.troubling_retention_months,
+            appeal_note,
+        )
+    }
+}
+
+/// Stable category codes recorded in `origin_records.troubling_reason` and
+/// `sealed_items.troubling_reason` across all §3.3 escalation paths.
+pub mod troubling_reason {
+    pub const LETTER_CONFIRMED_HIGH_RISK: &str = "LETTER_CONFIRMED_HIGH_RISK";
+    pub const LETTER_CONFIRMED_BLOCKED: &str = "LETTER_CONFIRMED_BLOCKED";
+    pub const LETTER_REJECTED: &str = "LETTER_REJECTED";
+    pub const LETTER_HIGH_RISK: &str = "LETTER_HIGH_RISK";
+    pub const LETTER_RISK_OVERRIDDEN: &str = "LETTER_RISK_OVERRIDDEN";
+    pub const REPLY_REJECTED: &str = "REPLY_REJECTED";
+    pub const REPLY_REPORTED: &str = "REPLY_REPORTED";
+    /// The automatic screen found a submitted reply HIGH risk.
+    pub const REPLY_SUBMITTED_HIGH_RISK: &str = "REPLY_SUBMITTED_HIGH_RISK";
+    /// The automatic screen blocked a submitted reply.
+    pub const REPLY_SUBMITTED_BLOCKED: &str = "REPLY_SUBMITTED_BLOCKED";
+    /// The reasons the reply screen records on its own when a reply is
+    /// submitted, with no human decision. They never make the parent letter
+    /// troubling (its author's retention is not lengthened by a third
+    /// party's screened text), and a later human decision on the reply (a
+    /// rejection, a report, a suspension) records its own reason in their
+    /// place.
+    pub const AUTOMATIC_REPLY_REASONS: [&str; 2] =
+        [REPLY_SUBMITTED_HIGH_RISK, REPLY_SUBMITTED_BLOCKED];
+    pub const AUTHOR_SUSPENDED: &str = "AUTHOR_SUSPENDED";
+    /// Not an escalation path: the reason stored with a sealed copy that is
+    /// kept only because a preservation request covered what was deleted
+    /// (`sealed_items.hold_only`). Such a copy is shown to nobody and goes
+    /// when the request ends; no origin record ever carries this reason.
+    pub const PRESERVATION_HOLD: &str = "PRESERVATION_HOLD";
+}
+
+/// `Match.match_reason` data strings.
+pub mod match_reason {
+    pub const RESPONDED: &str = "Matched by approved normal-risk letter availability.";
+
+    pub fn reserved(lease_minutes: u32) -> String {
+        format!("Reserved for reply ({lease_minutes}m lease)")
+    }
+
+    pub fn refreshed(lease_minutes: u32) -> String {
+        format!("Refreshed reply lease ({lease_minutes}m lease)")
+    }
+}
+
+/// `previousStatus`/`newStatus` encoding for letter moderation: `STATUS/RISK`.
+pub fn status_risk_label(status: LetterStatus, risk: crate::domain::RiskLevel) -> String {
+    format!("{}/{}", status.as_str(), risk.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::EditableSystemSettings;
+    use LetterStatus as L;
+
+    #[test]
+    fn letter_transitions_match_v0_2_2() {
+        assert!(can_transition_letter(L::Draft, L::Pending));
+        assert!(can_transition_letter(L::Draft, L::RoutedToSupport));
+        assert!(!can_transition_letter(L::Draft, L::Approved));
+        assert!(can_transition_letter(L::Pending, L::Approved));
+        assert!(can_transition_letter(L::Pending, L::Rejected));
+        assert!(!can_transition_letter(L::Approved, L::Pending));
+        assert!(can_transition_letter(L::RoutedToSupport, L::Approved));
+        assert!(can_transition_letter(L::RoutedToSupport, L::Rejected));
+        assert!(!can_transition_letter(L::RoutedToSupport, L::Pending));
+        assert!(!can_transition_letter(L::Rejected, L::Approved));
+        assert!(!can_transition_letter(L::Pending, L::Pending));
+        for s in LetterStatus::ALL {
+            assert!(!can_transition_letter(*s, L::Draft));
+        }
+    }
+
+    #[test]
+    fn reply_transitions_match_v0_2_2() {
+        assert!(can_transition_reply(
+            ReplyStatus::Pending,
+            ReplyStatus::Approved
+        ));
+        assert!(can_transition_reply(
+            ReplyStatus::Pending,
+            ReplyStatus::Rejected
+        ));
+        assert!(can_transition_reply(
+            ReplyStatus::Approved,
+            ReplyStatus::Rejected
+        ));
+        assert!(!can_transition_reply(
+            ReplyStatus::Approved,
+            ReplyStatus::Pending
+        ));
+        assert!(!can_transition_reply(
+            ReplyStatus::Rejected,
+            ReplyStatus::Approved
+        ));
+    }
+
+    #[test]
+    fn trust_score_math() {
+        let good = FeedbackSignals {
+            felt_understood: true,
+            helpful: true,
+            ..Default::default()
+        };
+        assert_eq!(next_responder_trust_score(50, good), 57);
+        let bad = FeedbackSignals {
+            too_judgmental: true,
+            too_much_advice: true,
+            reported: true,
+            ..Default::default()
+        };
+        assert_eq!(bad.delta(), -16);
+        assert_eq!(next_responder_trust_score(2, bad), 0);
+        assert_eq!(next_responder_trust_score(99, good), 100);
+    }
+
+    #[test]
+    fn audit_strings_are_stable() {
+        assert_eq!(
+            reason::resonance_expanded(15),
+            "Author explicitly consented to expand resonance capacity to 15 replies."
+        );
+        assert_eq!(match_reason::reserved(15), "Reserved for reply (15m lease)");
+        assert_eq!(
+            status_risk_label(L::Approved, crate::domain::RiskLevel::Normal),
+            "APPROVED/NORMAL"
+        );
+        let base = EditableSystemSettings::factory();
+        assert_eq!(
+            reason::settings_updated_for(Some(&base), &base),
+            "Updated system settings (Replies: 7->15, Lease: 15m, AI: gemini/gemini-3.8-flash, CN Support: OFF, Origin retention: 3m, Troubling retention: 12m)"
+        );
+        let mut with_appeal = base.clone();
+        with_appeal.origin_retention_months = 6;
+        with_appeal.troubling_retention_months = 24;
+        with_appeal.retention_appeal_contact = "privacy@46hz.kr".into();
+        assert_eq!(
+            reason::settings_updated_for(Some(&base), &with_appeal),
+            "Updated system settings (Replies: 7->15, Lease: 15m, AI: gemini/gemini-3.8-flash, CN Support: OFF, Origin retention: 6m, Troubling retention: 24m, Appeal contact: updated)"
+        );
+        assert_eq!(
+            reason::settings_updated_for(Some(&with_appeal), &base),
+            "Updated system settings (Replies: 7->15, Lease: 15m, AI: gemini/gemini-3.8-flash, CN Support: OFF, Origin retention: 3m, Troubling retention: 12m, Appeal contact: cleared)"
+        );
+        // A change of the privacy-policy facts is noted, never their text.
+        let mut with_policy = base.clone();
+        with_policy.privacy_operator_name = "46Hz LLC".into();
+        with_policy.privacy_ai_processing_region = "domestic".into();
+        let note = reason::settings_updated_for(Some(&base), &with_policy);
+        assert_eq!(
+            note,
+            "Updated system settings (Replies: 7->15, Lease: 15m, AI: gemini/gemini-3.8-flash, CN Support: OFF, Origin retention: 3m, Troubling retention: 12m, Privacy policy: updated)"
+        );
+        assert!(!note.contains("46Hz LLC"));
+        let both = {
+            let mut s = with_policy.clone();
+            s.retention_appeal_contact = "privacy@46hz.kr".into();
+            s
+        };
+        assert_eq!(
+            reason::settings_updated_for(Some(&base), &both),
+            "Updated system settings (Replies: 7->15, Lease: 15m, AI: gemini/gemini-3.8-flash, CN Support: OFF, Origin retention: 3m, Troubling retention: 12m, Appeal contact: updated, Privacy policy: updated)"
+        );
+        // Saving the same facts again, or a first snapshot, notes nothing.
+        assert_eq!(
+            reason::settings_updated_for(Some(&with_policy), &with_policy),
+            reason::settings_updated_for(Some(&base), &base)
+        );
+        assert!(!reason::settings_updated_for(None, &with_policy).contains("Privacy policy"));
+    }
+}

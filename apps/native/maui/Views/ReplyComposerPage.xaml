@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.ReplyComposerPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:ReplyComposerViewModel"
+              Title="{i18n:Translate Key=reply.title}">
+    <ScrollView>
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <Label Text="{i18n:Translate Key=reply.title}" Style="{StaticResource Title}" />
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
+                               SemanticProperties.Description="{i18n:Translate Key=common.loadingAria}" />
+            <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+
+            <!-- Lease countdown: the timer text is not live; announcements at 5 and 1 minutes are separate. -->
+            <Border IsVisible="{Binding IsWriting}" Style="{StaticResource WarningCard}">
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="{Binding ReservedForYouText}" Style="{StaticResource Strong}" />
+                    <Label Text="{Binding RemainingText}" FontSize="22" FontAttributes="Bold" FontFamily="monospace"
+                           SemanticProperties.Description="{Binding RemainingText}" />
+                    <Label Text="{Binding LeaseAnnouncement}" IsVisible="{Binding LeaseAnnouncement, Converter={StaticResource HasValue}}"
+                           Style="{StaticResource Muted}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Ended / unavailable states -->
+            <Border IsVisible="{Binding IsLeaseEnded}" Style="{StaticResource WarningCard}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=reply.leaseExpiredTitle}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=reply.leaseExpiredDesc}" />
+                    <Button Text="{i18n:Translate Key=reply.reclaimLease}" Command="{Binding ReclaimCommand}" />
+                </VerticalStackLayout>
+            </Border>
+            <Border IsVisible="{Binding IsReservedByOther}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=reply.reservedByOtherTitle}" Style="{StaticResource Heading}" />
+                    <Label Text="{Binding ReservedByOtherText}" />
+                    <Button Text="{i18n:Translate Key=reply.browseOtherLetters}" Command="{Binding BackToPoolCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+            <Border IsVisible="{Binding IsAlreadyReplied}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=reply.alreadyRepliedTitle}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=reply.alreadyRepliedDesc}" />
+                    <Button Text="{i18n:Translate Key=reply.browseOtherLetters}" Command="{Binding BackToPoolCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+            <Border IsVisible="{Binding IsResonanceFull}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=reply.resonanceFullTitle}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=reply.resonanceFullDesc}" />
+                    <Button Text="{i18n:Translate Key=reply.browseOtherLetters}" Command="{Binding BackToPoolCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+            <Border IsVisible="{Binding IsUnavailable}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=reply.errorNotAvailable}" Style="{StaticResource Heading}" />
+                    <Button Text="{i18n:Translate Key=reply.browseOtherLetters}" Command="{Binding BackToPoolCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- The letter -->
+            <Border IsVisible="{Binding Letter, Converter={StaticResource HasValue}}" Style="{StaticResource LetterCard}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=letter.othersTitle}" Style="{StaticResource Muted}" />
+                    <Label Text="{Binding LetterText}" Style="{StaticResource LetterText}" />
+                    <Label Text="{Binding DesiredReplyTypeText}" Style="{StaticResource Strong}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- The draft is kept while the lease is ended (reclaim continues it). -->
+            <VerticalStackLayout Spacing="10" IsVisible="{Binding Letter, Converter={StaticResource HasValue}}">
+                <Label Text="{i18n:Translate Key=reply.guidance}" Style="{StaticResource Muted}" />
+                <Label Text="{i18n:Translate Key=reply.yourReply}" Style="{StaticResource Heading}" />
+                <Border Style="{StaticResource LetterCard}" Padding="10,4">
+                    <Editor Text="{Binding ReplyText}" Placeholder="{i18n:Translate Key=reply.placeholder}"
+                            IsEnabled="{Binding IsWriting}"
+                            SemanticProperties.Description="{i18n:Translate Key=reply.yourReply}"
+                            SemanticProperties.Hint="{i18n:Translate Key=reply.writingPaceNote}" />
+                </Border>
+                <Label Text="{Binding CounterText}" Style="{StaticResource Muted}" HorizontalTextAlignment="End" />
+                <Button Text="{i18n:Translate Key=reply.coach}" Command="{Binding CoachCommand}" IsVisible="{Binding CoachAvailable}"
+                        Style="{StaticResource SecondaryButton}" />
+                <Label Text="{Binding CoachNoticeText}" IsVisible="{Binding HasCoachNotice}" Style="{StaticResource NoticeBanner}" />
+
+                <!-- Coach drawer -->
+                <Border IsVisible="{Binding IsCoachOpen}">
+                    <VerticalStackLayout Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Label Text="{i18n:Translate Key=reply.reframingTitle}" Style="{StaticResource Heading}" VerticalOptions="Center" />
+                            <Button Grid.Column="1" Text="{i18n:Translate Key=common.close}" Command="{Binding CloseCoachCommand}"
+                                    Style="{StaticResource SecondaryButton}" />
+                        </Grid>
+                        <Label Text="{i18n:Translate Key=reply.reframingDesc}" Style="{StaticResource Muted}" />
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Reframings}" Spacing="8">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ReframingItem">
+                                    <Border>
+                                        <VerticalStackLayout Spacing="6">
+                                            <Label Text="{Binding Label}" Style="{StaticResource Strong}" />
+                                            <Label Text="{Binding Text}" />
+                                            <Button Text="{Binding Label}" Style="{StaticResource ChipButton}"
+                                                    SemanticProperties.Hint="{i18n:Translate Key=reply.reframingDesc}"
+                                                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ReplyComposerViewModel}}, Path=ApplyReframingCommand, x:DataType=vm:ReplyComposerViewModel}"
+                                                    CommandParameter="{Binding .}" />
+                                        </VerticalStackLayout>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                        <Label Text="{i18n:Translate Key=reply.toneRadar}" Style="{StaticResource Heading}" />
+                        <HorizontalStackLayout Spacing="16">
+                            <Label Text="{i18n:Translate Key=reply.empathyScore}" />
+                            <Label Text="{Binding EmpathyText}" Style="{StaticResource Strong}" />
+                            <Label Text="{i18n:Translate Key=reply.gentlenessScore}" />
+                            <Label Text="{Binding GentlenessText}" Style="{StaticResource Strong}" />
+                            <Label Text="{i18n:Translate Key=reply.nonJudgmentalScore}" />
+                            <Label Text="{Binding NonJudgmentalText}" Style="{StaticResource Strong}" />
+                        </HorizontalStackLayout>
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding FlagTexts}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Label Text="{Binding .}" Style="{StaticResource Muted}" />
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                        <Label Text="{i18n:Translate Key=reply.coachSuggestions}" Style="{StaticResource Heading}" />
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Suggestions}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Label Text="{Binding .}" />
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Label Text="{i18n:Translate Key=reply.final}" Style="{StaticResource Heading}" IsVisible="{Binding IsCoachOpen}" />
+                <Border Style="{StaticResource LetterCard}" Padding="10,4" IsVisible="{Binding IsCoachOpen}">
+                    <Editor Text="{Binding CoachedText}" IsEnabled="{Binding IsWriting}"
+                            SemanticProperties.Description="{i18n:Translate Key=reply.final}"
+                            SemanticProperties.Hint="{i18n:Translate Key=reply.coachEditableNote}" />
+                </Border>
+                <!-- What is kept about this submission: plain text read before the button, never an alert. -->
+                <Label Text="{Binding OriginNoticeText}" Style="{StaticResource Muted}" />
+                <Button Text="{i18n:Translate Key=reply.send}" Command="{Binding SubmitCommand}" />
+                <Button Text="{i18n:Translate Key=reply.skipClaim}" Command="{Binding ReleaseCommand}" IsVisible="{Binding IsWriting}"
+                        Style="{StaticResource SecondaryButton}" />
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

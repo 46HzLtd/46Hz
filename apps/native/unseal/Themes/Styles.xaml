@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The key-PC app keeps the stock Fluent look, like the server manager. Only sizes change here: KWCAG 2.2 asks for
+  interactive controls of at least 44 x 44 px (the Fluent defaults are 32-40). Controls keep their templates; only
+  lightweight resources and BasedOn styles are set.
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <x:Double x:Key="UnsealTouchTargetMin">44</x:Double>
+
+    <StaticResource x:Key="TextControlThemeMinHeight" ResourceKey="UnsealTouchTargetMin" />
+    <StaticResource x:Key="ComboBoxMinHeight" ResourceKey="UnsealTouchTargetMin" />
+    <!-- An InfoBar's close button takes its size from here (its style sets Width and Height). -->
+    <x:Double x:Key="InfoBarCloseButtonSize">44</x:Double>
+    <!-- No header content in the title bar: its compact height is the tall one. -->
+    <x:Double x:Key="TitleBarCompactHeight">48</x:Double>
+
+    <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="MinHeight" Value="{StaticResource UnsealTouchTargetMin}" />
+        <Setter Property="MinWidth" Value="{StaticResource UnsealTouchTargetMin}" />
+    </Style>
+    <Style x:Key="UnsealDefaultButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="MinHeight" Value="{StaticResource UnsealTouchTargetMin}" />
+        <Setter Property="MinWidth" Value="{StaticResource UnsealTouchTargetMin}" />
+    </Style>
+    <Style x:Key="UnsealAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+        <Setter Property="MinHeight" Value="{StaticResource UnsealTouchTargetMin}" />
+        <Setter Property="MinWidth" Value="{StaticResource UnsealTouchTargetMin}" />
+    </Style>
+    <Style TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
+        <Setter Property="MinHeight" Value="{StaticResource UnsealTouchTargetMin}" />
+    </Style>
+    <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
+        <Setter Property="MinHeight" Value="{StaticResource UnsealTouchTargetMin}" />
+        <Setter Property="MinWidth" Value="200" />
+    </Style>
+
+    <!-- The two ways in on the start screen: large, left-aligned, an icon, a title and a sentence. -->
+    <Style x:Key="UnsealChoiceButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="Padding" Value="20,16" />
+        <Setter Property="MinHeight" Value="88" />
+    </Style>
+    <Style x:Key="UnsealAccentChoiceButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="Padding" Value="20,16" />
+        <Setter Property="MinHeight" Value="88" />
+    </Style>
+
+    <!-- Fingerprints and paths: fixed-width, so a fingerprint lines up with the paper card. -->
+    <FontFamily x:Key="UnsealCodeFontFamily">Cascadia Mono, Consolas</FontFamily>
+
+    <Style x:Key="UnsealPageTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="UnsealIntroStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+    <Style x:Key="UnsealSectionTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="UnsealLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+        <Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="Margin" Value="0,0,16,6" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="UnsealValueStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="IsTextSelectionEnabled" Value="True" />
+        <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+    <Style x:Key="UnsealFingerprintStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+        <Setter Property="FontFamily" Value="{StaticResource UnsealCodeFontFamily}" />
+        <Setter Property="FontSize" Value="18" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="IsTextSelectionEnabled" Value="True" />
+        <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+    <Style x:Key="UnsealCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource OverlayCornerRadius}" />
+        <Setter Property="Padding" Value="20" />
+    </Style>
+</ResourceDictionary>

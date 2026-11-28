@@ -1,0 +1,103 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The native client: XAML views over Hz46.Core view models, DI and platform services (spec-maui §1/§4).
+       No Windows head (Android, plus iOS / Mac Catalyst on macOS hosts): Windows has its own WinUI 3 client on the same
+       Hz46.Core (apps/native/winui), which replaced the MAUI Windows head. -->
+  <PropertyGroup>
+    <TargetFrameworks>net11.0-android</TargetFrameworks>
+    <!-- iOS / Mac Catalyst heads are added on macOS hosts. -->
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net11.0-ios;net11.0-maccatalyst</TargetFrameworks>
+
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Hz46.Maui</RootNamespace>
+    <AssemblyName>Hz46.Maui</AssemblyName>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
+
+    <ApplicationTitle>46Hz</ApplicationTitle>
+    <ApplicationId>kr.hz46.letterbox</ApplicationId>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+
+    <!-- Android 9 (API 28), the floor of the major Korean messengers (.NET 11 itself needs 24). Target: Android 17
+         (API 37), what net11.0-android binds and targets. -->
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">28.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">17.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <!-- Android: a signed APK in every configuration (the debug keystore unless AndroidSigningKeyStore is given). -->
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <!-- Material 3 on Android (MAUI 11): the native controls, including Entry, Switch, ImageButton, Slider, the date
+         and time pickers and the Shell tab bars, use their Material 3 handlers; the brand colors and the Expressive
+         parent come from the theme in Platforms/Android/Resources/values/themes.xml. -->
+    <UseMaterial3>true</UseMaterial3>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidKeyStore Condition="'$(AndroidSigningKeyStore)' != ''">true</AndroidKeyStore>
+    <!-- Optional ABI subset, e.g. -p:HzAndroidRuntimeIdentifiers=android-arm64 for a smaller phone-only APK. -->
+    <RuntimeIdentifiers Condition="'$(HzAndroidRuntimeIdentifiers)' != ''">$(HzAndroidRuntimeIdentifiers)</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#35796E" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#FAF7F2" BaseSize="128,128" />
+    <!-- Navigation icons: Material Symbols Rounded (Apache-2.0), 24 dp; tinted by the navigation bar.
+         exit_sign: the full-color ISO 7010 E001 sign of the EXIT page. -->
+    <MauiImage Include="Resources\Images\*.svg" BaseSize="24,24" />
+    <MauiImage Update="Resources\Images\exit_sign.svg" BaseSize="96,96" />
+  </ItemGroup>
+
+  <!-- Brand fonts, shared with the web app (apps/web/fonts, NAVER font license): NanumSquareRound for interface
+       text, MaruBuri for letters and replies. Linked, never copied; aliases in MauiProgram.ConfigureFonts. -->
+  <ItemGroup>
+    <MauiFont Include="..\..\web\fonts\NanumSquareRoundOTFR.otf" Link="Resources\Fonts\NanumSquareRoundOTFR.otf" />
+    <MauiFont Include="..\..\web\fonts\NanumSquareRoundOTFB.otf" Link="Resources\Fonts\NanumSquareRoundOTFB.otf" />
+    <MauiFont Include="..\..\web\fonts\NanumSquareRoundOTFEB.otf" Link="Resources\Fonts\NanumSquareRoundOTFEB.otf" />
+    <MauiFont Include="..\..\web\fonts\MaruBuri-Regular.otf" Link="Resources\Fonts\MaruBuri-Regular.otf" />
+    <MauiFont Include="..\..\web\fonts\MaruBuri-SemiBold.otf" Link="Resources\Fonts\MaruBuri-SemiBold.otf" />
+    <!-- Simplified Chinese behind the brand faces (SIL OFL 1.1, a 46Hz subset; the copyright and licence are in the
+         files' name tables): Platforms/Android/ChineseFallbackFontManager.cs. -->
+    <MauiFont Include="..\..\web\fonts\ResourceHanRoundedSC-Regular.ttf" Link="Resources\Fonts\ResourceHanRoundedSC-Regular.ttf" />
+    <MauiFont Include="..\..\web\fonts\ResourceHanRoundedSC-Bold.ttf" Link="Resources\Fonts\ResourceHanRoundedSC-Bold.ttf" />
+  </ItemGroup>
+
+  <!-- The fonts' licence texts travel with them in the package (assets/licenses): both licences ask every copy to
+       carry the full text. -->
+  <ItemGroup>
+    <MauiAsset Include="..\..\web\fonts\LICENSE.txt" Link="Resources\Raw\licenses\NAVER-fonts-LICENSE.txt" LogicalName="licenses\NAVER-fonts-LICENSE.txt" />
+    <MauiAsset Include="..\..\web\fonts\OFL-ResourceHanRounded.txt" Link="Resources\Raw\licenses\OFL-ResourceHanRounded.txt" LogicalName="licenses\OFL-ResourceHanRounded.txt" />
+  </ItemGroup>
+
+  <!-- Plain http to loopback hosts: allowed in Debug, refused otherwise. A Release test build for a phone that
+       runs hz-server and hz-indexer itself opts in with -p:HzAllowLoopbackHttp=true; store builds never pass it.
+       Pass it on the command line (a global property): Hz46.Core reads the same value for the app's transport
+       rule (BuildFlavor.AllowsLoopbackHttp), and it selects the Android network security config below, so the
+       two always agree. Switching it needs a full rebuild (dotnet build -no-incremental): the resource keeps
+       its path. -->
+  <PropertyGroup>
+    <HzAllowLoopbackHttp Condition="'$(HzAllowLoopbackHttp)' == '' and '$(Configuration)' == 'Debug'">true</HzAllowLoopbackHttp>
+    <HzAllowLoopbackHttp Condition="'$(HzAllowLoopbackHttp)' == ''">false</HzAllowLoopbackHttp>
+    <_HzNetworkSecurityConfig Condition="'$(HzAllowLoopbackHttp)' == 'true'">debug</_HzNetworkSecurityConfig>
+    <_HzNetworkSecurityConfig Condition="'$(HzAllowLoopbackHttp)' != 'true'">release</_HzNetworkSecurityConfig>
+  </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <AndroidResource Include="Platforms\Android\NetworkSecurity\$(_HzNetworkSecurityConfig).xml"
+                     Link="Platforms\Android\Resources\xml\network_security_config.xml" />
+  </ItemGroup>
+  <Target Name="HzCheckTransportProperties" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(HzAllowLoopbackHttp)' != 'true' and '$(HzAllowLoopbackHttp)' != 'false'"
+           Text="HzAllowLoopbackHttp must be true or false (got '$(HzAllowLoopbackHttp)')." />
+    <!-- The earlier switch only opened Android's network config while the app still refused http. -->
+    <Error Condition="'$(HzAndroidNetworkSecurity)' != ''"
+           Text="HzAndroidNetworkSecurity was replaced by HzAllowLoopbackHttp: pass -p:HzAllowLoopbackHttp=true for a loopback test build." />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" />
+    <PackageReference Include="CommunityToolkit.Maui" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\core\Hz46.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,509 @@
+{
+  "$description": "46Hz canonical design tokens: Warm Paper (light) and Midnight Slate (dark). Single source of truth for apps/web (app/tokens.gen.css), apps/native/maui (Resources/Styles/Colors.g.xaml) and apps/native/winui (Themes/Tokens.g.xaml). Edit this file, then run `npm run codegen`. Format: see shared/README.md.",
+  "color": {
+    "$type": "color",
+    "light": {
+      "$description": "Warm Paper",
+      "background": {
+        "$value": "#FAF7F2",
+        "$description": "Warm Stone parchment page background.",
+        "$extensions": { "kr.46hz": { "legacyWeb": "hsl(38 26% 96%)" } }
+      },
+      "surface": {
+        "$value": "#FCFAF7",
+        "$description": "Paper surface for cards, sheets and panels.",
+        "$extensions": { "kr.46hz": { "legacyWeb": "hsl(0 0% 100%)" } }
+      },
+      "surfacePaper": {
+        "$value": "hsl(38 30% 98%)",
+        "$description": "Stationery fill behind letter and reply bodies.",
+        "$extensions": { "kr.46hz": { "cssVar": "--surface-paper" } }
+      },
+      "ink": {
+        "$value": "#222834",
+        "$description": "Charcoal ink: primary text and icons.",
+        "$extensions": { "kr.46hz": { "cssVar": "--foreground", "legacyWeb": "hsl(220 30% 10%)" } }
+      },
+      "inkMuted": {
+        "$value": "hsl(218 20% 32%)",
+        "$description": "Secondary text: metadata, timestamps, helper copy.",
+        "$extensions": { "kr.46hz": { "cssVar": "--muted-foreground" } }
+      },
+      "muted": {
+        "$value": "hsl(216 20% 90%)",
+        "$description": "Quiet pills, chips and divider fills."
+      },
+      "border": {
+        "$value": "hsl(216 22% 76%)",
+        "$description": "Soft tactile borders: cards, panels and dividers (decorative, below 3:1)."
+      },
+      "inputBorder": {
+        "$value": "hsl(216 14% 52%)",
+        "$description": "Control boundaries at full opacity: text fields, textareas, select triggers, checkbox and radio rings (WCAG 1.4.11, at least 3:1 against background, surface and surfacePaper).",
+        "$extensions": { "kr.46hz": { "cssVar": "--input" } }
+      },
+      "accent": {
+        "$value": "#2F6E64",
+        "$description": "Botanical Sage: primary actions, links, focus, Schumann pulse.",
+        "$extensions": { "kr.46hz": { "legacyWeb": "hsl(168 46% 28%)" } }
+      },
+      "accentInk": {
+        "$value": "hsl(0 0% 100%)",
+        "$description": "Text and icons on accent fills.",
+        "$extensions": { "kr.46hz": { "cssVar": "--accent-foreground" } }
+      },
+      "warning": {
+        "$value": "hsl(38 88% 46%)",
+        "$description": "Gentle amber for sensitive notices: fills, borders and icons (warningText carries words)."
+      },
+      "warningText": {
+        "$value": "#8A5A00",
+        "$description": "Warning words on the page and on warning tints (at least 4.5:1, also on warning at 10%)."
+      },
+      "danger": {
+        "$value": "hsl(356 65% 45%)",
+        "$description": "Soft rose for errors and crisis warnings (text at least 4.5:1, also on danger at 10%)."
+      },
+      "dangerInk": {
+        "$value": "hsl(0 0% 100%)",
+        "$description": "Text and icons on danger fills.",
+        "$extensions": { "kr.46hz": { "cssVar": "--danger-foreground" } }
+      },
+      "success": {
+        "$value": "#146C43",
+        "$description": "Brand form green (accent-color of checkboxes/radios, confirmations, EXIT links and green words on the crisis page, also on its own tints). EXIT fills use exit."
+      },
+      "focusRing": {
+        "$value": "#2F6E64",
+        "$description": "Focus indicator: an opaque outline in the accent (accessibility.focusRing width and offset; at least 3:1 against background, surface and surfacePaper, and kept in forced colors)."
+      },
+      "exit": {
+        "$value": "#17794B",
+        "$description": "ISO 7010 E001 safe-condition green field of the EXIT emblem (theme-invariant)."
+      },
+      "exitInk": {
+        "$value": "#FFFFFF",
+        "$description": "Pictogram and text on the EXIT green field.",
+        "$extensions": { "kr.46hz": { "cssVar": "--exit-foreground" } }
+      },
+      "exitBeacon": {
+        "$value": "#10B981",
+        "$description": "EXIT beacon glow (exit-beacon-pulse, crisis call button)."
+      },
+      "paperHighlight": {
+        "$value": "rgba(255, 255, 255, 0.5)",
+        "$description": "Inset top highlight of .stationery-paper."
+      },
+      "cardHighlight": {
+        "$value": "rgba(255, 255, 255, 0.45)",
+        "$description": "Inset top highlight of .stationery-card."
+      },
+      "backdropGlow": {
+        "$value": "rgba(255, 255, 255, 0.85)",
+        "$description": "Radial glow at the top of the page backdrop."
+      },
+      "mdPrimary": { "$value": "#1F695F", "$description": "Material 3 role: derived by shared/scripts/m3-scheme.ts from the brand anchors; never edit by hand." },
+      "mdOnPrimary": { "$value": "#FFFFFF" },
+      "mdPrimaryContainer": { "$value": "#A9F0E2" },
+      "mdOnPrimaryContainer": { "$value": "#005047" },
+      "mdInversePrimary": { "$value": "#8ED4C6" },
+      "mdPrimaryFixed": { "$value": "#A9F0E2" },
+      "mdPrimaryFixedDim": { "$value": "#8ED4C6" },
+      "mdOnPrimaryFixed": { "$value": "#00201C" },
+      "mdOnPrimaryFixedVariant": { "$value": "#005047" },
+      "mdSecondary": { "$value": "#4A635E" },
+      "mdOnSecondary": { "$value": "#FFFFFF" },
+      "mdSecondaryContainer": { "$value": "#CDE8E1" },
+      "mdOnSecondaryContainer": { "$value": "#334B47" },
+      "mdSecondaryFixed": { "$value": "#CDE8E1" },
+      "mdSecondaryFixedDim": { "$value": "#B1CCC6" },
+      "mdOnSecondaryFixed": { "$value": "#06201C" },
+      "mdOnSecondaryFixedVariant": { "$value": "#334B47" },
+      "mdTertiary": { "$value": "#815436" },
+      "mdOnTertiary": { "$value": "#FFFFFF" },
+      "mdTertiaryContainer": { "$value": "#FFDBC7" },
+      "mdOnTertiaryContainer": { "$value": "#663D21" },
+      "mdTertiaryFixed": { "$value": "#FFDBC7" },
+      "mdTertiaryFixedDim": { "$value": "#F5BA95" },
+      "mdOnTertiaryFixed": { "$value": "#311300" },
+      "mdOnTertiaryFixedVariant": { "$value": "#663D21" },
+      "mdError": { "$value": "#B6222E" },
+      "mdOnError": { "$value": "#FFFFFF" },
+      "mdErrorContainer": { "$value": "#FFDAD8" },
+      "mdOnErrorContainer": { "$value": "#93001A" },
+      "mdBackground": { "$value": "#FBF9F1" },
+      "mdOnBackground": { "$value": "#1B1C17" },
+      "mdSurface": { "$value": "#FBF9F1" },
+      "mdOnSurface": { "$value": "#1B1C17" },
+      "mdSurfaceVariant": { "$value": "#E3E4D3" },
+      "mdOnSurfaceVariant": { "$value": "#46483C" },
+      "mdSurfaceDim": { "$value": "#DCDAD2" },
+      "mdSurfaceBright": { "$value": "#FBF9F1" },
+      "mdSurfaceContainerLowest": { "$value": "#FFFFFF" },
+      "mdSurfaceContainerLow": { "$value": "#F6F4EB" },
+      "mdSurfaceContainer": { "$value": "#F0EEE6" },
+      "mdSurfaceContainerHigh": { "$value": "#EAE8E0" },
+      "mdSurfaceContainerHighest": { "$value": "#E4E3DA" },
+      "mdInverseSurface": { "$value": "#30312B" },
+      "mdInverseOnSurface": { "$value": "#F3F1E9" },
+      "mdOutline": { "$value": "#76786B" },
+      "mdOutlineVariant": { "$value": "#C7C8B8" },
+      "mdScrim": { "$value": "#000000" },
+      "mdShadow": { "$value": "#000000" },
+      "mdSurfaceTint": { "$value": "#1F695F" }
+    },
+    "dark": {
+      "$description": "Midnight Slate",
+      "background": {
+        "$value": "#0F131A",
+        "$description": "Midnight Slate night-sky background (never pure #000).",
+        "$extensions": { "kr.46hz": { "legacyWeb": "hsl(222 24% 8%)" } }
+      },
+      "surface": {
+        "$value": "#181F2A",
+        "$description": "Card surface.",
+        "$extensions": { "kr.46hz": { "legacyWeb": "hsl(222 20% 12%)" } }
+      },
+      "surfacePaper": {
+        "$value": "hsl(222 18% 14%)",
+        "$description": "Stationery fill behind letter and reply bodies.",
+        "$extensions": { "kr.46hz": { "cssVar": "--surface-paper" } }
+      },
+      "ink": {
+        "$value": "#E7ECF3",
+        "$description": "Soft Silver ink: primary text and icons.",
+        "$extensions": { "kr.46hz": { "cssVar": "--foreground", "legacyWeb": "hsl(214 24% 92%)" } }
+      },
+      "inkMuted": {
+        "$value": "hsl(218 14% 65%)",
+        "$description": "Secondary text: metadata, timestamps, helper copy.",
+        "$extensions": { "kr.46hz": { "cssVar": "--muted-foreground" } }
+      },
+      "muted": {
+        "$value": "hsl(222 14% 17%)",
+        "$description": "Quiet pills, chips and divider fills."
+      },
+      "border": {
+        "$value": "hsl(222 14% 22%)",
+        "$description": "Soft tactile borders: cards, panels and dividers (decorative, below 3:1)."
+      },
+      "inputBorder": {
+        "$value": "hsl(222 12% 47%)",
+        "$description": "Control boundaries at full opacity: text fields, textareas, select triggers, checkbox and radio rings (WCAG 1.4.11, at least 3:1 against background, surface and surfacePaper).",
+        "$extensions": { "kr.46hz": { "cssVar": "--input" } }
+      },
+      "accent": {
+        "$value": "#3DBBA5",
+        "$description": "Grounding Teal: primary actions, links, focus, Schumann pulse.",
+        "$extensions": { "kr.46hz": { "legacyWeb": "hsl(168 46% 46%)" } }
+      },
+      "accentInk": {
+        "$value": "hsl(222 26% 8%)",
+        "$description": "Text and icons on accent fills.",
+        "$extensions": { "kr.46hz": { "cssVar": "--accent-foreground" } }
+      },
+      "warning": {
+        "$value": "hsl(38 88% 54%)",
+        "$description": "Gentle amber for sensitive notices: fills, borders and icons (warningText carries words)."
+      },
+      "warningText": {
+        "$value": "hsl(38 88% 54%)",
+        "$description": "Warning words on the page and on warning tints (at least 4.5:1, also on warning at 10%)."
+      },
+      "danger": {
+        "$value": "hsl(356 76% 68%)",
+        "$description": "Soft rose for errors and crisis warnings (text at least 4.5:1, also on danger at 10%)."
+      },
+      "dangerInk": {
+        "$value": "hsl(222 26% 8%)",
+        "$description": "Text and icons on danger fills.",
+        "$extensions": { "kr.46hz": { "cssVar": "--danger-foreground" } }
+      },
+      "success": {
+        "$value": "#34D399",
+        "$description": "Brand form green (accent-color of checkboxes/radios, confirmations, EXIT links and green words on the crisis page, also on its own tints). EXIT fills use exit."
+      },
+      "focusRing": {
+        "$value": "#3DBBA5",
+        "$description": "Focus indicator: an opaque outline in the accent (accessibility.focusRing width and offset; at least 3:1 against background, surface and surfacePaper, and kept in forced colors)."
+      },
+      "exit": {
+        "$value": "#17794B",
+        "$description": "ISO 7010 E001 safe-condition green field of the EXIT emblem (theme-invariant)."
+      },
+      "exitInk": {
+        "$value": "#FFFFFF",
+        "$description": "Pictogram and text on the EXIT green field.",
+        "$extensions": { "kr.46hz": { "cssVar": "--exit-foreground" } }
+      },
+      "exitBeacon": {
+        "$value": "#10B981",
+        "$description": "EXIT beacon glow (exit-beacon-pulse, crisis call button)."
+      },
+      "paperHighlight": {
+        "$value": "rgba(255, 255, 255, 0.05)",
+        "$description": "Inset top highlight of .stationery-paper."
+      },
+      "cardHighlight": {
+        "$value": "rgba(255, 255, 255, 0.04)",
+        "$description": "Inset top highlight of .stationery-card."
+      },
+      "backdropGlow": {
+        "$value": "rgba(30, 41, 59, 0.35)",
+        "$description": "Radial glow at the top of the page backdrop."
+      },
+      "mdPrimary": { "$value": "#62DAC3", "$description": "Material 3 role: derived by shared/scripts/m3-scheme.ts from the brand anchors; never edit by hand." },
+      "mdOnPrimary": { "$value": "#00382F" },
+      "mdPrimaryContainer": { "$value": "#005045" },
+      "mdOnPrimaryContainer": { "$value": "#80F7DF" },
+      "mdInversePrimary": { "$value": "#006B5C" },
+      "mdPrimaryFixed": { "$value": "#80F7DF" },
+      "mdPrimaryFixedDim": { "$value": "#62DAC3" },
+      "mdOnPrimaryFixed": { "$value": "#00201B" },
+      "mdOnPrimaryFixedVariant": { "$value": "#005045" },
+      "mdSecondary": { "$value": "#B1CCC4" },
+      "mdOnSecondary": { "$value": "#1C352F" },
+      "mdSecondaryContainer": { "$value": "#334B46" },
+      "mdOnSecondaryContainer": { "$value": "#CDE8E0" },
+      "mdSecondaryFixed": { "$value": "#CDE8E0" },
+      "mdSecondaryFixedDim": { "$value": "#B1CCC4" },
+      "mdOnSecondaryFixed": { "$value": "#06201B" },
+      "mdOnSecondaryFixedVariant": { "$value": "#334B46" },
+      "mdTertiary": { "$value": "#F5BA95" },
+      "mdOnTertiary": { "$value": "#4B270D" },
+      "mdTertiaryContainer": { "$value": "#663D21" },
+      "mdOnTertiaryContainer": { "$value": "#FFDBC7" },
+      "mdTertiaryFixed": { "$value": "#FFDBC7" },
+      "mdTertiaryFixedDim": { "$value": "#F5BA95" },
+      "mdOnTertiaryFixed": { "$value": "#311300" },
+      "mdOnTertiaryFixedVariant": { "$value": "#663D21" },
+      "mdError": { "$value": "#FFB3B0" },
+      "mdOnError": { "$value": "#68000F" },
+      "mdErrorContainer": { "$value": "#93001A" },
+      "mdOnErrorContainer": { "$value": "#FFDAD8" },
+      "mdBackground": { "$value": "#111318" },
+      "mdOnBackground": { "$value": "#E1E2E9" },
+      "mdSurface": { "$value": "#111318" },
+      "mdOnSurface": { "$value": "#E1E2E9" },
+      "mdSurfaceVariant": { "$value": "#424751" },
+      "mdOnSurfaceVariant": { "$value": "#C2C6D2" },
+      "mdSurfaceDim": { "$value": "#111318" },
+      "mdSurfaceBright": { "$value": "#37393E" },
+      "mdSurfaceContainerLowest": { "$value": "#0C0E13" },
+      "mdSurfaceContainerLow": { "$value": "#191C20" },
+      "mdSurfaceContainer": { "$value": "#1D2024" },
+      "mdSurfaceContainerHigh": { "$value": "#282A2F" },
+      "mdSurfaceContainerHighest": { "$value": "#33353A" },
+      "mdInverseSurface": { "$value": "#E1E2E9" },
+      "mdInverseOnSurface": { "$value": "#2E3035" },
+      "mdOutline": { "$value": "#8C919C" },
+      "mdOutlineVariant": { "$value": "#424751" },
+      "mdScrim": { "$value": "#000000" },
+      "mdShadow": { "$value": "#000000" },
+      "mdSurfaceTint": { "$value": "#62DAC3" }
+    }
+  },
+  "typography": {
+    "fontFamily": {
+      "$type": "fontFamily",
+      "ui": {
+        "$value": ["NanumSquareRound", "ui-sans-serif", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "Noto Sans KR", "sans-serif"],
+        "$description": "UI typeface (navigation, forms, chrome). Web: cssFontVar is the next/font/local variable (hashed self-hosted family); only the Chinese face (cssLeadingFontVars) comes before it in the CSS stack, for the Han characters NanumSquareRound lacks and the Chinese punctuation it draws in Korean form; faces mirror the weight -> file map in apps/web/app/layout.tsx (WOFF2 conversions of the NAVER OTFs, scripts/fonts/build_brand_woff2.py; the interface renders no weight below 400).",
+        "$extensions": {
+          "kr.46hz": {
+            "cssFontVar": "--font-ui",
+            "cssLeadingFontVars": ["--font-chinese"],
+            "faces": {
+              "400": "NanumSquareRoundOTFR.woff2",
+              "500": "NanumSquareRoundOTFR.woff2",
+              "600": "NanumSquareRoundOTFB.woff2",
+              "700": "NanumSquareRoundOTFB.woff2",
+              "800": "NanumSquareRoundOTFEB.woff2",
+              "900": "NanumSquareRoundOTFEB.woff2"
+            }
+          }
+        }
+      },
+      "letter": {
+        "$value": ["MaruBuri", "ui-serif", "Georgia", "Cambria", "Times New Roman", "Times", "serif"],
+        "$description": "Stationery typeface for letters and replies. Web: cssFontVar is the next/font/local variable (hashed self-hosted family); only the Chinese face (cssLeadingFontVars) comes before it in the CSS stack, for the Han characters MaruBuri lacks and the Chinese punctuation it draws in Korean form; faces mirror the weight -> file map in apps/web/app/layout.tsx (WOFF2 conversions of the NAVER OTFs; not preloaded, only .font-letter uses it).",
+        "$extensions": {
+          "kr.46hz": {
+            "cssFontVar": "--font-letter",
+            "cssLeadingFontVars": ["--font-chinese"],
+            "faces": {
+              "400": "MaruBuri-Regular.woff2",
+              "500": "MaruBuri-Regular.woff2",
+              "600": "MaruBuri-SemiBold.woff2",
+              "700": "MaruBuri-Bold.woff2",
+              "800": "MaruBuri-Bold.woff2"
+            }
+          }
+        }
+      },
+      "chinese": {
+        "$value": ["Resource Han Rounded SC", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "sans-serif"],
+        "$description": "Simplified Chinese typeface: Resource Han Rounded SC (SIL OFL 1.1). A 46Hz subset holding only Han characters (GB2312 + the Chinese UI strings) and the Chinese full-width punctuation 、。，：；！？（）, Regular and Bold (scripts/fonts/build_resource_han_rounded.py). Ahead of the brand face, Chinese text gets Chinese glyphs and punctuation positions (the brand faces draw that punctuation in its Korean form) while Latin, Hangul and every other mark stay in the brand face. Web: woff2, first in the ui and letter stacks (cssLeadingFontVars), limited by unicode-range to the same characters and not preloaded, so a page fetches it only when it shows one of them (Korean and English pages never do) and the brand face, the first available font, keeps setting the line metrics. The Windows and Android apps keep it right after the brand face: XAML and Android take a line's height from the first font in the list (Android: a typeface's first family) even where it draws nothing, so leading with the Chinese face would change every Korean and English title and label. That punctuation keeps the brand face's Korean form there in brand-styled text (titles, letters); the Windows app's system-font text gets the Chinese form, Segoe UI having none of it. The apps use the .ttf files (TrueType, whose rasterisers fill the font's overlapping strokes correctly).",
+        "$extensions": {
+          "kr.46hz": {
+            "cssFontVar": "--font-chinese",
+            "faces": {
+              "400": "ResourceHanRoundedSC-Regular.woff2",
+              "500": "ResourceHanRoundedSC-Regular.woff2",
+              "600": "ResourceHanRoundedSC-Bold.woff2",
+              "700": "ResourceHanRoundedSC-Bold.woff2"
+            }
+          }
+        }
+      }
+    },
+    "fontSize": {
+      "$type": "dimension",
+      "$description": "rem relative to a 16px root (MAUI: multiply by 16), so text follows the reader's font size and OS text scale.",
+      "3xs": { "$value": "0.625rem", "$description": "10px at the default root: tiny badges and counters only." },
+      "2xs": { "$value": "0.6875rem", "$description": "11px at the default root: captions, chips, table meta and footers." },
+      "xs": { "$value": "0.75rem" },
+      "sm": { "$value": "0.875rem" },
+      "base": { "$value": "1rem" },
+      "lg": { "$value": "1.125rem" },
+      "xl": { "$value": "1.25rem" },
+      "2xl": { "$value": "1.5rem" },
+      "3xl": { "$value": "1.875rem" },
+      "4xl": { "$value": "2.25rem" }
+    },
+    "fontWeight": {
+      "$type": "fontWeight",
+      "light": { "$value": 300 },
+      "regular": { "$value": 400 },
+      "medium": { "$value": 500 },
+      "semibold": { "$value": 600 },
+      "bold": { "$value": 700 },
+      "extrabold": { "$value": 800 }
+    },
+    "lineHeight": {
+      "$type": "number",
+      "tight": { "$value": 1.25 },
+      "snug": { "$value": 1.375 },
+      "normal": { "$value": 1.5 },
+      "relaxed": { "$value": 1.625, "$description": "Letter reading and writing (minimum)." },
+      "loose": { "$value": 2, "$description": "Letter reading and writing (maximum)." }
+    },
+    "letterSpacing": {
+      "$type": "dimension",
+      "tight": { "$value": "-0.025em", "$description": "Headings." },
+      "normal": { "$value": "0em", "$description": "Body copy." },
+      "wide": { "$value": "0.025em" },
+      "wider": { "$value": "0.05em", "$description": "Small uppercase badges (EXIT)." }
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "sm": { "$value": "0.25rem" },
+    "md": { "$value": "0.375rem" },
+    "lg": { "$value": "0.5rem" },
+    "xl": { "$value": "0.75rem", "$description": "Buttons, inputs, chips." },
+    "2xl": { "$value": "1rem", "$description": "Letter cards." },
+    "3xl": { "$value": "1.5rem", "$description": "Hero panels." },
+    "card": { "$value": "1rem", "$description": ".stationery-card" },
+    "paper": { "$value": "1.125rem", "$description": ".stationery-paper" },
+    "full": { "$value": "9999px" }
+  },
+  "shadow": {
+    "$type": "shadow",
+    "soft": {
+      "$value": "0 10px 36px -18px rgba(34, 30, 24, 0.22), 0 2px 8px -2px rgba(34, 30, 24, 0.08)",
+      "$description": "Resting cards."
+    },
+    "tactile": {
+      "$value": "0 12px 34px -10px rgba(34, 30, 24, 0.18), 0 3px 8px -1px rgba(0, 0, 0, 0.08)",
+      "$description": "Hover lift of cards."
+    },
+    "paper": {
+      "$value": "0 2px 6px rgba(0, 0, 0, 0.04), 0 16px 40px -12px rgba(34, 30, 24, 0.2)",
+      "$description": "Letter stationery (combine with color.*.paperHighlight inset)."
+    }
+  },
+  "spacing": {
+    "$type": "dimension",
+    "unit": { "$value": "0.25rem", "$description": "Base spacing step (Tailwind v4 --spacing)." },
+    "xs": { "$value": "0.5rem" },
+    "sm": { "$value": "0.75rem" },
+    "md": { "$value": "1rem" },
+    "lg": { "$value": "1.5rem" },
+    "xl": { "$value": "2rem" },
+    "2xl": { "$value": "3rem" },
+    "safeAreaMin": { "$value": "0.75rem", "$description": "Minimum inset added to env(safe-area-inset-*) (pb-safe / pt-safe)." }
+  },
+  "motion": {
+    "duration": {
+      "$type": "duration",
+      "instant": { "$value": "150ms", "$description": "Reduced-motion fade." },
+      "fast": { "$value": "200ms", "$description": "Control state changes." },
+      "card": { "$value": "220ms", "$description": "Card hover lift and border." },
+      "theme": { "$value": "250ms", "$description": "Theme background/color crossfade." },
+      "entry": { "$value": "280ms", "$description": ".animate-entry (@starting-style)." },
+      "schumannPulse": { "$value": "2400ms", "$description": "Schumann resonance node breathing glow." },
+      "exitBeacon": { "$value": "2800ms", "$description": "EXIT beacon pulse." }
+    },
+    "easing": {
+      "$type": "cubicBezier",
+      "standard": { "$value": [0.16, 1, 0.3, 1], "$description": "Entry and card lift (ease-out-expo)." },
+      "pulse": { "$value": [0.4, 0, 0.6, 1], "$description": "Ambient pulses." },
+      "ease": { "$value": [0.25, 0.1, 0.25, 1], "$description": "CSS ease (theme and border transitions)." }
+    },
+    "entry": {
+      "translateY": { "$type": "dimension", "$value": "6px", "$description": "Entry rise distance." },
+      "scale": { "$type": "number", "$value": 0.992, "$description": "Entry start scale." }
+    },
+    "press": {
+      "scale": { "$type": "number", "$value": 0.98, "$description": "Pressed buttons and chips (active:scale-[0.98])." }
+    },
+    "ambient": {
+      "enabled": { "$type": "boolean", "$value": true, "$description": "Schumann pulse and EXIT beacon animations." }
+    },
+    "breathing": {
+      "$type": "duration",
+      "$description": "4-5-4 breathing cadence ring on the EXIT support screen (BreathingPattern.FourFiveFour in Hz46.Core follows it).",
+      "inhale": { "$value": "4000ms" },
+      "hold": { "$value": "5000ms" },
+      "exhale": { "$value": "4000ms" }
+    },
+    "reducedMotion": {
+      "$description": "Applied under prefers-reduced-motion: reduce (web) or when OS animations are reduced (MAUI). Each token overrides motion.<same path>.",
+      "duration": {
+        "entry": { "$type": "duration", "$value": "150ms" }
+      },
+      "entry": {
+        "translateY": { "$type": "dimension", "$value": "0px" },
+        "scale": { "$type": "number", "$value": 1 }
+      },
+      "ambient": {
+        "enabled": { "$type": "boolean", "$value": false }
+      }
+    }
+  },
+  "accessibility": {
+    "touchTargetMin": {
+      "$type": "number",
+      "$value": 44,
+      "$description": "Minimum interactive target in CSS px / MAUI device-independent units (KWCAG 2.2, min-h-[44px]).",
+      "$extensions": { "kr.46hz": { "cssUnit": "px" } }
+    },
+    "focusRing": {
+      "$type": "dimension",
+      "width": { "$value": "2px" },
+      "offset": { "$value": "2px" }
+    },
+    "contrast": {
+      "$type": "number",
+      "$description": "Informational targets (not emitted to CSS). The generator fails if measured ink/background contrast drops below these.",
+      "$extensions": { "kr.46hz": { "css": false } },
+      "light": { "$value": 12.3, "$description": "Stated AAA ratio of ink on background (Warm Paper)." },
+      "dark": { "$value": 14.8, "$description": "Stated AAA ratio of ink on background (Midnight Slate)." },
+      "textMinimum": { "$value": 4.5, "$description": "WCAG/KWCAG AA body text. The generator checks the semantic text colors (accent, danger, warningText, success, inkMuted) on the page, the surface and their own tints, and the ink of every fill." },
+      "largeTextMinimum": { "$value": 3, "$description": "WCAG/KWCAG AA large text and UI components." },
+      "nonTextMinimum": { "$value": 3, "$description": "WCAG/KWCAG 1.4.11 non-text contrast. The generator checks inputBorder and focusRing against background, surface and surfacePaper." },
+      "enhanced": { "$value": 7, "$description": "WCAG AAA body text." }
+    }
+  }
+}

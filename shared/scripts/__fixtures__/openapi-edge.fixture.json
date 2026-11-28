@@ -1,0 +1,81 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "46Hz API edge-case fixture",
+    "version": "0.0.0-fixture"
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "Feed": {
+        "type": "object",
+        "description": "Constructs that broke earlier generator versions.",
+        "required": ["entries", "status", "statuses", "owner", "kind", "dotted", "plain", "record", "word", "meta"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "description": "Nullable inline objects whose doc comments contain quotes and brackets.",
+            "items": {
+              "type": ["object", "null"],
+              "properties": {
+                "handle": { "type": "string", "description": "The author's public handle (\"quoted\", <angled>, [boxed], {braced}, a | b & c)." },
+                "since": { "type": "string", "format": "date-time", "description": "It's the first letter's date." }
+              }
+            }
+          },
+          "status": { "$ref": "#/components/schemas/NullableStatus" },
+          "statuses": { "type": "array", "items": { "$ref": "#/components/schemas/NullableStatus" } },
+          "owner": { "$ref": "#/components/schemas/NullableOwner" },
+          "kind": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/NullableStatus" },
+              { "$ref": "#/components/schemas/Mood" }
+            ]
+          },
+          "moods": {
+            "type": "array",
+            "items": { "anyOf": [{ "$ref": "#/components/schemas/Mood" }, { "type": "integer" }] }
+          },
+          "both": {
+            "allOf": [
+              { "anyOf": [{ "$ref": "#/components/schemas/a.b" }, { "$ref": "#/components/schemas/a_b" }] },
+              { "$ref": "#/components/schemas/NullableOwner" }
+            ]
+          },
+          "dotted": { "$ref": "#/components/schemas/a.b" },
+          "plain": { "$ref": "#/components/schemas/a_b" },
+          "record": { "$ref": "#/components/schemas/Record" },
+          "word": { "$ref": "#/components/schemas/string" },
+          "meta": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      },
+      "Limits": {
+        "type": "object",
+        "description": "Client defaults of every supported primitive (x-hz-client-defaults).",
+        "x-hz-client-defaults": true,
+        "required": ["maxItems", "small", "huge", "ratio", "share", "label", "enabled"],
+        "properties": {
+          "maxItems": { "type": "integer", "minimum": 0, "default": 4000 },
+          "small": { "type": "integer", "format": "int32", "default": -3 },
+          "huge": { "type": "integer", "format": "uint64", "default": 9007199254740991 },
+          "ratio": { "type": "number", "format": "float", "default": 0.5 },
+          "share": { "type": "number", "default": 1e-7 },
+          "label": { "type": "string", "default": "say \"hi\" \\ there" },
+          "enabled": { "type": "boolean", "default": false },
+          "optional-flag": { "type": "boolean", "default": true }
+        }
+      },
+      "Mood": { "type": "string", "enum": ["CALM", "HEAVY"] },
+      "NullableOwner": {
+        "type": ["object", "null"],
+        "required": ["id"],
+        "properties": { "id": { "type": "string" } }
+      },
+      "NullableStatus": { "type": ["string", "null"], "enum": ["OPEN", "CLOSED", null] },
+      "Record": { "type": "object", "properties": { "z": { "type": "boolean" } } },
+      "a.b": { "type": "object", "required": ["x"], "properties": { "x": { "type": "integer", "format": "int32" } } },
+      "a_b": { "type": "object", "required": ["y"], "properties": { "y": { "type": "string" } } },
+      "string": { "type": "string", "enum": ["S"] }
+    }
+  }
+}

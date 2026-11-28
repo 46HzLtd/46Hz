@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Hz46.WinUI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Hz46.WinUI.Controls">
+
+    <!-- The window: a Tall title bar that stays above every screen (back, app name, pane toggle, EXIT where the pane
+         does not show it) and the root frame (pre-session screens, then the shell page with the navigation pane). -->
+    <Grid x:Name="RootGrid" Background="{ThemeResource HzPageBackgroundBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <!-- Ctrl+E opens EXIT from anywhere in the window, whichever EXIT control is showing. -->
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="E" Invoked="ExitAccelerator_Invoked" Modifiers="Control" />
+        </Grid.KeyboardAccelerators>
+
+        <TitleBar
+            x:Name="AppTitleBar"
+            BackRequested="TitleBar_BackRequested"
+            IsBackButtonVisible="False"
+            IsPaneToggleButtonVisible="False"
+            PaneToggleRequested="TitleBar_PaneToggleRequested">
+            <TitleBar.IconSource>
+                <ImageIconSource>
+                    <ImageIconSource.ImageSource>
+                        <SvgImageSource UriSource="ms-appx:///Assets/Images/AppIconSmall.svg" RasterizePixelWidth="32" RasterizePixelHeight="32" />
+                    </ImageIconSource.ImageSource>
+                </ImageIconSource>
+            </TitleBar.IconSource>
+            <TitleBar.RightHeader>
+                <!-- EXIT where no navigation pane shows its EXIT item: the screens before a session and a narrow window
+                     whose pane is folded away (design decision D2, revised 2026-11-06: no second EXIT next to the
+                     pane's). Not a drag region. -->
+                <controls:ExitButton
+                    x:Name="TitleExitButton"
+                    Margin="0,0,8,0"
+                    Padding="14,6"
+                    AutomationProperties.Name="{x:Bind Strings.HomeCrisisButton, Mode=OneWay}"
+                    Click="Exit_Click"
+                    ToolTipService.ToolTip="{x:Bind Strings.HomeCrisisButton, Mode=OneWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ContentPresenter x:Name="TitleExitGlyph" VerticalAlignment="Center" />
+                        <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{x:Bind Strings.NavExit, Mode=OneWay}" />
+                    </StackPanel>
+                </controls:ExitButton>
+            </TitleBar.RightHeader>
+        </TitleBar>
+
+        <Frame x:Name="RootHost" Grid.Row="1" />
+    </Grid>
+</Window>

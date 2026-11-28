@@ -1,0 +1,70 @@
+node_modules
+.next
+out
+.env
+.env.local
+.env.*.local
+coverage
+dist
+*.log
+*.tsbuildinfo
+.DS_Store
+.worktrees
+worktrees
+.settings.override.json
+
+# Rust
+/target
+**/*.rs.bk
+
+# Embedded database files (single-binary / dev mode)
+/data
+*.db
+*.db-shm
+*.db-wal
+
+# SQL dumps (schema migrations under crates/hz-storage/migrations are tracked)
+*.sql
+!crates/hz-storage/migrations/**/*.sql
+
+# Live indexer configs and signing keys (examples are tracked); origin seal keys
+# (hz-server seal-signing-key, the representative's public keys) in /keys/ or /config/
+/indexer.toml
+/servers.toml
+/config/
+/keys/
+*.pk8
+*.pem
+
+# Windows service environment files hold secrets (hz-server.env.example is tracked);
+# daily log files (HZ_LOG_DIR, log_dir)
+*.env
+/logs/
+
+# Native clients (.NET MAUI & WinUI 3)
+apps/native/**/bin
+apps/native/**/obj
+apps/native/**/.vs
+*.user
+TestResults
+
+# Python bytecode (scripts/fonts runs with python -B, but a plain run writes these)
+__pycache__/
+*.pyc
+
+# Agent progress files (AGENTS.md section 6): live status, never committed
+/.agents/progress/
+
+# Maintainers' local guidance (where the private documents are, facts about one machine): AGENTS.md section 1
+/AGENTS.local.md
+/CLAUDE.local.md
+/.claude/settings.local.json
+
+# Agent skills: only the project's own (46hz-*) are tracked. Skills a skills manager installs from elsewhere,
+# their lock files and a maintainer's private skills stay on the machine.
+/.agents/skills/*
+!/.agents/skills/46hz-*/
+/.claude/skills/*
+!/.claude/skills/46hz-*/
+/.agents/.skill-lock.json
+/skills-lock.json

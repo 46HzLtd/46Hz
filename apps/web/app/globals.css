@@ -1,0 +1,570 @@
+@import "tailwindcss";
+@import "./tokens.gen.css";
+
+/* `dark:` utilities follow the user's theme class (explicit dark, or system + OS dark), not only the OS. */
+@custom-variant dark {
+  &:where(.theme-dark, .theme-dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(.theme-system, .theme-system *) {
+      @slot;
+    }
+  }
+}
+
+@theme {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-surface: hsl(var(--surface));
+  --color-surface-paper: hsl(var(--surface-paper));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-focus-ring: hsl(var(--focus-ring));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-warning: hsl(var(--warning));
+  --color-warning-text: hsl(var(--warning-text));
+  --color-danger: hsl(var(--danger));
+  --color-danger-foreground: hsl(var(--danger-foreground));
+  --color-success: hsl(var(--success));
+  --color-exit: hsl(var(--exit));
+  --color-exit-foreground: hsl(var(--exit-foreground));
+
+  /* Modern Web Guidance: respect-os-text-scale. The spacing step (spacing.unit, 0.25rem) grows with the reader's text
+     size, but on a narrow screen no further than it is at 100 % on a 320 px phone (1.25vw = 4px there): with 200 % text
+     on a phone the words get the room instead of the padding, so nothing scrolls sideways. At 100 % text on any screen
+     of 320 px or more this is exactly 0.25rem. */
+  --spacing: min(var(--hz-spacing-unit), 1.25vw);
+
+  /* rem sizes below text-xs (typography.fontSize.2xs / 3xs), so small print follows the reader's font size. */
+  --text-2xs: var(--hz-font-size-2xs);
+  --text-3xs: var(--hz-font-size-3xs);
+
+  --shadow-soft: 0 10px 36px -18px rgba(34, 30, 24, 0.22), 0 2px 8px -2px rgba(34, 30, 24, 0.08);
+  --shadow-tactile: 0 12px 34px -10px rgba(34, 30, 24, 0.18), 0 3px 8px -1px rgba(0, 0, 0, 0.08);
+  --shadow-paper: 0 2px 6px rgba(0, 0, 0, 0.04), 0 16px 40px -12px rgba(34, 30, 24, 0.2);
+  --font-sans: var(--font-chinese), var(--font-ui), "NanumSquareRound", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+  --font-serif: var(--font-chinese), var(--font-letter), "MaruBuri", ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+}
+
+/* Color tokens (:root / html.theme-light|dark|system) come from tokens.gen.css, generated from
+   shared/tokens/design-tokens.json by shared/scripts/sync-contracts.ts. */
+
+/* Modern Web Guidance: accessibility (focus indicators). One opaque outline for every focusable element: the focusRing
+   token (at least 3:1 against the page, the surface and the stationery), accessibility.focusRing width and offset. An
+   outline, not a box-shadow ring, so it survives forced colors. It sits in the base layer, so a utility can still adjust
+   it (sub-tabs inset theirs) or drop it on a non-interactive focus target (a heading that receives focus after
+   navigation). Labels around a visually hidden radio or checkbox draw it with `has-[:focus-visible]:focus-ring`. */
+@layer base {
+  :focus-visible {
+    outline: var(--hz-accessibility-focus-ring-width) solid hsl(var(--focus-ring));
+    outline-offset: var(--hz-accessibility-focus-ring-offset);
+  }
+}
+
+/* Modern Web Guidance: form-factor-adaptation. A grid with no column template of its own (the phone layout of the
+   `grid ... sm:grid-cols-2` sections) gets one track that never grows past its container: an `auto` track would widen
+   to its longest word or button and push the page sideways with large text. Tailwind's grid-cols-* still override it. */
+@layer base {
+  :where(.grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@utility focus-ring {
+  outline: var(--hz-accessibility-focus-ring-width) solid hsl(var(--focus-ring));
+  outline-offset: var(--hz-accessibility-focus-ring-offset);
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+/* Modern Web Guidance: dark-mode. The color scheme lives on the root (it themes the canvas, the root scrollbar and
+   native controls) and follows the theme class: system = the OS, light or dark = the visitor's choice. accent-color
+   (checkboxes, radios) takes the `success` token of whichever theme applies. */
+:root {
+  color-scheme: light dark;
+  accent-color: hsl(var(--success));
+}
+
+html.theme-light,
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+html.theme-dark,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+html {
+  min-height: 100%;
+  font-family: var(--font-sans);
+  background: hsl(var(--background));
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.25s ease, color 0.25s ease;
+  /* Modern Web Guidance: form-factor-adaptation. Focus never scrolls under the sticky header (about 4 rem) or, on a
+     phone, under the fixed bottom bar (4 rem plus its safe-area padding). */
+  scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (width >= 40rem) {
+  html {
+    scroll-padding-bottom: 0;
+  }
+}
+
+/* Edge-anchored bars keep clear of a notch in landscape (viewport-fit=cover): the header (its own padding, wider from
+   the sm and lg breakpoints, as the page) and the phone's bottom bar. */
+.app-header {
+  padding-left: max(0.875rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.875rem, env(safe-area-inset-right, 0px));
+}
+
+@media (width >= 40rem) {
+  .app-header {
+    padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+  }
+}
+
+@media (width >= 64rem) {
+  .app-header {
+    padding-left: max(2rem, env(safe-area-inset-left, 0px));
+    padding-right: max(2rem, env(safe-area-inset-right, 0px));
+  }
+}
+
+.mobile-nav-bar {
+  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+}
+
+/* Modern Web Guidance: improve-text-layout-and-legibility. Headings balance their lines; running text avoids a lone
+   last word. Never on `*` or on boxed chips. */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li,
+blockquote {
+  text-wrap: pretty;
+}
+
+/* Modern Web Guidance: form-factor-adaptation. Running text wraps a word only when it would overflow its line
+   (overflow-wrap: break-word, which does not let a flex or grid item shrink below its longest word, so "Settings" never
+   becomes "Settin gs"); links and code, which can hold long URLs and identifiers, may break anywhere. */
+body {
+  min-height: 100%;
+  margin: 0;
+  font-family: var(--font-sans);
+  overflow-wrap: break-word;
+  color: hsl(var(--foreground));
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 360px),
+    hsl(var(--background));
+  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+/* Ensure form controls, buttons, and textareas inherit typography */
+button,
+input,
+optgroup,
+select,
+textarea {
+  font-family: inherit;
+}
+
+/* MaruBuri Stationery Typography for Letters & Replies */
+.font-letter {
+  font-family: var(--font-serif);
+}
+
+html.theme-dark body {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(30, 41, 59, 0.35), rgba(15, 19, 26, 0) 360px),
+    hsl(var(--background));
+}
+
+@media (prefers-color-scheme: dark) {
+  html.theme-system body {
+    background:
+      radial-gradient(circle at 50% 0%, rgba(30, 41, 59, 0.35), rgba(15, 19, 26, 0) 360px),
+      hsl(var(--background));
+  }
+}
+
+/* Tactile Stationery Styling */
+.stationery-paper {
+  position: relative;
+  background-color: hsl(var(--surface));
+  background-image: linear-gradient(180deg, hsl(var(--surface-paper) / 0.65) 0%, hsl(var(--surface)) 100%);
+  border: 1px solid hsl(var(--border));
+  border-radius: 1.125rem;
+  /* The top highlight comes from the theme tokens, so the system theme on a dark OS gets the dark one too. */
+  box-shadow: var(--shadow-paper), inset 0 1px 0 0 hsl(var(--paper-highlight));
+}
+
+.stationery-card {
+  background-color: hsl(var(--surface));
+  border: 1px solid hsl(var(--border) / 0.85);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-soft), inset 0 1px 0 0 hsl(var(--card-highlight));
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.22s ease;
+}
+
+.stationery-card:hover {
+  border-color: hsl(var(--accent) / 0.42);
+  box-shadow: var(--shadow-tactile);
+}
+
+/* Modern Web Guidance: animate-element-entry-exit (@starting-style + separate transition-behavior: allow-discrete) */
+.animate-entry {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity 0.28s cubic-bezier(0.16, 1, 0.3, 1), transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), display 0.28s;
+  transition-behavior: allow-discrete;
+}
+
+@starting-style {
+  .animate-entry {
+    opacity: 0;
+    transform: translateY(6px) scale(0.992);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-entry {
+    transition: opacity 0.15s ease;
+    transform: none;
+  }
+
+  @starting-style {
+    .animate-entry {
+      opacity: 0;
+      transform: none;
+    }
+  }
+}
+
+/* Modern Web Guidance: required-field-feedback (:user-invalid + :user-valid + aria-invalid bridge) */
+.field-error-msg {
+  display: none;
+}
+
+.validated-field:user-invalid,
+.validated-field.user-invalid-fallback,
+.validated-field[aria-invalid="true"] {
+  border-color: hsl(var(--danger));
+  background-color: hsl(var(--danger) / 0.04);
+}
+
+/* A valid field keeps a boundary of at least 3:1 (the accent at full strength, like the input border). */
+.validated-field:required:user-valid {
+  border-color: hsl(var(--accent));
+}
+
+.validated-field:user-invalid + .field-error-msg,
+.validated-field.user-invalid-fallback + .field-error-msg,
+.validated-field[aria-invalid="true"] + .field-error-msg {
+  display: block;
+}
+
+/* Schumann Frequency Pulse Glow */
+@keyframes schumann-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 hsl(var(--accent) / 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 6px hsl(var(--accent) / 0);
+  }
+}
+
+/* Modern Web Guidance: motion. The decorative pulses run only without a reduced-motion preference, and stop on their
+   own within 5 s (WCAG 2.2.2): they replay only when the element appears again. */
+@media (prefers-reduced-motion: no-preference) {
+  .schumann-pulse {
+    animation: schumann-glow 2.4s cubic-bezier(0.4, 0, 0.6, 1) 2;
+  }
+}
+
+/* Modern Web Guidance: precise-text-alignment (text-box: trim-both cap alphabetic) */
+.text-box-trim {
+  text-box: trim-both cap alphabetic;
+}
+
+@keyframes exit-beacon-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45), 0 0 24px -4px rgba(16, 185, 129, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0), 0 0 32px 2px rgba(16, 185, 129, 0.5);
+  }
+}
+
+@keyframes soft-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .exit-beacon-pulse {
+    animation: exit-beacon-glow 2.8s cubic-bezier(0.4, 0, 0.6, 1) 1;
+  }
+
+  /* A short, finite version of `animate-pulse` for decorative marks (two beats, 4 s). */
+  .pulse-brief {
+    animation: soft-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) 2;
+  }
+}
+
+/* The 4-5-4 breathing panel, started and stopped by the person: one breath is inhale, hold, exhale
+   (--hz-motion-breathing-*: 4 s, 5 s, 4 s), so the glow grows until 4/13 of the cycle, holds until 9/13 and fades. */
+@keyframes breathing-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.15);
+    scale: 1;
+  }
+  30.77%,
+  69.23% {
+    box-shadow: 0 0 0 10px rgba(16, 185, 129, 0.12), 0 0 32px 4px rgba(16, 185, 129, 0.45);
+    scale: 1.06;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .breathing-glow {
+    animation: breathing-glow
+      calc(var(--hz-motion-breathing-inhale) + var(--hz-motion-breathing-hold) + var(--hz-motion-breathing-exhale))
+      ease-in-out infinite;
+  }
+}
+
+/* Modern Web Guidance: spinner. Under reduced motion a spinner turns slowly instead of stopping, so it still says
+   that something is happening. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin {
+    animation-duration: 6s;
+  }
+}
+
+/* Modern Web Guidance: dialog. The page behind a modal dialog does not scroll with it (components/ui/confirm-dialog). */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgb(0 0 0 / 0.5);
+}
+
+/* Modern Web Guidance: color (forced colors). Forced colors drop backgrounds and shadows, so selected and current
+   states that rely on them get a system-colored outline: tabs, pressed toggles, the current page or filter, checked
+   menu items, and radio buttons drawn as cards or chips. */
+@media (forced-colors: active) {
+  :is(
+      [role="tab"][aria-selected="true"],
+      [aria-pressed="true"],
+      [aria-current="page"],
+      [aria-current="true"],
+      [role="menuitemradio"][aria-checked="true"],
+      [role="option"][aria-selected="true"],
+      label:has(> input[type="radio"].sr-only:checked)
+    ):not(:focus-visible, :has(:focus-visible)) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  /* The focus outline keeps its width and offset and takes the system highlight. */
+  :focus-visible {
+    outline-color: Highlight;
+  }
+
+  /* Sub-tabs underline the selected tab with a border on ::after (transparent on the others, but forced colors paint
+     every border): only the selected tab keeps it. */
+  [role="tab"][aria-selected="false"]::after {
+    display: none;
+  }
+}
+
+/* Modern Web Guidance: brand-consistent-forms (@supports not fallback; accent-color and color-scheme are on :root) */
+@supports not (accent-color: auto) {
+  .brand-checkbox-label {
+    position: relative;
+    padding-left: 2rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .brand-checkbox-label input[type="checkbox"].visually-hidden-fallback {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .brand-checkbox-label input[type="checkbox"] + span::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1.2rem;
+    height: 1.2rem;
+    border: 2px solid hsl(var(--input));
+    background: hsl(var(--surface));
+    border-radius: 4px;
+    box-sizing: border-box;
+    transition: all 0.2s ease;
+  }
+
+  .brand-checkbox-label input[type="checkbox"]:focus-visible + span::before {
+    outline: var(--hz-accessibility-focus-ring-width) solid hsl(var(--focus-ring));
+    outline-offset: var(--hz-accessibility-focus-ring-offset);
+  }
+
+  .brand-checkbox-label input[type="checkbox"]:checked + span::before {
+    background-color: hsl(var(--success));
+    border-color: hsl(var(--success));
+  }
+
+  .brand-checkbox-label input[type="checkbox"]:checked + span::after {
+    content: "✓";
+    position: absolute;
+    left: 0.25rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: hsl(var(--background));
+    font-weight: bold;
+    font-size: 0.9rem;
+  }
+}
+
+textarea,
+input,
+select,
+button {
+  font: inherit;
+}
+
+textarea,
+input,
+select {
+  color: hsl(var(--foreground));
+}
+
+textarea::placeholder,
+input::placeholder {
+  color: hsl(var(--muted-foreground) / 0.8);
+}
+
+::selection {
+  background: hsl(var(--accent) / 0.22);
+}
+
+/* Mobile Safe Area & Touch Enhancements */
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.75rem);
+}
+
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top, 0px), 0.75rem);
+}
+
+/* Modern smooth scrollbar hiding */
+.scrollbar-none::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none,
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* A sub-tab bar that scrolls sideways on narrow screens (components/ui/sub-tabs.tsx): each edge with more tabs beyond
+   it fades out, driven by the bar's own scroll position. Without scroll-driven animations there is no fade and the bar
+   still scrolls. */
+@property --tab-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --tab-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.tab-scroller {
+  --tab-fade-size: 2.5rem;
+  scroll-padding-inline: var(--tab-fade-size);
+}
+
+/* Only where the scroll timeline exists: elsewhere the animations would run once on the document timeline and leave the
+   start edge faded for good. */
+@supports (animation-timeline: scroll()) {
+  .tab-scroller {
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--tab-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--tab-fade-end) 100% no-repeat no-clip;
+    animation: tab-fade-start linear both, tab-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--tab-fade-size), calc(100% - var(--tab-fade-size)) 100%;
+  }
+}
+
+@keyframes tab-fade-start {
+  to {
+    --tab-fade-start: var(--tab-fade-size);
+  }
+}
+
+@keyframes tab-fade-end {
+  from {
+    --tab-fade-end: var(--tab-fade-size);
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  /* Prevent blue tap highlights and optimize mobile touch responses */
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Boot script: hide the page until React renders the locale resolved before first paint (1.5 s fail-open). */
+html[data-locale-pending] body {
+  visibility: hidden;
+}

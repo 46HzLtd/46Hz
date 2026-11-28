@@ -1,0 +1,1966 @@
+//! Requests from authorities (plan P9, migration 0011): the hash-chained
+//! register that refuses direct changes, preservation requests that stop the
+//! purges and never show, provisions that carry exactly what a paper names
+//! (an emergency one never a text), and the representative-only rule.
+
+#[macro_use]
+mod common;
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use chrono::{DateTime, Duration, Months, Utc};
+use common::*;
+use hz_core::compliance::{DisclosureBundle, REGISTER_GENESIS_HASH};
+use hz_core::crypto::sha256_hex;
+use hz_core::moderation::troubling_reason;
+use hz_core::{
+    DisclosureGround, DisclosureItemKind, HoldEnd, HoldTargetType, OriginTargetType,
+    RegisterEntryKind, RiskLevel, StaffAccountStatus, StaffEventAction, StaffRole,
+};
+use hz_storage::{
+    BuildBundleFn, BundleDraft, DeleteLetterOutcome, Dialect, DisclosureTarget, HoldItem,
+    NewComment, NewDisclosure, NewPreservationHold, NewStaffAccount, PreservationHold,
+    RegisterActor, SealCopyFn, SealedCopyInput, SealedCopyPayload, SealedTextValue, SqlStorage,
+    StaffAccount, StaffAccountUpdate, StaffPassphrase, StorageEngine, StorageError, testing,
+};
+
+dual!(
+    register_chain_verifies_and_refuses_direct_changes,
+    only_the_representative_may_use_requests,
+    preservation_blocks_the_purges_until_it_ends,
+    a_letter_deleted_under_a_hold_keeps_a_silent_copy,
+    a_comment_deleted_under_a_hold_keeps_a_silent_copy,
+    export_carries_only_the_named_items,
+    an_emergency_provision_carries_no_text,
+    provisions_show_in_my_records_only_when_marked_visible,
+    the_report_counts_without_naming,
+);
+
+const SIGNER: &str = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
+const RECIPIENT: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const SIGNATURE: &str =
+    "-----BEGIN 46HZ SERVER SIGNATURE V4-----\ntest\n-----END 46HZ SERVER SIGNATURE V4-----\n";
+
+fn armored(marker: &str) -> String {
+    format!(
+        "-----BEGIN 46HZ SEALED RECORD V4-----\n{marker}\n-----END 46HZ SEALED RECORD V4-----\n"
+    )
+}
+
+fn far_future() -> DateTime<Utc> {
+    t0().checked_add_months(Months::new(240)).unwrap()
+}
+
+async fn staff(s: &SqlStorage, login_id: &str, role: StaffRole) -> StaffAccount {
+    s.create_staff_account(
+        NewStaffAccount {
+            login_id: login_id.to_owned(),
+            display_name: login_id.to_owned(),
+            role,
+            passphrase: StaffPassphrase {
+                digest: sha256_hex(format!("words of {login_id}")),
+                iterations: 1,
+            },
+            enrollment_expires_at: t0() + chrono::Duration::days(7),
+            dev_seeded: false,
+        },
+        None,
+        t0(),
+    )
+    .await
+    .unwrap()
+}
+
+/// An ADMIN account marked as the representative's, as the server console
+/// does it.
+async fn representative(s: &SqlStorage) -> RegisterActor {
+    let account = staff(s, "representative", StaffRole::Admin).await;
+    let marked = s
+        .set_staff_representative(&account.id, true, t0())
+        .await
+        .unwrap();
+    assert!(marked.is_representative && marked.may_receive_requests());
+    marked.register_actor()
+}
+
+/// Turns the origin record of a target into a sealed one (the test engine
+/// writes `NO_KEY` records): `marker` stands for the ciphertext.
+async fn seal_origin(s: &SqlStorage, target_type: OriginTargetType, target_id: &str, marker: &str) {
+    let done = sqlx::query(
+        "UPDATE origin_records SET seal_state = 'SEALED', sealed = $1, seal_signer = $2 \
+         WHERE target_type = $3 AND target_id = $4",
+    )
+    .bind(armored(marker))
+    .bind(SIGNER)
+    .bind(target_type.as_str())
+    .bind(target_id)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    assert_eq!(done.rows_affected(), 1);
+}
+
+fn hold_input(actor: &RegisterActor, targets: Vec<HoldItem>) -> NewPreservationHold {
+    NewPreservationHold {
+        agency: "서울중앙지방검찰청".into(),
+        document_number: "2026-보존-17".into(),
+        request_sha256: Some(sha256_hex("scan of the request")),
+        note: None,
+        received_at: t0(),
+        hold_days: 60,
+        targets,
+        actor: actor.clone(),
+    }
+}
+
+async fn hold(s: &SqlStorage, actor: &RegisterActor, targets: Vec<HoldItem>) -> PreservationHold {
+    s.create_preservation_hold(hold_input(actor, targets), mins(1))
+        .await
+        .unwrap()
+}
+
+fn target(target_type: OriginTargetType, id: &str, origin: bool, text: bool) -> DisclosureTarget {
+    DisclosureTarget {
+        target_type,
+        target_id: id.to_owned(),
+        origin,
+        text,
+    }
+}
+
+fn disclosure(
+    actor: &RegisterActor,
+    ground: DisclosureGround,
+    targets: Vec<DisclosureTarget>,
+) -> NewDisclosure {
+    NewDisclosure {
+        ground,
+        agency: "서울중앙지방법원".into(),
+        document_number: "2026-영장-204".into(),
+        request_sha256: Some(sha256_hex("scan of the warrant")),
+        period_from: None,
+        period_to: None,
+        note: None,
+        targets,
+        notice_from: None,
+        secrecy: false,
+        actor: actor.clone(),
+    }
+}
+
+/// What the server's builder does, without real keys: "seals" each text
+/// (the marker never contains the text) and builds the signed bundle.
+fn builder() -> BuildBundleFn {
+    Box::new(|draft: BundleDraft| {
+        let sealed = draft
+            .texts
+            .iter()
+            .map(|text| SealedTextValue {
+                item_id: text.item_id.clone(),
+                sealed: armored(&format!("sealed text of {}", text.item_id)),
+            })
+            .collect();
+        draft.into_bundle(sealed, Some(SIGNER), &[RECIPIENT.to_owned()], |_| {
+            Ok(Some(SIGNATURE.to_owned()))
+        })
+    })
+}
+
+/// A seal callback for deletions that remembers what it was given.
+fn capturing_seal(seen: &Arc<Mutex<Vec<SealedCopyInput>>>) -> SealCopyFn {
+    let seen = Arc::clone(seen);
+    Box::new(move |input: SealedCopyInput| {
+        let payload = SealedCopyPayload {
+            sealed: armored(&format!("copy {}", input.item_id)),
+            seal_signer: Some(SIGNER.to_owned()),
+            seal_recipients: vec![RECIPIENT.to_owned()],
+            content_sha256: sha256_hex(input.raw_text.as_bytes()),
+        };
+        seen.lock().unwrap().push(input);
+        Ok(Some(payload))
+    })
+}
+
+fn comment_input(letter_id: &str, author_id: &str, minute: i64) -> NewComment {
+    NewComment {
+        comment_id: hz_core::new_id(),
+        letter_id: letter_id.to_owned(),
+        author_id: author_id.to_owned(),
+        selected_text: "마음".into(),
+        content: "이 문장이 오래 남아요.".into(),
+        max_per_user: 10,
+        origin: testing::origin_input(author_id, mins(minute)),
+    }
+}
+
+fn is_validation(error: &StorageError, field: &str, code: &str) -> bool {
+    matches!(error, StorageError::Validation { field: f, code: c } if f == field && c == code)
+}
+
+async fn register_len(s: &SqlStorage) -> i64 {
+    count(s, "SELECT COUNT(*) AS n FROM disclosure_register").await
+}
+
+async fn register_chain_verifies_and_refuses_direct_changes(s: SqlStorage) {
+    // An empty register is a valid chain.
+    let empty = s.verify_disclosure_register().await.unwrap();
+    assert!(empty.ok());
+    assert_eq!((empty.verified, empty.head.seq), (0, 0));
+    assert_eq!(empty.head.entry_hash, REGISTER_GENESIS_HASH);
+
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let held = hold(
+        &s,
+        &rep,
+        vec![HoldItem::new(HoldTargetType::Letter, letter.id.clone())],
+    )
+    .await;
+    s.extend_preservation_hold(&held.id, 30, &rep, mins(2))
+        .await
+        .unwrap();
+    s.release_preservation_hold(&held.id, &rep, mins(3))
+        .await
+        .unwrap();
+    // A second preservation request is entry 4.
+    let second = s
+        .create_preservation_hold(
+            hold_input(
+                &rep,
+                vec![HoldItem::new(HoldTargetType::User, author.id.clone())],
+            ),
+            mins(4),
+        )
+        .await
+        .unwrap();
+    let entries = s.list_register_entries(0, 0).await.unwrap();
+    assert_eq!(
+        entries.iter().map(|e| e.kind).collect::<Vec<_>>(),
+        [
+            RegisterEntryKind::Preservation,
+            RegisterEntryKind::PreservationExtended,
+            RegisterEntryKind::PreservationReleased,
+            RegisterEntryKind::Preservation,
+        ]
+    );
+    assert_eq!(entries[3].seq, 4);
+    assert_eq!(entries[3].hold_id.as_deref(), Some(second.id.as_str()));
+    assert_eq!(entries[0].prev_hash, REGISTER_GENESIS_HASH);
+    for pair in entries.windows(2) {
+        assert_eq!(pair[1].seq, pair[0].seq + 1);
+        assert_eq!(pair[1].prev_hash, pair[0].entry_hash);
+    }
+    for entry in &entries[..3] {
+        assert_eq!(entry.hold_id.as_deref(), Some(held.id.as_str()));
+        assert_eq!(entry.staff_id.as_deref(), Some(rep.account_id.as_str()));
+        assert_eq!(entry.staff_login.as_deref(), Some("representative"));
+    }
+    let first = entries[0].parsed_payload().unwrap();
+    assert_eq!(first.ground, Some(DisclosureGround::Preservation));
+    assert_eq!(first.items.len(), 1);
+    assert_eq!(first.items[0].target_id, letter.id);
+    assert_eq!(s.list_register_entries(2, 1).await.unwrap()[0].seq, 3);
+
+    let verified = s.verify_disclosure_register().await.unwrap();
+    assert!(verified.ok(), "{verified:?}");
+    assert_eq!((verified.verified, verified.head.seq), (4, 4));
+    assert_eq!(verified.head.entry_hash, entries[3].entry_hash);
+
+    // Direct SQL: nothing in the register can be changed, removed, replaced
+    // or put anywhere but at the end.
+    let mut refused = vec![
+        "UPDATE disclosure_register SET payload = '{}' WHERE seq = 1",
+        "UPDATE disclosure_register SET seq = 9 WHERE seq = 4",
+        "DELETE FROM disclosure_register WHERE seq = 4",
+        "DELETE FROM disclosure_register",
+        "INSERT INTO disclosure_register (seq, id, kind, created_at, payload, prev_hash, entry_hash) \
+         VALUES (2, 'forged', 'RECEIPT', 0, '{}', 'x', 'y')",
+        "INSERT INTO disclosure_register (seq, id, kind, created_at, payload, prev_hash, entry_hash) \
+         VALUES (9, 'forged', 'RECEIPT', 0, '{}', 'x', 'y')",
+    ];
+    match s.dialect() {
+        Dialect::Sqlite => refused.push(
+            "INSERT OR REPLACE INTO disclosure_register (seq, id, kind, created_at, payload, prev_hash, entry_hash) \
+             VALUES (1, 'forged', 'RECEIPT', 0, '{}', 'x', 'y')",
+        ),
+        Dialect::Postgres => refused.push("TRUNCATE disclosure_register"),
+    }
+    for sql in refused {
+        let outcome = sqlx::query(sql).execute(s.pool()).await;
+        assert!(outcome.is_err(), "accepted: {sql}");
+    }
+    assert_eq!(register_len(&s).await, 4);
+    assert!(s.verify_disclosure_register().await.unwrap().ok());
+    // The storage error names the rule, not a row.
+    let error = sqlx::query("DELETE FROM disclosure_register WHERE seq = 1")
+        .execute(s.pool())
+        .await
+        .map_err(StorageError::from)
+        .unwrap_err();
+    assert!(
+        matches!(&error, StorageError::Database(message) if message.contains("append-only")),
+        "{error:?}"
+    );
+
+    // Someone who can also drop the trigger still cannot hide a change: the
+    // chain breaks at the entry that was touched.
+    let drop_trigger = match s.dialect() {
+        Dialect::Sqlite => "DROP TRIGGER disclosure_register_no_update",
+        Dialect::Postgres => "DROP TRIGGER disclosure_register_no_update ON disclosure_register",
+    };
+    sqlx::query(drop_trigger).execute(s.pool()).await.unwrap();
+    sqlx::query(
+        "UPDATE disclosure_register SET payload = '{\"agency\":\"changed\"}' WHERE seq = 2",
+    )
+    .execute(s.pool())
+    .await
+    .unwrap();
+    let broken = s.verify_disclosure_register().await.unwrap();
+    assert!(!broken.ok());
+    assert_eq!(broken.fault_seq, Some(2));
+    assert_eq!((broken.verified, broken.head.seq), (1, 1));
+    assert_eq!(broken.head.entry_hash, entries[0].entry_hash);
+    assert!(broken.fault.unwrap().contains("entry 2"));
+}
+
+async fn only_the_representative_may_use_requests(s: SqlStorage) {
+    let admin = staff(&s, "other-admin", StaffRole::Admin).await;
+    let moderator = staff(&s, "moderator", StaffRole::Moderator).await;
+    assert!(!admin.is_representative && !admin.may_receive_requests());
+    let author = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    seal_origin(&s, OriginTargetType::Letter, &letter.id, "ORIGIN").await;
+    let targets = || vec![HoldItem::new(HoldTargetType::Letter, letter.id.clone())];
+    let named = || vec![target(OriginTargetType::Letter, &letter.id, true, false)];
+
+    // Only an ADMIN can be marked, and unknown accounts are not found.
+    let refused = s
+        .set_staff_representative(&moderator.id, true, t0())
+        .await
+        .unwrap_err();
+    assert!(is_validation(&refused, "role", "not_admin"), "{refused:?}");
+    assert!(matches!(
+        s.set_staff_representative("no-such-account", true, t0())
+            .await,
+        Err(StorageError::NotFound)
+    ));
+
+    let rep = representative(&s).await;
+    let held = hold(&s, &rep, targets()).await;
+    let export = s
+        .export_disclosure(
+            disclosure(&rep, DisclosureGround::Warrant, named()),
+            builder(),
+            mins(2),
+        )
+        .await
+        .unwrap();
+    let before = register_len(&s).await;
+
+    // Another admin, a moderator and an unknown account get `Forbidden` from
+    // every request operation, and nothing is written.
+    let unknown = RegisterActor {
+        account_id: "no-such-account".into(),
+        login_id: "ghost".into(),
+    };
+    for other in [admin.register_actor(), moderator.register_actor(), unknown] {
+        let forbidden = |result: Result<(), StorageError>| {
+            assert!(
+                matches!(result, Err(StorageError::Forbidden)),
+                "{} was not refused: {result:?}",
+                other.login_id
+            );
+        };
+        forbidden(
+            s.create_preservation_hold(hold_input(&other, targets()), mins(3))
+                .await
+                .map(|_| ()),
+        );
+        forbidden(
+            s.extend_preservation_hold(&held.id, 30, &other, mins(3))
+                .await
+                .map(|_| ()),
+        );
+        forbidden(
+            s.release_preservation_hold(&held.id, &other, mins(3))
+                .await
+                .map(|_| ()),
+        );
+        forbidden(
+            s.export_disclosure(
+                disclosure(&other, DisclosureGround::Warrant, named()),
+                builder(),
+                mins(3),
+            )
+            .await
+            .map(|_| ()),
+        );
+        forbidden(
+            s.record_disclosure_receipt(&export.case.id, &sha256_hex("receipt"), &other, mins(3))
+                .await
+                .map(|_| ()),
+        );
+        forbidden(
+            s.update_disclosure_notice(&export.case.id, Some(mins(3)), false, &other, mins(3))
+                .await
+                .map(|_| ()),
+        );
+    }
+
+    assert_eq!(register_len(&s).await, before);
+    assert_eq!(
+        count(&s, "SELECT COUNT(*) AS n FROM preservation_holds").await,
+        1
+    );
+    assert_eq!(
+        count(&s, "SELECT COUNT(*) AS n FROM disclosure_cases").await,
+        1
+    );
+
+    // Marking another admin moves the mark; both changes are on the trail.
+    let moved = s
+        .set_staff_representative(&admin.id, true, mins(4))
+        .await
+        .unwrap();
+    assert!(moved.is_representative);
+    let old = s.get_staff_account(&rep.account_id).await.unwrap().unwrap();
+    assert!(!old.is_representative);
+    assert!(matches!(
+        s.release_preservation_hold(&held.id, &rep, mins(5)).await,
+        Err(StorageError::Forbidden)
+    ));
+    let actions = |events: Vec<hz_storage::StaffAccountEvent>| {
+        events.into_iter().map(|e| e.action).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        actions(
+            s.list_staff_account_events(&rep.account_id, 0)
+                .await
+                .unwrap()
+        )[..2],
+        [
+            StaffEventAction::RepresentativeCleared,
+            StaffEventAction::RepresentativeSet
+        ]
+    );
+    assert_eq!(
+        actions(s.list_staff_account_events(&admin.id, 0).await.unwrap())[0],
+        StaffEventAction::RepresentativeSet
+    );
+
+    // A representative who is disabled or demoted is no longer one.
+    let new_rep = admin.register_actor();
+    s.update_staff_account(
+        &admin.id,
+        StaffAccountUpdate {
+            status: Some(StaffAccountStatus::Disabled),
+            ..StaffAccountUpdate::default()
+        },
+        Some(&old.actor()),
+        mins(6),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        s.release_preservation_hold(&held.id, &new_rep, mins(7))
+            .await,
+        Err(StorageError::Forbidden)
+    ));
+    s.update_staff_account(
+        &admin.id,
+        StaffAccountUpdate {
+            status: Some(StaffAccountStatus::Active),
+            role: Some(StaffRole::Moderator),
+            ..StaffAccountUpdate::default()
+        },
+        Some(&old.actor()),
+        mins(8),
+    )
+    .await
+    .unwrap();
+    let demoted = s.get_staff_account(&admin.id).await.unwrap().unwrap();
+    assert!(!demoted.is_representative, "the mark goes with the role");
+    assert!(
+        actions(s.list_staff_account_events(&admin.id, 0).await.unwrap())
+            .contains(&StaffEventAction::RepresentativeCleared)
+    );
+    // Clearing a mark that is not set changes nothing.
+    let events_before = s
+        .list_staff_account_events(&admin.id, 0)
+        .await
+        .unwrap()
+        .len();
+    s.set_staff_representative(&admin.id, false, mins(9))
+        .await
+        .unwrap();
+    assert_eq!(
+        s.list_staff_account_events(&admin.id, 0)
+            .await
+            .unwrap()
+            .len(),
+        events_before
+    );
+}
+
+async fn preservation_blocks_the_purges_until_it_ends(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let responder = user(&s).await;
+    let held_letter = approved(&s, &author.id).await;
+    let free_letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &free_letter.id, &responder.id, mins(1)).await;
+    // Troubling from its confirmation.
+    let troubling = testing::create_submitted_letter(&s, &author.id, RiskLevel::High, t0()).await;
+
+    // A target that does not exist is refused, and nothing is recorded.
+    let missing = s
+        .create_preservation_hold(
+            hold_input(
+                &rep,
+                vec![
+                    HoldItem::new(HoldTargetType::Letter, held_letter.id.clone()),
+                    HoldItem::new(HoldTargetType::Reply, "no-such-reply"),
+                ],
+            ),
+            mins(2),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        is_validation(&missing, "targets[1]", "not_found"),
+        "{missing:?}"
+    );
+    assert_eq!(register_len(&s).await, 0);
+
+    let held = hold(
+        &s,
+        &rep,
+        vec![
+            HoldItem::new(HoldTargetType::Letter, held_letter.id.clone()),
+            HoldItem::new(HoldTargetType::Letter, troubling.id.clone()),
+            HoldItem::new(HoldTargetType::User, responder.id.clone()),
+        ],
+    )
+    .await;
+    assert!(held.is_active());
+    assert_eq!(held.expires_at, t0() + Duration::days(60));
+    assert_eq!(held.items.len(), 3);
+    assert_eq!(held.staff_login, "representative");
+
+    // Every purge skips what the request names: only the unnamed ordinary
+    // record goes, however old the cutoff makes everything look.
+    assert_eq!(s.purge_origin_records(far_future()).await.unwrap(), 1);
+    assert_eq!(
+        s.purge_troubling_origin_records(far_future())
+            .await
+            .unwrap(),
+        0
+    );
+    for (kind, id) in [
+        (OriginTargetType::Letter, &held_letter.id),
+        (OriginTargetType::Letter, &troubling.id),
+        (OriginTargetType::Reply, &reply.id),
+    ] {
+        assert_eq!(
+            s.list_origin_records(kind, id).await.unwrap().len(),
+            1,
+            "{kind} {id} was purged under a request"
+        );
+    }
+    assert!(
+        s.list_origin_records(OriginTargetType::Letter, &free_letter.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // One extension, 30 days; a second one is refused.
+    let extended = s
+        .extend_preservation_hold(&held.id, 30, &rep, mins(3))
+        .await
+        .unwrap();
+    assert_eq!(extended.expires_at, t0() + Duration::days(90));
+    assert_eq!(extended.extended_at, Some(mins(3)));
+    assert!(matches!(
+        s.extend_preservation_hold(&held.id, 30, &rep, mins(4))
+            .await,
+        Err(StorageError::Conflict(_))
+    ));
+
+    // The request stays active until the sweep ends it at its expiry.
+    let day = |n: i64| t0() + Duration::days(n);
+    assert!(
+        s.expire_preservation_holds(day(90) - Duration::seconds(1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(s.purge_origin_records(far_future()).await.unwrap(), 0);
+    let ended = s.expire_preservation_holds(day(90)).await.unwrap();
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0].id, held.id);
+    assert_eq!(ended[0].end, Some(HoldEnd::Expired));
+    assert_eq!(ended[0].released_at, Some(day(90)));
+    assert!(!ended[0].is_active());
+    assert!(
+        s.expire_preservation_holds(day(91))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let last = s.list_register_entries(0, 0).await.unwrap().pop().unwrap();
+    assert_eq!(last.kind, RegisterEntryKind::PreservationExpired);
+    assert_eq!((last.staff_id, last.staff_login), (None, None));
+    assert_eq!(last.hold_id.as_deref(), Some(held.id.as_str()));
+
+    // Released: the ordinary rules apply again.
+    assert_eq!(s.purge_origin_records(far_future()).await.unwrap(), 2);
+    assert_eq!(
+        s.purge_troubling_origin_records(far_future())
+            .await
+            .unwrap(),
+        1
+    );
+    // An ended request can be neither released nor extended.
+    assert!(matches!(
+        s.release_preservation_hold(&held.id, &rep, day(92)).await,
+        Err(StorageError::Conflict(_))
+    ));
+    assert!(matches!(
+        s.extend_preservation_hold(&held.id, 30, &rep, day(92))
+            .await,
+        Err(StorageError::Conflict(_))
+    ));
+    assert_eq!(
+        s.get_preservation_hold(&held.id).await.unwrap().unwrap(),
+        ended[0]
+    );
+    assert_eq!(s.list_preservation_holds(0).await.unwrap().len(), 1);
+    assert!(s.verify_disclosure_register().await.unwrap().ok());
+}
+
+async fn a_letter_deleted_under_a_hold_keeps_a_silent_copy(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let responder = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &letter.id, &responder.id, mins(1)).await;
+    s.add_comment(comment_input(&letter.id, &responder.id, 2), mins(2))
+        .await
+        .unwrap();
+    // The request names the reply only.
+    let held = hold(
+        &s,
+        &rep,
+        vec![HoldItem::new(HoldTargetType::Reply, reply.id.clone())],
+    )
+    .await;
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let outcome = s
+        .delete_letter_with_seal(&author.id, &letter.id, mins(5), Some(capturing_seal(&seen)))
+        .await
+        .unwrap();
+    assert_eq!(
+        outcome,
+        DeleteLetterOutcome::Ordinary,
+        "the author must not be able to tell"
+    );
+    let input = seen.lock().unwrap().pop().expect("the callback was called");
+    assert_eq!(input.troubling_reason, troubling_reason::PRESERVATION_HOLD);
+    assert_eq!(input.troubling_since, mins(5));
+    assert_eq!(input.letter_id, letter.id);
+    assert_eq!(input.raw_text, "", "the letter itself was not named");
+    assert_eq!(input.processed_text, None);
+    assert_eq!(input.replies.len(), 1);
+    assert_eq!(input.replies[0].reply_id, reply.id);
+    assert_eq!(input.replies[0].raw_text, reply.raw_text);
+    assert!(input.comments.is_empty(), "the comment was not named");
+    assert!(input.report_reasons.is_empty());
+
+    // The copy exists, is marked, and shows nowhere.
+    assert_eq!(
+        count(
+            &s,
+            "SELECT COUNT(*) AS n FROM sealed_items WHERE hold_only = TRUE"
+        )
+        .await,
+        1
+    );
+    assert!(s.list_sealed_items(0).await.unwrap().is_empty());
+    assert!(
+        s.list_sealed_items_for_letter(&letter.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    for person in [&author.id, &responder.id] {
+        assert!(
+            s.user_records(person, 0)
+                .await
+                .unwrap()
+                .sealed_copies
+                .is_empty()
+        );
+        assert!(
+            s.user_disclosures(person, far_future())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+    // The request now names the copy, and no purge takes it by age.
+    let named = s.get_preservation_hold(&held.id).await.unwrap().unwrap();
+    assert!(
+        named
+            .items
+            .iter()
+            .any(|item| item.target_type == HoldTargetType::SealedCopy
+                && item.target_id == input.item_id)
+    );
+    assert_eq!(s.purge_sealed_items(far_future()).await.unwrap(), 0);
+    // It goes with the request.
+    s.release_preservation_hold(&held.id, &rep, mins(6))
+        .await
+        .unwrap();
+    assert_eq!(count(&s, "SELECT COUNT(*) AS n FROM sealed_items").await, 0);
+
+    // Everything a person wrote: the letter's own text is kept. Without a
+    // seal callback the deletion still succeeds, with the same outcome.
+    let covered = approved(&s, &author.id).await;
+    let unsealed = approved(&s, &author.id).await;
+    let person = hold(
+        &s,
+        &rep,
+        vec![HoldItem::new(HoldTargetType::User, author.id.clone())],
+    )
+    .await;
+    let outcome = s
+        .delete_letter_with_seal(
+            &author.id,
+            &covered.id,
+            mins(7),
+            Some(capturing_seal(&seen)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome, DeleteLetterOutcome::Ordinary);
+    let input = seen.lock().unwrap().pop().unwrap();
+    assert_eq!(input.raw_text, covered.raw_text);
+    assert!(input.replies.is_empty() && input.comments.is_empty());
+    assert_eq!(
+        s.delete_letter_with_seal(&author.id, &unsealed.id, mins(8), None)
+            .await
+            .unwrap(),
+        DeleteLetterOutcome::Ordinary
+    );
+    s.delete_letter(&author.id, &approved(&s, &author.id).await.id, mins(8))
+        .await
+        .unwrap();
+    assert_eq!(count(&s, "SELECT COUNT(*) AS n FROM sealed_items").await, 1);
+
+    // A troubling letter under a request: the ordinary troubling copy (the
+    // author is told as before), which the purge leaves alone meanwhile.
+    let troubling =
+        testing::create_submitted_letter(&s, &author.id, RiskLevel::High, mins(9)).await;
+    let outcome = s
+        .delete_letter_with_seal(
+            &author.id,
+            &troubling.id,
+            mins(10),
+            Some(capturing_seal(&seen)),
+        )
+        .await
+        .unwrap();
+    let DeleteLetterOutcome::TroublingSealed { item_id } = outcome else {
+        panic!("expected a troubling copy, got {outcome:?}");
+    };
+    let listed = s.list_sealed_items(0).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, item_id);
+    assert_eq!(
+        s.user_records(&author.id, 0)
+            .await
+            .unwrap()
+            .sealed_copies
+            .len(),
+        1
+    );
+    assert_eq!(s.purge_sealed_items(far_future()).await.unwrap(), 0);
+    s.release_preservation_hold(&person.id, &rep, mins(11))
+        .await
+        .unwrap();
+    // The hold-only copy went with the request; the troubling one follows
+    // its own retention again.
+    assert_eq!(count(&s, "SELECT COUNT(*) AS n FROM sealed_items").await, 1);
+    assert_eq!(s.purge_sealed_items(far_future()).await.unwrap(), 1);
+}
+
+async fn a_comment_deleted_under_a_hold_keeps_a_silent_copy(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let responder = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    reply_as(&s, &letter.id, &responder.id, mins(1)).await;
+    let held_comment = s
+        .add_comment(comment_input(&letter.id, &responder.id, 2), mins(2))
+        .await
+        .unwrap();
+    let free_comment = s
+        .add_comment(comment_input(&letter.id, &author.id, 3), mins(3))
+        .await
+        .unwrap();
+    let second_held = s
+        .add_comment(comment_input(&letter.id, &responder.id, 4), mins(4))
+        .await
+        .unwrap();
+    hold(
+        &s,
+        &rep,
+        vec![
+            HoldItem::new(HoldTargetType::Comment, held_comment.id.clone()),
+            HoldItem::new(HoldTargetType::Comment, second_held.id.clone()),
+        ],
+    )
+    .await;
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    s.delete_comment_with_seal(
+        &held_comment.id,
+        &responder.id,
+        mins(5),
+        Some(capturing_seal(&seen)),
+    )
+    .await
+    .unwrap();
+    let input = seen.lock().unwrap().pop().expect("the callback was called");
+    assert_eq!(input.troubling_reason, troubling_reason::PRESERVATION_HOLD);
+    assert_eq!(input.user_id, responder.id, "the copy is the commenter's");
+    assert_eq!(input.letter_id, letter.id);
+    assert_eq!(input.raw_text, "");
+    assert_eq!(input.comments.len(), 1);
+    assert_eq!(input.comments[0].comment_id, held_comment.id);
+    assert_eq!(input.comments[0].content, held_comment.content);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT COUNT(*) AS n FROM sealed_items WHERE hold_only = TRUE"
+        )
+        .await,
+        1
+    );
+
+    // A comment nobody named: no callback call, no copy.
+    s.delete_comment_with_seal(
+        &free_comment.id,
+        &author.id,
+        mins(6),
+        Some(capturing_seal(&seen)),
+    )
+    .await
+    .unwrap();
+    assert!(seen.lock().unwrap().is_empty());
+    // The plain deletion has no callback: the comment goes without a copy.
+    s.delete_comment(&second_held.id, &responder.id)
+        .await
+        .unwrap();
+    assert_eq!(count(&s, "SELECT COUNT(*) AS n FROM sealed_items").await, 1);
+    assert_eq!(
+        count(&s, "SELECT COUNT(*) AS n FROM letter_comments").await,
+        0
+    );
+    assert!(s.list_sealed_items(0).await.unwrap().is_empty());
+    assert!(
+        s.user_records(&responder.id, 0)
+            .await
+            .unwrap()
+            .sealed_copies
+            .is_empty()
+    );
+    // The letter is still there: only the comment was kept.
+    assert!(s.get_letter(&letter.id).await.unwrap().is_some());
+}
+
+async fn export_carries_only_the_named_items(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let responder = user(&s).await;
+    let named_letter = approved(&s, &author.id).await;
+    let other_letter = approved(&s, &author.id).await;
+    let unsealed_letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &named_letter.id, &responder.id, mins(1)).await;
+    seal_origin(
+        &s,
+        OriginTargetType::Letter,
+        &named_letter.id,
+        "ORIGIN-OF-NAMED-LETTER",
+    )
+    .await;
+    seal_origin(
+        &s,
+        OriginTargetType::Letter,
+        &other_letter.id,
+        "ORIGIN-OF-OTHER-LETTER",
+    )
+    .await;
+    seal_origin(&s, OriginTargetType::Reply, &reply.id, "ORIGIN-OF-REPLY").await;
+
+    let request = || {
+        disclosure(
+            &rep,
+            DisclosureGround::Warrant,
+            vec![
+                target(OriginTargetType::Letter, &named_letter.id, true, true),
+                target(OriginTargetType::Reply, &reply.id, true, false),
+            ],
+        )
+    };
+    let export = s
+        .export_disclosure(request(), builder(), mins(5))
+        .await
+        .unwrap();
+
+    // The bundle: exactly the three named items, in order.
+    let bundle = DisclosureBundle::from_bytes(&export.bundle).unwrap();
+    let manifest = bundle.check().unwrap();
+    assert_eq!(manifest.case_id, export.case.id);
+    assert_eq!(manifest.ground, DisclosureGround::Warrant);
+    assert_eq!(manifest.staff_login, "representative");
+    assert_eq!(manifest.signer.as_deref(), Some(SIGNER));
+    assert_eq!(bundle.manifest_signature.as_deref(), Some(SIGNATURE));
+    assert_eq!(
+        manifest
+            .items
+            .iter()
+            .map(|item| (item.kind, item.target_type, item.target_id.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (
+                DisclosureItemKind::Origin,
+                OriginTargetType::Letter,
+                named_letter.id.as_str()
+            ),
+            (
+                DisclosureItemKind::Text,
+                OriginTargetType::Letter,
+                named_letter.id.as_str()
+            ),
+            (
+                DisclosureItemKind::Origin,
+                OriginTargetType::Reply,
+                reply.id.as_str()
+            ),
+        ]
+    );
+    let file = String::from_utf8(export.bundle.clone()).unwrap();
+    assert!(file.contains("ORIGIN-OF-NAMED-LETTER") && file.contains("ORIGIN-OF-REPLY"));
+    assert!(
+        !file.contains("ORIGIN-OF-OTHER-LETTER"),
+        "a record nobody named left the server"
+    );
+    for clear in [
+        named_letter.raw_text.as_str(),
+        named_letter.processed_text.as_str(),
+        reply.raw_text.as_str(),
+        author.id.as_str(),
+        responder.id.as_str(),
+    ] {
+        assert!(!file.contains(clear), "the bundle holds {clear:?} in clear");
+    }
+    // The stored sealed value left byte for byte, and the text item names
+    // the text it was sealed from.
+    let stored = s
+        .list_origin_records(OriginTargetType::Letter, &named_letter.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        bundle.sealed(&manifest.items[0].item_id),
+        stored[0].sealed.as_deref()
+    );
+    assert_eq!(manifest.items[0].record_id, stored[0].id);
+    assert_eq!(manifest.items[0].content_sha256, stored[0].content_sha256);
+    assert_eq!(
+        manifest.items[1].content_sha256,
+        sha256_hex(named_letter.raw_text.as_bytes())
+    );
+    assert_eq!(manifest.items[1].record_id, manifest.items[1].item_id);
+
+    // What was recorded, in the same transaction.
+    assert_eq!(export.case.bundle_sha256, sha256_hex(&export.bundle));
+    assert_eq!(export.case.bundle_bytes, export.bundle.len() as i64);
+    assert_eq!(export.case.item_count, 3);
+    assert_eq!(export.case.recipients, [RECIPIENT]);
+    assert_eq!(export.case.created_at, mins(5));
+    assert_eq!(
+        export
+            .items
+            .iter()
+            .map(|item| item.user_id.as_str())
+            .collect::<Vec<_>>(),
+        [
+            author.id.as_str(),
+            author.id.as_str(),
+            responder.id.as_str()
+        ]
+    );
+    assert_eq!(export.entry.kind, RegisterEntryKind::Provision);
+    assert_eq!(
+        export.entry.case_id.as_deref(),
+        Some(export.case.id.as_str())
+    );
+    let payload = export.entry.parsed_payload().unwrap();
+    assert_eq!(
+        payload.bundle_sha256.as_deref(),
+        Some(export.case.bundle_sha256.as_str())
+    );
+    assert_eq!(payload.items.len(), 3);
+    assert_eq!(payload.agency.as_deref(), Some("서울중앙지방법원"));
+    assert!(
+        !export.entry.payload.contains(&author.id),
+        "no person in the register"
+    );
+    let detail = s
+        .get_disclosure_case(&export.case.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (detail.case, detail.items),
+        (export.case.clone(), export.items.clone())
+    );
+    assert_eq!(
+        s.list_disclosure_cases(0).await.unwrap(),
+        std::slice::from_ref(&export.case)
+    );
+    assert!(s.verify_disclosure_register().await.unwrap().ok());
+    let debug = format!("{export:?}");
+    assert!(!debug.contains("ORIGIN-OF-NAMED-LETTER"));
+
+    // The receipt is the second entry of the case; a second one is refused.
+    let receipt = sha256_hex("scan of the signed receipt");
+    let filed = s
+        .record_disclosure_receipt(&export.case.id, &receipt.to_uppercase(), &rep, mins(6))
+        .await
+        .unwrap();
+    assert_eq!(filed.receipt_sha256.as_deref(), Some(receipt.as_str()));
+    assert_eq!(filed.receipt_at, Some(mins(6)));
+    let case_entries: Vec<_> = s
+        .list_register_entries(0, 0)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.case_id.as_deref() == Some(export.case.id.as_str()))
+        .map(|e| e.kind)
+        .collect();
+    assert_eq!(
+        case_entries,
+        [RegisterEntryKind::Provision, RegisterEntryKind::Receipt]
+    );
+    assert!(matches!(
+        s.record_disclosure_receipt(&export.case.id, &receipt, &rep, mins(7))
+            .await,
+        Err(StorageError::Conflict(_))
+    ));
+    let bad_receipt = s
+        .record_disclosure_receipt(&export.case.id, "not a digest", &rep, mins(7))
+        .await
+        .unwrap_err();
+    assert!(is_validation(&bad_receipt, "receiptSha256", "sha256"));
+
+    // A bundle that is not exactly what was named is refused, and nothing
+    // is recorded: a dropped item, a swapped sealed value, a text in clear,
+    // a builder that fails.
+    let cases_before = count(&s, "SELECT COUNT(*) AS n FROM disclosure_cases").await;
+    let entries_before = register_len(&s).await;
+    let finish = |draft: BundleDraft, sealed: Vec<SealedTextValue>| {
+        draft.into_bundle(sealed, Some(SIGNER), &[], |_| Ok(None))
+    };
+    let seal_all = |draft: &BundleDraft| -> Vec<SealedTextValue> {
+        draft
+            .texts
+            .iter()
+            .map(|text| SealedTextValue {
+                item_id: text.item_id.clone(),
+                sealed: armored("sealed"),
+            })
+            .collect()
+    };
+    let bad_builders: Vec<(&str, BuildBundleFn, &str)> = vec![
+        (
+            "dropped item",
+            Box::new(move |mut draft: BundleDraft| {
+                draft.stored.pop();
+                let sealed = seal_all(&draft);
+                finish(draft, sealed)
+            }) as BuildBundleFn,
+            "invalid",
+        ),
+        (
+            "swapped sealed value",
+            Box::new(move |mut draft: BundleDraft| {
+                draft.stored[0].sealed = armored("FORGED");
+                let sealed = seal_all(&draft);
+                finish(draft, sealed)
+            }) as BuildBundleFn,
+            "invalid",
+        ),
+        (
+            "text in clear",
+            Box::new(move |draft: BundleDraft| {
+                let sealed = draft
+                    .texts
+                    .iter()
+                    .map(|text| SealedTextValue {
+                        item_id: text.item_id.clone(),
+                        sealed: text.text.clone(),
+                    })
+                    .collect();
+                finish(draft, sealed)
+            }) as BuildBundleFn,
+            "invalid",
+        ),
+        (
+            "not a bundle",
+            Box::new(|_draft: BundleDraft| Ok(b"{}".to_vec())) as BuildBundleFn,
+            "invalid",
+        ),
+        (
+            "no keys",
+            Box::new(|_draft: BundleDraft| Err("no seal keys are configured".to_owned()))
+                as BuildBundleFn,
+            "build_failed",
+        ),
+    ];
+    for (name, bad, code) in bad_builders {
+        let error = s
+            .export_disclosure(request(), bad, mins(8))
+            .await
+            .unwrap_err();
+        assert!(is_validation(&error, "bundle", code), "{name}: {error:?}");
+    }
+    assert_eq!(
+        count(&s, "SELECT COUNT(*) AS n FROM disclosure_cases").await,
+        cases_before
+    );
+    assert_eq!(register_len(&s).await, entries_before);
+
+    // What cannot be provided is refused before anything is built.
+    let refuse = |targets: Vec<DisclosureTarget>, period_to: Option<DateTime<Utc>>| {
+        let s = s.clone();
+        let mut new = disclosure(&rep, DisclosureGround::CourtOrder, targets);
+        new.period_from = period_to.map(|to| to - Duration::days(1));
+        new.period_to = period_to;
+        async move {
+            s.export_disclosure(new, builder(), mins(9))
+                .await
+                .unwrap_err()
+        }
+    };
+    let letter = |origin, text| target(OriginTargetType::Letter, &named_letter.id, origin, text);
+    for (targets, period_to, field, code) in [
+        (
+            vec![letter(false, false)],
+            None,
+            "targets[0]",
+            "nothing_selected",
+        ),
+        (
+            vec![letter(true, false), letter(false, true)],
+            None,
+            "targets[1]",
+            "duplicate",
+        ),
+        (
+            vec![target(
+                OriginTargetType::Letter,
+                &unsealed_letter.id,
+                true,
+                false,
+            )],
+            None,
+            "targets[0]",
+            "origin_unavailable",
+        ),
+        (
+            vec![target(
+                OriginTargetType::Reply,
+                "no-such-reply",
+                false,
+                true,
+            )],
+            None,
+            "targets[0]",
+            "text_unavailable",
+        ),
+        (
+            vec![target(
+                OriginTargetType::Letter,
+                "no-such-letter",
+                false,
+                true,
+            )],
+            None,
+            "targets[0]",
+            "text_unavailable",
+        ),
+        // The paper names a period that ended before the letter was sent.
+        (
+            vec![letter(true, false)],
+            Some(t0() - Duration::days(1)),
+            "targets[0]",
+            "outside_period",
+        ),
+        (Vec::new(), None, "targets", "required"),
+    ] {
+        let error = refuse(targets, period_to).await;
+        assert!(
+            is_validation(&error, field, code),
+            "{field} {code}: {error:?}"
+        );
+    }
+    assert_eq!(register_len(&s).await, entries_before);
+
+    // A deleted troubling letter: its sealed copy leaves as it is stored.
+    let troubling =
+        testing::create_submitted_letter(&s, &author.id, RiskLevel::High, mins(10)).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    s.delete_letter_with_seal(
+        &author.id,
+        &troubling.id,
+        mins(11),
+        Some(capturing_seal(&seen)),
+    )
+    .await
+    .unwrap();
+    let copy = s.list_sealed_items(0).await.unwrap().remove(0);
+    let export = s
+        .export_disclosure(
+            disclosure(
+                &rep,
+                DisclosureGround::CourtApprovedRequest,
+                vec![target(OriginTargetType::Letter, &troubling.id, false, true)],
+            ),
+            builder(),
+            mins(12),
+        )
+        .await
+        .unwrap();
+    let bundle = DisclosureBundle::from_bytes(&export.bundle).unwrap();
+    let manifest = bundle.check().unwrap();
+    assert_eq!(manifest.items.len(), 1);
+    assert_eq!(manifest.items[0].kind, DisclosureItemKind::SealedCopy);
+    assert_eq!(manifest.items[0].record_id, copy.id);
+    assert_eq!(
+        manifest.items[0].reason.as_deref(),
+        Some(copy.troubling_reason.as_str())
+    );
+    assert_eq!(
+        bundle.sealed(&manifest.items[0].item_id),
+        Some(copy.sealed.as_str())
+    );
+    assert!(manifest.recipients.is_empty() || manifest.recipients == [RECIPIENT]);
+}
+
+async fn an_emergency_provision_carries_no_text(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    seal_origin(&s, OriginTargetType::Letter, &letter.id, "ORIGIN").await;
+
+    // The text of a letter never leaves on an emergency request, whatever
+    // else the request names.
+    for targets in [
+        vec![target(OriginTargetType::Letter, &letter.id, true, true)],
+        vec![target(OriginTargetType::Letter, &letter.id, false, true)],
+    ] {
+        let error = s
+            .export_disclosure(
+                disclosure(&rep, DisclosureGround::Emergency, targets),
+                builder(),
+                mins(1),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            is_validation(&error, "targets[0]", "emergency_no_text"),
+            "{error:?}"
+        );
+    }
+    // A preservation request exports nothing at all.
+    let error = s
+        .export_disclosure(
+            disclosure(
+                &rep,
+                DisclosureGround::Preservation,
+                vec![target(OriginTargetType::Letter, &letter.id, true, false)],
+            ),
+            builder(),
+            mins(1),
+        )
+        .await
+        .unwrap_err();
+    assert!(is_validation(&error, "ground", "no_export"), "{error:?}");
+    assert_eq!(register_len(&s).await, 0);
+    assert_eq!(
+        count(&s, "SELECT COUNT(*) AS n FROM disclosure_cases").await,
+        0
+    );
+
+    // The origin items alone are provided.
+    let mut new = disclosure(
+        &rep,
+        DisclosureGround::Emergency,
+        vec![target(OriginTargetType::Letter, &letter.id, true, false)],
+    );
+    new.notice_from = hz_core::compliance::default_notice_from(new.ground, mins(2), 30);
+    let export = s.export_disclosure(new, builder(), mins(2)).await.unwrap();
+    let manifest = DisclosureBundle::from_bytes(&export.bundle)
+        .unwrap()
+        .check()
+        .unwrap();
+    assert!(
+        manifest
+            .items
+            .iter()
+            .all(|item| item.kind == DisclosureItemKind::Origin)
+    );
+    assert_eq!(manifest.items.len(), 1);
+    assert!(
+        !String::from_utf8(export.bundle)
+            .unwrap()
+            .contains(&letter.raw_text)
+    );
+    assert_eq!(export.case.notice_from, Some(mins(2) + Duration::days(30)));
+    assert!(!export.case.visible_to_person(mins(3)));
+    assert!(export.case.visible_to_person(mins(2) + Duration::days(30)));
+}
+
+async fn provisions_show_in_my_records_only_when_marked_visible(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let responder = user(&s).await;
+    let stranger = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &letter.id, &responder.id, mins(1)).await;
+    seal_origin(&s, OriginTargetType::Letter, &letter.id, "ORIGIN-L").await;
+    seal_origin(&s, OriginTargetType::Reply, &reply.id, "ORIGIN-R").await;
+    let now = mins(30);
+
+    // What the person sees before anything happened, byte for byte.
+    let snapshot = |s: SqlStorage, user_id: String| async move {
+        (
+            serde_json::to_vec(&s.user_records(&user_id, 0).await.unwrap()).unwrap(),
+            serde_json::to_vec(&s.user_disclosures(&user_id, now).await.unwrap()).unwrap(),
+        )
+    };
+    let before = snapshot(s.clone(), author.id.clone()).await;
+    assert_eq!(before.1, b"[]");
+
+    // A preservation request and a provision under secrecy leave no trace.
+    hold(
+        &s,
+        &rep,
+        vec![
+            HoldItem::new(HoldTargetType::User, author.id.clone()),
+            HoldItem::new(HoldTargetType::Letter, letter.id.clone()),
+        ],
+    )
+    .await;
+    let mut secret = disclosure(
+        &rep,
+        DisclosureGround::Warrant,
+        vec![
+            target(OriginTargetType::Letter, &letter.id, true, true),
+            target(OriginTargetType::Reply, &reply.id, true, false),
+        ],
+    );
+    secret.secrecy = true;
+    secret.notice_from = Some(mins(3));
+    let case = s
+        .export_disclosure(secret, builder(), mins(2))
+        .await
+        .unwrap()
+        .case;
+    assert!(!case.visible_to_person(now));
+    assert_eq!(snapshot(s.clone(), author.id.clone()).await, before);
+
+    // No notice date: still nothing, with or without the secrecy flag.
+    let hidden = s
+        .update_disclosure_notice(&case.id, None, false, &rep, mins(4))
+        .await
+        .unwrap();
+    assert_eq!((hidden.notice_from, hidden.secrecy), (None, false));
+    assert_eq!(snapshot(s.clone(), author.id.clone()).await, before);
+    // A date that has not come yet.
+    s.update_disclosure_notice(
+        &case.id,
+        Some(now + Duration::seconds(1)),
+        false,
+        &rep,
+        mins(5),
+    )
+    .await
+    .unwrap();
+    assert_eq!(snapshot(s.clone(), author.id.clone()).await, before);
+
+    // Visible: each person sees their own items of it, nobody else's.
+    let visible = s
+        .update_disclosure_notice(&case.id, Some(now), false, &rep, mins(6))
+        .await
+        .unwrap();
+    assert!(visible.visible_to_person(now));
+    let mine = s.user_disclosures(&author.id, now).await.unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].case_id, case.id);
+    assert_eq!(mine[0].ground, DisclosureGround::Warrant);
+    assert_eq!(mine[0].agency, "서울중앙지방법원");
+    assert_eq!(mine[0].provided_at, mins(2));
+    assert_eq!(
+        mine[0]
+            .items
+            .iter()
+            .map(|item| (item.kind, item.target_id.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (DisclosureItemKind::Origin, letter.id.as_str()),
+            (DisclosureItemKind::Text, letter.id.as_str()),
+        ]
+    );
+    let theirs = s.user_disclosures(&responder.id, now).await.unwrap();
+    assert_eq!(theirs.len(), 1);
+    assert_eq!(theirs[0].items.len(), 1);
+    assert_eq!(theirs[0].items[0].target_id, reply.id);
+    assert!(
+        s.user_disclosures(&stranger.id, now)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        s.user_disclosures(&author.id, now - Duration::seconds(1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // The answer names no staff account, no document number and no digest.
+    let json = serde_json::to_string(&mine).unwrap();
+    for hidden in [
+        "staff",
+        "documentNumber",
+        "sha256",
+        "Sha256",
+        "representative",
+    ] {
+        assert!(!json.contains(hidden), "{hidden} in {json}");
+    }
+    // The preservation request never showed in "my records" itself.
+    assert_eq!(snapshot(s.clone(), author.id.clone()).await.0, before.0);
+
+    // Secrecy set again hides it at once; every change is in the register.
+    s.update_disclosure_notice(&case.id, Some(now), true, &rep, mins(7))
+        .await
+        .unwrap();
+    assert_eq!(snapshot(s.clone(), author.id.clone()).await, before);
+    let notices = s
+        .list_register_entries(0, 0)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.kind == RegisterEntryKind::NoticeUpdated)
+        .count();
+    assert_eq!(notices, 4);
+    assert!(s.verify_disclosure_register().await.unwrap().ok());
+}
+
+async fn the_report_counts_without_naming(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let responder = user(&s).await;
+    let troubling = testing::create_submitted_letter(&s, &author.id, RiskLevel::High, t0()).await;
+    let ordinary = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &ordinary.id, &responder.id, mins(1)).await;
+    seal_origin(
+        &s,
+        OriginTargetType::Letter,
+        &troubling.id,
+        "TROUBLING-ORIGIN",
+    )
+    .await;
+    seal_origin(
+        &s,
+        OriginTargetType::Letter,
+        &ordinary.id,
+        "ORDINARY-ORIGIN",
+    )
+    .await;
+    seal_origin(&s, OriginTargetType::Reply, &reply.id, "REPLY-ORIGIN").await;
+
+    hold(
+        &s,
+        &rep,
+        vec![HoldItem::new(HoldTargetType::Reply, reply.id.clone())],
+    )
+    .await;
+    s.export_disclosure(
+        disclosure(
+            &rep,
+            DisclosureGround::Warrant,
+            vec![
+                target(OriginTargetType::Letter, &ordinary.id, true, true),
+                target(OriginTargetType::Reply, &reply.id, true, false),
+            ],
+        ),
+        builder(),
+        mins(2),
+    )
+    .await
+    .unwrap();
+    s.export_disclosure(
+        disclosure(
+            &rep,
+            DisclosureGround::Emergency,
+            vec![target(OriginTargetType::Letter, &troubling.id, true, false)],
+        ),
+        builder(),
+        mins(3),
+    )
+    .await
+    .unwrap();
+
+    let report = s
+        .disclosure_report(t0(), t0() + Duration::days(1))
+        .await
+        .unwrap();
+    assert_eq!(report.provisions_by_ground["WARRANT"], 1);
+    assert_eq!(report.provisions_by_ground["EMERGENCY"], 1);
+    assert_eq!(report.provisions_by_ground["COURT_ORDER"], 0);
+    assert!(!report.provisions_by_ground.contains_key("PRESERVATION"));
+    assert_eq!(report.items_by_kind["ORIGIN"], 3);
+    assert_eq!(report.items_by_kind["TEXT"], 1);
+    assert_eq!(report.items_by_kind["SEALED_COPY"], 0);
+    assert_eq!(report.people, 2);
+    assert_eq!(report.preservation_requests, 1);
+    assert_eq!(report.entries_by_kind["PROVISION"], 2);
+    assert_eq!(report.entries_by_kind["PRESERVATION"], 1);
+    assert_eq!(report.entries_by_kind["RECEIPT"], 0);
+    assert_eq!(report.entries_by_kind.len(), RegisterEntryKind::ALL.len());
+    // Another half-year: zeros.
+    let later = s
+        .disclosure_report(t0() + Duration::days(1), t0() + Duration::days(2))
+        .await
+        .unwrap();
+    assert!(later.provisions_by_ground.values().all(|n| *n == 0));
+    assert_eq!((later.people, later.preservation_requests), (0, 0));
+}
+
+/// Migration 0011 keeps every v10 staff account (none marked), every staff
+/// event in its order, and every sealed copy (none hold-only); the register
+/// starts empty and verifies.
+async fn upgrade_to_v11_keeps_staff_events_and_sealed_copies(s: SqlStorage) {
+    assert_eq!(s.schema_version().await.unwrap(), 10);
+    let at = t0().timestamp_millis();
+    sqlx::query(
+        "INSERT INTO staff_accounts (id, login_id, display_name, role, status, credential_version, \
+         failed_logins, dev_seeded, created_at, updated_at) \
+         VALUES ('staff-1', 'owner', 'Owner', 'ADMIN', 'ACTIVE', 1, 0, FALSE, $1, $1)",
+    )
+    .bind(at)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    for (id, action) in [("e1", "CREATED"), ("e2", "RENAMED"), ("e3", "ROLE_CHANGED")] {
+        sqlx::query(
+            "INSERT INTO staff_account_events (id, account_id, action, created_at) \
+             VALUES ($1, 'staff-1', $2, $3)",
+        )
+        .bind(id)
+        .bind(action)
+        .bind(at)
+        .execute(s.pool())
+        .await
+        .unwrap();
+    }
+    // v10 knows neither the mark nor its events.
+    assert!(
+        sqlx::query(
+            "INSERT INTO staff_account_events (id, account_id, action, created_at) \
+             VALUES ('e4', 'staff-1', 'REPRESENTATIVE_SET', 0)"
+        )
+        .execute(s.pool())
+        .await
+        .is_err()
+    );
+    sqlx::query(
+        "INSERT INTO sealed_items (id, target_type, letter_id, user_id, troubling_since, \
+         troubling_reason, sealed, content_sha256, created_at) \
+         VALUES ('item-1', 'LETTER', 'letter-1', 'user-1', $1, 'LETTER_REJECTED', 'sealed', $2, $1)",
+    )
+    .bind(at)
+    .bind("ab".repeat(32))
+    .execute(s.pool())
+    .await
+    .unwrap();
+
+    // Up to 16 only: 0017 (the seal reset) deletes every sealed copy that no
+    // preservation request covers.
+    assert_eq!(testing::migrate_until(&s, 16).await.unwrap(), 16);
+
+    let account = s.get_staff_account("staff-1").await.unwrap().unwrap();
+    assert!(!account.is_representative);
+    assert_eq!(account.login_id, "owner");
+    let events = s.list_staff_account_events("staff-1", 0).await.unwrap();
+    assert_eq!(
+        events.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+        ["e3", "e2", "e1"],
+        "the rebuild kept the order of events written in the same millisecond"
+    );
+    let copies = s.list_sealed_items(0).await.unwrap();
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].id, "item-1");
+    assert_eq!(
+        count(
+            &s,
+            "SELECT COUNT(*) AS n FROM sealed_items WHERE hold_only = TRUE"
+        )
+        .await,
+        0
+    );
+
+    let verified = s.verify_disclosure_register().await.unwrap();
+    assert!(verified.ok());
+    assert_eq!(verified.head.entry_hash, REGISTER_GENESIS_HASH);
+    let marked = s
+        .set_staff_representative("staff-1", true, mins(1))
+        .await
+        .unwrap();
+    assert!(marked.may_receive_requests());
+    assert_eq!(
+        s.list_staff_account_events("staff-1", 0).await.unwrap()[0].action,
+        StaffEventAction::RepresentativeSet
+    );
+    // The v10 copy can be named by a preservation request and is then kept,
+    // by the purge and by 0017.
+    let held = hold(
+        &s,
+        &marked.register_actor(),
+        vec![HoldItem::new(HoldTargetType::SealedCopy, "item-1")],
+    )
+    .await;
+    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert!(s.verify_data_contract().await.unwrap().ok);
+    assert_eq!(s.list_sealed_items(0).await.unwrap().len(), 1);
+    assert_eq!(s.purge_sealed_items(far_future()).await.unwrap(), 0);
+    s.release_preservation_hold(&held.id, &marked.register_actor(), mins(2))
+        .await
+        .unwrap();
+    assert_eq!(s.purge_sealed_items(far_future()).await.unwrap(), 1);
+}
+
+mod upgrade_to_v11_keeps_staff_events_and_sealed_copies {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn embedded() {
+        let (storage, _dir) = hz_storage::testing::temp_storage_at(10).await;
+        super::upgrade_to_v11_keeps_staff_events_and_sealed_copies(storage.clone()).await;
+        storage.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn postgres() {
+        match hz_storage::testing::postgres_storage_at(10).await {
+            Some(storage) => {
+                super::upgrade_to_v11_keeps_staff_events_and_sealed_copies(storage.clone()).await;
+                storage.close().await;
+            }
+            None => eprintln!(
+                "skipped upgrade_to_v11_keeps_staff_events_and_sealed_copies::postgres: HZ_TEST_DATABASE_URL is not set"
+            ),
+        }
+    }
+}
+
+/// Migration 0017 (the seal reset): a dry run counts what it will do, then
+/// it deletes every sealed origin record and sealed copy no active
+/// preservation request covers, keeps held ones and unsealed records, and
+/// narrows the register's kinds with every entry, index and trigger kept.
+async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
+    assert_eq!(s.schema_version().await.unwrap(), 16);
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let held_letter = approved(&s, &author.id).await;
+    let free_letter = approved(&s, &author.id).await;
+    let unsealed_letter = approved(&s, &author.id).await;
+    seal_origin(&s, OriginTargetType::Letter, &held_letter.id, "HELD-ORIGIN").await;
+    seal_origin(&s, OriginTargetType::Letter, &free_letter.id, "FREE-ORIGIN").await;
+    for (id, letter_id) in [
+        ("copy-held", "gone-letter-1"),
+        ("copy-free", "gone-letter-2"),
+    ] {
+        sqlx::query(
+            "INSERT INTO sealed_items (id, target_type, letter_id, user_id, troubling_since, \
+             troubling_reason, sealed, content_sha256, created_at) \
+             VALUES ($1, 'LETTER', $2, 'gone-user', $3, 'LETTER_REJECTED', $4, $5, $3)",
+        )
+        .bind(id)
+        .bind(letter_id)
+        .bind(t0().timestamp_millis())
+        .bind(armored(id))
+        .bind("ab".repeat(32))
+        .execute(s.pool())
+        .await
+        .unwrap();
+    }
+    // One active request holds a letter and a copy; a released one held the
+    // others, which no longer keeps them.
+    let held = hold(
+        &s,
+        &rep,
+        vec![
+            HoldItem::new(HoldTargetType::Letter, held_letter.id.clone()),
+            HoldItem::new(HoldTargetType::SealedCopy, "copy-held"),
+        ],
+    )
+    .await;
+    let released = s
+        .create_preservation_hold(
+            hold_input(
+                &rep,
+                vec![
+                    HoldItem::new(HoldTargetType::Letter, free_letter.id.clone()),
+                    HoldItem::new(HoldTargetType::SealedCopy, "copy-free"),
+                ],
+            ),
+            mins(2),
+        )
+        .await
+        .unwrap();
+    s.release_preservation_hold(&released.id, &rep, mins(3))
+        .await
+        .unwrap();
+    let entry = |e: &hz_storage::RegisterEntry| {
+        (
+            e.seq,
+            e.id.clone(),
+            e.kind,
+            e.payload.clone(),
+            e.prev_hash.clone(),
+            e.entry_hash.clone(),
+        )
+    };
+    let before: Vec<_> = s
+        .list_register_entries(0, 0)
+        .await
+        .unwrap()
+        .iter()
+        .map(entry)
+        .collect();
+    assert_eq!(before.len(), 3);
+    let sealed = "SELECT COUNT(*) AS n FROM origin_records WHERE seal_state = 'SEALED'";
+    assert_eq!(count(&s, sealed).await, 2);
+
+    // The dry run counts with the migration's own predicates and writes
+    // nothing.
+    let plan = s.migration_plan().await.unwrap();
+    assert_eq!((plan.schema_version, plan.latest_version), (16, 17));
+    assert_eq!(
+        plan.pending,
+        [hz_storage::migrate::PendingMigration {
+            version: 17,
+            name: "seal_reset".into()
+        }]
+    );
+    assert!(plan.refusal.is_none() && plan.would_succeed(), "{plan:?}");
+    let reset = plan.seal_reset.clone().expect("0017 is pending");
+    assert_eq!(
+        (
+            reset.sealed_origins_deleted,
+            reset.sealed_origins_held,
+            reset.sealed_copies_deleted,
+            reset.sealed_copies_held
+        ),
+        (1, 1, 1, 1)
+    );
+    assert_eq!(
+        reset.retired_register_entries,
+        BTreeMap::from([("DISC_SHREDDED".to_owned(), 0), ("MANIFEST".to_owned(), 0)])
+    );
+    let json = serde_json::to_value(&plan).unwrap();
+    assert_eq!(json["sealReset"]["sealedOriginsDeleted"], 1);
+    assert_eq!(json["pending"][0]["name"], "seal_reset");
+    assert_eq!(s.schema_version().await.unwrap(), 16);
+    assert_eq!(count(&s, sealed).await, 2);
+    assert_eq!(s.list_sealed_items(0).await.unwrap().len(), 2);
+
+    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert!(s.verify_data_contract().await.unwrap().ok);
+
+    // Unheld seals are gone; the held ones and the unsealed record stay.
+    let origins = |id: String| {
+        let s = s.clone();
+        async move {
+            s.list_origin_records(OriginTargetType::Letter, &id)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|r| r.seal_state)
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        origins(held_letter.id.clone()).await,
+        [hz_core::SealState::Sealed]
+    );
+    assert!(origins(free_letter.id.clone()).await.is_empty());
+    assert_eq!(
+        origins(unsealed_letter.id.clone()).await,
+        [hz_core::SealState::NoKey]
+    );
+    let copies = s.list_sealed_items(0).await.unwrap();
+    assert_eq!(
+        copies.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        ["copy-held"]
+    );
+
+    // The register is the same chain, entry for entry.
+    let after: Vec<_> = s
+        .list_register_entries(0, 0)
+        .await
+        .unwrap()
+        .iter()
+        .map(entry)
+        .collect();
+    assert_eq!(after, before);
+    let verified = s.verify_disclosure_register().await.unwrap();
+    assert!(verified.ok(), "{verified:?}");
+    assert_eq!(verified.head.seq, 3);
+
+    // Its indexes and append-only triggers are back.
+    let index_sql = match s.dialect() {
+        Dialect::Sqlite => {
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'disclosure_register'"
+        }
+        Dialect::Postgres => {
+            "SELECT indexname::text AS name FROM pg_indexes \
+             WHERE schemaname = current_schema() AND tablename = 'disclosure_register'"
+        }
+    };
+    let indexes: Vec<String> = sqlx::query(index_sql)
+        .fetch_all(s.pool())
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| {
+            use sqlx::Row;
+            row.try_get::<String, _>("name").unwrap()
+        })
+        .collect();
+    for name in [
+        "disclosure_register_case_id_idx",
+        "disclosure_register_hold_id_idx",
+    ] {
+        assert!(indexes.iter().any(|i| i == name), "{name}: {indexes:?}");
+    }
+    for refused in [
+        "UPDATE disclosure_register SET payload = '{}' WHERE seq = 1",
+        "DELETE FROM disclosure_register WHERE seq = 3",
+        "INSERT INTO disclosure_register (seq, id, kind, created_at, payload, prev_hash, entry_hash) \
+         VALUES (9, 'forged', 'RECEIPT', 0, '{}', 'x', 'y')",
+        // The retired kinds are refused even at the end.
+        "INSERT INTO disclosure_register (seq, id, kind, created_at, payload, prev_hash, entry_hash) \
+         VALUES (4, 'forged', 'MANIFEST', 0, '{}', 'x', 'y')",
+    ] {
+        let outcome = sqlx::query(refused).execute(s.pool()).await;
+        assert!(outcome.is_err(), "accepted: {refused}");
+    }
+    assert_eq!(register_len(&s).await, 3);
+
+    // The register takes its next entry, and nothing is left to migrate.
+    s.extend_preservation_hold(&held.id, 30, &rep, mins(4))
+        .await
+        .unwrap();
+    let verified = s.verify_disclosure_register().await.unwrap();
+    assert!(verified.ok() && verified.head.seq == 4, "{verified:?}");
+    let plan = s.migration_plan().await.unwrap();
+    assert!(plan.pending.is_empty() && plan.seal_reset.is_none());
+}
+
+/// A v16 register holding an entry of a retired kind: the dry run reports
+/// it, the migration refuses and rolls back, and the database stays at 16.
+async fn upgrade_to_v17_refuses_a_retired_register_kind(s: SqlStorage) {
+    assert_eq!(s.schema_version().await.unwrap(), 16);
+    let author = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    seal_origin(&s, OriginTargetType::Letter, &letter.id, "ORIGIN").await;
+    sqlx::query(
+        "INSERT INTO disclosure_register (seq, id, kind, created_at, payload, prev_hash, entry_hash) \
+         VALUES (1, 'manifest-1', 'MANIFEST', 0, '{\"month\":\"2026-11\"}', $1, $2)",
+    )
+    .bind(REGISTER_GENESIS_HASH)
+    .bind("cd".repeat(32))
+    .execute(s.pool())
+    .await
+    .unwrap();
+
+    let plan = s.migration_plan().await.unwrap();
+    let reset = plan.seal_reset.clone().expect("0017 is pending");
+    assert_eq!(reset.retired_register_entries["MANIFEST"], 1);
+    assert_eq!(reset.retired_register_entries["DISC_SHREDDED"], 0);
+    assert_eq!(reset.sealed_origins_deleted, 1);
+    assert!(reset.would_fail() && !plan.would_succeed());
+
+    assert!(s.run_migrations().await.is_err());
+    assert_eq!(s.schema_version().await.unwrap(), 16);
+    // Rolled back as a whole: the seal it would have deleted is still there.
+    assert_eq!(
+        count(
+            &s,
+            "SELECT COUNT(*) AS n FROM origin_records WHERE seal_state = 'SEALED'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(register_len(&s).await, 1);
+}
+
+mod upgrade_to_v17 {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn resets_the_seals_embedded() {
+        let (storage, _dir) = hz_storage::testing::temp_storage_at(16).await;
+        super::upgrade_to_v17_resets_the_seals(storage.clone()).await;
+        storage.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn resets_the_seals_postgres() {
+        match hz_storage::testing::postgres_storage_at(16).await {
+            Some(storage) => {
+                super::upgrade_to_v17_resets_the_seals(storage.clone()).await;
+                storage.close().await;
+            }
+            None => eprintln!(
+                "skipped upgrade_to_v17::resets_the_seals_postgres: HZ_TEST_DATABASE_URL is not set"
+            ),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn refuses_a_retired_register_kind_embedded() {
+        let (storage, _dir) = hz_storage::testing::temp_storage_at(16).await;
+        super::upgrade_to_v17_refuses_a_retired_register_kind(storage.clone()).await;
+        storage.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn refuses_a_retired_register_kind_postgres() {
+        match hz_storage::testing::postgres_storage_at(16).await {
+            Some(storage) => {
+                super::upgrade_to_v17_refuses_a_retired_register_kind(storage.clone()).await;
+                storage.close().await;
+            }
+            None => eprintln!(
+                "skipped upgrade_to_v17::refuses_a_retired_register_kind_postgres: HZ_TEST_DATABASE_URL is not set"
+            ),
+        }
+    }
+}

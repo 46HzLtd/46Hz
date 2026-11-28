@@ -1,0 +1,140 @@
+# syntax=docker/dockerfile:1
+#
+# hz-server: the 46Hz REST + SSE API, with the static web export embedded by default.
+# Build context: the repository root.
+#
+#   docker build -f docker/Dockerfile.server -t 46hz-server .                         # UI + API (default target "server")
+#   docker build -f docker/Dockerfile.server --target api-only -t 46hz-api .         # API only (pair it with docker/Dockerfile.web)
+#   docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile.server .
+#
+# - rustc and Next.js always run on the build machine ($BUILDPLATFORM): arm64 images are cross-compiled
+#   with the Debian cross gcc, so no QEMU is needed (the runtime stages contain no RUN instruction).
+# - The builder and the runtime must share a glibc: rust:*-bookworm  <->  distroless cc-debian12.
+# - Nothing secret is baked in. HZ_ENV=production makes the server refuse to start until
+#   HZ_SESSION_SECRET (32+ bytes), HZ_MIGRATION_CODE_PEPPER (32+ bytes), the staff passkey relying party
+#   (HZ_WEBAUTHN_RP_ID, HZ_WEBAUTHN_ORIGINS: the public https domain) and the origin seal keys
+#   (HZ_SEAL_SIGNING_KEY, HZ_SEAL_PUBLIC_KEYS: files on a read-only mount) are provided; see .env.example.
+#   Bootstrap the first admin with:
+#     docker exec <container> hz-server staff add <loginId> --role admin
+#   which prints one-time enrollment words once; they register the account's first passkey at
+#   https://<HZ_WEBAUTHN_RP_ID>/admin (staff sign in with passkeys only).
+# - State lives on the /data volume (database file and .settings.override.json).
+
+ARG RUST_VERSION=1.99
+ARG NODE_IMAGE=node:26-bookworm-slim
+ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot
+
+# ---- static web export (embedded into the default target; the JS output is architecture independent) ----
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web-export
+WORKDIR /src
+ARG NEXT_PUBLIC_APP_URL=http://localhost:3000
+ARG NEXT_PUBLIC_API_BASE_URL=
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL} \
+    NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+COPY package.json package-lock.json ./
+COPY apps/web/package.json apps/web/package.json
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --workspace=apps/web --no-audit --no-fund
+COPY apps/web ./apps/web
+# The licenses page reads the AGPL text at build time (apps/web/../../LICENSE).
+COPY LICENSE ./
+RUN npm run build:export --workspace=apps/web
+
+# ---- Rust toolchain on the build machine, targeting TARGETARCH ----
+FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-bookworm AS rust-base
+ARG BUILDARCH
+ARG TARGETARCH
+WORKDIR /src
+RUN <<'EOF'
+set -eu
+case "$TARGETARCH" in
+  amd64) triple=x86_64-unknown-linux-gnu;  tool=x86_64-linux-gnu;  gcc_pkg=gcc-x86-64-linux-gnu;  libc_pkg=libc6-dev-amd64-cross ;;
+  arm64) triple=aarch64-unknown-linux-gnu; tool=aarch64-linux-gnu; gcc_pkg=gcc-aarch64-linux-gnu; libc_pkg=libc6-dev-arm64-cross ;;
+  *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;;
+esac
+rustup target add "$triple"
+env_file=/usr/local/share/hz-rust-env.sh
+echo "export HZ_RUST_TARGET=$triple" > "$env_file"
+if [ "$BUILDARCH" != "$TARGETARCH" ]; then
+  apt-get update
+  apt-get install -y --no-install-recommends "$gcc_pkg" "$libc_pkg"
+  rm -rf /var/lib/apt/lists/*
+  upper=$(echo "$triple" | tr 'a-z-' 'A-Z_')
+  lower=$(echo "$triple" | tr '-' '_')
+  {
+    echo "export CARGO_TARGET_${upper}_LINKER=${tool}-gcc"
+    echo "export CC_${lower}=${tool}-gcc"
+    echo "export AR_${lower}=${tool}-ar"
+  } >> "$env_file"
+fi
+mkdir -p /out/data
+EOF
+
+# ---- API-only binary ----
+FROM rust-base AS build-api
+ARG TARGETARCH
+# The commit the build comes from (the context has no .git): hz-server serves it as brand.commit, the home page
+# states it as the running version. Pass --build-arg HZ_BUILD_COMMIT=$(git rev-parse HEAD); without it (or empty),
+# no commit is stated.
+ARG HZ_BUILD_COMMIT
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+# hz-core embeds shared/locales/*.json at compile time.
+COPY shared ./shared
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/src/target,id=hz-target-api-${TARGETARCH} \
+    . /usr/local/share/hz-rust-env.sh \
+    && cargo build --release --locked -p hz-server --target "$HZ_RUST_TARGET" \
+    && install -D "target/$HZ_RUST_TARGET/release/hz-server" /out/hz-server
+
+# ---- binary with the web export embedded (rust-embed reads apps/web/out) ----
+FROM rust-base AS build-ui
+ARG TARGETARCH
+ARG HZ_BUILD_COMMIT
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY shared ./shared
+COPY --from=web-export /src/apps/web/out ./apps/web/out
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/src/target,id=hz-target-ui-${TARGETARCH} \
+    . /usr/local/share/hz-rust-env.sh \
+    && cargo build --release --locked -p hz-server --features embed-web --target "$HZ_RUST_TARGET" \
+    && install -D "target/$HZ_RUST_TARGET/release/hz-server" /out/hz-server
+
+# ---- runtime base: distroless, non-root (uid 65532), no shell ----
+FROM ${RUNTIME_IMAGE} AS runtime
+LABEL org.opencontainers.image.title="46hz-server" \
+      org.opencontainers.image.description="46Hz letterbox API server (REST + SSE)" \
+      org.opencontainers.image.source="https://github.com/46HzLtd/46Hz" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
+COPY --from=rust-base --chown=65532:65532 /out/data /data
+COPY settings.toml /etc/46hz/settings.toml
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/46hz/
+ENV HZ_ENV=production \
+    HZ_BIND=0.0.0.0:4646 \
+    HZ_DB_ENGINE=embedded \
+    HZ_DATABASE_PATH=/data/46hz.db \
+    HZ_SETTINGS_PATH=/etc/46hz/settings.toml \
+    HZ_SETTINGS_OVERRIDE_PATH=/data/.settings.override.json
+WORKDIR /data
+VOLUME ["/data"]
+EXPOSE 4646
+USER 65532:65532
+# GET /api/v1/health on the port of HZ_BIND; exit 0 only for status "ok".
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
+    CMD ["/usr/local/bin/hz-server", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/hz-server"]
+CMD ["serve"]
+
+FROM runtime AS api-only
+COPY --from=build-api /out/hz-server /usr/local/bin/hz-server
+
+# Last stage = default target: UI + API in one container. The embedded web UI carries the bundled fonts,
+# so their full licences ship next to LICENSE.
+FROM runtime AS server
+COPY apps/web/fonts/LICENSE.txt /usr/share/doc/46hz/NAVER-FONTS-LICENSE.txt
+COPY apps/web/fonts/OFL-ResourceHanRounded.txt /usr/share/doc/46hz/
+COPY --from=build-ui /out/hz-server /usr/local/bin/hz-server

@@ -1,0 +1,37 @@
+[package]
+name = "hz-storage"
+description = "46Hz pluggable storage engine: embedded SQLite (WAL) single-binary mode and PostgreSQL cloud mode behind one StorageEngine trait"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Exposes `hz_storage::testing` (temporary embedded databases) to downstream crates' tests.
+testing = ["dep:tempfile"]
+
+[dependencies]
+hz-core.workspace = true
+# Private data directory and database file (unix modes, Windows DACLs).
+hz-platform.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tempfile = { workspace = true, optional = true }
+
+[dev-dependencies]
+# Self dev-dependency so the integration tests in `tests/` see `hz_storage::testing`.
+hz-storage = { path = ".", features = ["testing"] }
+# The software passkey authenticator (`hz_core::passkey::testing`).
+hz-core = { workspace = true, features = ["testing"] }
+futures.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

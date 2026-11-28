@@ -1,0 +1,816 @@
+{
+  "$comment": "Required response properties that every supported hz-server sends. The MAUI models keep these required and make every other response property optional, because a MAUI build also reads older servers. Remove an entry while deployed servers lack it; run `npm run codegen -- --raise-compat-baseline` once every supported server sends the current document. See shared/README.md.",
+  "required": {
+    "AdminLetterDetail": [
+      "allowedStatusTransitions",
+      "authorHandle",
+      "authorTrustScore",
+      "availableAt",
+      "createdAt",
+      "desiredReplyType",
+      "dispatchedAt",
+      "emotionTags",
+      "id",
+      "language",
+      "maxReplies",
+      "processedText",
+      "rawText",
+      "replyCount",
+      "riskLevel",
+      "situationTags",
+      "status",
+      "updatedAt"
+    ],
+    "AdminLetterItem": [
+      "activeReplyCount",
+      "authorHandle",
+      "authorTrustScore",
+      "availableAt",
+      "createdAt",
+      "desiredReplyType",
+      "emotionTags",
+      "id",
+      "language",
+      "maxReplies",
+      "processedText",
+      "replyCount",
+      "riskLevel",
+      "situationTags",
+      "status"
+    ],
+    "AdminLetterListResponse": [
+      "appliedFilters",
+      "calendar",
+      "filteredCount",
+      "items",
+      "page",
+      "pageSize",
+      "statusCounts",
+      "totalCount",
+      "totalPages"
+    ],
+    "AdminLoginResponse": [
+      "capabilities",
+      "expiresAt",
+      "role"
+    ],
+    "AdminReplyDetail": [
+      "allowedStatusTransitions",
+      "coachedText",
+      "createdAt",
+      "deliveredAt",
+      "dispatchedAt",
+      "id",
+      "letterId",
+      "letterProcessedText",
+      "rawText",
+      "responderHandle",
+      "responderTrustScore",
+      "status",
+      "updatedAt"
+    ],
+    "AdminReplyItem": [
+      "coachedText",
+      "createdAt",
+      "deliveredAt",
+      "id",
+      "letterId",
+      "letterProcessedText",
+      "responderHandle",
+      "responderTrustScore",
+      "status"
+    ],
+    "AdminReplyListResponse": [
+      "appliedFilters",
+      "calendar",
+      "filteredCount",
+      "items",
+      "page",
+      "pageSize",
+      "statusCounts",
+      "totalCount",
+      "totalPages"
+    ],
+    "AdminSessionResponse": [
+      "capabilities",
+      "expiresAt",
+      "role"
+    ],
+    "AdminSettingsResponse": [
+      "aiApiKeyConfigured",
+      "canEdit",
+      "encryptsAtRest",
+      "factoryDefaults",
+      "options",
+      "settings"
+    ],
+    "AdminUserItem": [
+      "anonymousHandle",
+      "createdAt",
+      "id",
+      "letterCount",
+      "replyCount",
+      "suspended",
+      "suspendedAt",
+      "trustScore"
+    ],
+    "AdminUserListResponse": [
+      "items"
+    ],
+    "AiConnectionTestResult": [
+      "endpoint",
+      "latencyMs",
+      "message",
+      "model",
+      "ok",
+      "provider",
+      "storeInteractions",
+      "thinkingLevel"
+    ],
+    "AnonymizeResponse": [
+      "flaggedTerms",
+      "text"
+    ],
+    "AppliedLetterFilters": [
+      "date",
+      "month",
+      "risk",
+      "sort",
+      "status",
+      "tag",
+      "timeZone",
+      "today"
+    ],
+    "AppliedReplyFilters": [
+      "date",
+      "month",
+      "sort",
+      "status",
+      "timeZone",
+      "today"
+    ],
+    "CalendarMonth": [
+      "daysInMonth",
+      "firstWeekday",
+      "key",
+      "month",
+      "nextMonth",
+      "previousMonth",
+      "statsByDate",
+      "timeZone",
+      "truncated",
+      "year"
+    ],
+    "ClaimLetter": [
+      "desiredReplyType",
+      "emotionTags",
+      "id",
+      "language",
+      "maxReplies",
+      "processedText",
+      "situationTags"
+    ],
+    "ClaimResponse": [
+      "lease",
+      "letter"
+    ],
+    "CoachResponse": [
+      "aiMode",
+      "coachedText",
+      "flags",
+      "letterId",
+      "metrics",
+      "rawText",
+      "reframings",
+      "suggestions"
+    ],
+    "CommentView": [
+      "canDelete",
+      "content",
+      "createdAt",
+      "id",
+      "isMine",
+      "selectedText"
+    ],
+    "ComplianceIncidentPacket": [
+      "incident",
+      "packetHeader"
+    ],
+    "ComplianceOverviewResponse": [
+      "disabled",
+      "flaggedLetters",
+      "flaggedReplies"
+    ],
+    "ConfigAi": [
+      "enabled",
+      "replyCoach",
+      "resonanceMatch",
+      "writingSparks"
+    ],
+    "ConfigBrand": [
+      "name",
+      "tagline",
+      "title",
+      "version"
+    ],
+    "ConfigClaiming": [
+      "leaseDurationMinutes"
+    ],
+    "ConfigDelivery": [
+      "deliveryDelaySeconds"
+    ],
+    "ConfigI18n": [
+      "defaultLocale",
+      "localeOptions",
+      "supportedLocales"
+    ],
+    "ConfigResonance": [
+      "defaultMaxReplies",
+      "expandedMaxReplies",
+      "harmonicLabels"
+    ],
+    "ConfigSession": [
+      "cookieMaxAgeDays",
+      "migrationCodePrefix"
+    ],
+    "ConfigSupport": [
+      "enableChinaSupportInfo"
+    ],
+    "ConfigTheme": [
+      "defaultTheme",
+      "supportedThemes"
+    ],
+    "ConfigValidation": [
+      "commentMax",
+      "letterMax",
+      "letterMin",
+      "replyMax",
+      "replyMin",
+      "reportReasonMax",
+      "reviewMax",
+      "reviewMin",
+      "selectedTextMax"
+    ],
+    "ConfirmResponse": [
+      "letter",
+      "reprocessed",
+      "routedToSupport"
+    ],
+    "ConfirmedLetter": [
+      "id",
+      "processedText",
+      "riskLevel",
+      "status"
+    ],
+    "CrisisHotline": [
+      "descriptionKey",
+      "hoursKey",
+      "id",
+      "number",
+      "primary",
+      "region",
+      "regionLabelKey",
+      "subtitleKey",
+      "tel",
+      "titleKey"
+    ],
+    "DashboardFeedback": [
+      "feedbackCount",
+      "reports",
+      "understoodCount"
+    ],
+    "DashboardLetters": [
+      "highRisk",
+      "lettersToday",
+      "pendingLetters"
+    ],
+    "DashboardRates": [
+      "rejectedPercent",
+      "understoodPercent"
+    ],
+    "DashboardReplies": [
+      "pendingReplies",
+      "rejectedReplyCount",
+      "repliesToday",
+      "replyCount"
+    ],
+    "DashboardResponse": [
+      "calendar",
+      "emotionRadar",
+      "feedback",
+      "generatedAt",
+      "letters",
+      "pendingModeration",
+      "rates",
+      "replies",
+      "role",
+      "timeZone",
+      "todayStart",
+      "totalUsers"
+    ],
+    "DayStats": [
+      "approved",
+      "pending",
+      "rejected",
+      "total"
+    ],
+    "DraftAnalysis": [
+      "aiMode",
+      "anonymization",
+      "risk"
+    ],
+    "DraftAnonymization": [
+      "flaggedTerms"
+    ],
+    "DraftRisk": [
+      "level",
+      "peerSafe",
+      "reasons"
+    ],
+    "EmotionRadar": [
+      "items",
+      "sampleSize"
+    ],
+    "EmotionRadarItem": [
+      "count",
+      "key",
+      "percent"
+    ],
+    "ErrorBody": [
+      "error"
+    ],
+    "ErrorDetail": [
+      "code"
+    ],
+    "ExpandResponse": [
+      "changed",
+      "letterId",
+      "maxReplies"
+    ],
+    "FeedbackResponse": [
+      "feedbackId",
+      "replyId",
+      "reported"
+    ],
+    "FieldError": [
+      "code",
+      "field"
+    ],
+    "FlaggedLetter": [
+      "authorHandle",
+      "createdAt",
+      "id",
+      "rawText",
+      "riskLevel",
+      "status"
+    ],
+    "FlaggedReply": [
+      "createdAt",
+      "id",
+      "letterId",
+      "rawText",
+      "responderHandle",
+      "status"
+    ],
+    "HealthResponse": [
+      "dbEngine",
+      "schemaVersion",
+      "serverId",
+      "service",
+      "status",
+      "uptimeSeconds",
+      "version"
+    ],
+    "HeartbeatEvent": [
+      "at"
+    ],
+    "InboxLetter": [
+      "createdAt",
+      "desiredReplyType",
+      "emotionTags",
+      "id",
+      "masked",
+      "maxReplies",
+      "processedText",
+      "replyCount",
+      "riskLevel",
+      "situationTags",
+      "status"
+    ],
+    "InboxResponse": [
+      "letters",
+      "receivedReplies",
+      "sentReplies"
+    ],
+    "Incident": [
+      "authorPseudonym",
+      "contentHashSha256",
+      "createdAt",
+      "moderationTrail",
+      "rawContent",
+      "riskClassification",
+      "targetId",
+      "targetType"
+    ],
+    "JsonRpcError": [
+      "code",
+      "message"
+    ],
+    "JsonRpcResponse": [
+      "id",
+      "jsonrpc"
+    ],
+    "LeaseState": [
+      "leaseDurationMinutes",
+      "leaseExpiresAt",
+      "leaseStartedAt",
+      "letterId",
+      "refreshed",
+      "remainingSeconds",
+      "status"
+    ],
+    "LeaseUpdated": [
+      "expiresAt",
+      "letterId",
+      "mine",
+      "status"
+    ],
+    "LetterAvailable": [
+      "availableAt",
+      "letterId"
+    ],
+    "LetterDetailResponse": [
+      "availableAt",
+      "comments",
+      "createdAt",
+      "desiredReplyType",
+      "emotionTags",
+      "id",
+      "isAuthor",
+      "language",
+      "masked",
+      "maxReplies",
+      "processedText",
+      "rawText",
+      "replies",
+      "resonance",
+      "riskLevel",
+      "situationTags",
+      "status"
+    ],
+    "LetterDraft": [
+      "createdAt",
+      "desiredReplyType",
+      "emotionTags",
+      "id",
+      "language",
+      "maxReplies",
+      "processedText",
+      "rawText",
+      "riskLevel",
+      "safetyRouted",
+      "situationTags",
+      "status"
+    ],
+    "LetterStatusCounts": [
+      "ALL",
+      "APPROVED",
+      "DRAFT",
+      "PENDING",
+      "REJECTED",
+      "ROUTED_TO_SUPPORT"
+    ],
+    "LocaleOption": [
+      "label",
+      "value"
+    ],
+    "McpDiscovery": [
+      "capabilities",
+      "jsonrpc",
+      "prompts",
+      "resources",
+      "server",
+      "tools"
+    ],
+    "McpServerInfo": [
+      "name",
+      "protocolVersion",
+      "version"
+    ],
+    "MeResponse": [
+      "availableLocales",
+      "locale",
+      "staffRole",
+      "theme",
+      "user"
+    ],
+    "ModerateResponse": [
+      "event",
+      "status",
+      "targetId",
+      "targetType"
+    ],
+    "ModerationAlert": [
+      "action",
+      "at",
+      "riskLevel",
+      "targetId",
+      "targetType"
+    ],
+    "ModerationEventDto": [
+      "action",
+      "actorRole",
+      "createdAt",
+      "id",
+      "newStatus",
+      "previousStatus",
+      "reason",
+      "targetId",
+      "targetType"
+    ],
+    "ModerationLogResponse": [
+      "items"
+    ],
+    "OnboardResponse": [
+      "migrationCode",
+      "sessionExpiresAt",
+      "user"
+    ],
+    "PacketHeader": [
+      "dataMinimizationNotice",
+      "generatedAt",
+      "legalBasis",
+      "packetId",
+      "protocolVersion"
+    ],
+    "PoolLetterDto": [
+      "availableAt",
+      "createdAt",
+      "desiredReplyType",
+      "emotionTags",
+      "heldByMe",
+      "id",
+      "language",
+      "matchReason",
+      "maxReplies",
+      "processedText",
+      "recommended",
+      "replyCount",
+      "riskLevel",
+      "situationTags",
+      "status"
+    ],
+    "PoolResponse": [
+      "aiRanked",
+      "leaseDurationMinutes",
+      "letters",
+      "matchReasons",
+      "recommendedIds"
+    ],
+    "PreferencesResponse": [
+      "locale",
+      "theme",
+      "user"
+    ],
+    "PublicConfig": [
+      "ai",
+      "brand",
+      "claiming",
+      "delivery",
+      "i18n",
+      "resonance",
+      "session",
+      "support",
+      "theme",
+      "validation"
+    ],
+    "ReceivedReplyDto": [
+      "coachedText",
+      "createdAt",
+      "deliveredAt",
+      "feedbackGiven",
+      "id",
+      "letterId"
+    ],
+    "RecoverResponse": [
+      "sessionExpiresAt",
+      "user"
+    ],
+    "ReplyContextResponse": [
+      "lease",
+      "leaseDurationMinutes",
+      "letter",
+      "replyCount"
+    ],
+    "ReplyDelivered": [
+      "deliveredAt",
+      "letterId",
+      "replyId"
+    ],
+    "ReplyReframing": [
+      "label",
+      "text",
+      "tone"
+    ],
+    "ReplyStatusCounts": [
+      "ALL",
+      "APPROVED",
+      "PENDING",
+      "REJECTED"
+    ],
+    "ReplyTypeResponse": [
+      "desiredReplyType",
+      "letterId"
+    ],
+    "ReplyView": [
+      "coachedText",
+      "createdAt",
+      "deliveredAt",
+      "feedbackGiven",
+      "id",
+      "isMine",
+      "status"
+    ],
+    "ReportItem": [
+      "createdAt",
+      "id",
+      "replyId",
+      "replyStatus",
+      "reportReason",
+      "reporterHandle",
+      "responderHandle",
+      "responderTrustScore"
+    ],
+    "ReportListResponse": [
+      "items"
+    ],
+    "ResonanceState": [
+      "canExpand",
+      "current",
+      "defaultMaxReplies",
+      "expanded",
+      "expandedMaxReplies",
+      "fulfilled",
+      "max",
+      "nodeLabels"
+    ],
+    "RotateCodeResponse": [
+      "migrationCode",
+      "rotatedAt"
+    ],
+    "SentReplyDto": [
+      "coachedText",
+      "createdAt",
+      "id",
+      "letterDesiredReplyType",
+      "letterId",
+      "status"
+    ],
+    "SettingsOptions": [
+      "aiProviders",
+      "geminiModels",
+      "locales",
+      "themes",
+      "thinkingLevels"
+    ],
+    "SettingsSavedResponse": [
+      "aiApiKeyConfigured",
+      "encryptsAtRest",
+      "settings"
+    ],
+    "StaffCapabilities": [
+      "canExportCompliancePacket",
+      "canManageResources",
+      "canManageSettings",
+      "canManageUsers",
+      "canModerateContent"
+    ],
+    "SubmitReplyResponse": [
+      "reply"
+    ],
+    "SubmittedReply": [
+      "coachedText",
+      "createdAt",
+      "id",
+      "letterId",
+      "status"
+    ],
+    "SupportResourceAdmin": [
+      "active",
+      "createdAt",
+      "description",
+      "id",
+      "language",
+      "phone",
+      "region",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "SupportResourceDto": [
+      "description",
+      "id",
+      "language",
+      "phone",
+      "region",
+      "title",
+      "url"
+    ],
+    "SupportResourceListResponse": [
+      "items"
+    ],
+    "SupportResourcesResponse": [
+      "degraded",
+      "enableChinaSupportInfo",
+      "hotlines",
+      "region",
+      "resources"
+    ],
+    "SuspensionResponse": [
+      "id",
+      "suspended",
+      "suspendedAt"
+    ],
+    "SystemSettings": [
+      "adminLoginMaxRequests",
+      "adminLoginWindowSeconds",
+      "aiApiKey",
+      "aiBaseUrl",
+      "aiDefaultProvider",
+      "aiMaxTokens",
+      "aiModel",
+      "aiPromptAnonymization",
+      "aiPromptReplyCoach",
+      "aiPromptResonanceMatch",
+      "aiPromptRiskSafety",
+      "aiPromptWritingSparks",
+      "aiStoreInteractions",
+      "aiSystemPrompt",
+      "aiTemperature",
+      "aiThinkingLevel",
+      "aiTimeoutMs",
+      "brandName",
+      "brandTagline",
+      "brandTitle",
+      "brandVersion",
+      "claimMaxActivePerResponder",
+      "claimMaxPerClient",
+      "claimMaxRequests",
+      "claimWindowSeconds",
+      "coachReplyMaxRequests",
+      "coachReplyWindowSeconds",
+      "cookieMaxAgeDays",
+      "dataMinimizationNotice",
+      "defaultLocale",
+      "defaultMaxReplies",
+      "defaultTheme",
+      "deliveryDelaySeconds",
+      "enableAi",
+      "enableAiAnonymization",
+      "enableAiReplyCoach",
+      "enableAiResonanceMatch",
+      "enableAiRiskSafety",
+      "enableAiWritingSparks",
+      "enableChinaSupportInfo",
+      "expandedMaxReplies",
+      "leaseDurationMinutes",
+      "legalBasis",
+      "migrationCodePrefix",
+      "sseMaxStreamsPerIp",
+      "writeLetterMaxRequests",
+      "writeLetterWindowSeconds"
+    ],
+    "ToneMetrics": [
+      "empathy",
+      "gentleness",
+      "nonJudgmental"
+    ],
+    "TrailEntry": [
+      "action",
+      "timestamp"
+    ],
+    "UserProfile": [
+      "ageRange",
+      "anonymousHandle",
+      "createdAt",
+      "hasMigrationCode",
+      "id",
+      "language",
+      "preferredReplyType",
+      "suspended",
+      "suspendedAt",
+      "themePreference",
+      "trustScore"
+    ],
+    "WritingSpark": [
+      "id",
+      "prompt",
+      "text"
+    ],
+    "WritingSparksResponse": [
+      "aiMode",
+      "sparks",
+      "suggestedEmotionTags"
+    ]
+  }
+}

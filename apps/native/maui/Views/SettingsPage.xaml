@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.SettingsPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:SettingsViewModel"
+              Title="{i18n:Translate Key=settings.title}">
+    <ScrollView>
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <Label Text="{i18n:Translate Key=settings.title}" Style="{StaticResource Title}" />
+            <Label Text="{i18n:Translate Key=settings.subtitle}" Style="{StaticResource Muted}" />
+            <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" Style="{StaticResource NoticeBanner}" />
+            <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+
+            <!-- Profile -->
+            <Border>
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="{i18n:Translate Key=settings.profileTitle}" Style="{StaticResource Heading}" />
+                    <HorizontalStackLayout Spacing="8">
+                        <Label Text="{i18n:Translate Key=settings.anonymousHandle}" Style="{StaticResource Muted}" />
+                        <Label Text="{Binding AnonymousHandle}" Style="{StaticResource Strong}" />
+                    </HorizontalStackLayout>
+                    <HorizontalStackLayout Spacing="8">
+                        <Label Text="{i18n:Translate Key=settings.trustScore}" Style="{StaticResource Muted}" />
+                        <Label Text="{Binding TrustScoreText}" Style="{StaticResource Strong}" />
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Preferences -->
+            <Border>
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=settings.preferences}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=language.label}" Style="{StaticResource Strong}" />
+                    <FlexLayout BindableLayout.ItemsSource="{Binding LocaleOptions}" Wrap="Wrap">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OptionItem">
+                                <RadioButton GroupName="locale" Content="{Binding Label}" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                             Style="{StaticResource ChoiceChip}" CheckedChanged="OnLocaleChecked" />
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                    <Label Text="{i18n:Translate Key=theme.label}" Style="{StaticResource Strong}" />
+                    <FlexLayout BindableLayout.ItemsSource="{Binding ThemeOptions}" Wrap="Wrap">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OptionItem">
+                                <RadioButton GroupName="theme" Content="{Binding Label}" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                             Style="{StaticResource ChoiceChip}" CheckedChanged="OnThemeChecked" />
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                    <Label Text="{i18n:Translate Key=settings.replyPreference}" Style="{StaticResource Strong}" />
+                    <FlexLayout BindableLayout.ItemsSource="{Binding ReplyTypeOptions}" Wrap="Wrap">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OptionItem">
+                                <RadioButton GroupName="replyPreference" Content="{Binding Label}" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                             Style="{StaticResource ChoiceChip}" CheckedChanged="OnReplyTypeChecked" />
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Migration code -->
+            <Border>
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=settings.migrationCode}" Style="{StaticResource Heading}" />
+                    <Label Text="{Binding MaskedMigrationCode}" FontFamily="monospace" FontAttributes="Bold" />
+                    <Label Text="{i18n:Translate Key=settings.migrationCodeMasked}" Style="{StaticResource Muted}" />
+                    <Label Text="{i18n:Translate Key=settings.savedCodeNote}" IsVisible="{Binding HasSavedCode}" Style="{StaticResource Muted}" />
+                    <Button Text="{i18n:Translate Key=settings.forgetSavedCode}" Command="{Binding ForgetSavedCodeCommand}" IsVisible="{Binding HasSavedCode}"
+                            Style="{StaticResource SecondaryButton}" />
+                    <Button Text="{i18n:Translate Key=settings.regenerateMigrationCode}" Command="{Binding RotateCodeCommand}" Style="{StaticResource SecondaryButton}" />
+                    <Border IsVisible="{Binding IsNewCodeRevealed}" Style="{StaticResource WarningCard}">
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="{i18n:Translate Key=settings.migrationCodeNewTitle}" Style="{StaticResource Heading}" />
+                            <Label Text="{i18n:Translate Key=onboarding.codeRevealBody}" />
+                            <Label Text="{Binding NewMigrationCode}" FontSize="24" FontAttributes="Bold" FontFamily="monospace" HorizontalTextAlignment="Center" />
+                            <Button Text="{i18n:Translate Key=common.copy}" Command="{Binding CopyNewCodeCommand}" Style="{StaticResource SecondaryButton}" />
+                            <Label Text="{i18n:Translate Key=common.copied}" IsVisible="{Binding IsNewCodeCopied}" Style="{StaticResource NoticeBanner}" />
+                            <Button Text="{i18n:Translate Key=onboarding.saveCodeSecure}" Command="{Binding SaveNewCodeSecurelyCommand}"
+                                    IsVisible="{Binding IsNewCodeSavedSecurely, Converter={StaticResource Not}}" Style="{StaticResource SecondaryButton}" />
+                            <Label Text="{i18n:Translate Key=onboarding.codeSavedSecure}" IsVisible="{Binding IsNewCodeSavedSecurely}" Style="{StaticResource NoticeBanner}" />
+                            <Button Text="{i18n:Translate Key=common.confirm}" Command="{Binding DismissNewCodeCommand}" />
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Server -->
+            <Border>
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=settings.serverTitle}" Style="{StaticResource Heading}" />
+                    <Label Text="{Binding ServerName}" Style="{StaticResource Strong}" />
+                    <Label Text="{Binding ServerAddress}" Style="{StaticResource Muted}" />
+                    <Label Text="{i18n:Translate Key=server.changeHelp}" Style="{StaticResource Muted}" />
+                    <Button Text="{i18n:Translate Key=server.change}" Command="{Binding ChangeServerCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Vault -->
+            <Border>
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=vault.title}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=vault.subtitle}" Style="{StaticResource Muted}" />
+                    <Button Text="{i18n:Translate Key=vault.export}" Command="{Binding ExportVaultCommand}" Style="{StaticResource SecondaryButton}" />
+                    <Button Text="{i18n:Translate Key=vault.erase}" Command="{Binding EraseVaultCommand}" Style="{StaticResource DangerButton}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- My records: what the server keeps about this letterbox -->
+            <Border>
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=records.title}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=records.settingsDesc}" Style="{StaticResource Muted}" />
+                    <Button Text="{i18n:Translate Key=records.settingsLink}" Command="{Binding OpenRecordsCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Privacy policy: this server's own page ({origin}/privacy) in the system browser -->
+            <Border IsVisible="{Binding HasPrivacyPolicy}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=privacy.title}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=privacy.settingsDesc}" Style="{StaticResource Muted}" />
+                    <Button Text="{i18n:Translate Key=privacy.link}" Command="{Binding OpenPrivacyPolicyCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Session -->
+            <Button Text="{i18n:Translate Key=settings.leave}" Command="{Binding LogoutCommand}" Style="{StaticResource SecondaryButton}" />
+            <Button Text="{i18n:Translate Key=settings.logoutEverywhere}" Command="{Binding LogoutEverywhereCommand}" Style="{StaticResource DangerButton}" />
+
+            <!-- Staff: this server's staff console ({origin}/admin) in the system browser, where staff sign in with a
+                 passkey (the app holds no staff sign-in) -->
+            <Border IsVisible="{Binding HasStaffConsole}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=settings.staffTitle}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=settings.openStaffConsoleDesc}" Style="{StaticResource Muted}" />
+                    <Button Text="{i18n:Translate Key=settings.openStaffConsole}" Command="{Binding OpenStaffConsoleCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

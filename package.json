@@ -1,0 +1,60 @@
+{
+  "name": "46hz",
+  "version": "1.0.0",
+  "private": true,
+  "description": "46Hz Letterbox — Trinity monorepo (Rust server + TypeScript web client + .NET MAUI & WinUI native clients)",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "codegen": "node shared/scripts/sync-contracts.ts",
+    "codegen:check": "node shared/scripts/sync-contracts.ts --check",
+    "tokens:m3": "node shared/scripts/m3-scheme.ts",
+    "openapi:emit": "cargo run -q -p hz-server -- emit-openapi shared/openapi/openapi.v1.json",
+    "contracts": "npm run openapi:emit && npm run codegen",
+    "server": "cargo run -p hz-server",
+    "dev": "node start.ts --dev",
+    "start": "node start.ts",
+    "start:embedded": "node start.ts --embedded",
+    "build:web": "npm run build -w apps/web",
+    "build:web:export": "npm run build:export -w apps/web",
+    "dev:web": "npm run dev -w apps/web",
+    "build:server": "cargo build --release -p hz-server",
+    "lint": "npm run lint -w apps/web",
+    "test:rust": "cargo test --workspace",
+    "test:web": "npm run test:run -w apps/web",
+    "test:native": "dotnet test apps/native/tests",
+    "test:maui": "npm run test:native",
+    "test:contracts": "node --test shared/scripts/",
+    "test:launcher": "node --test start.test.ts",
+    "skills:sync": "node scripts/sync-agent-skills.ts",
+    "doctor": "node scripts/doctor.ts",
+    "brand": "node scripts/brand.ts",
+    "test:scripts": "node --test scripts/",
+    "test": "npm run codegen:check && npm run test:contracts && npm run test:launcher && npm run test:scripts && npm run test:rust && npm run test:web && npm run test:native",
+    "gate:changed": "node --experimental-strip-types scripts/gate.ts",
+    "gate:all": "node --experimental-strip-types scripts/gate.ts --all",
+    "verify:backend": "cargo build -q -p hz-server && cargo build -q -p hz-unseal && node scripts/verify_backend.ts",
+    "verify:web": "cargo build -q -p hz-server && node scripts/verify_web.ts",
+    "verify:maui": "node scripts/verify_maui.ts",
+    "verify:winui": "node scripts/verify_winui.ts",
+    "verify:mgr": "node scripts/verify_mgr.ts",
+    "package:windows": "node scripts/package_windows.ts",
+    "package:windows:x64": "node scripts/package_windows.ts --target x86_64-pc-windows-gnullvm",
+    "package:keypc": "node scripts/package_keypc.ts"
+  },
+  "engines": {
+    "node": "^24.0.0 || >=26.0.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "esbuild@0.28.2": true,
+    "unrs-resolver@1.12.2": true,
+    "sharp@0.34.5": true
+  },
+  "devDependencies": {
+    "@material/material-color-utilities": "0.3.0"
+  }
+}

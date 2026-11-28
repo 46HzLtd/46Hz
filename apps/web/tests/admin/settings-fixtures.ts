@@ -1,0 +1,103 @@
+import { REDACTED_KEY } from "@/components/admin-settings-form";
+import type { AdminSettingsResponse, Bounds, SystemSettings } from "@/lib/api/types.gen";
+
+/** `GET /admin/settings` for the settings form and view tests. */
+export const SETTINGS: SystemSettings = {
+  adminLoginMaxRequests: 5,
+  adminLoginWindowSeconds: 300,
+  aiApiKey: REDACTED_KEY,
+  aiBaseUrl: "",
+  aiDefaultProvider: "gemini",
+  aiMaxTokens: 2048,
+  aiModel: "gemini-3.8-flash",
+  aiPromptAnonymization: "anonymize",
+  aiPromptReplyCoach: "coach",
+  aiPromptResonanceMatch: "match",
+  aiPromptRiskSafety: "risk",
+  aiPromptWritingSparks: "sparks",
+  aiStoreInteractions: false,
+  aiSystemPrompt: "system",
+  aiTemperature: 0.7,
+  aiThinkingLevel: "low",
+  aiTimeoutMs: 15000,
+  backupRetentionDays: 30,
+  brandName: "46Hz",
+  brandTagline: "A quiet anonymous letterbox.",
+  brandTitle: "46Hz Letterbox",
+  brandVersion: "1.0.0",
+  claimMaxActivePerResponder: 2,
+  claimMaxPerClient: 12,
+  claimMaxRequests: 20,
+  claimWindowSeconds: 300,
+  coachReplyMaxRequests: 10,
+  coachReplyWindowSeconds: 60,
+  commentMaxPerUser: 20,
+  cookieMaxAgeDays: 180,
+  dataMinimizationNotice: "We keep only what is needed.",
+  defaultLocale: "ko_KR",
+  defaultMaxReplies: 7,
+  defaultTheme: "system",
+  deliveryDelaySeconds: 2760,
+  disclosureNoticeDelayDays: 30,
+  enableAi: true,
+  enableAiAnonymization: true,
+  enableAiReplyCoach: true,
+  enableAiResonanceMatch: true,
+  enableAiRiskSafety: true,
+  enableAiWritingSparks: true,
+  enableChinaSupportInfo: false,
+  expandedMaxReplies: 15,
+  expiredMailboxLetterDays: 180,
+  leaseDurationMinutes: 15,
+  legalBasis: "Legitimate interest",
+  migrationCodePrefix: "46HZ-",
+  originRetentionMonths: 3,
+  preservationExtensionDays: 30,
+  preservationHoldDays: 60,
+  privacyAiProcessingCountry: "",
+  privacyAiProcessingRegion: "",
+  privacyAiProcessorName: "",
+  privacyContact: "",
+  privacyOfficerName: "",
+  privacyOperatorName: "",
+  privacyPolicyEffectiveDate: "",
+  retentionAppealContact: "",
+  sseMaxStreamsPerIp: 128,
+  staffAccessLogRetentionMonths: 24,
+  staffEnrollmentDays: 7,
+  staffPasskeysMax: 10,
+  troublingRetentionMonths: 12,
+  writeLetterMaxRequests: 10,
+  writeLetterWindowSeconds: 60
+};
+
+/**
+ * Unlike the server's bounds (a distinct `max` per key), so every attribute visibly comes from the response, and wide
+ * enough that SETTINGS passes the browser's constraint validation on submit.
+ */
+export const BOUNDS: Record<string, Bounds> = Object.fromEntries(
+  Object.entries(SETTINGS)
+    .filter(([, value]) => typeof value !== "boolean")
+    .map(([key], index) => [key, { min: 0, max: 100_000 + index }])
+);
+
+export const RESPONSE: AdminSettingsResponse = {
+  aiApiKeyConfigured: true,
+  bounds: BOUNDS,
+  canEdit: true,
+  encryptsAtRest: false,
+  factoryDefaults: { ...SETTINGS, aiApiKey: "" },
+  options: {
+    aiProviders: ["gemini", "openai"],
+    geminiModels: ["gemini-3.8-flash", "gemini-4-argon"],
+    locales: ["ko_KR", "en_US", "zh_CN"],
+    themes: ["system", "light", "dark"],
+    thinkingLevels: ["minimal", "low", "medium", "high"]
+  },
+  settings: SETTINGS
+};
+
+/** `text` without the given served values: whatever digits remain were written into the copy by hand. */
+export function withoutServed(text: string, ...values: string[]): string {
+  return values.reduce((rest, value) => rest.replaceAll(value, ""), text);
+}

@@ -1,0 +1,47 @@
+{
+  "color": {
+    "$type": "color",
+    "light": {
+      "$description": "Fixture Light",
+      "background": { "$value": "#FAF7F2" },
+      "ink": { "$value": "#222834", "$extensions": { "kr.46hz": { "cssVar": "--foreground" } } },
+      "accent": { "$value": "hsl(168 46% 28%)" },
+      "focusRing": { "$value": "#35796E66" }
+    },
+    "dark": {
+      "$description": "Fixture Dark",
+      "background": { "$value": "#0F131A" },
+      "ink": { "$value": "#E7ECF3", "$extensions": { "kr.46hz": { "cssVar": "--foreground" } } },
+      "accent": { "$value": "hsl(168 46% 46%)" },
+      "focusRing": { "$value": "rgba(61, 187, 165, 0.4)" }
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "card": { "$value": "1rem" }
+  },
+  "motion": {
+    "duration": {
+      "entry": { "$type": "duration", "$value": "280ms" }
+    },
+    "easing": {
+      "standard": { "$type": "cubicBezier", "$value": [0.16, 1, 0.3, 1] }
+    },
+    "ambient": {
+      "enabled": { "$type": "boolean", "$value": true }
+    },
+    "reducedMotion": {
+      "duration": {
+        "entry": { "$type": "duration", "$value": "150ms" }
+      }
+    }
+  },
+  "accessibility": {
+    "touchTargetMin": { "$type": "number", "$value": 44, "$extensions": { "kr.46hz": { "cssUnit": "px" } } },
+    "contrast": {
+      "$type": "number",
+      "$extensions": { "kr.46hz": { "css": false } },
+      "light": { "$value": 12.3 }
+    }
+  }
+}

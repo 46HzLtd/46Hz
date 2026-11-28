@@ -1,0 +1,1929 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The server manager's English text (the manager is an English-only operator tool and does not use shared/locales).
+  Entries with a dot are x:Uid properties of the XAML pages; the others are read by the view models through
+  Hz46.Mgr.Core.Services.TextKeys (keep the two in step: Hz46.Tests checks it). {0}, {1} are filled in by the code.
+-->
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="NavOverview.Content" xml:space="preserve">
+    <value>Overview</value>
+  </data>
+  <data name="NavLogs.Content" xml:space="preserve">
+    <value>Logs</value>
+  </data>
+  <data name="OverviewTitle.Text" xml:space="preserve">
+    <value>Overview</value>
+  </data>
+  <data name="OverviewRefreshButton.Content" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="ServerCardTitle.Text" xml:space="preserve">
+    <value>hz-server</value>
+  </data>
+  <data name="LabelService.Text" xml:space="preserve">
+    <value>Service</value>
+  </data>
+  <data name="LabelHealth.Text" xml:space="preserve">
+    <value>Answers on this PC</value>
+  </data>
+  <data name="LabelVersion.Text" xml:space="preserve">
+    <value>Version</value>
+  </data>
+  <data name="LabelUptime.Text" xml:space="preserve">
+    <value>Uptime</value>
+  </data>
+  <data name="LabelDatabase.Text" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="LabelEnvFile.Text" xml:space="preserve">
+    <value>Environment file</value>
+  </data>
+  <data name="LabelEnvironment.Text" xml:space="preserve">
+    <value>Environment</value>
+  </data>
+  <data name="StartServiceButton.Content" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="StopServiceButton.Content" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="RestartServiceButton.Content" xml:space="preserve">
+    <value>Restart</value>
+  </data>
+  <data name="OpenConsoleButton.Content" xml:space="preserve">
+    <value>Open web console</value>
+  </data>
+  <data name="OpenLogsButton.Content" xml:space="preserve">
+    <value>View logs</value>
+  </data>
+  <data name="EnvFileCardTitle.Text" xml:space="preserve">
+    <value>Environment file</value>
+  </data>
+  <data name="EnvFileCardDescription.Text" xml:space="preserve">
+    <value>The manager uses the file the hz-server service was installed with. To work with another file (before the service is installed, or for a second installation), enter its path here. Secret values in it are never shown.</value>
+  </data>
+  <data name="EnvFileBox.Header" xml:space="preserve">
+    <value>Path of hz-server.env</value>
+  </data>
+  <data name="EnvFileBox.PlaceholderText" xml:space="preserve">
+    <value>C:\46Hz\hz-server.env</value>
+  </data>
+  <data name="UseEnvFileButton.Content" xml:space="preserve">
+    <value>Use this file</value>
+  </data>
+  <data name="UseServiceEnvFileButton.Content" xml:space="preserve">
+    <value>Use the service&apos;s file</value>
+  </data>
+  <data name="IndexerCardTitle.Text" xml:space="preserve">
+    <value>hz-indexer</value>
+  </data>
+  <data name="TrialCardTitle.Text" xml:space="preserve">
+    <value>Trial run</value>
+  </data>
+  <data name="TrialCardDescription.Text" xml:space="preserve">
+    <value>Run hz-server in this window to try a configuration before the service is installed. It stops when you stop it or close the manager, and its output appears on the Logs page instead of the log folder. For production, use the Windows service.</value>
+  </data>
+  <data name="StartTrialButton.Content" xml:space="preserve">
+    <value>Run in this window</value>
+  </data>
+  <data name="StopTrialButton.Content" xml:space="preserve">
+    <value>Stop trial</value>
+  </data>
+  <data name="ViewTrialOutputButton.Content" xml:space="preserve">
+    <value>View output</value>
+  </data>
+  <data name="LogsTitle.Text" xml:space="preserve">
+    <value>Logs</value>
+  </data>
+  <data name="LogSourceBox.Header" xml:space="preserve">
+    <value>Program</value>
+  </data>
+  <data name="LogLevelBox.Header" xml:space="preserve">
+    <value>Level</value>
+  </data>
+  <data name="LogSearchBox.Header" xml:space="preserve">
+    <value>Contains</value>
+  </data>
+  <data name="LogSearchBox.PlaceholderText" xml:space="preserve">
+    <value>Text to look for</value>
+  </data>
+  <data name="LogFollowSwitch.Header" xml:space="preserve">
+    <value>Follow</value>
+  </data>
+  <data name="LogFollowSwitch.OnContent" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="LogFollowSwitch.OffContent" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="LogsRefreshButton.Content" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="LogsOpenFolderButton.Content" xml:space="preserve">
+    <value>Open folder</value>
+  </data>
+  <data name="LogList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Log lines</value>
+  </data>
+  <!-- x:Uid: Navigation (M3, M4) -->
+  <data name="NavSettings.Content" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="NavStaff.Content" xml:space="preserve">
+    <value>Staff</value>
+  </data>
+  <data name="NavSeal.Content" xml:space="preserve">
+    <value>Seal and records</value>
+  </data>
+  <data name="NavHistory.Content" xml:space="preserve">
+    <value>Configuration history</value>
+  </data>
+  <data name="NavSetup.Content" xml:space="preserve">
+    <value>First-run setup</value>
+  </data>
+  <!-- x:Uid: Settings page -->
+  <data name="SettingsTitle.Text" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="SettingsDescription.Text" xml:space="preserve">
+    <value>The environment file of hz-server, setting by setting, with hz-server&apos;s own description of each. Save checks the configuration first and records the change in the configuration history. Limits, prompts and the AI model the staff console edits are not here: open the web console for them.</value>
+  </data>
+  <data name="SettingsSaveButton.Content" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="SettingsCheckButton.Content" xml:space="preserve">
+    <value>Check</value>
+  </data>
+  <data name="SettingsDiscardButton.Content" xml:space="preserve">
+    <value>Discard changes</value>
+  </data>
+  <data name="SettingsRefreshButton.Content" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="RestartBanner.Title" xml:space="preserve">
+    <value>Restart needed</value>
+  </data>
+  <data name="RestartBannerButton.Content" xml:space="preserve">
+    <value>Restart the service</value>
+  </data>
+  <data name="SettingsSetupPrompt.Text" xml:space="preserve">
+    <value>There is no environment file to edit yet. First-run setup creates it, with its secrets, the seal keys and the service.</value>
+  </data>
+  <data name="SettingsOpenSetupButton.Content" xml:space="preserve">
+    <value>Open first-run setup</value>
+  </data>
+  <data name="SettingGenerateButton.Content" xml:space="preserve">
+    <value>Generate</value>
+  </data>
+  <data name="SettingRemoveButton.Content" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="SettingUndoButton.Content" xml:space="preserve">
+    <value>Undo</value>
+  </data>
+  <!-- x:Uid: First-run setup page -->
+  <data name="SetupTitle.Text" xml:space="preserve">
+    <value>First-run setup</value>
+  </data>
+  <data name="SetupRefreshButton.Content" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="SetupDescription.Text" xml:space="preserve">
+    <value>Set up this server in six steps. Each step shows what the installation already has, so you can come back at any time: nothing that exists is replaced, and no secret is ever shown.</value>
+  </data>
+  <data name="SetupEnvFileIntro.Text" xml:space="preserve">
+    <value>The environment file holds the server&apos;s settings and its secrets. hz-server creates it readable only by Administrators and SYSTEM, and makes the session secret and the migration code pepper itself. Keep an offline copy of the pepper: losing it invalidates every migration code users hold.</value>
+  </data>
+  <data name="SetupEnvFileBox.Header" xml:space="preserve">
+    <value>Path of the environment file</value>
+  </data>
+  <data name="SetupEnvFileBox.PlaceholderText" xml:space="preserve">
+    <value>C:\46Hz\hz-server.env</value>
+  </data>
+  <data name="SetupProductionSwitch.Header" xml:space="preserve">
+    <value>Environment</value>
+  </data>
+  <data name="SetupProductionSwitch.OnContent" xml:space="preserve">
+    <value>Production</value>
+  </data>
+  <data name="SetupProductionSwitch.OffContent" xml:space="preserve">
+    <value>Development (a test machine only)</value>
+  </data>
+  <data name="SetupEncryptionKeyBox.Content" xml:space="preserve">
+    <value>Also make HZ_SETTINGS_ENCRYPTION_KEY (keeps an AI key entered in the web console across restarts)</value>
+  </data>
+  <data name="SetupCreateEnvFileButton.Content" xml:space="preserve">
+    <value>Create the file and its secrets</value>
+  </data>
+  <data name="SetupSealIntro.Text" xml:space="preserve">
+    <value>Every letter&apos;s network origin is sealed: signed with the server&apos;s own key, then encrypted to the representative&apos;s public key. Only the representative&apos;s offline PC can open a seal; this server and this manager cannot.</value>
+  </data>
+  <data name="SetupSigningHeading.Text" xml:space="preserve">
+    <value>The server&apos;s signing key</value>
+  </data>
+  <data name="SetupCreateSigningKeyButton.Content" xml:space="preserve">
+    <value>Create the signing key</value>
+  </data>
+  <data name="SetupPublicKeysHeading.Text" xml:space="preserve">
+    <value>The representative&apos;s public keys</value>
+  </data>
+  <data name="SetupPublicKeysIntro.Text" xml:space="preserve">
+    <value>On the key PC, the key-PC app writes the public key as public.asc next to the secret key: bring only that file here. One or two files; they are copied into the keys folder next to the environment file. A file that holds a secret key is refused.</value>
+  </data>
+  <data name="SetupPublicKeysBox.Header" xml:space="preserve">
+    <value>Public key files (separate two with ;)</value>
+  </data>
+  <data name="SetupPublicKeysBox.PlaceholderText" xml:space="preserve">
+    <value>E:\rep.asc</value>
+  </data>
+  <data name="SetupImportKeysButton.Content" xml:space="preserve">
+    <value>Import and check</value>
+  </data>
+  <data name="SetupAddressIntro.Text" xml:space="preserve">
+    <value>The address and port hz-server listens on (keep it on 127.0.0.1 behind Caddy on this PC), the server id, and the public passkey domain and origins. Production requires HZ_WEBAUTHN_RP_ID and HZ_WEBAUTHN_ORIGINS. Saving runs the production checks on the whole file.</value>
+  </data>
+  <data name="SetupBindBox.Header" xml:space="preserve">
+    <value>Address and port (HZ_BIND)</value>
+  </data>
+  <data name="SetupServerIdBox.Header" xml:space="preserve">
+    <value>Server id (HZ_SERVER_ID, optional)</value>
+  </data>
+  <data name="SetupServerIdBox.PlaceholderText" xml:space="preserve">
+    <value>kr-1</value>
+  </data>
+  <data name="SetupWebAuthnRpIdBox.Header" xml:space="preserve">
+    <value>Passkey relying party id (HZ_WEBAUTHN_RP_ID)</value>
+  </data>
+  <data name="SetupWebAuthnRpIdBox.PlaceholderText" xml:space="preserve">
+    <value>zetin.46hz.kr</value>
+  </data>
+  <data name="SetupWebAuthnOriginsBox.Header" xml:space="preserve">
+    <value>Allowed passkey origins (HZ_WEBAUTHN_ORIGINS)</value>
+  </data>
+  <data name="SetupWebAuthnOriginsBox.PlaceholderText" xml:space="preserve">
+    <value>https://zetin.46hz.kr</value>
+  </data>
+  <data name="SetupCookieSwitch.Header" xml:space="preserve">
+    <value>Secure cookies (HZ_COOKIE_SECURE)</value>
+  </data>
+  <data name="SetupCookieSwitch.OnContent" xml:space="preserve">
+    <value>On: the site is served over HTTPS</value>
+  </data>
+  <data name="SetupCookieSwitch.OffContent" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="SetupSaveAddressButton.Content" xml:space="preserve">
+    <value>Save and check</value>
+  </data>
+  <data name="SetupServiceIntro.Text" xml:space="preserve">
+    <value>In production hz-server runs as a Windows service: it starts with Windows, restarts after a failure and keeps running when you close this manager or sign out. Installing checks the configuration and the seal keys first.</value>
+  </data>
+  <data name="SetupInstallServiceButton.Content" xml:space="preserve">
+    <value>Install the service</value>
+  </data>
+  <data name="SetupStartServiceButton.Content" xml:space="preserve">
+    <value>Start the service</value>
+  </data>
+  <data name="SetupAdminIntro.Text" xml:space="preserve">
+    <value>The first admin of the staff console. Their three enrollment words are shown once, right after the account is made: hand them to the holder, who opens the staff console at the server&apos;s public address, chooses to create a passkey and types them. The words enroll one passkey, once, before they expire; after that the admin signs in with the passkey alone.</value>
+  </data>
+  <data name="SetupAdminLoginBox.Header" xml:space="preserve">
+    <value>Login id</value>
+  </data>
+  <data name="SetupAdminLoginBox.PlaceholderText" xml:space="preserve">
+    <value>lead</value>
+  </data>
+  <data name="SetupAdminNameBox.Header" xml:space="preserve">
+    <value>Display name (optional)</value>
+  </data>
+  <data name="SetupAdminNameBox.PlaceholderText" xml:space="preserve">
+    <value>Lead</value>
+  </data>
+  <data name="SetupCreateAdminButton.Content" xml:space="preserve">
+    <value>Create the admin</value>
+  </data>
+  <data name="SetupFinishIntro.Text" xml:space="preserve">
+    <value>The server is set up. The admin creates a passkey on the web console with their enrollment words, then signs in with it to set the limits, the AI model and the prompts. Passkeys are bound to HZ_WEBAUTHN_RP_ID and HZ_WEBAUTHN_ORIGINS, so open the console at that configured origin (through the reverse proxy in production). The Overview page watches the service from now on.</value>
+  </data>
+  <data name="SetupOpenConsoleButton.Content" xml:space="preserve">
+    <value>Open the web console</value>
+  </data>
+  <data name="SetupOpenOverviewButton.Content" xml:space="preserve">
+    <value>Go to the Overview</value>
+  </data>
+  <data name="SetupBackButton.Content" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="SetupNextButton.Content" xml:space="preserve">
+    <value>Next</value>
+  </data>
+  <!-- x:Uid: Staff page -->
+  <data name="StaffTitle.Text" xml:space="preserve">
+    <value>Staff</value>
+  </data>
+  <data name="StaffRefreshButton.Content" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="StaffDescription.Text" xml:space="preserve">
+    <value>The staff console&apos;s accounts. Staff sign in with a passkey. A new account, or one given new words, gets three enrollment words, shown only once: the holder types them on the staff console to create their first passkey, once, before the words expire. Nobody, not even this manager, can see them again: when they are lost or expire, issue new words.</value>
+  </data>
+  <data name="StaffAddHeading.Text" xml:space="preserve">
+    <value>New account</value>
+  </data>
+  <data name="StaffLoginBox.Header" xml:space="preserve">
+    <value>Login id</value>
+  </data>
+  <data name="StaffLoginBox.PlaceholderText" xml:space="preserve">
+    <value>mira</value>
+  </data>
+  <data name="StaffNameBox.Header" xml:space="preserve">
+    <value>Display name (optional)</value>
+  </data>
+  <data name="StaffNameBox.PlaceholderText" xml:space="preserve">
+    <value>Mira</value>
+  </data>
+  <data name="StaffRoleBox.Header" xml:space="preserve">
+    <value>Role</value>
+  </data>
+  <data name="StaffAddButton.Content" xml:space="preserve">
+    <value>Add the account</value>
+  </data>
+  <data name="StaffAccountsHeading.Text" xml:space="preserve">
+    <value>Accounts</value>
+  </data>
+  <data name="StaffResetButton.Content" xml:space="preserve">
+    <value>Issue new words</value>
+  </data>
+  <data name="StaffDisableButton.Content" xml:space="preserve">
+    <value>Disable</value>
+  </data>
+  <data name="StaffEnableButton.Content" xml:space="preserve">
+    <value>Enable</value>
+  </data>
+  <!-- x:Uid: Seal and records page -->
+  <data name="SealTitle.Text" xml:space="preserve">
+    <value>Seal and records</value>
+  </data>
+  <data name="SealRefreshButton.Content" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="SealNoOpenInfo.Title" xml:space="preserve">
+    <value>Seals cannot be opened here</value>
+  </data>
+  <data name="SealNoOpenInfo.Message" xml:space="preserve">
+    <value>The key that opens a sealed origin exists only on the representative&apos;s offline PC. This server and this manager have no way to open one; they show fingerprints and counts only.</value>
+  </data>
+  <data name="SealKeysHeading.Text" xml:space="preserve">
+    <value>Keys</value>
+  </data>
+  <data name="SealRecordsHeading.Text" xml:space="preserve">
+    <value>Origin records</value>
+  </data>
+  <data name="SealColumnState.Text" xml:space="preserve">
+    <value>Seal state</value>
+  </data>
+  <data name="SealColumn24Hours.Text" xml:space="preserve">
+    <value>24 hours</value>
+  </data>
+  <data name="SealColumn30Days.Text" xml:space="preserve">
+    <value>30 days</value>
+  </data>
+  <data name="SealColumnAllTime.Text" xml:space="preserve">
+    <value>In all</value>
+  </data>
+  <!-- x:Uid: Configuration history page -->
+  <data name="HistoryTitle.Text" xml:space="preserve">
+    <value>Configuration history</value>
+  </data>
+  <data name="HistoryProgramBox.Header" xml:space="preserve">
+    <value>Program</value>
+  </data>
+  <data name="HistoryRefreshButton.Content" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="HistorySnapshotButton.Content" xml:space="preserve">
+    <value>Record a snapshot</value>
+  </data>
+  <data name="HistoryRestoreButton.Content" xml:space="preserve">
+    <value>Restore this record</value>
+  </data>
+  <data name="HistoryDescription.Text" xml:space="preserve">
+    <value>Every change of the configuration files, kept in a local Git repository on this server (no remote). Secret values are never in it: a secret is recorded as set plus a fingerprint, so a restore brings back every value except the secrets.</value>
+  </data>
+  <data name="HistoryList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Records</value>
+  </data>
+  <data name="DiffList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>What the record changed</value>
+  </data>
+  <data name="AppTitle" xml:space="preserve">
+    <value>46Hz Server Manager</value>
+  </data>
+  <data name="BusyRefreshing" xml:space="preserve">
+    <value>Checking the installation…</value>
+  </data>
+  <data name="BusyRestarting" xml:space="preserve">
+    <value>Restarting the {0} service…</value>
+  </data>
+  <data name="BusyStarting" xml:space="preserve">
+    <value>Starting the {0} service…</value>
+  </data>
+  <data name="BusyStopping" xml:space="preserve">
+    <value>Stopping the {0} service…</value>
+  </data>
+  <data name="BusyStoppingTrial" xml:space="preserve">
+    <value>Stopping the trial run…</value>
+  </data>
+  <data name="ClockMessage" xml:space="preserve">
+    <value>Windows does not keep this PC&apos;s clock in step with a time server ({0}). Letters, records and seals carry timestamps: check the Windows Time service and its time source (w32tm /query /status).</value>
+  </data>
+  <data name="ClockTitle" xml:space="preserve">
+    <value>The clock is not synchronised</value>
+  </data>
+  <data name="ConfigCheckFailedTitle" xml:space="preserve">
+    <value>The configuration could not be checked</value>
+  </data>
+  <data name="ConfigErrorTitle" xml:space="preserve">
+    <value>Configuration error: {0}</value>
+  </data>
+  <data name="ConfigWarningTitle" xml:space="preserve">
+    <value>Configuration warning: {0}</value>
+  </data>
+  <data name="DatabaseValue" xml:space="preserve">
+    <value>{0}, schema {1}</value>
+  </data>
+  <data name="DetailAccount" xml:space="preserve">
+    <value>account {0}</value>
+  </data>
+  <data name="DetailLastExit" xml:space="preserve">
+    <value>last exit: service exit code {0}</value>
+  </data>
+  <data name="DetailProcess" xml:space="preserve">
+    <value>process {0}</value>
+  </data>
+  <data name="DetailStartType" xml:space="preserve">
+    <value>start {0}</value>
+  </data>
+  <data name="DialogCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="DialogClose" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="DiskMessage" xml:space="preserve">
+    <value>Drive {0} has {1} free of {2}. The database, the daily logs and the configuration history grow on it.</value>
+  </data>
+  <data name="DiskTitle" xml:space="preserve">
+    <value>Low disk space</value>
+  </data>
+  <data name="DurationDaysHours" xml:space="preserve">
+    <value>{0} d {1} h</value>
+  </data>
+  <data name="DurationHoursMinutes" xml:space="preserve">
+    <value>{0} h {1} min</value>
+  </data>
+  <data name="DurationMinutes" xml:space="preserve">
+    <value>{0} min</value>
+  </data>
+  <data name="DurationSeconds" xml:space="preserve">
+    <value>{0} s</value>
+  </data>
+  <data name="EnvFileChosen" xml:space="preserve">
+    <value>{0} (chosen here)</value>
+  </data>
+  <data name="EnvFileFromService" xml:space="preserve">
+    <value>{0} (the service&apos;s)</value>
+  </data>
+  <data name="EnvFileInvalidTitle" xml:space="preserve">
+    <value>That is not a usable path</value>
+  </data>
+  <data name="EnvFileNone" xml:space="preserve">
+    <value>None: no service is installed and no file is chosen</value>
+  </data>
+  <data name="EnvFileUnknownMessage" xml:space="preserve">
+    <value>Enter the path of hz-server.env under Environment file to run the configuration checks, or create the file on the First-run setup page.</value>
+  </data>
+  <data name="EnvFileUnknownTitle" xml:space="preserve">
+    <value>No environment file</value>
+  </data>
+  <data name="EnvironmentInvalid" xml:space="preserve">
+    <value>invalid HZ_ENV</value>
+  </data>
+  <data name="FailureExitCode" xml:space="preserve">
+    <value>The command ended with exit code {0}.</value>
+  </data>
+  <data name="FailureInvalidOutput" xml:space="preserve">
+    <value>The program&apos;s answer could not be read ({0}). Are the manager and the server programs from the same release?</value>
+  </data>
+  <data name="FailureStartFailed" xml:space="preserve">
+    <value>The program could not be started: {0}</value>
+  </data>
+  <data name="FailureTimedOut" xml:space="preserve">
+    <value>The program did not answer in time.</value>
+  </data>
+  <data name="FailureToolMissing" xml:space="preserve">
+    <value>{0} is not next to the manager.</value>
+  </data>
+  <data name="HealthDegradedMessage" xml:space="preserve">
+    <value>The server answers at {0} but cannot reach its database. Letters cannot be saved until it can.</value>
+  </data>
+  <data name="HealthDegradedShort" xml:space="preserve">
+    <value>Answers at {0}, but its database is unreachable ({1} ms)</value>
+  </data>
+  <data name="HealthDegradedTitle" xml:space="preserve">
+    <value>The database is unreachable</value>
+  </data>
+  <data name="HealthNoAnswerMessage" xml:space="preserve">
+    <value>Nothing answered at {0}: {1}. Today&apos;s log says why.</value>
+  </data>
+  <data name="HealthNoAnswerShort" xml:space="preserve">
+    <value>No answer at {0}</value>
+  </data>
+  <data name="HealthNoAnswerTitle" xml:space="preserve">
+    <value>The service runs but does not answer</value>
+  </data>
+  <data name="HealthOk" xml:space="preserve">
+    <value>Answers at {0} ({1} ms)</value>
+  </data>
+  <data name="IndexerConfigTitle" xml:space="preserve">
+    <value>hz-indexer configuration error</value>
+  </data>
+  <data name="IndexerHealthOk" xml:space="preserve">
+    <value>Answers at {0}: {1} of {2} servers online</value>
+  </data>
+  <data name="IndexerHealthStarting" xml:space="preserve">
+    <value>Answers at {0}, still starting</value>
+  </data>
+  <data name="IndexerHealthTitle" xml:space="preserve">
+    <value>hz-indexer runs but does not answer</value>
+  </data>
+  <data name="IndexerNotIncluded" xml:space="preserve">
+    <value>hz-indexer.exe is not next to the manager</value>
+  </data>
+  <data name="IndexerStatusFailedTitle" xml:space="preserve">
+    <value>hz-indexer could not be asked</value>
+  </data>
+  <data name="IndexerVersion" xml:space="preserve">
+    <value>hz-indexer {0}</value>
+  </data>
+  <data name="IndexerWarningTitle" xml:space="preserve">
+    <value>hz-indexer</value>
+  </data>
+  <data name="LastUpdated" xml:space="preserve">
+    <value>Updated {0}</value>
+  </data>
+  <data name="LogFilterAll" xml:space="preserve">
+    <value>All lines</value>
+  </data>
+  <data name="LogFilterErrors" xml:space="preserve">
+    <value>Errors</value>
+  </data>
+  <data name="LogFilterInfo" xml:space="preserve">
+    <value>Info and above</value>
+  </data>
+  <data name="LogFilterWarnings" xml:space="preserve">
+    <value>Warnings and errors</value>
+  </data>
+  <data name="LogsEmpty" xml:space="preserve">
+    <value>The log is empty.</value>
+  </data>
+  <data name="LogsFileTail" xml:space="preserve">
+    <value>{0} (the last {1} lines)</value>
+  </data>
+  <data name="LogsFileWhole" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="LogsFiltered" xml:space="preserve">
+    <value>Showing {0} of {1} lines.</value>
+  </data>
+  <data name="LogsNoFile" xml:space="preserve">
+    <value>There is no log file in {0} yet.</value>
+  </data>
+  <data name="LogsOlderFile" xml:space="preserve">
+    <value>(today&apos;s file does not exist yet: this is the newest one)</value>
+  </data>
+  <data name="LogSourceIndexer" xml:space="preserve">
+    <value>hz-indexer</value>
+  </data>
+  <data name="LogSourceServer" xml:space="preserve">
+    <value>hz-server</value>
+  </data>
+  <data name="LogSourceTrial" xml:space="preserve">
+    <value>Trial run (this window)</value>
+  </data>
+  <data name="LogsReadFailed" xml:space="preserve">
+    <value>The log could not be read: {0}</value>
+  </data>
+  <data name="LogsStdoutIndexer" xml:space="preserve">
+    <value>hz-indexer is not installed as a service here and its config sets no log_dir, so it writes its log to standard output: there is no file to show.</value>
+  </data>
+  <data name="LogsStdoutServer" xml:space="preserve">
+    <value>hz-server writes its log to standard output here (no service is installed and HZ_LOG_DIR is not set), so there is no file to show.</value>
+  </data>
+  <data name="LogsTrialEmpty" xml:space="preserve">
+    <value>No trial run yet. Start one on the Overview page.</value>
+  </data>
+  <data name="LogsTrialIdle" xml:space="preserve">
+    <value>Trial run: not started</value>
+  </data>
+  <data name="MoreFindings" xml:space="preserve">
+    <value>{0} more</value>
+  </data>
+  <data name="MoreFindingsMessage" xml:space="preserve">
+    <value>Run hz-server config check --env-file &lt;path&gt; to see every finding.</value>
+  </data>
+  <data name="NoAddressMessage" xml:space="preserve">
+    <value>{0} in the last 24 hours. Their origin records hold no network address (a reverse proxy that did not forward it, or a client setting): check HZ_TRUSTED_PROXIES and the proxy.</value>
+  </data>
+  <data name="NoAddressTitle" xml:space="preserve">
+    <value>{0} submissions without an address in the last 30 days</value>
+  </data>
+  <data name="NoAdminMessage" xml:space="preserve">
+    <value>No ACTIVE ADMIN account has a passkey or enrollment words that still work, so nobody can manage the staff console. On the Staff page, issue new words to an admin or add one.</value>
+  </data>
+  <data name="NoAdminTitle" xml:space="preserve">
+    <value>No admin can sign in</value>
+  </data>
+  <data name="NoStaffMessage" xml:space="preserve">
+    <value>There are no staff accounts yet. Add the first admin on the Staff page (or in the last steps of First-run setup).</value>
+  </data>
+  <data name="NotAvailable" xml:space="preserve">
+    <value>-</value>
+  </data>
+  <data name="OriginUnavailableTitle" xml:space="preserve">
+    <value>Origin record counts are unavailable</value>
+  </data>
+  <data name="RestartConfirmAccept" xml:space="preserve">
+    <value>Restart</value>
+  </data>
+  <data name="RestartConfirmMessage" xml:space="preserve">
+    <value>Restart the {0} service? The site and the staff console stop answering for a moment, then the server runs with the current configuration. A configuration snapshot is recorded first.</value>
+  </data>
+  <data name="RestartConfirmTitle" xml:space="preserve">
+    <value>Restart the service?</value>
+  </data>
+  <data name="SealFailuresMessage" xml:space="preserve">
+    <value>{0} in the last 24 hours; the newest at {1}. Check the seal keys and today&apos;s log.</value>
+  </data>
+  <data name="SealFailuresTitle" xml:space="preserve">
+    <value>{0} origin records failed to seal in the last 30 days</value>
+  </data>
+  <data name="SealKeyExpiringMessage" xml:space="preserve">
+    <value>Key {0} expires on {1}. Make a new key on the key PC before then and configure its public.asc here.</value>
+  </data>
+  <data name="SealKeyExpiringTitle" xml:space="preserve">
+    <value>The representative&apos;s key expires soon</value>
+  </data>
+  <data name="SealKeysTitle" xml:space="preserve">
+    <value>The origin seal keys cannot be loaded</value>
+  </data>
+  <data name="SealNotConfiguredMessage" xml:space="preserve">
+    <value>Origin records are stored as NO_KEY. A production server needs HZ_SEAL_SIGNING_KEY and HZ_SEAL_PUBLIC_KEYS.</value>
+  </data>
+  <data name="SealNotConfiguredTitle" xml:space="preserve">
+    <value>No seal keys are configured</value>
+  </data>
+  <data name="ServerMissingMessage" xml:space="preserve">
+    <value>{0} must be in the manager&apos;s folder or the folder above it.</value>
+  </data>
+  <data name="ServerMissingTitle" xml:space="preserve">
+    <value>hz-server.exe is missing</value>
+  </data>
+  <data name="ServerStatusFailedTitle" xml:space="preserve">
+    <value>hz-server could not be asked</value>
+  </data>
+  <data name="ServerWarningTitle" xml:space="preserve">
+    <value>hz-server</value>
+  </data>
+  <data name="ServiceNotInstalledMessage" xml:space="preserve">
+    <value>Install it on the First-run setup page (or with hz-server service install --env-file &lt;path&gt; from an elevated prompt), or try a configuration with Run in this window.</value>
+  </data>
+  <data name="ServiceNotInstalledTitle" xml:space="preserve">
+    <value>The {0} service is not installed</value>
+  </data>
+  <data name="ServiceOutsideTitle" xml:space="preserve">
+    <value>{0} runs, but not as a Windows service</value>
+  </data>
+  <data name="ServiceOutsideMessage" xml:space="preserve">
+    <value>It answers on this PC but was started another way (a script or a prompt), so Windows does not start it with the PC or restart it after a failure. For a server in use, install the service on the First-run setup page.</value>
+  </data>
+  <data name="ServiceQueryFailedTitle" xml:space="preserve">
+    <value>The service manager could not be asked</value>
+  </data>
+  <data name="ServiceRestarted" xml:space="preserve">
+    <value>The {0} service restarted</value>
+  </data>
+  <data name="ServiceRestartFailed" xml:space="preserve">
+    <value>The {0} service did not restart</value>
+  </data>
+  <data name="ServiceStarted" xml:space="preserve">
+    <value>The {0} service started</value>
+  </data>
+  <data name="ServiceStartFailed" xml:space="preserve">
+    <value>The {0} service did not start</value>
+  </data>
+  <data name="ServiceStopFailed" xml:space="preserve">
+    <value>The {0} service did not stop</value>
+  </data>
+  <data name="ServiceStopped" xml:space="preserve">
+    <value>The {0} service stopped</value>
+  </data>
+  <data name="ServiceUnsupportedTitle" xml:space="preserve">
+    <value>Windows services are not available here</value>
+  </data>
+  <data name="SnapshotRecorded" xml:space="preserve">
+    <value>Configuration snapshot {0} recorded.</value>
+  </data>
+  <data name="SnapshotWarning" xml:space="preserve">
+    <value>The configuration snapshot was not recorded: {0}</value>
+  </data>
+  <data name="StaffSkippedMessage" xml:space="preserve">
+    <value>The running server is another version than the programs here. Restart the service first, so a newer program does not touch an older server&apos;s database.</value>
+  </data>
+  <data name="StaffSkippedTitle" xml:space="preserve">
+    <value>Staff accounts were not checked</value>
+  </data>
+  <data name="StaffUnavailableTitle" xml:space="preserve">
+    <value>Staff accounts could not be read</value>
+  </data>
+  <data name="StartConfirmAccept" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="StartConfirmMessage" xml:space="preserve">
+    <value>Start the {0} service? A configuration snapshot is recorded first.</value>
+  </data>
+  <data name="StartConfirmTitle" xml:space="preserve">
+    <value>Start the service?</value>
+  </data>
+  <data name="StateNotInstalled" xml:space="preserve">
+    <value>Not installed</value>
+  </data>
+  <data name="StatePaused" xml:space="preserve">
+    <value>Paused</value>
+  </data>
+  <data name="StateRunning" xml:space="preserve">
+    <value>Running</value>
+  </data>
+  <data name="StateStarting" xml:space="preserve">
+    <value>Starting</value>
+  </data>
+  <data name="StateStopped" xml:space="preserve">
+    <value>Stopped</value>
+  </data>
+  <data name="StateStopping" xml:space="preserve">
+    <value>Stopping</value>
+  </data>
+  <data name="StateUnknown" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="StateUnsupported" xml:space="preserve">
+    <value>Not available on this system</value>
+  </data>
+  <data name="StopConfirmAccept" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="StopConfirmMessage" xml:space="preserve">
+    <value>Stop the {0} service? The site and the staff console stop answering until it is started again.</value>
+  </data>
+  <data name="StopConfirmTitle" xml:space="preserve">
+    <value>Stop the service?</value>
+  </data>
+  <data name="TheFile" xml:space="preserve">
+    <value>the file</value>
+  </data>
+  <data name="TrialAddressInUse" xml:space="preserve">
+    <value>Something already answers at {0}. Stop it first: the trial run would use the same address.</value>
+  </data>
+  <data name="TrialConfirmAccept" xml:space="preserve">
+    <value>Run</value>
+  </data>
+  <data name="TrialConfirmMessage" xml:space="preserve">
+    <value>hz-server starts with {0} and runs until you stop it or close the manager. Its output appears on the Logs page and is not written to the log folder. For production, use the Windows service.</value>
+  </data>
+  <data name="TrialConfirmTitle" xml:space="preserve">
+    <value>Run hz-server in this window?</value>
+  </data>
+  <data name="TrialEnded" xml:space="preserve">
+    <value>Trial run ended (exit code {0})</value>
+  </data>
+  <data name="TrialExitedMessage" xml:space="preserve">
+    <value>Its output on the Logs page says why.</value>
+  </data>
+  <data name="TrialExitedTitle" xml:space="preserve">
+    <value>The trial run ended with exit code {0}</value>
+  </data>
+  <data name="TrialFailedTitle" xml:space="preserve">
+    <value>The trial run could not start</value>
+  </data>
+  <data name="TrialIdle" xml:space="preserve">
+    <value>Not running</value>
+  </data>
+  <data name="TrialNeedsEnvFile" xml:space="preserve">
+    <value>Choose the environment file first (Environment file on the Overview page).</value>
+  </data>
+  <data name="TrialRunning" xml:space="preserve">
+    <value>Running (process {0})</value>
+  </data>
+  <data name="TrialServiceRunning" xml:space="preserve">
+    <value>The service is running. Stop it first: the trial run would use the same address.</value>
+  </data>
+  <data name="TrialStartedMessage" xml:space="preserve">
+    <value>hz-server runs as process {0}. Its output is on the Logs page.</value>
+  </data>
+  <data name="TrialStartedTitle" xml:space="preserve">
+    <value>Trial run started</value>
+  </data>
+  <data name="TrialStopping" xml:space="preserve">
+    <value>Stopping…</value>
+  </data>
+  <data name="TrialTitle" xml:space="preserve">
+    <value>Trial run</value>
+  </data>
+  <data name="VersionDiffers" xml:space="preserve">
+    <value>hz-server {0} here, {1} running: restart the service to run {0}</value>
+  </data>
+  <data name="VersionSame" xml:space="preserve">
+    <value>hz-server {0}</value>
+  </data>
+  <!-- Settings page -->
+  <data name="BusyLoadingSettings" xml:space="preserve">
+    <value>Reading the configuration…</value>
+  </data>
+  <data name="BusyChecking" xml:space="preserve">
+    <value>Running the production checks…</value>
+  </data>
+  <data name="BusySaving" xml:space="preserve">
+    <value>Saving the settings…</value>
+  </data>
+  <data name="BusyGenerating" xml:space="preserve">
+    <value>Generating {0}…</value>
+  </data>
+  <data name="GroupServer" xml:space="preserve">
+    <value>Server</value>
+  </data>
+  <data name="GroupSecrets" xml:space="preserve">
+    <value>Secrets</value>
+  </data>
+  <data name="GroupStorage" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="GroupPaths" xml:space="preserve">
+    <value>Files and folders</value>
+  </data>
+  <data name="GroupSeal" xml:space="preserve">
+    <value>Origin seal</value>
+  </data>
+  <data name="GroupProxy" xml:space="preserve">
+    <value>Reverse proxy</value>
+  </data>
+  <data name="GroupMcp" xml:space="preserve">
+    <value>MCP</value>
+  </data>
+  <data name="GroupAi" xml:space="preserve">
+    <value>AI provider</value>
+  </data>
+  <data name="GroupLogging" xml:space="preserve">
+    <value>Logging</value>
+  </data>
+  <data name="GroupRetired" xml:space="preserve">
+    <value>Retired settings</value>
+  </data>
+  <data name="GroupOther" xml:space="preserve">
+    <value>Other</value>
+  </data>
+  <data name="GroupSecretsDescription" xml:space="preserve">
+    <value>Write-only: a value is never shown again. Generate creates a strong random value that nobody sees.</value>
+  </data>
+  <data name="GroupPathsDescription" xml:space="preserve">
+    <value>A relative path is read from the folder of the environment file.</value>
+  </data>
+  <data name="GroupSealDescription" xml:space="preserve">
+    <value>The server&apos;s signing key and the representative&apos;s public keys. The key that opens a seal never belongs on this PC.</value>
+  </data>
+  <data name="GroupAiDescription" xml:space="preserve">
+    <value>The original letter text is sent to the provider you choose here. The web console&apos;s AI settings apply when these are not set.</value>
+  </data>
+  <data name="GroupRetiredDescription" xml:space="preserve">
+    <value>hz-server ignores these. Remove them from the file.</value>
+  </data>
+  <data name="BadgeRequired" xml:space="preserve">
+    <value>Required in production</value>
+  </data>
+  <data name="BadgeToolsOnly" xml:space="preserve">
+    <value>Read only by the command line tools: no restart needed</value>
+  </data>
+  <data name="BadgeRetired" xml:space="preserve">
+    <value>Retired: hz-server ignores it</value>
+  </data>
+  <data name="SettingDefault" xml:space="preserve">
+    <value>Default: {0}</value>
+  </data>
+  <data name="SettingNoDefault" xml:space="preserve">
+    <value>Not set</value>
+  </data>
+  <data name="SettingOptionDefault" xml:space="preserve">
+    <value>Not set (default: {0})</value>
+  </data>
+  <data name="SettingOptionNotSet" xml:space="preserve">
+    <value>Not set</value>
+  </data>
+  <data name="SettingOptionUnknown" xml:space="preserve">
+    <value>{0} (not a value hz-server knows)</value>
+  </data>
+  <data name="SecretSet" xml:space="preserve">
+    <value>Set. The value is never shown.</value>
+  </data>
+  <data name="SecretNotSet" xml:space="preserve">
+    <value>Not set</value>
+  </data>
+  <data name="SecretPlaceholder" xml:space="preserve">
+    <value>Type a new value</value>
+  </data>
+  <data name="ChangePending" xml:space="preserve">
+    <value>Changed: saved when you select Save</value>
+  </data>
+  <data name="ChangeRemove" xml:space="preserve">
+    <value>Removed from the file when you select Save</value>
+  </data>
+  <data name="ChangeNewSecret" xml:space="preserve">
+    <value>A new value is saved when you select Save</value>
+  </data>
+  <data name="SessionSecretWarning" xml:space="preserve">
+    <value>Replacing or removing HZ_SESSION_SECRET signs every staff member out after the restart, and enrollment words that were not used yet stop working (issue new words on the Staff page). Passkeys keep working.</value>
+  </data>
+  <data name="SecretReplaceWarning" xml:space="preserve">
+    <value>This secret is set. Whatever it protects stops working with the old value: read the description before you save.</value>
+  </data>
+  <data name="SettingRemoveName" xml:space="preserve">
+    <value>Remove {0}</value>
+  </data>
+  <data name="SettingGenerateName" xml:space="preserve">
+    <value>Generate a new {0}</value>
+  </data>
+  <data name="SettingUndoName" xml:space="preserve">
+    <value>Undo the change to {0}</value>
+  </data>
+  <data name="SettingSecretBoxName" xml:space="preserve">
+    <value>New value for {0}</value>
+  </data>
+  <data name="SettingsPending" xml:space="preserve">
+    <value>Unsaved changes: {0}</value>
+  </data>
+  <data name="SettingsEnvFile" xml:space="preserve">
+    <value>Environment file: {0}</value>
+  </data>
+  <data name="NoEnvFileTitle" xml:space="preserve">
+    <value>No environment file yet</value>
+  </data>
+  <data name="NoEnvFileMessage" xml:space="preserve">
+    <value>Choose the file under Environment file on the Overview page, or create it on the First-run setup page.</value>
+  </data>
+  <data name="EnvFileMissingTitle" xml:space="preserve">
+    <value>The environment file does not exist yet</value>
+  </data>
+  <data name="EnvFileMissingMessage" xml:space="preserve">
+    <value>{0} does not exist. Create it, with its secrets, on the First-run setup page.</value>
+  </data>
+  <data name="DescribeFailedTitle" xml:space="preserve">
+    <value>hz-server could not list its settings</value>
+  </data>
+  <data name="ShowFailedTitle" xml:space="preserve">
+    <value>The environment file could not be read</value>
+  </data>
+  <data name="UnknownVariableTitle" xml:space="preserve">
+    <value>{0} is not a hz-server setting</value>
+  </data>
+  <data name="UnknownVariableMessage" xml:space="preserve">
+    <value>It is in the environment file, but hz-server does not read it (a typo?). The manager changes only the settings hz-server knows: remove it in a text editor run as an administrator.</value>
+  </data>
+  <data name="CheckValidTitle" xml:space="preserve">
+    <value>The configuration passes the production checks</value>
+  </data>
+  <data name="CheckValidMessage" xml:space="preserve">
+    <value>The service would start with it.</value>
+  </data>
+  <data name="CheckValidProposed" xml:space="preserve">
+    <value>The service would start with it, including your unsaved changes to {0}.</value>
+  </data>
+  <data name="CheckInvalidTitle" xml:space="preserve">
+    <value>The service would not start with this configuration</value>
+  </data>
+  <data name="CheckInvalidMessage" xml:space="preserve">
+    <value>hz-server stops at the first error it finds: fix it and check again to see the next one.</value>
+  </data>
+  <data name="SaveConfirmTitle" xml:space="preserve">
+    <value>Save the changes?</value>
+  </data>
+  <data name="SaveConfirmMessage" xml:space="preserve">
+    <value>These settings change in {0}: {1}.</value>
+  </data>
+  <data name="SaveConfirmSecret" xml:space="preserve">
+    <value>These secrets are set and will be replaced or removed: {0}. Whatever they protect stops working with the old values.</value>
+  </data>
+  <data name="SaveConfirmInvalid" xml:space="preserve">
+    <value>The service would not start with this configuration ({0}). You can save it and go on editing, but do not restart the service until the check passes.</value>
+  </data>
+  <data name="SaveConfirmRestart" xml:space="preserve">
+    <value>The running service uses the change only after a restart.</value>
+  </data>
+  <data name="SaveConfirmAccept" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="SavedTitle" xml:space="preserve">
+    <value>Settings saved</value>
+  </data>
+  <data name="SavedMessage" xml:space="preserve">
+    <value>Changed: {0}.</value>
+  </data>
+  <data name="SavedNothing" xml:space="preserve">
+    <value>Nothing changed: the file already had these values.</value>
+  </data>
+  <data name="SavedRecorded" xml:space="preserve">
+    <value>Recorded in the configuration history as {0}.</value>
+  </data>
+  <data name="SaveFailedTitle" xml:space="preserve">
+    <value>The settings were not saved</value>
+  </data>
+  <data name="SavedInvalidTitle" xml:space="preserve">
+    <value>Saved, but the service would not start with this configuration</value>
+  </data>
+  <data name="ChangeWarningTitle" xml:space="preserve">
+    <value>What this change means</value>
+  </data>
+  <data name="HistoryWarningTitle" xml:space="preserve">
+    <value>The configuration history was not updated</value>
+  </data>
+  <data name="RestartBannerMessage" xml:space="preserve">
+    <value>Restart the {0} service to use the saved settings.</value>
+  </data>
+  <data name="RestartNeededTitle" xml:space="preserve">
+    <value>Restart needed</value>
+  </data>
+  <data name="GenerateConfirmTitle" xml:space="preserve">
+    <value>Replace {0}?</value>
+  </data>
+  <data name="GenerateConfirmMessage" xml:space="preserve">
+    <value>hz-server makes a new random value and writes it into the file; nobody sees it. {0}</value>
+  </data>
+  <data name="GenerateConfirmAccept" xml:space="preserve">
+    <value>Replace</value>
+  </data>
+  <data name="GeneratedTitle" xml:space="preserve">
+    <value>{0} generated</value>
+  </data>
+  <data name="GenerateFailedTitle" xml:space="preserve">
+    <value>{0} was not generated</value>
+  </data>
+  <!-- First-run setup -->
+  <data name="SetupStepEnvFile" xml:space="preserve">
+    <value>Environment file</value>
+  </data>
+  <data name="SetupStepSeal" xml:space="preserve">
+    <value>Seal keys</value>
+  </data>
+  <data name="SetupStepAddress" xml:space="preserve">
+    <value>Address and port</value>
+  </data>
+  <data name="SetupStepService" xml:space="preserve">
+    <value>Windows service</value>
+  </data>
+  <data name="SetupStepAdmin" xml:space="preserve">
+    <value>First admin</value>
+  </data>
+  <data name="SetupStepFinish" xml:space="preserve">
+    <value>Finish</value>
+  </data>
+  <data name="SetupStepHeading" xml:space="preserve">
+    <value>Step {0} of {1}: {2}</value>
+  </data>
+  <data name="SetupStepAccessible" xml:space="preserve">
+    <value>Step {0} of {1}, {2}: {3}</value>
+  </data>
+  <data name="SetupStepDone" xml:space="preserve">
+    <value>done</value>
+  </data>
+  <data name="SetupStepNotDone" xml:space="preserve">
+    <value>not done yet</value>
+  </data>
+  <data name="BusySetupReading" xml:space="preserve">
+    <value>Reading the installation…</value>
+  </data>
+  <data name="BusyCreatingEnvFile" xml:space="preserve">
+    <value>Creating the environment file and its secrets…</value>
+  </data>
+  <data name="BusyCreatingSigningKey" xml:space="preserve">
+    <value>Creating the server&apos;s signing key…</value>
+  </data>
+  <data name="BusyImportingKeys" xml:space="preserve">
+    <value>Importing and checking the representative&apos;s keys…</value>
+  </data>
+  <data name="BusySavingAddress" xml:space="preserve">
+    <value>Saving the address and checking the configuration…</value>
+  </data>
+  <data name="BusyInstalling" xml:space="preserve">
+    <value>Installing the {0} service…</value>
+  </data>
+  <data name="BusyCreatingAdmin" xml:space="preserve">
+    <value>Creating the admin account…</value>
+  </data>
+  <data name="PathRequired" xml:space="preserve">
+    <value>Enter a path.</value>
+  </data>
+  <data name="FolderCreateFailed" xml:space="preserve">
+    <value>The folder {0} could not be created: {1}</value>
+  </data>
+  <data name="NoneListed" xml:space="preserve">
+    <value>none</value>
+  </data>
+  <data name="EnvFileStateNone" xml:space="preserve">
+    <value>No environment file is chosen yet.</value>
+  </data>
+  <data name="EnvFileStateMissing" xml:space="preserve">
+    <value>{0} does not exist yet.</value>
+  </data>
+  <data name="EnvFileStateReady" xml:space="preserve">
+    <value>{0} exists, and HZ_SESSION_SECRET and HZ_MIGRATION_CODE_PEPPER are set.</value>
+  </data>
+  <data name="EnvFileStateIncomplete" xml:space="preserve">
+    <value>{0} exists, but {1} is not set yet.</value>
+  </data>
+  <data name="EnvFileCreatedTitle" xml:space="preserve">
+    <value>The environment file is ready</value>
+  </data>
+  <data name="EnvFileCreatedMessage" xml:space="preserve">
+    <value>{0}. Generated now: {1}. Already set: {2}. Secret values are never shown.</value>
+  </data>
+  <data name="EnvFileCreateFailedTitle" xml:space="preserve">
+    <value>The environment file is not complete</value>
+  </data>
+  <data name="SetupNeedsEnvFileTitle" xml:space="preserve">
+    <value>Create the environment file first</value>
+  </data>
+  <data name="SetupNeedsEnvFileMessage" xml:space="preserve">
+    <value>Step 1 creates it, with its secrets.</value>
+  </data>
+  <data name="SigningKeyMissing" xml:space="preserve">
+    <value>Not created yet</value>
+  </data>
+  <data name="SigningKeyFileMissing" xml:space="preserve">
+    <value>HZ_SEAL_SIGNING_KEY names {0}, which does not exist yet.</value>
+  </data>
+  <data name="SigningKeyReady" xml:space="preserve">
+    <value>Fingerprint {0}, in {1}</value>
+  </data>
+  <data name="SigningKeyCreatedTitle" xml:space="preserve">
+    <value>The server&apos;s signing key is ready</value>
+  </data>
+  <data name="SigningKeyCreatedMessage" xml:space="preserve">
+    <value>Fingerprint {0}. It signs sealed origins and opens nothing.</value>
+  </data>
+  <data name="SigningKeyFailedTitle" xml:space="preserve">
+    <value>The signing key was not set up</value>
+  </data>
+  <data name="SigningPublicHalfTitle" xml:space="preserve">
+    <value>For the representative&apos;s key PC</value>
+  </data>
+  <data name="SigningPublicHalf" xml:space="preserve">
+    <value>Its public half is {0}: copy it to the representative&apos;s key PC, where the key-PC app checks the server&apos;s signatures with it.</value>
+  </data>
+  <data name="PublicKeysNone" xml:space="preserve">
+    <value>No key of the representative yet</value>
+  </data>
+  <data name="PublicKeyLine" xml:space="preserve">
+    <value>{0}: fingerprint {1}, {2}</value>
+  </data>
+  <data name="KeyNoExpiry" xml:space="preserve">
+    <value>does not expire</value>
+  </data>
+  <data name="KeyExpires" xml:space="preserve">
+    <value>expires on {0}</value>
+  </data>
+  <data name="KeyExpiresSoon" xml:space="preserve">
+    <value>expires on {0}, soon: make a new key on the key PC and configure its public.asc</value>
+  </data>
+  <data name="KeyFileMissing" xml:space="preserve">
+    <value>{0}: the file does not exist</value>
+  </data>
+  <data name="PublicKeysNeedPath" xml:space="preserve">
+    <value>Enter the path of one or two public key files (.asc), separated by ;.</value>
+  </data>
+  <data name="PublicKeysTooMany" xml:space="preserve">
+    <value>Origins are sealed to one or two keys: enter at most two files.</value>
+  </data>
+  <data name="PublicKeyMissing" xml:space="preserve">
+    <value>{0} does not exist.</value>
+  </data>
+  <data name="PublicKeyTooLarge" xml:space="preserve">
+    <value>{0} is too large to be a public key.</value>
+  </data>
+  <data name="PublicKeySecret" xml:space="preserve">
+    <value>{0} holds a secret key. The representative&apos;s secret key never goes on the server: bring only public.asc from the key PC. The file was not copied.</value>
+  </data>
+  <data name="PublicKeyUnreadable" xml:space="preserve">
+    <value>{0} could not be read.</value>
+  </data>
+  <data name="PublicKeysImportedTitle" xml:space="preserve">
+    <value>The representative&apos;s keys are in place</value>
+  </data>
+  <data name="PublicKeysImportFailedTitle" xml:space="preserve">
+    <value>The keys were not imported</value>
+  </data>
+  <data name="SealCheckFailedTitle" xml:space="preserve">
+    <value>The seal keys could not be checked</value>
+  </data>
+  <data name="SealStateOkText" xml:space="preserve">
+    <value>The keys load as a starting server loads them.</value>
+  </data>
+  <data name="SealStateBroken" xml:space="preserve">
+    <value>The keys do not load: {0}</value>
+  </data>
+  <data name="SealStateNotConfiguredText" xml:space="preserve">
+    <value>No seal keys are configured: origin records are stored as NO_KEY.</value>
+  </data>
+  <data name="AddressSavedTitle" xml:space="preserve">
+    <value>The address is saved</value>
+  </data>
+  <data name="AddressStateValid" xml:space="preserve">
+    <value>The configuration passes the production checks.</value>
+  </data>
+  <data name="AddressStateInvalid" xml:space="preserve">
+    <value>The configuration does not pass yet: {0}</value>
+  </data>
+  <data name="AddressStateUnknown" xml:space="preserve">
+    <value>Not checked yet: create the environment file first.</value>
+  </data>
+  <data name="ServiceInstallConfirmTitle" xml:space="preserve">
+    <value>Install the service?</value>
+  </data>
+  <data name="ServiceInstallConfirmMessage" xml:space="preserve">
+    <value>Register {0} as a Windows service with {1}? It runs as NT SERVICE\{0}, starts with Windows and restarts after a failure. The environment file becomes readable only by Administrators, SYSTEM and the service.</value>
+  </data>
+  <data name="ServiceInstallConfirmAccept" xml:space="preserve">
+    <value>Install</value>
+  </data>
+  <data name="ServiceInstalledTitle" xml:space="preserve">
+    <value>The {0} service is installed</value>
+  </data>
+  <data name="ServiceInstallFailedTitle" xml:space="preserve">
+    <value>The {0} service was not installed</value>
+  </data>
+  <data name="ServiceInstallWarningTitle" xml:space="preserve">
+    <value>Installed with a warning</value>
+  </data>
+  <data name="ServiceEnvFileDiffersTitle" xml:space="preserve">
+    <value>The installed service uses another file</value>
+  </data>
+  <data name="ServiceEnvFileDiffersMessage" xml:space="preserve">
+    <value>{0} was installed with {1}, but the manager works with {2}. To run the service with this file, uninstall it from an elevated prompt (hz-server service uninstall) and install it again here.</value>
+  </data>
+  <data name="AdminStateUnknown" xml:space="preserve">
+    <value>Install and start the service first: its first start creates the database the account goes into.</value>
+  </data>
+  <data name="AdminStateHas" xml:space="preserve">
+    <value>Admins who can sign in or enroll a passkey: {0}.</value>
+  </data>
+  <data name="AdminStateNone" xml:space="preserve">
+    <value>No admin can sign in or enroll a passkey yet.</value>
+  </data>
+  <data name="AdminCreatedTitle" xml:space="preserve">
+    <value>The admin account {0} is ready</value>
+  </data>
+  <data name="AdminCreatedMessage" xml:space="preserve">
+    <value>Its enrollment words were shown once. The admin creates a passkey with them on the web console, at the server&apos;s public address.</value>
+  </data>
+  <data name="AdminCreateFailedTitle" xml:space="preserve">
+    <value>The admin account was not created</value>
+  </data>
+  <data name="WordsTitle" xml:space="preserve">
+    <value>Enrollment words for {0}</value>
+  </data>
+  <data name="WordsAddedMessage" xml:space="preserve">
+    <value>Hand these three words to the holder now. On the staff console, at the server&apos;s public address, they choose to create a passkey and type them, with no login id. The words enroll one passkey, once, before they expire; after that the holder signs in with the passkey alone. This is the only time they are shown: the server keeps only a digest.</value>
+  </data>
+  <data name="WordsResetMessage" xml:space="preserve">
+    <value>The account&apos;s passkeys and its old words no longer work, and its sessions ended. Hand these three new words to the holder now: they create a new passkey with them on the staff console, once, before the words expire. This is the only time they are shown.</value>
+  </data>
+  <data name="WordsClose" xml:space="preserve">
+    <value>I have written them down</value>
+  </data>
+  <data name="FinishConsoleReady" xml:space="preserve">
+    <value>Open the web console at {0}.</value>
+  </data>
+  <data name="FinishConsoleUnknown" xml:space="preserve">
+    <value>The server does not answer on this PC yet: start the service, then open the console.</value>
+  </data>
+  <!-- Staff page -->
+  <data name="BusyLoadingStaff" xml:space="preserve">
+    <value>Reading the staff accounts…</value>
+  </data>
+  <data name="BusyAddingStaff" xml:space="preserve">
+    <value>Adding the account…</value>
+  </data>
+  <data name="BusyResettingWords" xml:space="preserve">
+    <value>Issuing new words to {0}…</value>
+  </data>
+  <data name="BusyDisabling" xml:space="preserve">
+    <value>Disabling {0}…</value>
+  </data>
+  <data name="BusyEnabling" xml:space="preserve">
+    <value>Enabling {0}…</value>
+  </data>
+  <data name="StaffRoleAdmin" xml:space="preserve">
+    <value>Admin</value>
+  </data>
+  <data name="StaffRoleModerator" xml:space="preserve">
+    <value>Moderator</value>
+  </data>
+  <data name="StaffRoleCounselor" xml:space="preserve">
+    <value>Counselor</value>
+  </data>
+  <data name="StaffStatusActive" xml:space="preserve">
+    <value>Active</value>
+  </data>
+  <data name="StaffStatusDisabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="StaffPasskeyOne" xml:space="preserve">
+    <value>1 passkey</value>
+  </data>
+  <data name="StaffPasskeys" xml:space="preserve">
+    <value>{0} passkeys</value>
+  </data>
+  <data name="StaffEnrollmentPending" xml:space="preserve">
+    <value>Waiting for the first passkey (enrollment words valid until {0})</value>
+  </data>
+  <data name="StaffEnrollmentExpired" xml:space="preserve">
+    <value>No passkey, and the enrollment words expired {0}: issue new words</value>
+  </data>
+  <data name="StaffNeedsReset" xml:space="preserve">
+    <value>No passkey and no enrollment words: issue new words to use it</value>
+  </data>
+  <data name="StaffRepresentative" xml:space="preserve">
+    <value>The representative&apos;s account</value>
+  </data>
+  <data name="StaffDevSeeded" xml:space="preserve">
+    <value>Development account</value>
+  </data>
+  <data name="StaffLastLogin" xml:space="preserve">
+    <value>Last sign-in {0}</value>
+  </data>
+  <data name="StaffNeverSignedIn" xml:space="preserve">
+    <value>Never signed in</value>
+  </data>
+  <data name="StaffCreated" xml:space="preserve">
+    <value>Created {0}</value>
+  </data>
+  <data name="StaffSummary" xml:space="preserve">
+    <value>{0} accounts; admins who can sign in: {1}</value>
+  </data>
+  <data name="StaffEmpty" xml:space="preserve">
+    <value>There are no staff accounts yet. Add the first admin above.</value>
+  </data>
+  <data name="StaffVersionTitle" xml:space="preserve">
+    <value>Staff accounts are not available right now</value>
+  </data>
+  <data name="StaffNoAdminMessage" xml:space="preserve">
+    <value>No ACTIVE ADMIN account has a passkey or enrollment words that still work, so nobody can manage the staff console. Add an admin above, or issue new words to an admin.</value>
+  </data>
+  <data name="StaffAddedTitle" xml:space="preserve">
+    <value>Account {0} added</value>
+  </data>
+  <data name="StaffAddedMessage" xml:space="preserve">
+    <value>Its enrollment words were shown once.</value>
+  </data>
+  <data name="StaffAddFailedTitle" xml:space="preserve">
+    <value>The account was not added</value>
+  </data>
+  <data name="ResetConfirmTitle" xml:space="preserve">
+    <value>Issue new words to {0}?</value>
+  </data>
+  <data name="ResetConfirmMessage" xml:space="preserve">
+    <value>Every passkey of {0} and their old words stop working at once, and their sessions end. The new enrollment words are shown once: they create a new passkey with them.</value>
+  </data>
+  <data name="ResetConfirmAccept" xml:space="preserve">
+    <value>Issue new words</value>
+  </data>
+  <data name="StaffResetTitle" xml:space="preserve">
+    <value>New words issued to {0}</value>
+  </data>
+  <data name="StaffResetMessage" xml:space="preserve">
+    <value>They were shown once. The account&apos;s passkeys were removed and its sessions ended.</value>
+  </data>
+  <data name="StaffResetDisabled" xml:space="preserve">
+    <value>The account is still disabled: enable it so they can enroll a passkey and sign in.</value>
+  </data>
+  <data name="StaffResetFailedTitle" xml:space="preserve">
+    <value>No new words were issued to {0}</value>
+  </data>
+  <data name="DisableConfirmTitle" xml:space="preserve">
+    <value>Disable {0}?</value>
+  </data>
+  <data name="DisableConfirmMessage" xml:space="preserve">
+    <value>{0} can no longer sign in, and their sessions end. You can enable the account again later.</value>
+  </data>
+  <data name="DisableConfirmAccept" xml:space="preserve">
+    <value>Disable</value>
+  </data>
+  <data name="StaffDisabledTitle" xml:space="preserve">
+    <value>{0} is disabled</value>
+  </data>
+  <data name="StaffEnabledTitle" xml:space="preserve">
+    <value>{0} is enabled</value>
+  </data>
+  <data name="StaffUnchangedMessage" xml:space="preserve">
+    <value>Nothing changed: it already was.</value>
+  </data>
+  <data name="StaffChangeFailedTitle" xml:space="preserve">
+    <value>{0} was not changed</value>
+  </data>
+  <data name="StaffResetName" xml:space="preserve">
+    <value>Issue new words to {0}</value>
+  </data>
+  <data name="StaffDisableName" xml:space="preserve">
+    <value>Disable {0}</value>
+  </data>
+  <data name="StaffEnableName" xml:space="preserve">
+    <value>Enable {0}</value>
+  </data>
+  <!-- Seal and records page -->
+  <data name="BusyLoadingSeal" xml:space="preserve">
+    <value>Reading the seal keys and the record counts…</value>
+  </data>
+  <data name="SealStatusFailedTitle" xml:space="preserve">
+    <value>The seal keys could not be checked</value>
+  </data>
+  <data name="SealSigningRole" xml:space="preserve">
+    <value>Server signing key</value>
+  </data>
+  <data name="SealPublicRole" xml:space="preserve">
+    <value>Representative&apos;s key {0}</value>
+  </data>
+  <data name="SealKeyPresent" xml:space="preserve">
+    <value>In place</value>
+  </data>
+  <data name="SealKeyFileMissing" xml:space="preserve">
+    <value>The file does not exist</value>
+  </data>
+  <data name="SealKeyReadable" xml:space="preserve">
+    <value>Other users can read this file: a production service refuses to start</value>
+  </data>
+  <data name="SealKeyExpiresSoonState" xml:space="preserve">
+    <value>Expires soon</value>
+  </data>
+  <data name="SealWarningTitle" xml:space="preserve">
+    <value>Seal keys</value>
+  </data>
+  <data name="RetentionValue" xml:space="preserve">
+    <value>Origin records are kept for {0} months, then deleted.</value>
+  </data>
+  <data name="NewestFailed" xml:space="preserve">
+    <value>The newest seal failure was at {0}.</value>
+  </data>
+  <data name="NoFailures" xml:space="preserve">
+    <value>No seal failure is recorded.</value>
+  </data>
+  <data name="CountedAt" xml:space="preserve">
+    <value>Counted at {0}.</value>
+  </data>
+  <data name="SealStateSealed" xml:space="preserve">
+    <value>Sealed</value>
+  </data>
+  <data name="SealStateNoKey" xml:space="preserve">
+    <value>Not sealed: no key</value>
+  </data>
+  <data name="SealStateNoAddress" xml:space="preserve">
+    <value>No address to seal</value>
+  </data>
+  <data name="SealStateFailed" xml:space="preserve">
+    <value>Sealing failed</value>
+  </data>
+  <data name="SealCountAccessible" xml:space="preserve">
+    <value>{0}: {1} in the last 24 hours, {2} in the last 30 days, {3} in all</value>
+  </data>
+  <!-- Configuration history page -->
+  <data name="BusyLoadingHistory" xml:space="preserve">
+    <value>Reading the configuration history…</value>
+  </data>
+  <data name="BusyLoadingDiff" xml:space="preserve">
+    <value>Reading record {0}…</value>
+  </data>
+  <data name="BusyRestoring" xml:space="preserve">
+    <value>Restoring record {0}…</value>
+  </data>
+  <data name="BusySnapshot" xml:space="preserve">
+    <value>Recording a snapshot…</value>
+  </data>
+  <data name="HistoryDir" xml:space="preserve">
+    <value>History: {0}</value>
+  </data>
+  <data name="HistoryEmpty" xml:space="preserve">
+    <value>Nothing is recorded yet: the first change, service start or snapshot creates the history.</value>
+  </data>
+  <data name="HistoryFailedTitle" xml:space="preserve">
+    <value>The configuration history could not be read</value>
+  </data>
+  <data name="HistoryEntryWhen" xml:space="preserve">
+    <value>{0} by {1}</value>
+  </data>
+  <data name="HistoryEntryFiles" xml:space="preserve">
+    <value>Files: {0}</value>
+  </data>
+  <data name="HistoryEntryVariables" xml:space="preserve">
+    <value>Settings: {0}</value>
+  </data>
+  <data name="HistoryEntryAccessible" xml:space="preserve">
+    <value>Record {0}, {1} by {2}: {3}</value>
+  </data>
+  <data name="DiffFailedTitle" xml:space="preserve">
+    <value>Record {0} could not be compared</value>
+  </data>
+  <data name="DiffHeader" xml:space="preserve">
+    <value>Record {0}, recorded {1} by {2} ({3})</value>
+  </data>
+  <data name="DiffNoChanges" xml:space="preserve">
+    <value>This record changed no file.</value>
+  </data>
+  <data name="DiffFileAdded" xml:space="preserve">
+    <value>{0} (added)</value>
+  </data>
+  <data name="DiffFileRemoved" xml:space="preserve">
+    <value>{0} (removed)</value>
+  </data>
+  <data name="DiffFileModified" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="DiffHunkHeader" xml:space="preserve">
+    <value>@@ -{0},{1} +{2},{3} @@</value>
+  </data>
+  <data name="DiffAddedAccessible" xml:space="preserve">
+    <value>Added: {0}</value>
+  </data>
+  <data name="DiffRemovedAccessible" xml:space="preserve">
+    <value>Removed: {0}</value>
+  </data>
+  <data name="DiffContextAccessible" xml:space="preserve">
+    <value>Unchanged: {0}</value>
+  </data>
+  <data name="RestoreConfirmTitle" xml:space="preserve">
+    <value>Restore record {0}?</value>
+  </data>
+  <data name="RestoreConfirmMessageServer" xml:space="preserve">
+    <value>The settings of hz-server go back to what they were in this record ({0}), and settings.toml too. Secrets keep their current values: the history holds only their fingerprints. The restore is recorded as a new record, and a restart applies it.</value>
+  </data>
+  <data name="RestoreConfirmMessageIndexer" xml:space="preserve">
+    <value>indexer.toml and servers.toml go back to what they were in this record ({0}), if the result passes hz-indexer&apos;s check. The restore is recorded as a new record.</value>
+  </data>
+  <data name="RestoreConfirmAccept" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="RestoredTitle" xml:space="preserve">
+    <value>Record {0} restored</value>
+  </data>
+  <data name="RestoredSetBack" xml:space="preserve">
+    <value>Set back: {0}.</value>
+  </data>
+  <data name="RestoredRemoved" xml:space="preserve">
+    <value>Removed: {0}.</value>
+  </data>
+  <data name="RestoredSettingsFile" xml:space="preserve">
+    <value>settings.toml was written back.</value>
+  </data>
+  <data name="RestoredNothing" xml:space="preserve">
+    <value>Nothing differed from the current configuration.</value>
+  </data>
+  <data name="RestoredWritten" xml:space="preserve">
+    <value>Written: {0}.</value>
+  </data>
+  <data name="RestoredSecretsTitle" xml:space="preserve">
+    <value>Secrets keep their current values</value>
+  </data>
+  <data name="RestoredSecrets" xml:space="preserve">
+    <value>A secret is never restored (the history holds only its fingerprint): {0}.</value>
+  </data>
+  <data name="RestoreFailedTitle" xml:space="preserve">
+    <value>Record {0} was not restored</value>
+  </data>
+  <data name="RestoreRejectedTitle" xml:space="preserve">
+    <value>Record {0} was not restored: the result does not pass the check</value>
+  </data>
+  <data name="IndexerFindingTitle" xml:space="preserve">
+    <value>hz-indexer: {0}</value>
+  </data>
+  <data name="SnapshotDoneTitle" xml:space="preserve">
+    <value>Snapshot</value>
+  </data>
+  <data name="SnapshotNothing" xml:space="preserve">
+    <value>Nothing new to record: the files and settings are as last recorded.</value>
+  </data>
+  <data name="SnapshotFailedTitle" xml:space="preserve">
+    <value>The snapshot was not recorded</value>
+  </data>
+  <!-- x:Uid: Indexer page (M5) -->
+  <data name="NavIndexer.Content" xml:space="preserve">
+    <value>Indexer</value>
+  </data>
+  <data name="OpenIndexerButton.Content" xml:space="preserve">
+    <value>Manage the indexer</value>
+  </data>
+  <data name="IndexerTitle.Text" xml:space="preserve">
+    <value>Indexer</value>
+  </data>
+  <data name="IndexerRefreshButton.Content" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="IndexerDescription.Text" xml:space="preserve">
+    <value>hz-indexer publishes the signed list of servers that the native apps choose from, and keeps no user data. Its two files are edited here as text and replaced only when hz-indexer&apos;s own check passes. The manager never reads or shows the signing key file.</value>
+  </data>
+  <data name="IndexerRestartBanner.Title" xml:space="preserve">
+    <value>Restart needed</value>
+  </data>
+  <data name="IndexerRestartBannerButton.Content" xml:space="preserve">
+    <value>Restart now</value>
+  </data>
+  <data name="IndexerServiceCardTitle.Text" xml:space="preserve">
+    <value>Service</value>
+  </data>
+  <data name="IndexerLabelAddress.Text" xml:space="preserve">
+    <value>Address</value>
+  </data>
+  <data name="IndexerLabelLogs.Text" xml:space="preserve">
+    <value>Log folder</value>
+  </data>
+  <data name="IndexerStartButton.Content" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="IndexerStartButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Start the indexer service</value>
+  </data>
+  <data name="IndexerStopButton.Content" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="IndexerStopButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Stop the indexer service</value>
+  </data>
+  <data name="IndexerRestartButton.Content" xml:space="preserve">
+    <value>Restart</value>
+  </data>
+  <data name="IndexerRestartButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Restart the indexer service</value>
+  </data>
+  <data name="IndexerOpenLogsButton.Content" xml:space="preserve">
+    <value>Open log folder</value>
+  </data>
+  <data name="IndexerDirectoryCardTitle.Text" xml:space="preserve">
+    <value>Signed server list</value>
+  </data>
+  <data name="IndexerLabelDirectory.Text" xml:space="preserve">
+    <value>List</value>
+  </data>
+  <data name="IndexerLabelSigningRunning.Text" xml:space="preserve">
+    <value>Running indexer</value>
+  </data>
+  <data name="IndexerLabelSigningConfig.Text" xml:space="preserve">
+    <value>indexer.toml</value>
+  </data>
+  <data name="IndexerLabelPublicKey.Text" xml:space="preserve">
+    <value>Pinned key</value>
+  </data>
+  <data name="IndexerPublicKeyHint.Text" xml:space="preserve">
+    <value>The apps pin this key ID and public key. It is public, not a secret.</value>
+  </data>
+  <data name="IndexerLabelServers.Text" xml:space="preserve">
+    <value>Servers file</value>
+  </data>
+  <data name="IndexerConfigCardTitle.Text" xml:space="preserve">
+    <value>Configuration file</value>
+  </data>
+  <data name="IndexerConfigCardDescription.Text" xml:space="preserve">
+    <value>The manager uses the indexer.toml the hz-indexer service was installed with. To work with another file (before the service is installed, or for a second indexer), enter its path here. The Configuration history and Logs pages follow this choice.</value>
+  </data>
+  <data name="IndexerLabelConfig.Text" xml:space="preserve">
+    <value>In use</value>
+  </data>
+  <data name="IndexerLabelHistory.Text" xml:space="preserve">
+    <value>Configuration history</value>
+  </data>
+  <data name="IndexerConfigBox.Header" xml:space="preserve">
+    <value>Path of indexer.toml</value>
+  </data>
+  <data name="IndexerConfigBox.PlaceholderText" xml:space="preserve">
+    <value>C:\46Hz\indexer\indexer.toml</value>
+  </data>
+  <data name="IndexerUseConfigButton.Content" xml:space="preserve">
+    <value>Use this file</value>
+  </data>
+  <data name="IndexerUseServiceConfigButton.Content" xml:space="preserve">
+    <value>Use the service&apos;s file</value>
+  </data>
+  <data name="IndexerFileCardTitle.Text" xml:space="preserve">
+    <value>indexer.toml</value>
+  </data>
+  <data name="IndexerFileBox.Header" xml:space="preserve">
+    <value>Contents of indexer.toml</value>
+  </data>
+  <data name="IndexerFileCheckButton.Content" xml:space="preserve">
+    <value>Check</value>
+  </data>
+  <data name="IndexerFileCheckButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Check indexer.toml</value>
+  </data>
+  <data name="IndexerFileSaveButton.Content" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="IndexerFileSaveButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Save indexer.toml</value>
+  </data>
+  <data name="IndexerFileRevertButton.Content" xml:space="preserve">
+    <value>Revert</value>
+  </data>
+  <data name="IndexerFileRevertButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Revert the changes to indexer.toml</value>
+  </data>
+  <data name="ServersFileCardTitle.Text" xml:space="preserve">
+    <value>Servers file</value>
+  </data>
+  <data name="ServersFileBox.Header" xml:space="preserve">
+    <value>Contents of the servers file</value>
+  </data>
+  <data name="ServersFileCheckButton.Content" xml:space="preserve">
+    <value>Check</value>
+  </data>
+  <data name="ServersFileCheckButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Check the servers file</value>
+  </data>
+  <data name="ServersFileSaveButton.Content" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="ServersFileSaveButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Save the servers file</value>
+  </data>
+  <data name="ServersFileRevertButton.Content" xml:space="preserve">
+    <value>Revert</value>
+  </data>
+  <data name="ServersFileRevertButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Revert the changes to the servers file</value>
+  </data>
+  <!-- Code strings: Indexer page (M5) -->
+  <data name="BusyLoadingIndexer" xml:space="preserve">
+    <value>Asking hz-indexer…</value>
+  </data>
+  <data name="BusyCheckingIndexerFile" xml:space="preserve">
+    <value>Checking {0}…</value>
+  </data>
+  <data name="BusySavingIndexerFile" xml:space="preserve">
+    <value>Saving {0}…</value>
+  </data>
+  <data name="IndexerMissingMessage" xml:space="preserve">
+    <value>Put hz-indexer.exe next to the manager (or next to hz-server.exe) to manage the indexer here. An installation without an indexer needs nothing on this page.</value>
+  </data>
+  <data name="IndexerNotInstalledMessage" xml:space="preserve">
+    <value>Install it from an elevated prompt with hz-indexer.exe --config &lt;path of indexer.toml&gt; service install. Until then, its files can still be edited and checked here.</value>
+  </data>
+  <data name="IndexerOutsideMessage" xml:space="preserve">
+    <value>It answers on this PC but was started another way (a script or a prompt), so Windows does not start it with the PC. For a server in use, install the service from an elevated prompt with hz-indexer.exe --config &lt;path of indexer.toml&gt; service install.</value>
+  </data>
+  <data name="IndexerStartConfirmMessage" xml:space="preserve">
+    <value>Start the {0} service? Its configuration files are recorded in the configuration history first.</value>
+  </data>
+  <data name="IndexerStopConfirmMessage" xml:space="preserve">
+    <value>Stop the {0} service? The apps cannot fetch a new server list from it until it is started again.</value>
+  </data>
+  <data name="IndexerRestartConfirmMessage" xml:space="preserve">
+    <value>Restart the {0} service? It stops answering for a moment, then runs with the current indexer.toml. Its configuration files are recorded in the configuration history first.</value>
+  </data>
+  <data name="IndexerVersionDiffers" xml:space="preserve">
+    <value>hz-indexer {0} here, {1} running: restart the service to run {0}</value>
+  </data>
+  <data name="IndexerLogStdout" xml:space="preserve">
+    <value>Standard output: not a service, and indexer.toml sets no log_dir</value>
+  </data>
+  <data name="IndexerDirectoryValue" xml:space="preserve">
+    <value>{0} servers: {1} online, {2} degraded, {3} offline (list built {4})</value>
+  </data>
+  <data name="IndexerDirectoryStarting" xml:space="preserve">
+    <value>Not built yet: the first probe round is still running</value>
+  </data>
+  <data name="IndexerDirectoryUnknown" xml:space="preserve">
+    <value>Not known: the indexer does not answer</value>
+  </data>
+  <data name="IndexerSigningRunning" xml:space="preserve">
+    <value>Signs its responses with key {0}</value>
+  </data>
+  <data name="IndexerUnsignedRunning" xml:space="preserve">
+    <value>Does not sign its responses</value>
+  </data>
+  <data name="IndexerSigningOn" xml:space="preserve">
+    <value>signing_key_file loads: key {0}</value>
+  </data>
+  <data name="IndexerSigningOff" xml:space="preserve">
+    <value>No signing_key_file: responses are unsigned, and apps that pin a key reject them</value>
+  </data>
+  <data name="IndexerSigningBroken" xml:space="preserve">
+    <value>signing_key_file does not load (see the notice above)</value>
+  </data>
+  <data name="IndexerUnsignedShort" xml:space="preserve">
+    <value>unsigned</value>
+  </data>
+  <data name="IndexerKeyDiffersTitle" xml:space="preserve">
+    <value>The running indexer does not sign as indexer.toml says</value>
+  </data>
+  <data name="IndexerKeyDiffersMessage" xml:space="preserve">
+    <value>Running: {0}. Configured: {1}. The indexer reads indexer.toml only when it starts: restart the {2} service to apply it.</value>
+  </data>
+  <data name="IndexerServersValue" xml:space="preserve">
+    <value>{0} servers, {1} enabled, in {2}</value>
+  </data>
+  <data name="IndexerServersInvalid" xml:space="preserve">
+    <value>{0} does not pass the check (see the notice above)</value>
+  </data>
+  <data name="IndexerServersUnknown" xml:space="preserve">
+    <value>Not known yet: indexer.toml names the servers file, so it has to pass the check first.</value>
+  </data>
+  <data name="IndexerConfigChosen" xml:space="preserve">
+    <value>{0} (chosen in the manager)</value>
+  </data>
+  <data name="IndexerConfigFromService" xml:space="preserve">
+    <value>{0} (the one the service was installed with)</value>
+  </data>
+  <data name="IndexerConfigDefault" xml:space="preserve">
+    <value>{0} (no indexer service is installed: hz-indexer&apos;s default)</value>
+  </data>
+  <data name="IndexerFileMissing" xml:space="preserve">
+    <value>{0} does not exist yet: saving creates it.</value>
+  </data>
+  <data name="IndexerFileReadFailedTitle" xml:space="preserve">
+    <value>{0} could not be read</value>
+  </data>
+  <data name="IndexerFileTooLargeTitle" xml:space="preserve">
+    <value>{0} is too large to edit here</value>
+  </data>
+  <data name="IndexerFileTooLargeMessage" xml:space="preserve">
+    <value>hz-indexer takes at most {0} from the manager. Edit the file in a text editor and check it with hz-indexer config check.</value>
+  </data>
+  <data name="IndexerCheckFailedTitle" xml:space="preserve">
+    <value>hz-indexer could not check {0}</value>
+  </data>
+  <data name="IndexerDraftValidTitle" xml:space="preserve">
+    <value>{0} passes the check</value>
+  </data>
+  <data name="IndexerDraftValidMessage" xml:space="preserve">
+    <value>Nothing was written. Save to replace the file.</value>
+  </data>
+  <data name="IndexerDraftInvalidTitle" xml:space="preserve">
+    <value>{0} does not pass the check</value>
+  </data>
+  <data name="IndexerDraftInvalidMessage" xml:space="preserve">
+    <value>hz-indexer would refuse to save it. Fix what the check found.</value>
+  </data>
+  <data name="IndexerSaveConfirmTitle" xml:space="preserve">
+    <value>Save {0}?</value>
+  </data>
+  <data name="IndexerSaveConfirmIndexer" xml:space="preserve">
+    <value>{0} is replaced only if the result passes hz-indexer&apos;s check, and the change is recorded in the configuration history. A running indexer reads indexer.toml only when it starts: restart it afterwards.</value>
+  </data>
+  <data name="IndexerSaveConfirmServers" xml:space="preserve">
+    <value>{0} is replaced only if the result passes hz-indexer&apos;s check, and the change is recorded in the configuration history. A running indexer reads the servers file again by itself.</value>
+  </data>
+  <data name="IndexerSavedTitle" xml:space="preserve">
+    <value>{0} saved</value>
+  </data>
+  <data name="IndexerSavedMessage" xml:space="preserve">
+    <value>Written: {0}.</value>
+  </data>
+  <data name="IndexerSaveNothing" xml:space="preserve">
+    <value>Nothing changed: the file already has this text.</value>
+  </data>
+  <data name="IndexerServersReloaded" xml:space="preserve">
+    <value>A running indexer reads it again by itself.</value>
+  </data>
+  <data name="IndexerSaveRejectedTitle" xml:space="preserve">
+    <value>{0} was not saved: the result does not pass the check</value>
+  </data>
+  <data name="IndexerSaveRejectedMessage" xml:space="preserve">
+    <value>Nothing was written. Fix what the check found and save again.</value>
+  </data>
+  <data name="IndexerSaveFailedTitle" xml:space="preserve">
+    <value>{0} was not saved</value>
+  </data>
+  <data name="IndexerDiscardTitle" xml:space="preserve">
+    <value>Discard the unsaved changes?</value>
+  </data>
+  <data name="IndexerDiscardMessage" xml:space="preserve">
+    <value>Your changes to {0} are not saved. Use another configuration file anyway?</value>
+  </data>
+  <data name="IndexerDiscardAccept" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+</root>

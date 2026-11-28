@@ -1,0 +1,81 @@
+name: Set up Rust
+description: >-
+  Install the stable Rust toolchain with the rustup that GitHub-hosted Linux runners ship (no third-party
+  action) and cache the cargo registry plus target/ for the calling job. On a self-hosted runner it uses the
+  machine's own toolchain instead (see the windows-arm64-devshell action) and keeps target/ on disk.
+
+inputs:
+  components:
+    description: Space-separated rustup components to add, for example "rustfmt clippy".
+    required: false
+    default: ""
+  cache-key:
+    description: >-
+      Cache key prefix. Jobs that compile the same artifacts share one prefix, jobs with different
+      profiles or features use their own so target/ stays small.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install the stable toolchain
+      if: runner.environment == 'github-hosted'
+      id: toolchain
+      shell: bash
+      env:
+        COMPONENTS: ${{ inputs.components }}
+      run: |
+        args=()
+        for component in $COMPONENTS; do
+          args+=(--component "$component")
+        done
+        rustup toolchain install stable --profile minimal "${args[@]}"
+        rustup default stable
+        rustc --version --verbose
+        echo "hash=$(rustc --version --verbose | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache cargo registry and target/
+      if: runner.environment == 'github-hosted'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          target
+        key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-key }}-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('Cargo.lock') }}
+        restore-keys: |
+          cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-key }}-${{ steps.toolchain.outputs.hash }}-
+
+    # A self-hosted runner shares rustup and ~/.cargo with the person who uses the machine: nothing is installed or
+    # switched (rustup default would change their toolchain) and no cache is restored into their ~/.cargo. Every
+    # checkout wipes target/, so each cache key keeps its own target directory next to the workspace instead
+    # (<work folder>/_cargo/<cache-key>, safe to delete at any time).
+    # The self-hosted Linux runner (inside WSL2, scripts/wsl/setup-toolchain.sh) has its own rustup as well.
+    - name: Use the machine's Rust toolchain (self-hosted Linux)
+      if: runner.environment == 'self-hosted' && runner.os == 'Linux'
+      shell: bash
+      env:
+        CACHE_KEY: ${{ inputs.cache-key }}
+      run: |
+        rustc --version --verbose
+        echo "CARGO_TARGET_DIR=$(dirname "$RUNNER_WORKSPACE")/_cargo/$CACHE_KEY" >> "$GITHUB_ENV"
+
+    - name: Use the machine's Rust toolchain (self-hosted)
+      if: runner.environment == 'self-hosted' && runner.os != 'Linux'
+      shell: pwsh
+      env:
+        COMPONENTS: ${{ inputs.components }}
+        CACHE_KEY: ${{ inputs.cache-key }}
+      run: |
+        rustc --version --verbose
+        if ($LASTEXITCODE -ne 0) { throw 'rustc is not on PATH (run the windows-arm64-devshell action first)' }
+        $installed = rustup component list --installed
+        foreach ($component in (-split $env:COMPONENTS | Where-Object { $_ })) {
+          if (-not ($installed | Where-Object { $_ -like "$component-*" })) {
+            throw "the rustup component $component is not installed for the machine's default toolchain"
+          }
+        }
+        $targetDir = Join-Path (Join-Path (Split-Path $env:RUNNER_WORKSPACE -Parent) '_cargo') $env:CACHE_KEY
+        "CARGO_TARGET_DIR=$targetDir" >> $env:GITHUB_ENV
+        "CARGO_TARGET_DIR=$targetDir"

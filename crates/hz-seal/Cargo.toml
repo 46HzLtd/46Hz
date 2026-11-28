@@ -1,0 +1,36 @@
+[package]
+name = "hz-seal"
+description = "46Hz origin seal, writer side: signs (FIPS 204 ML-DSA-87) and encrypts (FIPS 203 ML-KEM-1024 + AES-256-GCM) the network origin of a submitted letter, reply or comment (and sealed copies and bundle texts) to the representative's pure post-quantum public key (bound by FIPS 205 SLH-DSA-SHAKE-256s), checks those keys and the server signature; opening is the offline hz-unseal's job"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The bundle manifest (46hz-bundle-v1) and the text of the documents written for
+# a provision (shared/locales, embedded by hz-core).
+hz-core.workspace = true
+base64.workspace = true
+chrono.workspace = true
+hex.workspace = true
+# Pure post-quantum primitives (writer side only: encapsulation, ML-DSA server
+# stamp, SLH-DSA key-binding verification; never decapsulates or unlocks a
+# representative secret key).
+ml-kem.workspace = true
+ml-dsa.workspace = true
+slh-dsa.workspace = true
+pkcs8.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Wipes session keys and verified record bytes on drop.
+zeroize.workspace = true
+
+[dev-dependencies]
+getrandom.workspace = true
+rand_core.workspace = true
+tempfile.workspace = true
