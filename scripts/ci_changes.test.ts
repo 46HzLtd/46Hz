@@ -109,7 +109,8 @@ describe("decision", () => {
     assert.deepEqual(decide(["apps/native/maui/MauiProgram.cs"]), { maui: true, winui: false });
     assert.deepEqual(decide(["apps/native/winui/App.xaml.cs"]), { maui: false, winui: true });
     assert.deepEqual(decide(["apps/native/unseal/App.xaml.cs"]), { maui: false, winui: true });
-    assert.deepEqual(decide(["LICENSE"]), { maui: false, winui: true });
+    assert.deepEqual(decide(["LICENSE"]), { maui: true, winui: true });
+    assert.deepEqual(decide(["LICENSES/Apache-2.0.txt"]), { maui: true, winui: true });
     assert.deepEqual(decide(["apps/native/tests/Api/ClientTests.cs"]), { maui: true, winui: false });
     assert.deepEqual(decide(["apps/native/maui/Resources/Images/exit_sign.svg"]), { maui: true, winui: true });
     for (const shared of ["apps/native/core/Api/Client.cs", "crates/hz-server/src/main.rs", "shared/locales/ko_KR.json", "Cargo.lock", "global.json", ".cargo/config.toml", "apps/web/fonts/LICENSE.txt"]) {
@@ -131,7 +132,7 @@ describe("decision", () => {
   });
 
   it("the log names the first file that made a job run", () => {
-    assert.deepEqual(explain(["README.md", "apps/native/winui/App.xaml.cs", "LICENSE"]), [
+    assert.deepEqual(explain(["README.md", "apps/native/winui/App.xaml.cs", "apps/native/unseal/App.xaml.cs"]), [
       "maui: skipped (no watched path changed)",
       "winui: runs (apps/native/winui/App.xaml.cs)"
     ]);

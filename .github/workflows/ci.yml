@@ -11,8 +11,8 @@ name: CI
 # covers them too.
 #
 # Self-hosted runner: while the repository is private and the repository variable HZ_SELF_HOSTED_RUNNER names a
-# runner label (a Windows on Arm machine whose toolchain scripts/windows-arm64/Enter-DevShell.ps1 loads), the platform-independent
-# jobs run there on the machine's own toolchain (the windows-arm64-devshell action) and use no GitHub-hosted
+# runner label (a Windows on Arm machine whose own PATH and environment carry its toolchain), the platform-independent
+# jobs run there on the machine's own toolchain and use no GitHub-hosted
 # minutes. The jobs that need Linux (Docker, compose, static Linux binaries) run on a second self-hosted runner
 # when the repository variable HZ_LINUX_RUNNER names its label (a runner inside WSL2 on the same PC, set up as in
 # scripts/wsl/README.md), and are skipped when it is empty. Clear both variables to run everything on GitHub-hosted
@@ -55,7 +55,7 @@ jobs:
     runs-on: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && vars.HZ_SELF_HOSTED_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
-      # The three steps below open every job that can run on the self-hosted runner (the anchors are reused).
+      # The two steps below open every job that can run on the self-hosted runner (the anchors are reused).
       - &checkout
         uses: actions/checkout@v7
         if: runner.environment == 'github-hosted'
@@ -91,8 +91,6 @@ jobs:
           git -C $ws checkout -q --detach FETCH_HEAD
           if ($LASTEXITCODE -ne 0) { throw 'git checkout failed' }
           git -C $ws log -1 --format='%H %s'
-      - &devshell
-        uses: ./.github/actions/windows-arm64-devshell
       - uses: ./.github/actions/setup-rust
         with:
           components: rustfmt clippy
@@ -111,7 +109,6 @@ jobs:
     steps:
       - *checkout
       - *checkout-self-hosted
-      - *devshell
       - uses: actions/setup-node@v7
         if: runner.environment == 'github-hosted'
         with:
@@ -131,7 +128,7 @@ jobs:
     timeout-minutes: 45
     # A self-hosted runner starts no service container (the empty image skips it). It tests against the PostgreSQL
     # its machine provides instead (scripts/windows-arm64: Install-PostgresArm64.ps1, then TestPostgres.ps1 init),
-    # as the role hz46, whose password stays in the pgpass file that Enter-DevShell.ps1 points PGPASSFILE at. The
+    # as the role hz46, whose password stays in the pgpass file that PGPASSFILE points at. The
     # run gets its own database, hz46_ci, emptied first: the harness leaves one schema per test behind, and the
     # developer's hz46_test stays out of it.
     services:
@@ -153,7 +150,6 @@ jobs:
     steps:
       - *checkout
       - *checkout-self-hosted
-      - *devshell
       - uses: ./.github/actions/setup-rust
         with:
           cache-key: test
@@ -170,7 +166,6 @@ jobs:
     steps:
       - *checkout
       - *checkout-self-hosted
-      - *devshell
       - uses: actions/setup-node@v7
         if: runner.environment == 'github-hosted'
         with:
@@ -206,7 +201,6 @@ jobs:
     steps:
       - *checkout
       - *checkout-self-hosted
-      - *devshell
       - uses: actions/setup-node@v7
         if: runner.environment == 'github-hosted'
         with:
@@ -237,7 +231,6 @@ jobs:
     steps:
       - *checkout
       - *checkout-self-hosted
-      - *devshell
       - uses: actions/setup-dotnet@v6
         if: runner.environment == 'github-hosted'
         with:
@@ -393,7 +386,6 @@ jobs:
     steps:
       - *checkout
       - *checkout-self-hosted
-      - *devshell
       - uses: actions/setup-node@v7
         if: runner.environment == 'github-hosted'
         with:

@@ -177,7 +177,7 @@ function Install-Binaries {
         Write-Host ('DLL closure verified ({0} images, all ARM64).' -f $seen.Count)
     }
     else {
-        Write-Warning 'llvm-objdump not on PATH (dot-source Enter-DevShell.ps1 first) - skipped DLL import verification.'
+        Write-Warning 'llvm-objdump not on PATH - skipped DLL import verification.'
     }
 }
 

@@ -3,8 +3,7 @@ description: >-
   On a GitHub-hosted Windows runner, put a pinned llvm-mingw on PATH and make the Rust toolchain
   stable-<arch>-pc-windows-gnullvm the default, so CI builds Rust the way the Windows release packages are built
   (scripts/package_windows.ts, scripts/package_keypc.ts) and needs no MSVC. The archive's SHA-256 is checked before
-  it is unpacked. On a self-hosted runner it does nothing: that machine uses its own toolchain (see the
-  windows-arm64-devshell action).
+  it is unpacked. On a self-hosted runner it does nothing: that machine uses its own toolchain on PATH.
 
 outputs:
   hash:

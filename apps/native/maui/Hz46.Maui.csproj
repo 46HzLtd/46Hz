@@ -61,9 +61,11 @@
     <MauiFont Include="..\..\web\fonts\ResourceHanRoundedSC-Bold.ttf" Link="Resources\Fonts\ResourceHanRoundedSC-Bold.ttf" />
   </ItemGroup>
 
-  <!-- The fonts' licence texts travel with them in the package (assets/licenses): both licences ask every copy to
-       carry the full text. -->
+  <!-- Software, third-party, icon and font licence texts travel with the package (assets/licenses). -->
   <ItemGroup>
+    <MauiAsset Include="$(HzRepoRoot)LICENSE" Link="Resources\Raw\licenses\LICENSE" LogicalName="licenses\LICENSE" />
+    <MauiAsset Include="$(HzRepoRoot)THIRD_PARTY_NOTICES.md" Link="Resources\Raw\licenses\THIRD_PARTY_NOTICES.md" LogicalName="licenses\THIRD_PARTY_NOTICES.md" />
+    <MauiAsset Include="$(HzRepoRoot)LICENSES\Apache-2.0.txt" Link="Resources\Raw\licenses\Apache-2.0.txt" LogicalName="licenses\Apache-2.0.txt" />
     <MauiAsset Include="..\..\web\fonts\LICENSE.txt" Link="Resources\Raw\licenses\NAVER-fonts-LICENSE.txt" LogicalName="licenses\NAVER-fonts-LICENSE.txt" />
     <MauiAsset Include="..\..\web\fonts\OFL-ResourceHanRounded.txt" Link="Resources\Raw\licenses\OFL-ResourceHanRounded.txt" LogicalName="licenses\OFL-ResourceHanRounded.txt" />
   </ItemGroup>

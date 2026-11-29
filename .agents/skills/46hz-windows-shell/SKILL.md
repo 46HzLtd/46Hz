@@ -13,7 +13,7 @@ the distro's name from `wsl -l -v`). Each item below cost real time once.
 
 ## Before your first command
 Read `AGENTS.local.md` at the repository root if it exists. It is that machine's own, git-ignored note: what must be
-loaded before cargo, node, npm or dotnet run there (a dev shell, environment variables, a test database) and which
+loaded before cargo, node, npm or dotnet run there (environment variables, a test database) and which
 settings an agent must not touch. The repository does not describe a particular PC; `docs/development.md` says what
 the project needs on every platform.
 

@@ -79,5 +79,6 @@
     <!-- The software licence and the open-source notices, opened from Settings > About. -->
     <Content Include="$(HzRepoRoot)LICENSE" Link="Assets\Notices\LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(HzRepoRoot)THIRD_PARTY_NOTICES.md" Link="Assets\Notices\THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(HzRepoRoot)LICENSES\Apache-2.0.txt" Link="Assets\Notices\Apache-2.0.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

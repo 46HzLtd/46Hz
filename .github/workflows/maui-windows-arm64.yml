@@ -9,9 +9,9 @@ name: MAUI on Windows Arm64
 # windows-llvm-mingw action downloads a pinned llvm-mingw, checks its SHA-256 and installs that Rust toolchain with
 # the image's rustup. .NET 11 and JDK 21 (the version .NET 11 for
 # Android uses) come from setup-dotnet and setup-java; the Android SDK is installed by the MAUI build target.
-# A self-hosted runner installs none of that: the job uses the machine's own toolchain from
-# scripts/windows-arm64/Enter-DevShell.ps1 (gnullvm Rust, the system .NET SDK with its MAUI workloads, JDK 21 and
-# the Android SDK), like a developer shell there.
+# A self-hosted runner installs none of that: the job uses the machine's own toolchain on PATH and in its
+# environment (gnullvm Rust, the system .NET SDK with its MAUI workloads, JDK 21 in JAVA_HOME and the Android SDK
+# in ANDROID_HOME), like a developer shell there.
 #
 # Public repositories run on the hosted windows-11-arm runner. A private repository runs the job only when a
 # repository variable names an Arm64 Windows runner label: HZ_SELF_HOSTED_RUNNER (a self-hosted machine, shared
@@ -84,8 +84,6 @@ jobs:
           git -C $ws checkout -q --detach FETCH_HEAD
           if ($LASTEXITCODE -ne 0) { throw 'git checkout failed' }
           git -C $ws log -1 --format='%H %s'
-
-      - uses: ./.github/actions/windows-arm64-devshell
 
       - uses: actions/setup-node@v7
         if: runner.environment == 'github-hosted'
