@@ -30,8 +30,9 @@ archives locally as below and create the release by hand. Ask the representative
 All of AGENTS.md section 2's gates, PostgreSQL included, plus `npm run verify:maui`, `npm run verify:winui` and
 `npm run verify:mgr`, and CI green on the pushed commit (`gh run list -L 4`). The Windows zip also
 carries the server manager (`Hz46.Mgr.exe`), `deploy/windows/CHECKLIST.md` and the operator scripts; update the
-curated notes' list of zip contents. Raise the compat baseline (`npm run codegen -- --raise-compat-baseline`) right
-before the release commit, not earlier.
+curated notes' list of zip contents. Raising the compat baseline (`npm run codegen -- --raise-compat-baseline`) is
+not a release step: it turns `T?` response members into required ones, so client code that handles their absence
+stops compiling. Raise it in a pull request of its own, together with that code (AGENTS.md section 2).
 
 ## 3. Linux binaries and images (WSL2)
 From PowerShell (see 46hz-windows-shell for why `--exec`). Take the distro name from `wsl -l -v`; a new or rebuilt distro needs `scripts/wsl/setup-toolchain.sh` first (scripts/wsl/README.md):

@@ -13,7 +13,7 @@
     <AssemblyTitle>46Hz</AssemblyTitle>
     <Product>46Hz</Product>
     <!-- Shown in Settings > About; kept in step with the MAUI client's ApplicationDisplayVersion. -->
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Assets/AppIcon.ico and Assets/Images/AppIcon*.svg are written by scripts/brand.ts (npm run brand): 16 px from the
          16 px drawing, 20-40 px from the one-wave drawing, 48-256 px from the full one. The .ico is the file's icon in

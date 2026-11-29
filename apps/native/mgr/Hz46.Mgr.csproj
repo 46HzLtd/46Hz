@@ -17,7 +17,7 @@
     <AssemblyTitle>46Hz Server Manager</AssemblyTitle>
     <Product>46Hz</Product>
     <!-- Kept in step with the Cargo workspace version, like the other native apps. -->
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- The brand icon, linked from the WinUI letter app (never copied). -->
     <ApplicationIcon>$(HzRepoRoot)apps\native\winui\Assets\AppIcon.ico</ApplicationIcon>

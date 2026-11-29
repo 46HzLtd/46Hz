@@ -16,7 +16,7 @@
 
     <ApplicationTitle>46Hz</ApplicationTitle>
     <ApplicationId>kr.hz46.letterbox</ApplicationId>
-    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>1.1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
 
     <!-- Android 9 (API 28), the floor of the major Korean messengers (.NET 11 itself needs 24). Target: Android 17

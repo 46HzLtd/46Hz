@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "paths": {
     "/api/v1/admin/access-log": {
@@ -10104,7 +10104,7 @@
           },
           "brandVersion": {
             "type": "string",
-            "default": "1.0.0"
+            "default": "1.1.0"
           },
           "claimMaxActivePerResponder": {
             "type": "integer",
@@ -14929,7 +14929,7 @@
           },
           "brandVersion": {
             "type": "string",
-            "default": "1.0.0"
+            "default": "1.1.0"
           },
           "claimMaxActivePerResponder": {
             "type": "integer",

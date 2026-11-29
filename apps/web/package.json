@@ -1,6 +1,6 @@
 {
   "name": "46hz-web",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Pure frontend web client (Next.js App Router). Builds as a standalone SSR server or a static export embedded in hz-server.",
   "license": "AGPL-3.0-or-later",

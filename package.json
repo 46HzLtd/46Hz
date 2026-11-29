@@ -1,6 +1,6 @@
 {
   "name": "46hz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "46Hz Letterbox — Trinity monorepo (Rust server + TypeScript web client + .NET MAUI & WinUI native clients)",
   "license": "AGPL-3.0-or-later",
