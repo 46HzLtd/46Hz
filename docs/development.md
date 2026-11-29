@@ -134,7 +134,8 @@ npm test                                     # 단위 수준 전체 테스트 (c
 
 - **CI 워크플로**: [`ci.yml`](../.github/workflows/ci.yml), [`maui-windows-arm64.yml`](../.github/workflows/maui-windows-arm64.yml), [`winui-windows-arm64.yml`](../.github/workflows/winui-windows-arm64.yml), [`release.yml`](../.github/workflows/release.yml). 이 공개 저장소에서는 모두 GitHub 호스티드 러너(`ubuntu-24.04`, `windows-11-arm`)에서 실행돼요.
   - `ci.yml`은 모든 풀 리퀘스트와 `main` 푸시에서 돌아요. 마지막 작업 `CI passed`가 통과해야 풀 리퀘스트를 합칠 수 있어요.
-  - Windows on Arm 워크플로 두 개는 네이티브 앱, `shared/`, `crates/`처럼 정해 둔 경로가 바뀐 풀 리퀘스트와 `main` 푸시에서만 돌아요.
+  - Windows on Arm 워크플로 두 개는 `ci.yml`이 불러요. 네이티브 앱, `shared/`, `crates/`처럼 정해 둔 경로가 바뀌었을 때만 돌고, `CI passed`가 그 결과도 기다려요.
+  - 그 경로 목록은 [`scripts/ci_changes.ts`](../scripts/ci_changes.ts)에 있어요. `node scripts/ci_changes.ts <경로>...`로 어떤 변경이 무엇을 돌리는지 볼 수 있어요.
   - `release.yml`은 `v*` 태그를 올릴 때 돌아요.
   - 바깥 기여자의 풀 리퀘스트는 유지 관리자가 승인한 뒤에 CI가 돌 수 있어요. 풀 리퀘스트를 보내는 방법은 [`CONTRIBUTING.md`](../CONTRIBUTING.md)에 있어요.
 - **자체 호스팅 러너**: 공개 저장소에는 등록하지 않아요. 비공개 사본에서만 저장소 변수 `HZ_SELF_HOSTED_RUNNER` · `HZ_LINUX_RUNNER`로 써요.

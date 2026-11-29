@@ -6,7 +6,9 @@ name: CI
 # request by hand: `gh workflow run ci.yml --ref <branch>`.
 # No secrets are used and nothing is published: the Docker job builds every image for linux/amd64 and linux/arm64
 # without pushing. The MAUI Android build and its live end-to-end run on Windows on Arm live in maui-windows-arm64.yml,
-# the WinUI 3 Windows client's builds and launch check in winui-windows-arm64.yml.
+# the WinUI 3 Windows client's builds and launch check in winui-windows-arm64.yml. This workflow calls those two
+# (jobs maui and winui) when the change touches a path they build from, so the required check "CI passed" at the end
+# covers them too.
 #
 # Self-hosted runner: while the repository is private and the repository variable HZ_SELF_HOSTED_RUNNER names a
 # runner label (a Windows on Arm machine whose toolchain scripts/windows-arm64/Enter-DevShell.ps1 loads), the platform-independent
@@ -374,13 +376,56 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Which of the two jobs below this change needs. They build the native clients on Windows on Arm and take the
+  # longest, so they run only when a file they build from changed. scripts/ci_changes.ts holds the watched paths
+  # and lists the files the pull request or the push changed (through the API: the one-commit checkout has no
+  # history). When the files cannot be listed, or the workflow was started by hand, both jobs run.
+  changes:
+    name: Changed paths
+    runs-on: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && vars.HZ_SELF_HOSTED_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      maui: ${{ steps.paths.outputs.maui }}
+      winui: ${{ steps.paths.outputs.winui }}
+    steps:
+      - *checkout
+      - *checkout-self-hosted
+      - *devshell
+      - uses: actions/setup-node@v7
+        if: runner.environment == 'github-hosted'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: List the changed paths
+        id: paths
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci_changes.ts
+
+  # The MAUI Android build, Hz46.Tests and the live end-to-end run. Its check is named "MAUI / <job name>".
+  maui:
+    name: MAUI
+    needs: changes
+    if: ${{ needs.changes.outputs.maui == 'true' }}
+    uses: ./.github/workflows/maui-windows-arm64.yml
+
+  # The WinUI 3 client and key-PC app builds and the launch check. Its check is named "WinUI / <job name>".
+  winui:
+    name: WinUI
+    needs: changes
+    if: ${{ needs.changes.outputs.winui == 'true' }}
+    uses: ./.github/workflows/winui-windows-arm64.yml
+
   # The one check the branch ruleset of main requires. It fails when a job above failed or was cancelled; a job
-  # skipped by its own condition counts as passed. `if: always()` matters: without it this job would be skipped
-  # after a failure, and GitHub counts a skipped required check as passed. A new job belongs in `needs`.
+  # skipped by its own condition counts as passed (maui and winui when no path they watch changed). `if: always()`
+  # matters: without it this job would be skipped after a failure, and GitHub counts a skipped required check as
+  # passed. A new job belongs in `needs` (scripts/ci_changes.test.ts checks that every job is listed).
   ci-passed:
     name: CI passed
     if: always()
-    needs: [rust-lint, rust-test-sqlite, rust-test-postgres, contracts, web, maui-tests, docker, compose, linux-binaries]
+    needs: [rust-lint, rust-test-sqlite, rust-test-postgres, contracts, web, maui-tests, docker, compose, linux-binaries, changes, maui, winui]
     runs-on: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && vars.HZ_SELF_HOSTED_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:

@@ -451,6 +451,11 @@ const RULES: readonly PathRule[] = [
     gates: ["test-scripts"]
   },
   {
+    // scripts/ci_changes.test.ts reads the workflows: what ci.yml calls and what its "CI passed" job waits for.
+    matches: (p) => matchesPrefix(p, ".github/workflows"),
+    gates: ["test-scripts"]
+  },
+  {
     // crates/hz-server/src/env_vars.rs reads hz-server.env.example with include_str!.
     matches: (p) => p === "hz-server.env.example",
     gates: ["cargo-test"]

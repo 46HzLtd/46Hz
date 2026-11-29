@@ -17,57 +17,22 @@ name: MAUI on Windows Arm64
 # repository variable names an Arm64 Windows runner label: HZ_SELF_HOSTED_RUNNER (a self-hosted machine, shared
 # with ci.yml; it wins when both are set) or HZ_WINDOWS_ARM_RUNNER (the hosted windows-11-arm works there too).
 #
-# Like ci.yml, it runs on pull requests and pushes to main that touch the paths below, and on demand
-# (workflow_dispatch), so a push to a pull request's branch runs it at most once. The paths include the web fonts the
-# app links and every crate the end-to-end run's hz-server and hz-indexer build from.
+# It has no push or pull_request trigger of its own. ci.yml calls it (job maui) on pull requests and pushes to main
+# that change a path the job builds from, which makes it part of the required check "CI passed"; the paths (the app,
+# its tests, the web fonts it links and every crate the end-to-end run's hz-server and hz-indexer build from) are in
+# scripts/ci_changes.ts. It also runs on demand: `gh workflow run maui-windows-arm64.yml`.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/native/core/**"
-      - "apps/native/maui/**"
-      - "apps/native/tests/**"
-      - "apps/native/Directory.Build.props"
-      - "apps/native/Directory.Packages.props"
-      - "apps/native/Hz46.Maui.sln"
-      - "apps/web/fonts/**"
-      - "shared/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".cargo/**"
-      - "scripts/verify_maui.ts"
-      - "scripts/windows-arm64/Enter-DevShell.ps1"
-      - "global.json"
-      - ".github/actions/**"
-      - ".github/workflows/maui-windows-arm64.yml"
-  pull_request:
-    paths:
-      - "apps/native/core/**"
-      - "apps/native/maui/**"
-      - "apps/native/tests/**"
-      - "apps/native/Directory.Build.props"
-      - "apps/native/Directory.Packages.props"
-      - "apps/native/Hz46.Maui.sln"
-      - "apps/web/fonts/**"
-      - "shared/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".cargo/**"
-      - "scripts/verify_maui.ts"
-      - "scripts/windows-arm64/Enter-DevShell.ps1"
-      - "global.json"
-      - ".github/actions/**"
-      - ".github/workflows/maui-windows-arm64.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A group of its own. In a called workflow github.workflow is the caller's name, so ci.yml's group (ci-...) here
+# would make the job cancel the run that called it.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: maui-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
