@@ -2,7 +2,7 @@ name: Set up Rust
 description: >-
   Install the stable Rust toolchain with the rustup that GitHub-hosted Linux runners ship (no third-party
   action) and cache the cargo registry plus target/ for the calling job. On a self-hosted runner it uses the
-  machine's own toolchain instead (see the windows-arm64-devshell action) and keeps target/ on disk.
+  machine's own toolchain on PATH instead and keeps target/ on disk.
 
 inputs:
   components:
@@ -69,7 +69,7 @@ runs:
         CACHE_KEY: ${{ inputs.cache-key }}
       run: |
         rustc --version --verbose
-        if ($LASTEXITCODE -ne 0) { throw 'rustc is not on PATH (run the windows-arm64-devshell action first)' }
+        if ($LASTEXITCODE -ne 0) { throw 'rustc is not on PATH' }
         $installed = rustup component list --installed
         foreach ($component in (-split $env:COMPONENTS | Where-Object { $_ })) {
           if (-not ($installed | Where-Object { $_ -like "$component-*" })) {

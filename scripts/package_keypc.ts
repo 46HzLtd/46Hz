@@ -253,11 +253,11 @@ function main(): void {
 
   const version = workspaceVersion(readFileSync(join(REPO_ROOT, "Cargo.toml"), "utf8"));
   const rustc = spawnSync("rustc", ["-vV"], { encoding: "utf8" });
-  if (rustc.status !== 0) throw new Error("rustc not found (enter the dev shell first)");
+  if (rustc.status !== 0) throw new Error("rustc not found on PATH");
   const host = hostTriple(rustc.stdout);
   const target = kitTarget(options.arch);
   if (spawnSync("dotnet", ["--version"], { encoding: "utf8" }).status !== 0) {
-    throw new Error("dotnet not found (enter the dev shell first): the kit carries the key-PC app");
+    throw new Error("dotnet not found on PATH: the kit carries the key-PC app");
   }
   const name = kitName(version, commit, options.arch);
   log(`${name} (${target.triple}${target.triple === host ? "" : `, cross-compiled on ${host}`})`);

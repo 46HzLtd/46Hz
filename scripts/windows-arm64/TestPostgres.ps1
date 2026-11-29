@@ -21,11 +21,11 @@
   status - service state, server version and the HZ_TEST_DATABASE_URL to export.
 
   The URL carries no password: psql and the hz-storage test harness (sqlx)
-  read it from pgpass.conf. sqlx only finds the libpq file through
-  PGPASSFILE, which Enter-DevShell.ps1 sets.
+  read it from pgpass.conf. On Windows, sqlx only finds the libpq file through
+  the PGPASSFILE environment variable.
 
 .EXAMPLE
-  . scripts/windows-arm64/Enter-DevShell.ps1
+  $env:PGPASSFILE = Join-Path $env:APPDATA 'postgresql\pgpass.conf'
   pwsh scripts/windows-arm64/TestPostgres.ps1 init
   $env:HZ_TEST_DATABASE_URL = 'postgres://hz46@localhost:5432/hz46_test'
   cargo test -p hz-storage
@@ -87,7 +87,7 @@ END `$`$;
         Set-PgPassEntry $Role $password
         Write-Host "Test role '$Role' and database '$Database' are ready (password stored in $pgpassFile)."
         Write-Host "HZ_TEST_DATABASE_URL=$url"
-        Write-Host "PGPASSFILE=$pgpassFile  (set by Enter-DevShell.ps1; sqlx needs it on Windows)"
+        Write-Host "PGPASSFILE=$pgpassFile  (sqlx needs PGPASSFILE set on Windows)"
     }
     'drop' {
         Invoke-AsSuperuser "DROP DATABASE IF EXISTS $Database WITH (FORCE); DROP ROLE IF EXISTS $Role;"
@@ -106,6 +106,6 @@ END `$`$;
         Get-Service -Name $ServiceName | Format-Table -AutoSize Name, Status, StartType
         'SELECT version();' | & $psql -X -tA -h localhost -p $Port -U $Role -d $Database -f -
         Write-Host "HZ_TEST_DATABASE_URL=$url"
-        Write-Host "PGPASSFILE=$pgpassFile  (set by Enter-DevShell.ps1; sqlx needs it on Windows)"
+        Write-Host "PGPASSFILE=$pgpassFile  (sqlx needs PGPASSFILE set on Windows)"
     }
 }

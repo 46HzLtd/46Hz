@@ -496,7 +496,7 @@ async function main(): Promise<void> {
 
   const version = workspaceVersion(readFileSync(join(REPO_ROOT, "Cargo.toml"), "utf8"));
   const rustc = spawnSync("rustc", ["-vV"], { encoding: "utf8" });
-  if (rustc.status !== 0) throw new Error("rustc not found (enter the dev shell first)");
+  if (rustc.status !== 0) throw new Error("rustc not found on PATH");
   const host = hostTriple(rustc.stdout);
   const triple = options.target ?? host;
   const arch = archLabel(triple);
@@ -505,7 +505,7 @@ async function main(): Promise<void> {
   // Before the long Rust builds: a missing .NET SDK should stop the run at once, not after them.
   const managerTarget = options.skipManager ? null : managerRuntime(triple);
   if (managerTarget !== null && spawnSync("dotnet", ["--version"], { encoding: "utf8" }).status !== 0) {
-    throw new Error("dotnet not found (enter the dev shell first), or pass --skip-manager for a package without the server manager");
+    throw new Error("dotnet not found on PATH, or pass --skip-manager for a package without the server manager");
   }
   const git = (args: string[]): string => {
     const result = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" });

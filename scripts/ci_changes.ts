@@ -35,8 +35,8 @@ const CI_WIRING: readonly string[] = [".github/workflows/ci.yml", "scripts/ci_ch
  * Keep the WinUI list in step with what Hz46.WinUI.csproj and Hz46.Unseal link from outside their folders.
  */
 export const WATCHED: Readonly<Record<JobId, readonly string[]>> = {
-  // The Android app, Hz46.Tests, the web fonts the app links, and every crate the end-to-end run's hz-server and
-  // hz-indexer build from.
+  // The Android app, Hz46.Tests, the web fonts and licence files the app links, and every crate the end-to-end run's
+  // hz-server and hz-indexer build from.
   maui: [
     "apps/native/core/**",
     "apps/native/maui/**",
@@ -45,6 +45,9 @@ export const WATCHED: Readonly<Record<JobId, readonly string[]>> = {
     "apps/native/Directory.Packages.props",
     "apps/native/Hz46.Maui.sln",
     "apps/web/fonts/**",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSES/Apache-2.0.txt",
     "shared/**",
     "crates/**",
     "Cargo.toml",
@@ -52,7 +55,6 @@ export const WATCHED: Readonly<Record<JobId, readonly string[]>> = {
     ".cargo/**",
     "scripts/verify_maui.ts",
     "scripts/passkey.ts",
-    "scripts/windows-arm64/Enter-DevShell.ps1",
     "global.json",
     ".github/actions/**",
     ".github/workflows/maui-windows-arm64.yml",
@@ -72,13 +74,13 @@ export const WATCHED: Readonly<Record<JobId, readonly string[]>> = {
     "apps/web/fonts/**",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
+    "LICENSES/Apache-2.0.txt",
     "shared/**",
     "crates/**",
     "Cargo.toml",
     "Cargo.lock",
     ".cargo/**",
     "scripts/verify_winui.ts",
-    "scripts/windows-arm64/Enter-DevShell.ps1",
     "global.json",
     ".github/actions/**",
     ".github/workflows/winui-windows-arm64.yml",

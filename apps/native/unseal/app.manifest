@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="1.0.0.0" name="Hz46.Unseal.app"/>
+  <assemblyIdentity version="1.1.0.0" name="Hz46.Unseal.app"/>
 
   <!-- The key-PC app runs as the user: hz-unseal writes the key files private to the user's account, and nothing here
        needs administrator rights. -->
