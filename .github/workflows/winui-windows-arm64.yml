@@ -7,8 +7,8 @@ name: WinUI on Windows Arm64
 # It also builds the key-PC app Hz46.Unseal (apps/native/unseal, WinUI 3) for win-arm64 and win-x64 in Release; its
 # core's tests (Hz46.Tests, Unseal/) run in ci.yml with the other native tests. It has no launch check yet.
 #
-# Runners and toolchains follow maui-windows-arm64.yml: the hosted windows-11-arm image (native MSVC Rust,
-# setup-dotnet) for a public repository; for a private one only when a repository variable names an Arm64 Windows
+# Runners and toolchains follow maui-windows-arm64.yml: the hosted windows-11-arm image (llvm-mingw Rust through the
+# windows-llvm-mingw action, setup-dotnet) for a public repository; for a private one only when a repository variable names an Arm64 Windows
 # runner label, HZ_SELF_HOSTED_RUNNER (wins) or HZ_WINDOWS_ARM_RUNNER. A self-hosted runner installs nothing and uses
 # the machine's own toolchain (scripts/windows-arm64/Enter-DevShell.ps1). The launch check opens a window, so a
 # self-hosted runner must run in a signed-in desktop session.
@@ -131,18 +131,10 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Rust (native aarch64-pc-windows-msvc)
+      # Hosted: llvm-mingw and the aarch64-pc-windows-gnullvm toolchain, like the release packages.
+      - uses: ./.github/actions/windows-llvm-mingw
         if: runner.environment == 'github-hosted'
         id: rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          $info = rustc -vV | Out-String
-          Write-Host $info
-          $hostTriple = ($info | Select-String '(?m)^host: (.+)$').Matches.Groups[1].Value.Trim()
-          if ($hostTriple -ne 'aarch64-pc-windows-msvc') { throw "expected the native aarch64-pc-windows-msvc toolchain, got $hostTriple" }
-          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($info))).Substring(0, 12).ToLowerInvariant()
-          "hash=$hash" >> $env:GITHUB_OUTPUT
 
       - name: Cache cargo registry and target/
         if: runner.environment == 'github-hosted'

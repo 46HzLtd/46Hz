@@ -1,0 +1,66 @@
+name: Rust with llvm-mingw (GitHub-hosted Windows)
+description: >-
+  On a GitHub-hosted Windows runner, put a pinned llvm-mingw on PATH and make the Rust toolchain
+  stable-<arch>-pc-windows-gnullvm the default, so CI builds Rust the way the Windows release packages are built
+  (scripts/package_windows.ts, scripts/package_keypc.ts) and needs no MSVC. The archive's SHA-256 is checked before
+  it is unpacked. On a self-hosted runner it does nothing: that machine uses its own toolchain (see the
+  windows-arm64-devshell action).
+
+outputs:
+  hash:
+    description: A short hash of `rustc -vV`, for cache keys (empty on a self-hosted runner).
+    value: ${{ steps.rust.outputs.hash }}
+
+runs:
+  using: composite
+  steps:
+    # The release of https://github.com/mstorsjo/llvm-mingw that builds the release packages. To move to another one,
+    # change the tag and both hashes together (the release page lists each asset's SHA-256).
+    - name: llvm-mingw (pinned release, SHA-256 checked)
+      if: runner.environment == 'github-hosted'
+      id: mingw
+      shell: pwsh
+      env:
+        LLVM_MINGW_TAG: "20261020"
+        LLVM_MINGW_SHA256_AARCH64: "8f24fedd0b75c674c6c83dec2d76a7ac31a690120212843a17e465ef49854f69"
+        LLVM_MINGW_SHA256_X86_64: "fd5462b7f5d93b2ff981fcd3f9c7e427e47f3203c64ea91c27bcc444eebd74cd"
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'aarch64' } elseif ($env:RUNNER_ARCH -eq 'X64') { 'x86_64' } else { throw "no llvm-mingw for runner architecture $env:RUNNER_ARCH" }
+        $expected = if ($arch -eq 'aarch64') { $env:LLVM_MINGW_SHA256_AARCH64 } else { $env:LLVM_MINGW_SHA256_X86_64 }
+        $name = "llvm-mingw-$env:LLVM_MINGW_TAG-ucrt-$arch"
+        $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+        Invoke-WebRequest "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_TAG/$name.zip" -OutFile $zip
+        $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $expected) { throw "llvm-mingw archive: expected SHA-256 $expected, got $actual" }
+        # Windows' own tar (bsdtar) reads zip files; a GNU tar earlier on PATH would not.
+        & (Join-Path $env:SystemRoot 'System32\tar.exe') -xf $zip -C $env:RUNNER_TEMP
+        if ($LASTEXITCODE -ne 0) { throw 'unpacking llvm-mingw failed' }
+        Remove-Item -LiteralPath $zip
+        $bin = Join-Path (Join-Path $env:RUNNER_TEMP $name) 'bin'
+        if (-not (Test-Path -LiteralPath (Join-Path $bin "$arch-w64-mingw32-clang.exe"))) { throw "llvm-mingw has no $arch-w64-mingw32-clang.exe in $bin" }
+        $bin >> $env:GITHUB_PATH
+        "arch=$arch" >> $env:GITHUB_OUTPUT
+        "llvm-mingw $env:LLVM_MINGW_TAG ($arch) at $bin"
+
+    - name: Rust (the gnullvm toolchain as default)
+      if: runner.environment == 'github-hosted'
+      id: rust
+      shell: pwsh
+      env:
+        MINGW_ARCH: ${{ steps.mingw.outputs.arch }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $triple = "$env:MINGW_ARCH-pc-windows-gnullvm"
+        rustup toolchain install "stable-$triple" --profile minimal
+        if ($LASTEXITCODE -ne 0) { throw "rustup could not install stable-$triple" }
+        rustup default "stable-$triple"
+        if ($LASTEXITCODE -ne 0) { throw "rustup could not make stable-$triple the default" }
+        $info = rustc -vV | Out-String
+        Write-Host $info
+        $hostTriple = ($info | Select-String '(?m)^host: (.+)$').Matches.Groups[1].Value.Trim()
+        if ($hostTriple -ne $triple) { throw "expected the $triple toolchain, got $hostTriple" }
+        $clang = (Get-Command "$env:MINGW_ARCH-w64-mingw32-clang" -ErrorAction Stop).Source
+        Write-Host "linker and C compiler: $clang"
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($info))).Substring(0, 12).ToLowerInvariant()
+        "hash=$hash" >> $env:GITHUB_OUTPUT

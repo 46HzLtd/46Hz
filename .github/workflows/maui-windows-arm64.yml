@@ -4,9 +4,10 @@ name: MAUI on Windows Arm64
 # (scripts/verify_maui.ts) against a freshly built hz-server and hz-indexer. The Windows client is the WinUI 3 app
 # (apps/native/winui), checked in winui-windows-arm64.yml; the MAUI app has no Windows head any more.
 #
-# Toolchain choice: the hosted
-# windows-11-arm image ships rustup with the native aarch64-pc-windows-msvc toolchain, Visual Studio 2022 and the
-# Windows SDK, so Rust uses MSVC here instead of downloading llvm-mingw. .NET 11 and JDK 21 (the version .NET 11 for
+# Toolchain choice: Rust is built with llvm-mingw (aarch64-pc-windows-gnullvm), the toolchain of the Windows release
+# packages, so CI checks what is shipped and the project needs no MSVC. On the hosted windows-11-arm image the
+# windows-llvm-mingw action downloads a pinned llvm-mingw, checks its SHA-256 and installs that Rust toolchain with
+# the image's rustup. .NET 11 and JDK 21 (the version .NET 11 for
 # Android uses) come from setup-dotnet and setup-java; the Android SDK is installed by the MAUI build target.
 # A self-hosted runner installs none of that: the job uses the machine's own toolchain from
 # scripts/windows-arm64/Enter-DevShell.ps1 (gnullvm Rust, the system .NET SDK with its MAUI workloads, JDK 21 and
@@ -126,18 +127,10 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Rust (native aarch64-pc-windows-msvc)
+      # Hosted: llvm-mingw and the aarch64-pc-windows-gnullvm toolchain, like the release packages.
+      - uses: ./.github/actions/windows-llvm-mingw
         if: runner.environment == 'github-hosted'
         id: rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          $info = rustc -vV | Out-String
-          Write-Host $info
-          $hostTriple = ($info | Select-String '(?m)^host: (.+)$').Matches.Groups[1].Value.Trim()
-          if ($hostTriple -ne 'aarch64-pc-windows-msvc') { throw "expected the native aarch64-pc-windows-msvc toolchain, got $hostTriple" }
-          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($info))).Substring(0, 12).ToLowerInvariant()
-          "hash=$hash" >> $env:GITHUB_OUTPUT
 
       - name: Cache cargo registry and target/
         if: runner.environment == 'github-hosted'
