@@ -67,8 +67,7 @@
 
 ## 시험
 
-```powershell
-. scripts/windows-arm64/Enter-DevShell.ps1
+```bash
 cargo test -p hz-unseal --locked
 ```
 

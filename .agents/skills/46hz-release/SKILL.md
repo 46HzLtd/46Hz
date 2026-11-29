@@ -44,7 +44,9 @@ The scripts clone the checkout at that commit (uncommitted work is not included)
 (`verify_backend`, the embedded UI, a signed indexer directory), package like release.yml and build the images
 cache-only. The images are not pushed unless the representative asks.
 
-## 4. Windows Server zips (on this PC)
+## 4. Windows Server zips (llvm-mingw builds)
+Release zips are built with the `*-pc-windows-gnullvm` targets, so they load only Windows' own DLLs
+(`docs/development.md`, "Windows의 툴체인"). On a Windows on Arm PC whose Rust host is the gnullvm toolchain:
 ```powershell
 npm run package:windows        # 46hz-<version>-windows-arm64.zip (+ smoke test)
 npm run package:windows:x64    # production is x64 (smoke test under emulation)

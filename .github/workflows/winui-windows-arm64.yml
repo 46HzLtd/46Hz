@@ -11,7 +11,7 @@ name: WinUI on Windows Arm64
 # setup-dotnet) for a public repository; for a private one only when a repository variable names an Arm64 Windows
 # runner label, HZ_SELF_HOSTED_RUNNER (wins) or HZ_WINDOWS_ARM_RUNNER. A self-hosted runner installs nothing and uses
 # the machine's own toolchain (scripts/windows-arm64/Enter-DevShell.ps1). The launch check opens a window, so a
-# self-hosted runner must run in a signed-in desktop session (scripts/windows-arm64/README.md).
+# self-hosted runner must run in a signed-in desktop session.
 #
 # Like ci.yml, it runs on pull requests and pushes to main that touch the paths below, and on demand
 # (workflow_dispatch). The paths include what the app's csproj links from outside apps/native/winui (the fonts, the EXIT

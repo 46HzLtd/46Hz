@@ -134,7 +134,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (process.argv.includes("--json")) console.log(JSON.stringify(findings, null, 2));
   else {
     console.log(render(findings));
-    console.log(failed(findings) ? "\nA required tool is missing or too old. docs/development.md lists what each platform needs; a PC that builds through the dev shell loads it first (scripts/windows-arm64/README.md)." : "\nThis machine can run the gates. Lines marked warn only limit optional gates.");
+    console.log(failed(findings) ? "\nA required tool is missing or too old. docs/development.md lists what each platform needs. If this machine has its own set-up (AGENTS.local.md), load it first." : "\nThis machine can run the gates. Lines marked warn only limit optional gates.");
   }
   process.exitCode = failed(findings) ? 1 : 0;
 }

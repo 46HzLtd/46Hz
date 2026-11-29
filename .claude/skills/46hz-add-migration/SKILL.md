@@ -59,7 +59,7 @@ assert_eq!(storage.run_migrations().await.unwrap(), N);
 
 Example: `upgrade_to_v5_keeps_sessions_and_origins` in `crates/hz-storage/tests/sessions.rs`.
 
-## 6. Gates (dev shell first; see 46hz-windows-shell)
+## 6. Gates (on Windows read 46hz-windows-shell first)
 ```powershell
 $env:HZ_TEST_DATABASE_URL = 'postgres://hz46@localhost:5432/hz46_test'
 cargo fmt --all --check

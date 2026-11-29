@@ -4,7 +4,7 @@ name: MAUI on Windows Arm64
 # (scripts/verify_maui.ts) against a freshly built hz-server and hz-indexer. The Windows client is the WinUI 3 app
 # (apps/native/winui), checked in winui-windows-arm64.yml; the MAUI app has no Windows head any more.
 #
-# Toolchain choice (see scripts/windows-arm64/README.md for the local gnullvm setup): the hosted
+# Toolchain choice: the hosted
 # windows-11-arm image ships rustup with the native aarch64-pc-windows-msvc toolchain, Visual Studio 2022 and the
 # Windows SDK, so Rust uses MSVC here instead of downloading llvm-mingw. .NET 11 and JDK 21 (the version .NET 11 for
 # Android uses) come from setup-dotnet and setup-java; the Android SDK is installed by the MAUI build target.

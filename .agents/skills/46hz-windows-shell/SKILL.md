@@ -1,42 +1,24 @@
 ---
 name: 46hz-windows-shell
 description: >-
-  The traps of the 46Hz development PC (Windows on Arm, PowerShell, WSL2) and how to avoid them. Read before your
-  first command in this repository: dev shell, Git Bash and Mandatory ASLR, PowerShell precedence and .NET current
-  folder traps, line endings, WSL calls, signed commits, background jobs and server logs.
+  Shell traps when working in this repository on Windows (PowerShell 7, WSL2) and how to avoid them. Read before your
+  first command on a Windows PC: the machine's own notes, PowerShell precedence and .NET current folder traps, line
+  endings, WSL calls, signed commits, background jobs and server logs.
 ---
 
-# 46Hz development PC: shell traps
+# Working on Windows: shell traps
 
-The reference development PC is Windows 11 on Arm with PowerShell 7, the native ARM64 toolchain and WSL2 (one Ubuntu distro; take its name from `wsl -l -v`, it has changed before).
-Each item below cost real time once.
+Commands run in PowerShell 7 (`pwsh`); Linux builds, Docker and anything that needs a POSIX toolchain run in WSL2 (take
+the distro's name from `wsl -l -v`). Each item below cost real time once.
 
-## Before cargo, node, npm or dotnet
-Start every PowerShell call that runs them with the dev shell (llvm-mingw, Rust gnullvm, .NET 11, JDK, Android SDK,
-PostgreSQL), from the repository root:
+## Before your first command
+Read `AGENTS.local.md` at the repository root if it exists. It is that machine's own, git-ignored note: what must be
+loaded before cargo, node, npm or dotnet run there (a dev shell, environment variables, a test database) and which
+settings an agent must not touch. The repository does not describe a particular PC; `docs/development.md` says what
+the project needs on every platform.
 
-```powershell
-. .\scripts\windows-arm64\Enter-DevShell.ps1 *> $null
-```
-
-The dev shell is this PC's own set-up (it builds with llvm-mingw instead of MSVC), not a project requirement. On a PC
-with the standard toolchain (rustup with the MSVC host, Node.js, the .NET SDK; x86_64 or Arm64) skip this line
-(`docs/development.md`). The rest of this skill applies to any Windows PC.
-
-PostgreSQL tests: `$env:HZ_TEST_DATABASE_URL = 'postgres://hz46@localhost:5432/hz46_test'` (service
-`postgresql-18`). Without it the Postgres variants print "skipped" and still pass, so set it whenever storage,
-scheduler or server code changed.
-
-## Git Bash and Mandatory ASLR
-The PC enforces Mandatory ASLR system-wide. Without an exception it relocates `msys-2.0.dll` and every MSYS fork dies
-(`dofork: child -1 - forked process ... died unexpectedly, exit code 0xC0000142`, `fork: Resource temporarily
-unavailable`). It is not DEP. `scripts/windows-arm64/Add-GitBashAslrExceptions.ps1` turns Mandatory ASLR off for Git's
-MSYS programs only; it changes a security setting, so only the machine's owner runs it (elevated), never an agent.
-If the fork error comes back (a Git update added programs), say so and show `-WhatIf`'s list; do not change
-exploit protection yourself.
-Still use PowerShell 7 (or the Read/Edit/Write/Grep tools) for commands: the dev shell lives there. The CI runner keeps
-pwsh run steps and a plain-git checkout so CI does not depend on the exception, so CI run steps stay single commands
-that behave the same in bash and pwsh.
+PostgreSQL tests need `HZ_TEST_DATABASE_URL` (a throwaway database). Without it the Postgres variants print "skipped"
+and still pass, so set it whenever storage, scheduler or server code changed.
 
 ## PowerShell traps
 - **`,` binds tighter than `+`.** `@('a', 'b' + "`n" + 'c')` is `@(('a','b') + "`n" + 'c')`, not two strings. Build
@@ -60,11 +42,16 @@ endings as well.
 Call it as `wsl.exe -d <distro> -u root --exec bash -lc '<command>'`. Plain `wsl.exe -- <command>` runs the line
 through an outer shell first and expands bash's own `$vars` to nothing. Output may carry NUL characters: pipe through
 `ForEach-Object { $_ -replace "`0", '' }`. After `scripts/wsl/setup-toolchain.sh` (scripts/wsl/README.md) the distro has Rust stable with both musl targets, Node 26, clang,
-Docker with buildx and compose, and qemu-user (see the 46hz-release skill). A private copy's self-hosted Linux CI runner (named `<HOSTNAME>-WSL` by default) lives in the same distro and is started from Windows by `scripts\wsl\start-ci-runner.cmd`.
+Docker with buildx and compose, and qemu-user (see the 46hz-release skill).
+
+## Git Bash
+Do not rely on Git Bash or `sh` for commands: on a PC that enforces Mandatory ASLR system-wide every MSYS `fork` dies
+(`exit code 0xC0000142`, `fork: Resource temporarily unavailable`). An agent never changes exploit protection or any
+other security setting to get around it; only the machine's owner does.
 
 ## Signed commits
-A plain `git commit -S` fails with an empty "failed to write commit object". Use (with the maintainer's name and
-GitHub noreply address, AGENTS.md section 5):
+A plain `git commit -S` can fail with an empty "failed to write commit object" when Git's own `ssh-keygen` cannot
+run. Point git at Windows OpenSSH (with the maintainer's name and GitHub noreply address, AGENTS.md section 5):
 
 ```powershell
 git -c user.name=<name> -c user.email=<GitHub noreply address> `

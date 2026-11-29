@@ -46,8 +46,7 @@ gh variable set HZ_LINUX_RUNNER -b hz46-wsl-arm64 -R <소유자>/<저장소>
   캐시는 `_work/_cargo/<캐시 키>`에 남습니다(지워도 됩니다). 이미지 빌드 캐시는 buildx 빌더 `hz46-ci`가 들고 있고
   `docker buildx rm hz46-ci`로 비웁니다.
 - 로그인할 때 자동 실행하려면 시작프로그램 폴더(`shell:startup`)에 `start-ci-runner.cmd <배포판>`을 가리키는 바로
-  가기를 최소화 창(WindowStyle 7)으로 만듭니다. Windows 러너의 바로 가기와 같은 방식입니다
-  ([`../windows-arm64/README.md`](../windows-arm64/README.md)).
+  가기를 최소화 창(WindowStyle 7)으로 만듭니다.
 - 러너를 없애려면: 창을 닫고, `gh variable delete HZ_LINUX_RUNNER`, GitHub 저장소 설정의 Runners에서 제거, 바로 가기
   삭제.
 - 작업이 계속 대기(queued)로 남으면 러너 창이 닫혔는지 먼저 확인하세요

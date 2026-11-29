@@ -24,7 +24,7 @@ const REPORT = {
 
 const RULES = `You are implementing part of a change in this repository (your working directory; a Windows on Arm PC).
 Read first: the spec ${args.spec} (authoritative)${args.maps ? ` and the layer maps ${args.maps}` : ''}, the skills in .agents/skills that fit your work (46hz-windows-shell before your first command; 46hz-add-migration, 46hz-add-api-route, 46hz-add-locale-key), and AGENTS.md (you get it automatically).
-Hard rules: dev shell before cargo/node/npm/dotnet; never the Bash tool (Git Bash cannot fork); absolute paths for [IO.File]; PostgreSQL tests with HZ_TEST_DATABASE_URL; do NOT commit, push, stash, reset or checkout; text only in shared/locales; never edit GENERATED files (regenerate them); never log or put in a URL a secret; explicitly analyze and fix failing gates and report what you could not fix.
+Hard rules: read AGENTS.local.md if it exists and load what it says before cargo/node/npm/dotnet (the machine's own set-up); on Windows never the Bash tool (Git Bash may not fork); absolute paths for [IO.File]; PostgreSQL tests with HZ_TEST_DATABASE_URL; do NOT commit, push, stash, reset or checkout; text only in shared/locales; never edit GENERATED files (regenerate them); never log or put in a URL a secret; explicitly analyze and fix failing gates and report what you could not fix.
 Keep .agents/progress/<your label>.md updated: current step, last result, next step, blocker; rewrite it at each step and at least every 10 minutes.`
 
 const STAGE1 = `${RULES}

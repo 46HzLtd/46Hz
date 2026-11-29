@@ -29,7 +29,7 @@ const SCHEMA = {
   required: ['summary', 'touchpoints', 'risks'],
 }
 
-const COMMON = `Read-only mapping job in this repository (your working directory). Use Read/Grep/Glob (and PowerShell for git); do NOT edit, build, test or commit. Git Bash cannot fork on this PC.
+const COMMON = `Read-only mapping job in this repository (your working directory). Use Read/Grep/Glob (and PowerShell for git); do NOT edit, build, test or commit. On Windows do not use Git Bash (it may not fork).
 Keep .agents/progress/map-<your layer>.md updated (current step, next step) while you work.
 The planned change: ${args.change}
 Map your layer precisely: every file and line range that must change and how (quote function names, types, routes, locale keys, tests), plus the risks (things that could silently break, mixed client versions, generated files, gates).`

@@ -9,7 +9,7 @@ name: CI
 # the WinUI 3 Windows client's builds and launch check in winui-windows-arm64.yml.
 #
 # Self-hosted runner: while the repository is private and the repository variable HZ_SELF_HOSTED_RUNNER names a
-# runner label (a Windows on Arm machine set up as in scripts/windows-arm64/README.md), the platform-independent
+# runner label (a Windows on Arm machine whose toolchain scripts/windows-arm64/Enter-DevShell.ps1 loads), the platform-independent
 # jobs run there on the machine's own toolchain (the windows-arm64-devshell action) and use no GitHub-hosted
 # minutes. The jobs that need Linux (Docker, compose, static Linux binaries) run on a second self-hosted runner
 # when the repository variable HZ_LINUX_RUNNER names its label (a runner inside WSL2 on the same PC, set up as in
@@ -19,7 +19,7 @@ name: CI
 # a public repository.
 #
 # Steps run in bash on GitHub-hosted Linux and in pwsh on the self-hosted Windows runner, where Git Bash cannot
-# fork without an exploit-protection exception (scripts/windows-arm64/README.md), so CI does not rely on it. Keep
+# fork when the PC enforces Mandatory ASLR system-wide, so CI does not rely on it. Keep
 # every run step of those jobs a single command, so it fails the
 # same way in both shells.
 

@@ -32,7 +32,7 @@ const SCHEMA = {
   required: ['findings', 'checked_ok'],
 }
 
-const COMMON = `You are reviewing an UNCOMMITTED change in this git repository (your working directory). Read-only: do NOT edit files, do NOT run cargo, npm, node or dotnet (gates may be running and own the build directories), do NOT commit. Use Read/Grep/Glob and PowerShell for git only. Read the 46hz-windows-shell skill (.agents/skills) if you need the shell; Git Bash cannot fork on this PC.
+const COMMON = `You are reviewing an UNCOMMITTED change in this git repository (your working directory). Read-only: do NOT edit files, do NOT run cargo, npm, node or dotnet (gates may be running and own the build directories), do NOT commit. Use Read/Grep/Glob and PowerShell for git only. Read the 46hz-windows-shell skill (.agents/skills) if you need the shell; on Windows do not use Git Bash (it may not fork).
 Keep .agents/progress/review-<your lens>.md updated (current step, last finding, next step) while you work.
 What the change is: ${focus}
 Report only real problems with concrete evidence (file:line and a scenario). List what you checked and found fine in checked_ok.`
