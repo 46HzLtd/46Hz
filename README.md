@@ -21,7 +21,7 @@
 
 ## 빠른 시작
 
-Rust stable 1.88 이상, Node.js 24 또는 26 이상, npm이 필요해요. x86_64와 Arm64 PC 모두에서 개발할 수 있어요.
+Rust stable 1.88 이상, Node.js 24 또는 26 이상, npm이 필요해요. Linux, macOS, Windows(x86_64 · Arm64) 어디서든 표준 툴체인(`rustup`, Node.js)을 그대로 써요.
 
 ```bash
 npm ci
@@ -29,11 +29,6 @@ npm run dev
 ```
 
 브라우저에서 `http://localhost:3000/`을 열어요.
-
-| 개발 PC | 먼저 할 일 |
-| :--- | :--- |
-| Linux, macOS, Windows x86_64 | 없어요. 표준 툴체인(`rustup`, Node.js)을 그대로 써요 |
-| Windows on Arm | PowerShell 세션마다 `. scripts/windows-arm64/Enter-DevShell.ps1`을 먼저 실행해요 |
 
 도구 전체 목록, 플랫폼별 준비, 개발용 운영진 계정, 검증 게이트는 [개발 환경과 검증](docs/development.md)에 있어요.
 
@@ -75,7 +70,6 @@ npm run dev
 그 밖의 문서예요.
 
 - [`shared/README.md`](shared/README.md): 계약, 로캘, 디자인 토큰
-- [`scripts/windows-arm64/README.md`](scripts/windows-arm64/README.md): Windows on Arm 개발 PC
 - [`scripts/wsl/README.md`](scripts/wsl/README.md): WSL2에서 하는 Linux 빌드
 - [`AGENTS.md`](AGENTS.md): 에이전트와 기여자가 지킬 규칙
 

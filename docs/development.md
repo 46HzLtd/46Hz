@@ -19,28 +19,20 @@
 
 ## 플랫폼별 준비
 
-x86_64와 Arm64 모두에서 개발해요. 명령은 같고, 준비만 달라요.
+x86_64와 Arm64 모두에서 개발해요. 어느 플랫폼이든 표준 툴체인을 그대로 쓰고, 명령도 같아요.
 
-| 개발 PC | 준비 | CI가 돌리는 것 |
-| :--- | :--- | :--- |
-| **Linux x86_64** | `rustup`과 Node.js. 따로 할 일이 없어요 | Rust, 웹, 공유 계약, `Hz46.Tests`, Docker 이미지, 정적 musl 바이너리 |
-| **Windows x86_64** | `rustup`(기본 `x86_64-pc-windows-msvc`, Visual Studio Build Tools의 C++ 도구 필요), Node.js, .NET 11 SDK. PowerShell 7에서 실행해요. 개발 셸은 필요 없어요 | 돌리지 않아요(아래 참고) |
-| **macOS** | `rustup`과 Node.js | 돌리지 않아요 |
-| **Windows on Arm** | PowerShell 세션마다 개발 셸을 먼저 불러와요. 네이티브 ARM64 툴체인과 PostgreSQL 설치는 [`scripts/windows-arm64/README.md`](../scripts/windows-arm64/README.md)에 있어요 | Android 앱 빌드와 종단 검사, WinUI 앱 빌드(ARM64 · x64)와 실행 검사 |
-| **Linux arm64** | `rustup`과 Node.js | Docker 이미지와 정적 musl 바이너리(크로스 빌드) |
+| 개발 PC | 준비 |
+| :--- | :--- |
+| **Linux** (x86_64 · arm64) | `rustup`과 Node.js |
+| **Windows** (x86_64 · Arm64) | `rustup`(MSVC 툴체인, Visual Studio Build Tools의 C++ 도구 필요), Node.js, .NET 11 SDK. PowerShell 7에서 실행해요 |
+| **macOS** | `rustup`과 Node.js |
 
-- **Windows x86_64에서 달라지는 것**: `npm run verify:winui`는 `win-x64`로 빌드해서 띄우고, `npm run package:windows`는 x64 zip을 만들어요. `scripts/windows-arm64`의 `Enter-DevShell.ps1`과 `Install-PostgresArm64.ps1`은 Arm 전용이라 쓰지 않아요.
-- **CI와 x86_64 Windows**: CI는 Linux x86_64와 Windows on Arm 러너에서 돌아요. Windows에서 MSVC 툴체인으로 빌드하는 경로와 WinUI 앱·열쇠 PC 앱의 x64 빌드는 Windows on Arm 러너가 확인해요. x86_64 Windows PC에서 직접 빌드하고 시험하는 작업은 CI에 없으니, 막히는 곳이 있으면 이슈로 알려 주세요.
-- **x64 서버 zip**: CI가 아니라 Windows PC에서 만들어요. x86_64 PC에서는 `npm run package:windows`, Windows on Arm PC에서는 `npm run package:windows:x64`예요([Windows 서버 운영](operations/windows.md)).
-- **Windows에서만 되는 것**: WinUI 앱, 서버 관리 앱, 열쇠 PC 앱의 빌드와 `verify:winui`, `verify:mgr`, `package:windows`, `package:keypc`.
+- **CI가 확인하는 곳**: Linux x86_64(Rust, 웹, 공유 계약, `Hz46.Tests`, Docker 이미지, 정적 musl 바이너리; arm64용은 크로스 빌드)와 Windows on Arm(MSVC 툴체인으로 Android 앱 빌드와 종단 검사, WinUI 앱·열쇠 PC 앱의 ARM64 · x64 빌드와 실행 검사)이에요. x86_64 Windows PC와 macOS에서 도는 작업은 없으니, 막히는 곳이 있으면 이슈로 알려 주세요.
+- **Windows에서만 되는 것**: WinUI 앱, 서버 관리 앱, 열쇠 PC 앱의 빌드와 `verify:winui`, `verify:mgr`, `package:windows`, `package:keypc`. `verify:winui`와 `package:windows`는 그 PC의 아키텍처로 빌드해요(x86_64 PC에서는 `win-x64`와 x64 zip).
+- **x64 서버 zip**: CI가 아니라 Windows PC에서 `npm run package:windows`로 만들어요([Windows 서버 운영](operations/windows.md)).
 - **Linux 빌드가 필요한 Windows PC**: WSL2를 써요. 툴체인 설치, 정적 musl 바이너리, `cargo-mutants` 변이 테스트는 [`scripts/wsl/README.md`](../scripts/wsl/README.md)에 있어요(x86_64와 arm64 모두).
 
 ## 개발 서버 실행
-
-```powershell
-# Windows on Arm에서만: 개발 셸을 먼저 불러와요
-. scripts/windows-arm64/Enter-DevShell.ps1
-```
 
 ```bash
 npm ci
@@ -115,10 +107,10 @@ npm test                       # 단위 수준 전체 테스트 (codegen:check, 
 기본 저장소는 내장 SQLite라서 PostgreSQL 없이도 개발할 수 있어요. 저장소, 스케줄러, 서버 코드를 바꿨다면 PostgreSQL에서도 돌려요.
 
 - 일회용 데이터베이스의 주소를 `HZ_TEST_DATABASE_URL`에 줘요. 예: `postgres://<역할>:<암호>@localhost:5432/hz46_test`
-- Windows on Arm에서는 `scripts/windows-arm64/TestPostgres.ps1 init`이 역할과 데이터베이스를 만들어 줘요([`scripts/windows-arm64/README.md`](../scripts/windows-arm64/README.md)).
+- 이 값이 없으면 PostgreSQL 쪽 시험은 "skipped"를 출력하고 통과해요.
 
 ## CI와 절차 스킬
 
 - **CI 워크플로**: [`ci.yml`](../.github/workflows/ci.yml), [`maui-windows-arm64.yml`](../.github/workflows/maui-windows-arm64.yml), [`winui-windows-arm64.yml`](../.github/workflows/winui-windows-arm64.yml), [`release.yml`](../.github/workflows/release.yml). 이 공개 저장소에서는 모두 GitHub 호스티드 러너에서 실행돼요.
-- **자체 호스팅 러너**: 비공개 사본에서만 써요(`HZ_SELF_HOSTED_RUNNER` · `HZ_LINUX_RUNNER` 저장소 변수). 방법은 [`scripts/windows-arm64/README.md`](../scripts/windows-arm64/README.md)와 [`scripts/wsl/README.md`](../scripts/wsl/README.md)에 있어요(Linux CI 러너는 `scripts/wsl/start-ci-runner.cmd`). 공개 저장소에는 자체 호스팅 러너를 등록하지 않아요.
+- **자체 호스팅 러너**: 공개 저장소에는 등록하지 않아요. 비공개 사본에서만 저장소 변수 `HZ_SELF_HOSTED_RUNNER` · `HZ_LINUX_RUNNER`로 써요.
 - **절차 스킬 (`.agents/skills/`)**: 작업별 세부 절차는 [`46hz-windows-shell`](../.agents/skills/46hz-windows-shell/SKILL.md), [`46hz-add-migration`](../.agents/skills/46hz-add-migration/SKILL.md), [`46hz-add-api-route`](../.agents/skills/46hz-add-api-route/SKILL.md), [`46hz-add-locale-key`](../.agents/skills/46hz-add-locale-key/SKILL.md), [`46hz-release`](../.agents/skills/46hz-release/SKILL.md)를 참고하세요.

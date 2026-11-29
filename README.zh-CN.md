@@ -23,7 +23,7 @@
 
 ## 快速开始
 
-需要 Rust stable 1.88 以上、Node.js 24 或 26 以上和 npm。x86_64 和 Arm64 的电脑都可以用来开发。
+需要 Rust stable 1.88 以上、Node.js 24 或 26 以上和 npm。在 Linux、macOS、Windows（x86_64 · Arm64）上都直接使用标准工具链（`rustup`、Node.js）。
 
 ```bash
 npm ci
@@ -31,11 +31,6 @@ npm run dev
 ```
 
 在浏览器打开 `http://localhost:3000/`。
-
-| 开发电脑 | 先要做的事 |
-| :--- | :--- |
-| Linux、macOS、Windows x86_64 | 没有。直接使用标准工具链（`rustup`、Node.js） |
-| Windows on Arm | 每个 PowerShell 会话先执行 `. scripts/windows-arm64/Enter-DevShell.ps1` |
 
 全部工具、各平台的准备、开发用的工作人员账号和验证关卡，见[开发环境与验证](docs/development.md)（韩文）。
 
@@ -79,7 +74,6 @@ npm run dev
 其他文档：
 
 - [`shared/README.md`](shared/README.md)：契约、语言文件、设计令牌
-- [`scripts/windows-arm64/README.md`](scripts/windows-arm64/README.md)：Windows on Arm 开发电脑
 - [`scripts/wsl/README.md`](scripts/wsl/README.md)：在 WSL2 里做的 Linux 构建
 - [`AGENTS.md`](AGENTS.md)：代理和贡献者要遵守的规则（英文）
 

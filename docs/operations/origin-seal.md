@@ -69,7 +69,7 @@ hz-server origin stats --json
 
 ```powershell
 # 커밋한 트리로 만들어요 (열쇠 PC가 arm64면 --arch arm64).
-# gnullvm 타깃으로 빌드하므로 llvm-mingw가 PATH에 있어야 해요(Windows on Arm에서는 개발 셸이 올려 줘요). 최초 1회 rustup target add x86_64-pc-windows-gnullvm
+# gnullvm 타깃으로 빌드하므로 llvm-mingw가 PATH에 있어야 해요. 최초 1회 rustup target add x86_64-pc-windows-gnullvm
 npm run package:keypc -- --arch x64
 ```
 

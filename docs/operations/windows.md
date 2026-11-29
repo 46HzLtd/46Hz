@@ -9,8 +9,8 @@ Windows 서버에 서비스로 설치하는 방법, 서버 관리 앱, 서버 �
 Windows Server에서는 패키지를 빌드해 래퍼 없이 Windows 서비스(`NT SERVICE\<이름>` 가상 계정, LocalSystem 아님)로 등록할 수 있어요.
 
 ```powershell
-# 패키지 빌드: 빌드하는 PC의 아키텍처로 만들어요(x86_64 PC에서는 x64 zip, Windows on Arm PC에서는 arm64 zip).
-# Windows on Arm PC에서 x64 서버용을 만들 때는 package:windows:x64 (개발 셸에서, 최초 1회 rustup target add x86_64-pc-windows-gnullvm)
+# 패키지 빌드: 빌드하는 PC의 아키텍처로 만들어요(x86_64 PC에서는 x64 zip, Arm64 PC에서는 arm64 zip).
+# Arm64 PC에서 x64 서버용을 만들 때는 package:windows:x64 (gnullvm 타깃이라 llvm-mingw가 PATH에 있어야 해요. 최초 1회 rustup target add x86_64-pc-windows-gnullvm)
 npm run package:windows
 # .NET SDK가 없는 PC에서 서버 관리 앱 없이 빌드
 npm run package:windows -- --skip-manager
