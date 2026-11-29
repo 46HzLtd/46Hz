@@ -8,7 +8,7 @@
 
 - 설정은 기본값 → [`settings.toml`](../../settings.toml) → `.settings.override.json` → 데이터베이스 `system_settings` 행(`/admin/settings`에서 편집) 순서로 덮어써요.
 - 비밀 값은 환경 변수로만 넣어요.
-- 전체 설명과 기본값은 [`.env.example`](../../.env.example)과 Windows 서비스용 [`hz-server.env.example`](../../hz-server.env.example)에 있어요.
+- 서버가 아는 환경 변수 전체(이름, 기본값, 영어 설명)는 `hz-server config describe`가 보여 줘요. 자주 쓰는 변수의 설명은 [`.env.example`](../../.env.example)과 Windows 서비스용 [`hz-server.env.example`](../../hz-server.env.example)에 있어요.
 
 ## 운영 모드 필수 변수
 
@@ -18,8 +18,8 @@
   - 바꾸면 모든 운영진 세션과 아직 쓰지 않은 등록 단어만 무효가 되고, 등록한 패스키는 공개 열쇠라서 그대로 쓸 수 있어요.
   - 단어를 쓰지 못한 계정만 `hz-server staff reset <아이디>`로 다시 발급하면 돼요.
 - `HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`: 운영진 패스키의 신뢰 당사자.
-  - RP ID는 운영진이 콘솔을 여는 도메인이에요(예: `zetin.46hz.kr`, 점이 있는 도메인, `localhost`나 IP 주소는 안 돼요).
-  - 출처는 그 도메인이나 하위 도메인의 `https://` 주소를 쉼표로 이어 써요(예: `https://zetin.46hz.kr`).
+  - RP ID는 운영진이 콘솔을 여는 도메인이에요(예: `letters.example.com`, 점이 있는 도메인, `localhost`나 IP 주소는 안 돼요).
+  - 출처는 그 도메인이나 하위 도메인의 `https://` 주소를 쉼표로 이어 써요(예: `https://letters.example.com`).
   - 모든 패스키가 RP ID에 묶이므로 나중에 바꾸면 모든 계정을 초기화해야 해요.
 - `HZ_MIGRATION_CODE_PEPPER`: 32바이트 이상 무작위 값(`46HZ-XXXX-XXXX` 이전 코드 HMAC-SHA256 다이제스트 키).
   - DB에 저장하지 않으며 바꾸면 기존 이전 코드가 모두 무효가 돼요.
@@ -31,6 +31,7 @@
 ### 저장소
 
 - `HZ_DB_ENGINE`(`embedded` 또는 `postgres`), `HZ_DATABASE_PATH`, `DATABASE_URL`
+- PostgreSQL 연결 풀 조정: `DATABASE_POOL_MAX`, `DATABASE_CONNECT_TIMEOUT_MS`, `DATABASE_IDLE_TIMEOUT_MS`
 - Compose에서는 `POSTGRES_PASSWORD`, `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_IMAGE`를 써서 조합하므로 `POSTGRES_PASSWORD`는 URL-safe 문자만 쓰세요.
 - 내장 SQLite로 운영하던 서버를 PostgreSQL로 바꿀 때는 `HZ_DB_ENGINE`만 바꾸지 않아요(빈 데이터베이스로 시작해요). 먼저 [PostgreSQL로 옮기기](maintenance.md)의 `hz-server transfer`로 옮겨요.
 
@@ -54,11 +55,13 @@
 | `HZ_MCP_TOKEN` | 운영 시 32자 이상 |
 | `HZ_MCP_ALLOW_LOOPBACK` | 운영 기본 `false` |
 | `HZ_ASN_DATA_PATH` | 선택, 기본 `data/ip2asn-combined.tsv`, 비밀 아님, `/diagnosis` 자기 반향 전용 |
-| `HZ_SETTINGS_PATH`, `HZ_SETTINGS_OVERRIDE_PATH`, `HZ_TIMEZONE`, `HZ_LOG_FORMAT`, `HZ_LOG_DIR`, `HZ_LOG_RETENTION_DAYS`, `HZ_ALLOW_SEED` | 설명은 [`.env.example`](../../.env.example)에 있어요 |
+| `HZ_LOG_FORMAT`, `HZ_LOG_MAX_FILE_MB`, `RUST_LOG` | 로그 형식, 하루치 로그 파일 크기 한도, 로그 필터(기본값은 `hz-server config describe`) |
+| `HZ_SETTINGS_PATH`, `HZ_SETTINGS_OVERRIDE_PATH`, `HZ_TIMEZONE`, `HZ_LOG_DIR`, `HZ_LOG_RETENTION_DAYS`, `HZ_ALLOW_SEED` | 설명은 [`.env.example`](../../.env.example)에 있어요 |
 
 ### AI (선택 기능)
 
-`AI_PROVIDER`(`gemini` | `openai`), `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`
+- `AI_PROVIDER`(`gemini` | `openai`), `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`
+- 고른 공급자에 함께 쓰는 이름: `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`
 
 ### 웹과 Compose 보조
 
@@ -66,9 +69,9 @@
 
 ## 없어진 변수
 
-- 예전 `ADMIN_PASSCODE`, `MODERATOR_PASSCODE`는 폐기되어 경고만 남기고 무시되니 환경 파일에서 지워 주세요.
-- 없어진 UDP 출처 확인의 `HZ_ORIGIN_PROBE_BIND`, `HZ_ORIGIN_PROBE_HOST`는 이제 모르는 변수라서 서버를 멈추지는 않고 `UNKNOWN_VARIABLE` 경고만 남겨요.
-- 새 `hz-server`의 `config set`은 모르는 변수를 받지 않으니, 올리기 전에 지금 쓰는 `hz-server.exe`의 `config set --stdin`(`{"HZ_ORIGIN_PROBE_BIND": null, "HZ_ORIGIN_PROBE_HOST": null}`)으로 지우고 그 UDP 방화벽 규칙도 지워요.
+- `ADMIN_PASSCODE`, `MODERATOR_PASSCODE`는 쓰지 않아요. 남아 있으면 경고만 남기고 무시하니 환경 파일에서 지워 주세요.
+- `HZ_MCP_ALLOW_LOCAL`은 `HZ_MCP_ALLOW_LOOPBACK`의 옛 이름이에요. 새 이름이 없을 때만 읽으니 이름을 바꿔 주세요.
+- 판을 올리며 없어진 변수는 서버를 멈추지 않고 `UNKNOWN_VARIABLE` 경고만 남겨요. 새 `hz-server`의 `config set`은 모르는 변수를 받지 않으니, 프로그램을 바꾸기 전에 옛 `hz-server`의 `config set --stdin`(`{"<변수>": null}`)으로 지워요.
 
 ## 서비스 이름
 

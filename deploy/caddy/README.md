@@ -1,13 +1,13 @@
 # 46Hz용 Caddy 빌드
 
-운영 서버의 Caddy(`C:\Caddy\caddy.exe`)는 공식 배포본이 아니라 이 폴더의 스크립트로 만든 빌드예요. Caddy v2.11.9에 두 모듈을 더해요.
+이 폴더의 스크립트는 `hz-server` 앞에 두는 Caddy를 만들어요. Caddy v2.11.9에 두 모듈을 더해요. 유한회사 사십육헤르쯔가 운영하는 서버(Zetin)도 이 빌드를 써요(`C:\Caddy\caddy.exe`).
 
 | 모듈 | 하는 일 |
 | :--- | :--- |
 | `dns.providers.cloudflare` (`github.com/caddy-dns/cloudflare` v0.2.4) | ECH 열쇠를 Cloudflare DNS의 HTTPS 레코드로 내요(`Caddyfile.example`의 ECH 설명). |
 | `http.handlers.hz_tls_info` (이 폴더의 `hztls`) | 방문자의 TLS 연결이 쓴 키 교환 방식(예: 양자 내성 하이브리드 `X25519MLKEM768`)을 자리표시자 `{hz.tls.group}`에 넣어요. |
 
-운영 점검표(`deploy/windows/CHECKLIST.md` 4절)대로, Caddy를 올릴 때도 이 스크립트로 만든 파일을 써요. 공식 caddy.exe로 바꾸면 `dns` 줄과 `hz_tls_info` 줄 때문에 Caddy가 시작하지 못해요.
+공식 caddy.exe로도 운영할 수 있어요. 그때는 Caddyfile에서 `hz_tls_info` 줄을 빼고(`/diagnosis`에 키 교환 방식이 나오지 않아요), ECH를 쓴다면 DNS 공급자 모듈을 따로 넣어요(`deploy/windows/Caddyfile.example`의 설명). 이 빌드에 맞춘 Caddyfile(`dns` 줄, `hz_tls_info` 줄)을 그대로 두고 공식 caddy.exe로 바꾸면 Caddy가 시작하지 못해요. 그래서 Caddy를 올릴 때도 이 스크립트로 만든 파일을 써요(`deploy/windows/CHECKLIST.md` 4절).
 
 ## 왜 모듈이 있나요
 
@@ -18,10 +18,10 @@
 - 순서는 모듈이 스스로 정해요(`map` 앞, `tracing` 다음의 맨 앞). Caddyfile에 `order` 옵션이 필요 없고, `reverse_proxy`가 `handle` 안에 있어도 먼저 돌아요.
 - `hz-server`는 이 값을 `HZ_TLS_GROUP_HEADER`로 읽어 `/diagnosis`에만 보여 줘요(신뢰하는 프록시에서 온 것만, 이름 형식이 맞는 것만, 봉인·저장·로그 없음).
 
-Caddyfile에는 두 줄이 들어가요(`deploy/windows/Caddyfile.example`).
+Caddyfile에는 두 줄이 들어가요(`deploy/windows/Caddyfile.example`). `<사이트 이름>` 자리에는 여러분의 서비스 도메인을 적어요.
 
 ```caddyfile
-zetin.46hz.kr {
+<사이트 이름> {
 	hz_tls_info
 	reverse_proxy 127.0.0.1:4646 {
 		# ... 다른 header_up 줄
@@ -70,6 +70,6 @@ go install github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.7
 1. 만든 `caddy.exe`와 `caddy.exe.sha256`을 서버로 옮기고 해시를 확인해요: `(Get-FileHash .\caddy.exe -Algorithm SHA256).Hash.ToLower()`.
 2. HTTP/3 주소 감시 작업을 등록했다면 먼저 꺼요(`Disable-ScheduledTask -TaskPath '\46Hz\' -TaskName 'Caddy bind watch'`). 켜 둔 채면 멈춘 Caddy를 감시 작업이 다시 시작해요. 그다음 `Stop-Service caddy`, 지금 파일을 `C:\Caddy\caddy.exe.prev`로 옮기고 새 파일을 `C:\Caddy\caddy.exe`로 복사해요.
 3. `C:\Caddy\caddy.exe list-modules --skip-standard`에 `dns.providers.cloudflare`와 `http.handlers.hz_tls_info`가 있는지, `C:\Caddy\caddy.exe adapt --config C:\Caddy\Caddyfile`이 오류 없이 끝나는지 확인하고 `Start-Service caddy`. (`adapt`는 파일을 읽기만 해요. `validate`를 관리자 계정으로 돌리면 그 계정의 폴더에 쓸모없는 ECH 열쇠를 만들어요.) 감시 작업을 껐다면 다시 켜고(`Enable-ScheduledTask`), 검사 작업으로 SYSTEM이 새 파일로 검사할 수 있는지 봐요(`Start-ScheduledTask -TaskPath '\46Hz\' -TaskName 'Caddy bind watch check'` 뒤 `LastTaskResult` 0, `CHECKLIST.md` 4절).
-4. `https://zetin.46hz.kr/diagnosis`에서 키 교환 방식과 나머지 연결 정보를 확인해요. 문제가 있으면 `caddy.exe.prev`를 되돌려요.
+4. `https://<사이트 이름>/diagnosis`에서 키 교환 방식과 나머지 연결 정보를 확인해요. 문제가 있으면 `caddy.exe.prev`를 되돌려요.
 
 모듈은 저장소와 같은 라이선스(AGPL-3.0-or-later)예요.

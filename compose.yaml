@@ -114,7 +114,7 @@ services:
       # enrollment words; passkeys keep working.
       HZ_SESSION_SECRET: ${HZ_SESSION_SECRET:-}
       # Required in production: the staff passkey relying party (the https domain of the proxy in front, e.g.
-      # zetin.46hz.kr) and its https origins. Unset in development: localhost, any localhost origin.
+      # letters.example.com) and its https origins. Unset in development: localhost, any localhost origin.
       HZ_WEBAUTHN_RP_ID: ${HZ_WEBAUTHN_RP_ID:-}
       HZ_WEBAUTHN_ORIGINS: ${HZ_WEBAUTHN_ORIGINS:-}
       HZ_MIGRATION_CODE_PEPPER: "${HZ_MIGRATION_CODE_PEPPER:?set HZ_MIGRATION_CODE_PEPPER in .env (32 or more random bytes)}"

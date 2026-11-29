@@ -1,15 +1,18 @@
 ---
 name: 46hz-release
 description: >-
-  Prepare and publish a 46Hz release: version bump, curated Korean release notes, gates, Linux musl binaries and
+  For maintainers: prepare and publish a 46Hz release: version bump, curated Korean release notes, gates, Linux musl binaries and
   images built in WSL2, Windows Server zips, SHA256SUMS, a signed tag and the GitHub release. Use for any vX.Y.Z.
   Tagging, publishing and pushing images always need the representative's explicit OK.
 ---
 
 # Release a version
 
-`.github/workflows/release.yml` does all of this on a `v*` tag on GitHub-hosted runners. When they are not
-available, build locally as below and create the release by hand. Ask the representative before tagging, before
+For maintainers. The version bump, the notes, the gates and the Windows Server zips are done by hand, as below; the
+bump and the notes land through a pull request like every change (AGENTS.md section 5). Pushing a `v*` tag then
+starts `.github/workflows/release.yml` on GitHub-hosted runners: it builds the static musl Linux archives and the
+container images and creates or updates the GitHub release. When hosted runners are not available, build the Linux
+archives locally as below and create the release by hand. Ask the representative before tagging, before
 `gh release create`, and before pushing any image.
 
 ## 1. Version and notes

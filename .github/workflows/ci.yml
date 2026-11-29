@@ -373,3 +373,19 @@ jobs:
           path: ${{ runner.temp }}/bin/
           if-no-files-found: error
           retention-days: 7
+
+  # The one check the branch ruleset of main requires. It fails when a job above failed or was cancelled; a job
+  # skipped by its own condition counts as passed. `if: always()` matters: without it this job would be skipped
+  # after a failure, and GitHub counts a skipped required check as passed. A new job belongs in `needs`.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [rust-lint, rust-test-sqlite, rust-test-postgres, contracts, web, maui-tests, docker, compose, linux-binaries]
+    runs-on: ${{ (vars.HZ_SELF_HOSTED_RUNNER != '' && github.event.repository.private) && vars.HZ_SELF_HOSTED_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    steps:
+      - name: A job failed or was cancelled
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: exit 1
+      - name: Every job passed
+        run: echo passed

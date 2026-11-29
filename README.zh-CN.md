@@ -69,7 +69,7 @@ npm run dev
 | [记录与个人信息](docs/operations/compliance.md) | 工作人员访问记录、执法机关的请求、同意和“我的记录”、隐私政策 |
 | [Docker 与 Compose](docs/operations/docker.md) | 用容器运行、备份、迁入 |
 | [Windows 服务器运维](docs/operations/windows.md) | Windows 服务、服务器管理应用、服务器管理命令 |
-| [备份与数据库迁移](docs/operations/maintenance.md) | 备份、运维检查、迁移到 PostgreSQL |
+| [备份、升级与数据库迁移](docs/operations/maintenance.md) | 备份、运维检查、版本升级、迁移到 PostgreSQL |
 
 其他文档：
 

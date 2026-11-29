@@ -35,7 +35,6 @@ Start-Service hz-server
 - 서버 관리 앱은 런타임 파일과 함께 `mgr\` 폴더에 들어가고, 맨 위의 `Hz46.Mgr.cmd`가 그 앱을 열어요.
 - `SHA256SUMS`에는 `mgr/` 아래 파일도 모두 실려요.
 - 봉인 해제 도구 `hz-unseal`은 서버 zip에 들어가지 않아요(열쇠 PC 키트로만 나가요).
-- 예전 판에서 올린 서비스 폴더에 남은 `hz-unseal.exe`는 지워요.
 - 앞단 HTTPS 프록시로는 같은 서버의 Caddy 2.8.0 이상(ECH 헤더까지 쓰려면 2.10.0 이상, [`deploy/windows/Caddyfile.example`](../../deploy/windows/Caddyfile.example), 접속 주소 평문 로그 제외)을 두고 `hz-server`는 `HZ_BIND=127.0.0.1:4646`만 여는 구성을 권장해요.
 - 이 Caddyfile은 방문자의 출발 포트와 요청이 도착한 주소·포트, 그리고 `/diagnosis` 표시 전용 HTTP 프로토콜·TLS 버전·암호 스위트·ECH 여부·키 교환 방식(예: 양자 내성 하이브리드 `X25519MLKEM768`)을 헤더로 덮어써 넘기고, `hz-server.env.example`의 `HZ_CLIENT_PORT_HEADER`, `HZ_SERVER_IP_HEADER`, `HZ_SERVER_PORT_HEADER`, `HZ_HTTP_PROTO_HEADER`, `HZ_TLS_VERSION_HEADER`, `HZ_TLS_CIPHER_HEADER`, `HZ_TLS_ECH_HEADER`, `HZ_TLS_GROUP_HEADER`가 그 헤더를 읽어요.
 - **46Hz용 Caddy 빌드**
@@ -72,12 +71,11 @@ Start-Service hz-server
 - **권한과 실행**
   - 매니페스트가 관리자 권한을 요구해요(환경 파일은 Administrators · SYSTEM · 서비스만 읽고, 서비스 제어에도 권한이 필요해요).
   - 서버는 Windows 서비스로 돌고 앱은 조종판이라서, 앱을 닫거나 로그아웃해도 서버는 계속 돌아요.
-  - Windows Server는 **데스크톱 환경**이어야 하고(Server Core에서는 뜨지 않아요), 운영 서버(Windows Server 2025)에서 뜨는지는 처음 한 번 확인해야 해요.
+  - Windows Server는 **데스크톱 환경**이어야 해요(Server Core에서는 뜨지 않아요). 설치한 뒤 처음 한 번 `Hz46.Mgr.cmd`로 앱이 뜨는지 확인해요.
 - **명령줄**: `--tools-dir <폴더>`(프로그램 위치), `--env-file <경로>`(이번 실행의 환경 파일), `--indexer-config <경로>`(이번 실행의 `indexer.toml`), `--preferences <파일>`(기본은 `%LOCALAPPDATA%\46Hz\Hz46.Mgr\preferences.json`; 비밀 값은 들어가지 않아요).
 - **배포**
   - `npm run package:windows`가 앱을 자체 포함(.NET과 Windows App SDK 런타임 포함)으로 게시해 zip의 `mgr\` 폴더에 넣고, 맨 위의 `Hz46.Mgr.cmd`가 관리자 권한을 요청하며 앱을 열어요.
-  - 단일 파일 게시(`PublishSingleFile`)가 Windows Server에서 안정적으로 뜨는지는 아직 시험하지 않았어요(미결).
-  - 확인되기 전까지는 폴더 배치를 써요.
+  - 단일 파일 게시(`PublishSingleFile`)는 쓰지 않아요. Windows Server에서 시험하지 않았고, 패키지는 폴더 배치로만 만들어요.
 - **검증**
   - `npm run verify:mgr`가 임시 폴더에 `hz-server`와 `hz-indexer`를 띄우고, 앱을 관리자 권한 없이(`__COMPAT_LAYER=RunAsInvoker`, 버린 환경 설정 파일로) 열어 모든 화면을 UI Automation으로 돌며 화면이 프로그램에서 문서를 받았는지와 조작 대상 44×44 이상·이름을 검사해요.
   - 버튼은 누르지 않아요.

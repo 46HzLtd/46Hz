@@ -9,10 +9,12 @@ shared/
   locales/{ko_KR,en_US,zh_CN}.json   UI 문구, 평면 {"dotted.key": "text"} 맵 (hz-core::i18n도 내장)
   tokens/design-tokens.json          Warm Paper(라이트) / Midnight Slate(다크) 디자인 토큰
   openapi/openapi.v1.json            HTTP API. `hz-server emit-openapi`가 내보내 커밋 (어긋나면 CI 실패)
-  openapi/compat-baseline.json       지원하는 모든 서버가 보내는 필수 응답 속성 (MAUI 호환 기준선, 직접 고칠 수 있음)
+  openapi/compat-baseline.json       지원하는 모든 서버가 보내는 필수 응답 속성 (네이티브 앱 호환 기준선, 직접 고칠 수 있음)
   fixtures/*.json                    Rust와 .NET 테스트가 공유하는 벡터 (오프라인 안전망, 인덱서 서명)
   scripts/sync-contracts.ts          검증기 + 코드 생성기 (Node >= 24 타입 제거로 실행, 의존성은 아래 참고)
-  scripts/lib/*.ts                   locales / tokens / openapi / text 모듈
+  scripts/lib/*.ts                   locales / tokens / openapi / settings / text 모듈
+  scripts/m3-scheme.ts               Android Material 3 색 역할 계산기 (npm run tokens:m3)
+  brand/*.svg                        로고와 앱 아이콘. scripts/brand.ts가 그림 (brand/README.md, 상표 규칙은 TRADEMARK.md)
   scripts/sync-contracts.test.ts     node:test 테스트. 픽스처는 scripts/__fixtures__/
 ```
 
@@ -22,7 +24,7 @@ shared/
 |---|---|
 | `npm run codegen` (`node shared/scripts/sync-contracts.ts`) | 모든 계약을 검증한 뒤 생성 파일을 모두 씁니다(내용이 바뀐 파일만 건드립니다). 표준 형식이 아닌 로캘 JSON과 호환 기준선은 다시 포맷하고, 고아가 된 생성 파일(생성 헤더가 있는 파일만, 아래 참고)은 지웁니다. |
 | `npm run codegen:check` (`… --check`) | 검증하고 메모리에서만 다시 생성합니다. `stale`/`missing`/`orphaned` 생성 파일과 `noncanonical` 원천(로캘 JSON, 호환 기준선)을 나열하며 1로 끝납니다. 아무것도 쓰지 않습니다. |
-| `npm run codegen -- --raise-compat-baseline` | 호환 기준선을 지금의 `openapi.v1.json`으로 다시 쓴 다음 `codegen`을 실행합니다. 지금 문서가 요구하는 응답 속성이 MAUI 모델에서 모두 `required`가 되므로, 지원하는 모든 서버가 지금 문서를 보낼 때만 실행합니다. `--check`와 함께 쓸 수 없습니다. |
+| `npm run codegen -- --raise-compat-baseline` | 호환 기준선을 지금의 `openapi.v1.json`으로 다시 쓴 다음 `codegen`을 실행합니다. 지금 문서가 요구하는 응답 속성이 `Hz46.Core` 모델에서 모두 `required`가 되므로, 지원하는 모든 서버가 지금 문서를 보낼 때만 실행합니다. `--check`와 함께 쓸 수 없습니다. |
 | `npm run test:contracts` (`node --test shared/scripts/`) | 생성기 테스트를 실행합니다. 커밋된 생성 파일이 최신인지도 확인합니다(`codegen:check` 게이트). `dotnet` SDK가 있으면 생성된 C#(WinUI `Strings.g.cs` 포함)을 컴파일하고(net11.0, 경고를 오류로, JSON 왕복, 기준선보다 새 속성이 빠진 예전 서버 응답을 소스 생성 컨텍스트로 읽기), `typescript`가 있으면 생성된 TypeScript를 타입 검사합니다. 없으면 이 두 테스트는 건너뜁니다(`HZ_CONTRACTS_SKIP_DOTNET=1`은 C# 테스트를 건너뜁니다). 임시 디렉터리에만 씁니다. |
 | `npm run contracts` | `openapi:emit`(cargo) 다음에 `codegen`을 실행합니다. |
 | `npm run tokens:m3` (`node shared/scripts/m3-scheme.ts`) | 브랜드 기준색에서 Android용 Material 3 색 역할(`color.{light,dark}.md*`)을 계산해 `design-tokens.json`에 다시 씁니다. `--check`는 쓰지 않고, 토큰이 기준색에서 나오는 값과 다르면 1로 끝납니다. 계약 테스트도 이 어긋남을 잡습니다. |
@@ -41,9 +43,9 @@ shared/
 
 | 출력 | 원천 | 비고 |
 |---|---|---|
-| `apps/web/locales/{ko_KR,en_US,zh_CN}.ts` | locales | v0.2.2와 같은 내보내기(`koKR`/`enUS`/`zhCN: Translations`), 키는 서수 순서. |
+| `apps/web/locales/{ko_KR,en_US,zh_CN}.ts` | locales | 내보내기는 `koKR`/`enUS`/`zhCN: Translations`, 키는 서수 순서. |
 | `apps/web/lib/i18n/keys.gen.ts` | `ko_KR.json` | `TranslationKey` 유니언 + `Translations = Record<TranslationKey, string>`. |
-| `apps/web/lib/i18n/types.ts` | `LOCALE_IDS` | 예전에는 789개 키 유니언을 품은 수작업 파일이었고, 지금은 생성합니다. 키가 아닌 내보내기(`locales`, `StandardLocale`, `Locale`, `LocaleOption`)는 바이트까지 같게 재현하고, 키 타입은 `keys.gen.ts`에서 다시 내보냅니다. |
+| `apps/web/lib/i18n/types.ts` | `LOCALE_IDS` | 키가 아닌 내보내기(`locales`, `StandardLocale`, `Locale`, `LocaleOption`)를 담고, 키 타입은 `keys.gen.ts`에서 다시 내보냅니다. |
 | `apps/web/lib/i18n/endonyms.gen.ts` | locales | `LOCALE_ENDONYMS`: 각 locale의 자기 이름(그 locale 파일의 `common.langKo`·`common.langEn`·`common.langZh`). 언어 선택 상자가 사전 전체를 가져오지 않고 씁니다. |
 | `apps/web/app/tokens.gen.css` | tokens | `apps/web/app/globals.css`가 가져옵니다. |
 | `apps/native/maui/Resources/Styles/Colors.g.xaml` | tokens | `Color` + `SolidColorBrush`로 된 `ResourceDictionary`. |
@@ -114,7 +116,7 @@ W3C Design Tokens(DTCG) 방식입니다. 토큰은 `$value`를 가진 객체이�
     `accessibility.focusRing`의 굵기와 간격).
   - 선택 항목 `$extensions["kr.46hz"].cssVar`는 CSS 변수 이름을 바꿉니다(예: `ink` → `globals.css`가 이미 쓰는 이름인
     `--foreground`). 없으면 `--<kebab-name>`입니다.
-  - `legacyWeb`은 표준 값과 다를 때 v0.2.2 `globals.css`의 값을 기록합니다.
+  - `legacyWeb`은 표준 값과 다를 때 공개 이전 웹 CSS(v0.2.2)의 값을 기록합니다.
   - `md*` 토큰(`mdPrimary`, `mdOnPrimary`, `mdSurfaceContainerLow`, …)은 Android 앱의 Material 3 역할입니다(모드마다
     49개). `shared/scripts/m3-scheme.ts`가 Google `material-color-utilities`의 TONAL_SPOT 방식(표준 대비)으로 기준색에서
     계산하므로 손으로 고치지 않습니다. primary는 `accent`, secondary는 같은 색상의 채도 16, tertiary는 따뜻한 점토색,
@@ -152,13 +154,13 @@ W3C Design Tokens(DTCG) 방식입니다. 토큰은 `$value`를 가진 객체이�
 
 ### 팔레트 결정 (Palette decisions)
 
-설계안은 두 클라이언트가 함께 써야 하는 브랜드 기준색을 고정합니다.
+아래 브랜드 기준색은 모든 클라이언트(웹, MAUI, WinUI)가 함께 씁니다.
 
 - 라이트: `background #FAF7F2`, `surface #FCFAF7`, `ink #222834`, `accent #2F6E64`(2026-11-26에 #35796E에서 조금
   어둡게: 10~15% 액센트 색조 위의 액센트 글자가 4.5:1을 넘도록).
 - 다크: `background #0F131A`, `surface #181F2A`, `ink #E7ECF3`, `accent #3DBBA5`.
 
-이 값들이 표준이고, 나머지 색은 v0.2.2 `globals.css`의 HSL 값을 그대로 유지합니다. 기준색이 v0.2.2와 다른 경우
+이 값들이 표준이고, 나머지 색은 공개 이전 웹 CSS(v0.2.2, 이 저장소의 이력에는 없습니다)의 HSL 값을 그대로 유지합니다. 기준색이 그 값과 다른 경우
 (`globals.css`의 라이트 텍스트와 액센트가 더 어두웠고, 라이트 표면은 순백이었습니다)에는 이전 웹 CSS와의 시각적 차이를
 검토할 수 있도록 옛 값을 `legacyWeb`에 남깁니다. 실측한 본문/배경 대비는 13.8:1(라이트), 15.7:1(다크)로, 명시한
 12.3:1 / 14.8:1보다 높습니다.
@@ -256,18 +258,18 @@ record/enum 선언 자체가 null 허용 여부를 담을 수 없으므로, C#�
 **클라이언트 기본값(`x-hz-client-defaults`).** 스키마에 `"x-hz-client-defaults": true`가 붙어 있으면 생성기는 각 속성의
 `default`를 TypeScript `export const <Name>Defaults: Readonly<<Name>>`와 C# `public static <Name> Defaults`로 내보내고,
 클라이언트는 서버 응답이 오기 전까지 이 값을 씁니다. 표시는 `hz-server`의 `openapi::CLIENT_DEFAULT_SCHEMAS`가 붙이며, 지금은
-`ConfigValidation`(값의 원천은 `crates/hz-server/src/api/limits.rs`의 길이 규칙) 하나입니다. 그래서 웹과 MAUI는 이 숫자를 직접
+`ConfigValidation`(값의 원천은 `crates/hz-server/src/api/limits.rs`의 길이 규칙) 하나입니다. 그래서 웹과 네이티브 앱은 이 숫자를 직접
 적지 않습니다. C# 레코드에서는 이런 속성이 `required`가 아니고 기본값으로 초기화되므로, 새 속성을 아직 보내지 않는 예전 서버의
 응답도 그대로 읽힙니다(웹은 키마다 기본값으로 채웁니다). 표시된 스키마는 속성마다 `default`를 선언해야 하고, 값은
 정수·실수·불리언·`format` 없는 문자열이어야 합니다. 어긋나면 검증 오류입니다. 생성 파일이 전역 `Readonly<T>`를 참조하므로
 `Readonly`라는 스키마 이름도 `Record`처럼 접미사가 붙습니다.
 
-**호환 기준선(`openapi/compat-baseline.json`).** MAUI 앱은 인덱서 목록에서 서버를 고르고, 그 서버들은 클라이언트 릴리스와
-따로 배포됩니다. 그래서 새 MAUI 빌드도 예전 서버의 응답을 읽어야 합니다. 그런데 System.Text.Json은 C# `required` 멤버를
-강제하므로, 응답에 필수 속성을 하나만 더해도 새 MAUI는 예전 서버의 응답 전체를 `InvalidResponse`로 버립니다
+**호환 기준선(`openapi/compat-baseline.json`).** 네이티브 앱(MAUI, WinUI)은 인덱서 목록에서 서버를 고르고, 그 서버들은 클라이언트 릴리스와
+따로 배포됩니다. 그래서 새 네이티브 빌드도 예전 서버의 응답을 읽어야 합니다. 그런데 System.Text.Json은 C# `required` 멤버를
+강제하므로, 응답에 필수 속성을 하나만 더해도 새 네이티브 앱은 예전 서버의 응답 전체를 `InvalidResponse`로 버립니다
 (`GET /config/public`이면 실시간 설정 전체를 잃습니다). 기준선은 지원하는 모든 서버가 보내는 응답 객체의 필수 속성 목록이고,
 생성기는 C#에서 이 속성만 `required`로 둡니다. 문서는 요구하지만 기준선에 없는 응답 속성은 C#에서
-`T?` + `[JsonIgnore(WhenWritingNull)]`가 되고 `<remarks>`에 그 이유가 붙습니다. 그러면 MAUI 코드는 그 값이 없는 경우를
+`T?` + `[JsonIgnore(WhenWritingNull)]`가 되고 `<remarks>`에 그 이유가 붙습니다. 그러면 MAUI와 WinUI 코드는 그 값이 없는 경우를
 처리해야 하고, 경고를 오류로 다루므로 컴파일러가 이를 강제합니다. 클라이언트 기본값이 있는 속성은 그 기본값을 그대로 씁니다.
 
 - 응답 객체는 요청 본문(`components.requestBodies` 포함)에서 `$ref`로 닿지 않는 모든 객체 스키마입니다. 어떤 작업도
@@ -275,16 +277,16 @@ record/enum 선언 자체가 null 허용 여부를 담을 수 없으므로, C#�
 - 키는 컴포넌트 이름이고, 인라인 객체는 그 아래 경로(`NoteResponse/properties/author`, `…/items`,
   `…/additionalProperties`, RFC 6901 이스케이프)입니다. 값은 속성 이름입니다. 키와 이름을 서수 순서로 정렬한 2칸 JSON이
   표준 형식이며(CRLF와 BOM 허용), 형식이 다르면 `--check`가 `noncanonical`로 실패하고 `codegen`이 다시 포맷합니다.
-- 응답 DTO에 필수 속성을 더할 때는 기준선을 건드리지 않습니다. 그 속성은 MAUI에서 선택 속성이 되어 예전 서버도 계속
+- 응답 DTO에 필수 속성을 더할 때는 기준선을 건드리지 않습니다. 그 속성은 네이티브 앱에서 선택 속성이 되어 예전 서버도 계속
   읽힙니다. 배포된 서버에 아직 없는 속성이 기준선에 있으면 그 항목을 직접 지웁니다. 지원하는 모든 서버가 지금 문서를
   보내게 되면 `npm run codegen -- --raise-compat-baseline`으로 기준선을 올립니다.
 - 요청과 응답이 함께 쓰는 스키마의 필수 속성이 기준선에 없으면 검증 오류입니다. 요청을 느슨하게 하지 않고는 예전 서버에
   맞출 수 없으므로, 스키마를 나누거나 모든 서버가 보낼 때 기준선에 넣습니다.
-- 기준선 항목이 더는 문서의 필수 응답 속성이 아니면 경고입니다. 그 속성을 `required`로 생성한 예전 MAUI 빌드는 그 속성을
+- 기준선 항목이 더는 문서의 필수 응답 속성이 아니면 경고입니다. 그 속성을 `required`로 생성한 예전 네이티브 빌드는 그 속성을
   빼고 보내는 서버에서 실패하므로, 항목을 지워서 그 깨짐을 받아들인다는 뜻을 남깁니다. 저장소 테스트는 이런 항목이 남은
   기준선을 거부합니다.
 
-**열린 enum(더 새로운 서버가 보낸 값).** 반대 방향도 있습니다. 예전 MAUI 빌드도 더 새로운 서버의 응답을 읽어야 하는데,
+**열린 enum(더 새로운 서버가 보낸 값).** 반대 방향도 있습니다. 예전 네이티브 빌드도 더 새로운 서버의 응답을 읽어야 하는데,
 `JsonStringEnumConverter`는 모르는 이름에서 예외를 던지므로 서버가 enum 값을 하나만 더해도(예: 새 `LetterStatus`) 예전
 빌드는 응답 전체를 `InvalidResponse`로 버립니다. 그래서 응답이 쓰는 enum은 C#에서 열린 enum이 됩니다. 응답 객체와 같은
 기준으로, 요청과 응답이 함께 쓰는 enum과 어떤 작업도 가리키지 않는 스키마(SSE 이벤트)의 enum도 여기에 들어갑니다.
@@ -296,7 +298,7 @@ record/enum 선언 자체가 null 허용 여부를 담을 수 없으므로, C#�
   서버가 보낸 값을 요청에 되돌려 보낼 때는 `Unrecognized`를 걸러야 합니다. 예를 들어 운영자 빠른 검토는 `riskLevel`을
   빼고 보내 서버가 지금 위험도를 유지하게 합니다. 문자열이 아닌 토큰(숫자, nullable이 아닌 자리의 `null`)은 여전히 오류입니다.
 - 요청 본문만 쓰는 enum은 `JsonStringEnumConverter<T>`를 그대로 써서 모르는 이름을 거부합니다.
-- MAUI 코드는 `Unrecognized`를 처리해야 합니다. 라벨은 중립 문구(`status.unrecognized`, `replyType.unrecognized`,
+- MAUI와 WinUI 코드는 `Unrecognized`를 처리해야 합니다. 라벨은 중립 문구(`status.unrecognized`, `replyType.unrecognized`,
   `LabelKeys`)를 쓰고, 모르는 `ErrorCode`는 본문이 없을 때처럼 HTTP 상태를 따르되 필드 오류는 남깁니다(`ApiException`).
 - 웹 타입은 그대로입니다. 웹 클라이언트는 언제나 자기 서버와 통신합니다.
 - 웹(TypeScript)은 기준선과 상관없이 문서를 그대로 따릅니다. 웹 클라이언트는 언제나 자기 서버와 이야기하기 때문입니다.

@@ -61,11 +61,11 @@ Example: `upgrade_to_v5_keeps_sessions_and_origins` in `crates/hz-storage/tests/
 
 ## 6. Gates (on Windows read 46hz-windows-shell first)
 ```powershell
-$env:HZ_TEST_DATABASE_URL = 'postgres://hz46@localhost:5432/hz46_test'
+$env:HZ_TEST_DATABASE_URL = 'postgres://<role>:<password>@localhost:5432/<throwaway database>'
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p hz-server --all-targets --features embed-web -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p hz-server --all-targets --features embed-web --locked -- -D warnings
+cargo test --workspace --locked
 npm run verify:backend
 ```
 If an API schema changed too, follow 46hz-add-api-route (contracts).

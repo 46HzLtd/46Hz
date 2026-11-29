@@ -43,4 +43,13 @@
 
 | 경로 | 역할 |
 | :--- | :--- |
-| `shared/` | 로캘(`locales/`), 디자인 토큰(`tokens/`), OpenAPI 및 호환 기준선(`openapi/`), 픽스처(`fixtures/`) — [`shared/README.md`](../shared/README.md) |
+| `shared/` | 로캘(`locales/`), 디자인 토큰(`tokens/`), OpenAPI 및 호환 기준선(`openapi/`), 픽스처(`fixtures/`), 로고(`brand/`), 계약 생성기(`scripts/`) — [`shared/README.md`](../shared/README.md) |
+
+## 그 밖의 폴더
+
+| 경로 | 역할 |
+| :--- | :--- |
+| `docker/`, `compose.yaml` | 컨테이너 이미지와 Compose 구성 ([Docker와 Compose](operations/docker.md)) |
+| `deploy/` | Windows 서버 배포 예시와 점검표(`windows/`), Caddy 빌드(`caddy/`), 열쇠 PC 안내문(`keypc/`) |
+| `scripts/` | 검증 스크립트(`verify_*.ts`), 게이트 실행기(`gate.ts`), 패키지 스크립트(`package_*.ts`), CI와 WSL2 보조 스크립트 |
+| `start.ts` | 개발 서버와 실행기 ([개발 서버 실행](development.md#개발-서버-실행)) |

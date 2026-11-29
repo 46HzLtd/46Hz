@@ -11,11 +11,11 @@
 서버에는 대표의 비밀 열쇠를 절대 두지 않으며, 서버는 봉인을 열 수 없어요. 여는 일은 대표의 오프라인 열쇠 PC에서 `hz-unseal`(열쇠 PC 앱 `Hz46.Unseal`)로만 해요(아래 "열쇠 PC 앱과 키트").
 
 - **순수 양자 내성 v4 열쇠만 받아요 (고전 비대칭 암호 0%)**
-  - 대표 공개 열쇠는 `46hz-seal-pubkey-v4` 형식 하나뿐이에요.
+  - 대표 공개 열쇠는 `46hz-seal-public-v4` 형식 하나뿐이에요.
   - 해시 기반 `SLH-DSA-SHAKE-256s` 루트 키가 `ML-KEM-1024` 암호화 키의 결합과 폐기를 서명하고, 열쇠 PC에서 `hz-unseal generate`가 만들어요.
   - 고전·혼합 OpenPGP 열쇠가 하나라도 섞이면 서버가 시작하지 않고 `config check`도 거부해요.
   - 봉인 봉투(`46hz-seal-v4`)는 `ML-KEM-1024` + `HKDF-SHA-512` + `AES-256-GCM`(전체 헤더 AAD)이고 그 안에 서버의 `ML-DSA-87` 서명이 들어 있어요.
-  - `ml-kem =0.3.4`, `ml-dsa =0.1.2`, `slh-dsa =0.2.0-rc.5`에 고정하며, OpenPGP(`pgp`)와 GnuPG는 완전히 제거했어요.
+  - `ml-kem =0.3.4`, `ml-dsa =0.1.2`, `slh-dsa =0.2.0-rc.5`에 고정하고, OpenPGP(`pgp`)와 GnuPG는 쓰지 않아요.
 - **봉인 안에만 있는 것** (형식 `46hz-origin-v4`): 접속 주소와 출발 포트, User-Agent, 클라이언트가 알린 기기 모델과 OS, 요청이 도착한 서버 주소와 포트. 평문 테이블이나 로그, API 응답에는 남기지 않아요.
   - **좁은 자기 반향 예외 (`/diagnosis`, 2026-11-21 결정)**
     - 이용자가 직접 `/diagnosis`("내 연결 진단")를 열었을 때(`GET /api/v1/diagnosis`)만 이번 요청이 실어 보낸 연결 정보(IP·출발 포트·주소 패밀리·오프라인 ASN·도착 서버 주소/포트·HTTP 프로토콜·TLS 버전/암호/키 교환 방식/ECH·User-Agent·기기 정보·봉인 열쇠 준비 상태·로그인 시 편지함 요약)를 요청자 본인 화면에만 그대로 되돌려 보여 줘요(`Cache-Control: no-store`).
@@ -25,7 +25,7 @@
   - 통신망(ASN)은 저장하지도 보여 주지도 않아요.
 - **오프라인 ASN 표 (`/diagnosis` 전용, 선택)**
   - `HZ_ASN_DATA_PATH`의 표는 `/diagnosis`에서 방문자에게 지금 연결의 통신망 번호·이름을 보여 줄 때만 찾아봐요.
-  - 출처 기록에는 저장하지 않으며, 스키마 15 마이그레이션이 예전에 저장된 `origin_records.asn`·`asn_name` 값을 비운 뒤 두 열을 지웠어요(PostgreSQL은 업그레이드 뒤 `VACUUM FULL origin_records`, [`CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 10절).
+  - 출처 기록에는 저장하지 않아요.
   - [`scripts/windows/Update-AsnData.ps1`](../../scripts/windows/Update-AsnData.ps1)로 `iptoasn.com`의 5열 TSV를 내려받아 줄 수·형식을 검증한 뒤 이름 바꾸기로 원자적 교체해요(데이터 파일은 저장소나 릴리스 zip에 넣지 않아요).
   - 파일이 바뀌면 서버가 다시 읽고, 표의 국가 코드는 버려요.
   - 표가 없으면 `/diagnosis`의 통신망이 "알 수 없음"으로 나오고, 편지·답장·코멘트 접수는 정상 동작해요.
@@ -33,17 +33,14 @@
   - 프록시 없이 직접 받는 서버는 연결을 받은 소켓의 주소를 써요.
   - 프록시 뒤에서는 `hz-server`가 프록시의 루프백 연결만 보기 때문에, 프록시가 덮어쓴 헤더를 `HZ_SERVER_IP_HEADER`, `HZ_SERVER_PORT_HEADER`로 지정해야 기록돼요([`deploy/windows/Caddyfile.example`](../../deploy/windows/Caddyfile.example), Caddy 2.8.0 이상).
   - `/diagnosis` 표시 전용의 HTTP 프로토콜·TLS 버전·암호·ECH·키 교환 방식 헤더(`HZ_HTTP_PROTO_HEADER`, `HZ_TLS_VERSION_HEADER`, `HZ_TLS_CIPHER_HEADER`, `HZ_TLS_ECH_HEADER`, `HZ_TLS_GROUP_HEADER`, ECH 헤더는 Caddy 2.10.0 이상, 키 교환 방식은 아래의 46Hz용 Caddy 빌드)까지 포함해 `Caddyfile.example`에 `header_up` 여덟 줄이 있고, 지정하지 않으면 추측하지 않고 비워 둬요.
-- **봉인 재설정 (스키마 17, 마이그레이션 0017)**
-  - 이용자가 없던 때에 봉인을 한 번에 순수 양자 내성 v4 구조로 바꿨어요.
-  - 이제 쓰고 읽는 형식은 `46hz-origin-v4`, `46hz-copy-v3`, `46hz-text-v3`뿐이고, 예전 형식(`46hz-origin-v1`~`v3`, `46hz-copy-v1`~`v2`, `46hz-text-v1`~`v2`)과 고전·OpenPGP 열쇠로 봉인한 값은 어디서도 열지 않아요.
-  - 마이그레이션은 보존 요청이 걸리지 않은 재설정 전 봉인(`SEALED` 출처 기록과 봉인 사본)을 모두 지우고, 대장에서 월간 목록 보관(`MANIFEST`)과 디스크 파쇄(`DISC_SHREDDED`) 두 종류를 없애요(그런 줄이 있으면 마이그레이션이 되돌려져요).
-  - UDP 출처 확인(`udpProbe`)과 달마다 굽는 디스크도 함께 없어졌어요.
-  - 올리기 전에는 `hz-server migrate --dry-run [--env-file <경로>]`이 데이터베이스를 읽기만 하며 지울 봉인 수, 보존 요청으로 남을 수, 막는 대장 줄을 보여 줘요.
-- **보관 등급과 연장(P7)**
+- **봉인 형식**
+  - 쓰고 읽는 형식은 `46hz-origin-v4`, `46hz-copy-v3`, `46hz-text-v3`뿐이에요.
+  - 다른 형식과 고전·OpenPGP 열쇠로 봉인한 값은 어디서도 열지 않아요.
+- **보관 등급과 연장**
   - 평범한 출처 기록(`ORDINARY`)은 `originRetentionMonths`(기본 3개월, 3~12개월)가 지나면 스케줄러가 지워요.
   - 위기(`HIGH` · `BLOCKED`)로 판정된 편지 확정과 답장 제출, 위험도 상향, 편지·답장 거절, 답장 신고, 계정 정지 등으로 문제가 된 기록은 `TROUBLING` 등급으로 승격되어 `troublingRetentionMonths`(기본 12개월, 12~36개월) 동안 보관한 뒤 정리해요(한 번 올라간 등급은 내려가지 않으며, AI 장애 시 자동 보류되는 `SENSITIVE`만으로는 승격하지 않아요).
   - 스태프는 `/admin/compliance`에서 출처 등급, 예정 보관 기한, 문제 기록 목록을 볼 수 있어요.
-- **삭제한 문제 편지의 봉인 사본(P8)**
+- **삭제한 문제 편지의 봉인 사본**
   - `TROUBLING`으로 올라간 편지(신고된 답장이 달린 편지 포함)를 작성자가 삭제하면, 원문·가공 본문·신고 사유를 서버 `ML-DSA-87` 서명 열쇠와 대표 순수 양자 내성 공개 열쇠로 봉인(`46hz-copy-v3`, 평문 미보관)해 `sealed_items`에 `troublingRetentionMonths` 동안 남긴 뒤 편지를 지워요.
   - 작성자에게만 삭제 전 화면에서 보관 여부·보관 기한과 이의 제기 연락처(`retentionAppealContact`, 기본 비어 있으며 비어 있으면 개인정보 처리방침의 안내를 따름)를 보여 주고, 다른 답장 작성자에게는 노출하지 않아요.
   - 사본은 열쇠 PC에서 `hz-unseal open --expect copy:<id>`로 열어 서명과 바인딩을 확인하고, 봉인 열쇠가 없는 개발 서버에서는 경고만 남긴 채 안전하게 삭제해요.
