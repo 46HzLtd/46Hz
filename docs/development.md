@@ -24,28 +24,30 @@ x86_64와 Arm64 모두에서 개발해요. 명령은 어디서나 같아요.
 | 개발 PC | 준비 |
 | :--- | :--- |
 | **Linux** (x86_64 · arm64) | `rustup`과 Node.js |
-| **Windows** (x86_64 · Arm64) | `rustup`, Node.js, .NET 11 SDK, 그리고 Rust가 쓸 C 툴체인 하나([Windows의 툴체인](#windows의-툴체인)). PowerShell 7에서 실행해요 |
+| **Windows** (x86_64 · Arm64) | `rustup`, Node.js, .NET 11 SDK, 그리고 Rust가 쓸 llvm-mingw([Windows의 툴체인](#windows의-툴체인)). PowerShell 7에서 실행해요 |
 | **macOS** | `rustup`과 Node.js |
 
-- **CI가 확인하는 곳**: Linux x86_64(Rust, 웹, 공유 계약, `Hz46.Tests`, Docker 이미지, 정적 musl 바이너리; arm64용은 크로스 빌드)와 Windows on Arm(MSVC 툴체인으로 Android 앱 빌드와 종단 검사, WinUI 앱·열쇠 PC 앱의 ARM64 · x64 빌드와 실행 검사)이에요. x86_64 Windows PC와 macOS에서 도는 작업은 없으니, 막히는 곳이 있으면 이슈로 알려 주세요.
+- **CI가 확인하는 곳**: Linux x86_64(Rust, 웹, 공유 계약, `Hz46.Tests`, Docker 이미지, 정적 musl 바이너리; arm64용은 크로스 빌드)와 Windows on Arm(llvm-mingw로 빌드한 서버와 함께 Android 앱 빌드와 종단 검사, WinUI 앱·열쇠 PC 앱의 ARM64 · x64 빌드와 실행 검사)이에요. x86_64 Windows PC와 macOS에서 도는 작업은 없으니, 막히는 곳이 있으면 이슈로 알려 주세요.
 - **Windows에서만 되는 것**: WinUI 앱, 서버 관리 앱, 열쇠 PC 앱의 빌드와 `verify:winui`, `verify:mgr`, `package:windows`, `package:keypc`. `verify:winui`와 `package:windows`는 그 PC의 아키텍처로 빌드해요(x86_64 PC에서는 `win-x64`와 x64 zip).
 - **Windows 서버 zip**: CI가 아니라 Windows PC에서 만들어요. 릴리스용 x64 zip은 `npm run package:windows:x64`예요([Windows 서버 운영](operations/windows.md)).
 - **Linux 빌드가 필요한 Windows PC**: WSL2를 써요. 툴체인 설치, 정적 musl 바이너리, `cargo-mutants` 변이 테스트는 [`scripts/wsl/README.md`](../scripts/wsl/README.md)에 있어요(x86_64와 arm64 모두).
 
 ### Windows의 툴체인
 
-Windows에서는 부분마다 쓰는 툴체인이 달라요.
+이 프로젝트는 Windows에서 MSVC(Visual Studio)가 필요 없어요.
 
-- **Windows 앱 세 개(WinUI 3)**: C#이라 .NET SDK만으로 빌드하고 게시해요. C 컴파일러가 필요 없어요.
-- **Rust 워크스페이스**: C 코드를 품은 크레이트(`ring`, SQLite)가 있어서 C 툴체인이 하나 필요해요. 아래 둘 중 어느 쪽으로도 빌드돼요.
+- **Windows 앱 세 개(WinUI 3)**: C#이라 .NET SDK만으로 빌드하고 게시해요. C 컴파일러가 필요 없어요(Native AOT는 쓰지 않아요).
+- **Rust 워크스페이스**: C 코드를 품은 크레이트(`ring`, SQLite)가 있어서 C 툴체인이 필요해요. llvm-mingw를 써요.
 
-| C 툴체인 | Rust 타깃 | 필요한 것 | 알아 둘 점 |
-| :--- | :--- | :--- | :--- |
-| MSVC | `*-pc-windows-msvc` (Tier 1) | Visual Studio Build Tools의 C++ 도구와 Windows SDK. Arm64에서는 clang도 PATH에 있어야 해요(`ring`이 Windows on Arm에서는 C 코드를 clang으로만 빌드해요) | CI의 Windows on Arm 작업이 이렇게 빌드해요. 실행 파일이 Visual C++ 런타임(`VCRUNTIME140.dll`)을 불러요 |
-| llvm-mingw | `*-pc-windows-gnullvm` (Tier 2, Rust 1.91 이상) | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases)를 PATH에 두고 이 타깃의 Rust 툴체인을 설치해요. Visual Studio가 필요 없어요 | 릴리스용 x64 서버 zip(`package:windows:x64`)과 열쇠 PC 키트(`package:keypc`)를 이렇게 만들어요. 실행 파일이 Windows 기본 DLL만 불러요 |
+| | llvm-mingw (프로젝트가 쓰는 것) | MSVC (CI가 확인하지 않음) |
+| :--- | :--- | :--- |
+| Rust 타깃 | `*-pc-windows-gnullvm` (Tier 2, Rust 1.91 이상) | `*-pc-windows-msvc` (Tier 1) |
+| 필요한 것 | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases)를 PATH에 두고 이 타깃의 Rust 툴체인을 설치해요 | Visual Studio Build Tools의 C++ 도구와 Windows SDK. Arm64에서는 clang도 필요해요(`ring`이 Windows on Arm에서는 C 코드를 clang으로만 빌드해요) |
+| 실행 파일 | Windows 기본 DLL만 불러요 | Visual C++ 런타임(`VCRUNTIME140.dll`)을 불러요 |
+| 쓰는 곳 | CI의 Windows 작업, 릴리스용 서버 zip(`package:windows:x64`), 열쇠 PC 키트(`package:keypc`) | 없어요. 빌드될 수는 있지만 아무도 확인하지 않아요 |
 
-- **CI와 릴리스의 차이**: CI의 Windows 작업은 Rust를 MSVC로 빌드하고, 릴리스 바이너리는 llvm-mingw로 만들어요. llvm-mingw 빌드는 CI가 아니라 패키지 스크립트의 스모크 테스트와 로컬 게이트가 확인해요.
-- **섞어 써도 돼요**: 앱과 Rust 프로그램은 프로세스 경계(HTTP, 자식 프로세스의 JSON 출력)로만 만나요. 그래서 서로 다른 툴체인으로 만들어도 돼요.
+- **CI와 릴리스가 같은 툴체인이에요**: CI의 Windows 작업은 릴리스 패키지를 만드는 것과 같은 llvm-mingw 릴리스를 내려받아 SHA-256을 확인한 뒤 Rust를 빌드해요([`windows-llvm-mingw` 액션](../.github/actions/windows-llvm-mingw/action.yml)).
+- **앱과 Rust 프로그램은 따로 빌드해요**: 둘은 프로세스 경계(HTTP, 자식 프로세스의 JSON 출력)로만 만나요.
 
 ## 개발 서버 실행
 

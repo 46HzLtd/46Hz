@@ -21,7 +21,7 @@
 
 ## 빠른 시작
 
-Rust stable 1.88 이상, Node.js 24 또는 26 이상, npm이 필요해요. Linux, macOS, Windows(x86_64 · Arm64)에서 개발할 수 있어요. Windows에서는 Rust가 쓸 C 툴체인(MSVC 또는 llvm-mingw)이 하나 더 필요해요.
+Rust stable 1.88 이상, Node.js 24 또는 26 이상, npm이 필요해요. Linux, macOS, Windows(x86_64 · Arm64)에서 개발할 수 있어요. Windows에서는 Rust가 쓸 C 툴체인으로 llvm-mingw가 하나 더 필요해요(Visual Studio는 필요 없어요).
 
 ```bash
 npm ci

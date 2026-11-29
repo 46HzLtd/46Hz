@@ -23,7 +23,7 @@
 
 ## 快速开始
 
-需要 Rust stable 1.88 以上、Node.js 24 或 26 以上和 npm。可以在 Linux、macOS、Windows（x86_64 · Arm64）上开发。在 Windows 上，Rust 还需要一套 C 工具链（MSVC 或 llvm-mingw）。
+需要 Rust stable 1.88 以上、Node.js 24 或 26 以上和 npm。可以在 Linux、macOS、Windows（x86_64 · Arm64）上开发。在 Windows 上，Rust 还需要 llvm-mingw 这套 C 工具链（不需要 Visual Studio）。
 
 ```bash
 npm ci
