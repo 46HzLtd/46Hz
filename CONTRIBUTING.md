@@ -27,7 +27,8 @@ end.
 ## 풀 리퀘스트
 
 1. 저장소를 포크해서 브랜치에서 작업해요. 큰 변경은 먼저 이슈로 방향을 이야기해 주세요.
-2. 개발 환경과 구조는 [README.md](README.md)에 있어요. 지켜야 하는 규칙(크레이트 경계, 계약 재생성, 문구 위치, 접근성,
+2. 개발 환경(x86_64 · Arm64)은 [docs/development.md](docs/development.md)에, 구조는
+   [docs/architecture.md](docs/architecture.md)에 있어요. 지켜야 하는 규칙(크레이트 경계, 계약 재생성, 문구 위치, 접근성,
    검증 게이트)은 [AGENTS.md](AGENTS.md)에 있어요. AI 코딩 도구를 쓴다면 그 도구가 `AGENTS.md`를 읽게 해 주세요.
    다만 `AGENTS.md` 5절의 커밋 규칙(`main`에 바로 서명 커밋하고 푸시하기, 다른 브랜치를 두지 않기)은 유지 관리자에게만
    해당해요.
@@ -62,7 +63,7 @@ Contributions are welcome.
   personal data. If you need support now, contact your local emergency service or a support organization, not this
   repository; Zetin's support page is <https://zetin.46hz.kr/support-resources>.
 - **Security problems** are reported privately: see [SECURITY.md](SECURITY.md).
-- **Pull requests** go to `main` from a fork. Read [README.md](README.md) for the set-up and [AGENTS.md](AGENTS.md)
+- **Pull requests** go to `main` from a fork. Read [docs/development.md](docs/development.md) for the set-up (x86_64 and Arm64) and [AGENTS.md](AGENTS.md)
   for the rules (crate boundaries, generated contracts, all user-facing text in the three `shared/locales` files,
   accessibility, verification gates); the commit rules in its section 5 (signed commits straight to `main`, no
   other branch) are for maintainers only. Run `npm run gate:changed -- --since origin/main` before you open one

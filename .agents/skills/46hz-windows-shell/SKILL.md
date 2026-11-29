@@ -19,6 +19,10 @@ PostgreSQL), from the repository root:
 . .\scripts\windows-arm64\Enter-DevShell.ps1 *> $null
 ```
 
+On an x86_64 Windows PC skip this line: the standard toolchain (rustup with the MSVC host, Node.js, the .NET SDK) is
+already on PATH and the dev shell is for Windows on Arm only (`docs/development.md`). The rest of this skill applies
+to both.
+
 PostgreSQL tests: `$env:HZ_TEST_DATABASE_URL = 'postgres://hz46@localhost:5432/hz46_test'` (service
 `postgresql-18`). Without it the Postgres variants print "skipped" and still pass, so set it whenever storage,
 scheduler or server code changed.

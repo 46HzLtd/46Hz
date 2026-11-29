@@ -42,7 +42,7 @@ STAGE 1 REPORT:
 const PARTS = {
   web: 'YOUR PART (label build-web): apps/web/** and scripts/verify_web.ts. You are the only stage-2 agent that edits shared/locales and runs npm run codegen. Gates: npm run lint, test:web, build:web, build:web:export, codegen:check, verify:web (once, at the end).',
   native: 'YOUR PART (label build-native): apps/native/core/**, apps/native/maui/**, apps/native/winui/**, apps/native/tests/**. Do not edit shared/locales or run codegen (the keys you need must already exist; report missing ones). Gates: npm run test:native and dotnet test apps/native/tests -c Release; dotnet build apps/native/Hz46.Maui.sln -c Release; WinUI Release builds for ARM64 and x64 (-nr:false).',
-  scripts: 'YOUR PART (label build-scripts): scripts/verify_backend.ts, verify_maui.ts, verify_winui.ts, scripts/*.test.ts, start.ts, compose.yaml, .env.example, hz-server.env.example, deploy/**, README.md, .github/release-notes/*. Not verify_web.ts, apps/**, crates/** or shared/locales. Gates: npm run test:scripts, test:launcher, verify:backend (once, at the end).',
+  scripts: 'YOUR PART (label build-scripts): scripts/verify_backend.ts, verify_maui.ts, verify_winui.ts, scripts/*.test.ts, start.ts, compose.yaml, .env.example, hz-server.env.example, deploy/**, README.md, docs/**, .github/release-notes/*. Not verify_web.ts, apps/**, crates/** or shared/locales. Gates: npm run test:scripts, test:launcher, verify:backend (once, at the end).',
 }
 const stage2 = args.stage2 || ['web', 'native', 'scripts']
 

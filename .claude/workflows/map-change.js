@@ -36,7 +36,7 @@ Map your layer precisely: every file and line range that must change and how (qu
 
 const LAYERS = args.layers || [
   { key: 'server', scope: 'Rust: crates/hz-core, hz-storage (both migration engines, sql/contract.rs, the TestStorage in crates/hz-scheduler/tests/common/mod.rs), hz-server (routes, auth, config, settings, MCP, SSE, CLI), their tests.' },
-  { key: 'web-scripts', scope: 'apps/web (views, api client, i18n, static export rules, tests), shared/locales, scripts/verify_*.ts and scripts/*.test.ts, start.ts, compose.yaml, .env.example, hz-server.env.example, README.md, release notes.' },
+  { key: 'web-scripts', scope: 'apps/web (views, api client, i18n, static export rules, tests), shared/locales, scripts/verify_*.ts and scripts/*.test.ts, start.ts, compose.yaml, .env.example, hz-server.env.example, README.md, docs/**, release notes.' },
   { key: 'native', scope: 'apps/native/core (HzApiClient, SessionStore, view models, generated models), the MAUI and WinUI pages and XAML (apps/native/maui, apps/native/winui), apps/native/tests; older and newer servers (shared/openapi/compat-baseline.json).' },
 ]
 

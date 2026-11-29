@@ -1,6 +1,6 @@
 # WSL2: Linux 빌드와 Linux CI 러너
 
-Windows on Arm 개발 PC에서 Linux가 필요한 일(정적 musl 바이너리, Docker 이미지, compose 검사)은 WSL2 안에서 합니다.
+Windows 개발 PC(x86_64 · Arm64)에서 Linux가 필요한 일(정적 musl 바이너리, Docker 이미지, compose 검사)은 WSL2 안에서 합니다.
 GitHub 호스티드 Linux 러너 없이도 CI의 Linux 작업과 릴리스 빌드를 이 PC에서 돌릴 수 있습니다.
 
 배포판 이름은 고정하지 않습니다. `wsl -l -v`로 확인한 이름을 `<배포판>` 자리에 넣으세요.
