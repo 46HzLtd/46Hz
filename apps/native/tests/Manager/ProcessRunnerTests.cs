@@ -14,6 +14,13 @@ public sealed class SystemProcessRunnerTests
     /// <summary>Far more than a pipe holds (4 KiB to 64 KiB), so a writer blocks while nobody reads.</summary>
     private static readonly string LargeInput = new('x', 1024 * 1024);
 
+    /// <summary>
+    /// The most a run that must be ended early may take: far below the 60 s its program would run, and well above what
+    /// ending it costs on a busy machine. After a timeout the run may still wait for the output's end (5 s by default),
+    /// and its timer and continuations share the thread pool with every other test: 5.8 s was seen on a CI runner.
+    /// </summary>
+    private static readonly TimeSpan EndedEarly = TimeSpan.FromSeconds(30);
+
     /// <summary>A program that runs for about <paramref name="seconds"/> seconds and never reads its standard input.</summary>
     private static (string File, string[] Arguments) NeverReads(int seconds) => OperatingSystem.IsWindows()
         ? ("ping.exe", ["-n", (seconds + 1).ToString(CultureInfo.InvariantCulture), "127.0.0.1"])
@@ -33,7 +40,7 @@ public sealed class SystemProcessRunnerTests
 
         Assert.True(result.TimedOut);
         Assert.Equal(-1, result.ExitCode);
-        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(0.9), TimeSpan.FromSeconds(5));
+        Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(0.9), EndedEarly);
         AssertEnded(Assert.Single(started));
     }
 
@@ -59,7 +66,7 @@ public sealed class SystemProcessRunnerTests
         clock.Stop();
 
         Assert.Equal(cancel.Token, thrown.CancellationToken);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"the run took {clock.Elapsed}");
+        Assert.True(clock.Elapsed < EndedEarly, $"the run took {clock.Elapsed}");
         AssertEnded(Assert.Single(started));
     }
 
