@@ -1,5 +1,7 @@
 # 46Hz 느린 편지함 (46Hz Letterbox)
 
+한국어 | [简体中文](README.zh-CN.md)
+
 **인간 중심의 온화하고 고요한 익명 정서 지지 슬로우 레터박스**
 
 [![CI](https://github.com/46HzLtd/46Hz/actions/workflows/ci.yml/badge.svg)](https://github.com/46HzLtd/46Hz/actions/workflows/ci.yml)
