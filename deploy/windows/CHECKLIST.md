@@ -42,7 +42,7 @@ Windows Server 한 대에서 같은 PC의 Caddy 뒤에 `hz-server` 서비스를 
   Test-Path C:\46Hz\hz-server.exe
   ```
 - [ ] `hz-server.env.example`을 `hz-server.env`로 복사해 채웠어요. `HZ_ENV=production`이고, 비밀 값은 파일 머리말의 `New-Secret`으로 만들었어요.
-- [ ] 운영진 패스키의 신뢰 당사자를 적었어요: `HZ_WEBAUTHN_RP_ID`는 Caddyfile의 사이트 이름(예: `zetin.46hz.kr`), `HZ_WEBAUTHN_ORIGINS`는 그 `https://` 주소예요. 운영 모드는 둘 중 하나라도 없거나, `https`가 아니거나, `localhost`면 시작을 거부해요. 모든 패스키가 이 ID에 묶이니 나중에 바꾸면 모든 계정을 초기화해야 해요.
+- [ ] 운영진 패스키의 신뢰 당사자를 적었어요: `HZ_WEBAUTHN_RP_ID`는 Caddyfile의 사이트 이름(예: `letters.example.com`), `HZ_WEBAUTHN_ORIGINS`는 그 `https://` 주소예요. 운영 모드는 둘 중 하나라도 없거나, `https`가 아니거나, `localhost`면 시작을 거부해요. 모든 패스키가 이 ID에 묶이니 나중에 바꾸면 모든 계정을 초기화해야 해요.
 - [ ] 페퍼(`HZ_MIGRATION_CODE_PEPPER`)와 `HZ_SESSION_SECRET`의 사본을 서버 밖 오프라인에 보관해요. 메신저나 메일에 남기지 않아요.
 - [ ] 운영(`HZ_ENV=production`)이면 설치 **전에** 6절의 첫 두 단계(서버 서명 열쇠 만들기, 대표의 공개 열쇠 두기)를 먼저 했어요. 설치가 열쇠를 읽어 확인하고, 열쇠가 없거나 만료됐거나 고전(재설정 전) 열쇠면 설치를 거절해요.
 - [ ] 서비스를 설치하고 시작했어요.
@@ -65,10 +65,10 @@ Windows Server 한 대에서 같은 PC의 Caddy 뒤에 `hz-server` 서비스를 
 1. [ ] 새 zip을 임시 폴더에 풀어요(위의 `Expand-Archive`처럼). 새 판의 `CHECKLIST.md`와 릴리스 노트를 먼저 읽어요.
 2. [ ] 지금 백업해요: `C:\46Hz\Backup-Hz46.ps1 -OutDir D:\46hz-backups`(종료 코드 0을 확인해요).
 3. [ ] 서비스를 멈춰요: `C:\46Hz\hz-server.exe service stop`(인덱서도 쓰면 `C:\46Hz\hz-indexer.exe service stop`). 서버 관리 앱은 닫아요.
-4. [ ] 새 폴더에서 프로그램과 스크립트만 `C:\46Hz`로 복사해요: `*.exe`, `*.ps1`, `Hz46.Mgr.cmd`, `mgr\` 폴더, `CHECKLIST.md`, `*.example`, `*.example.toml`, 라이선스 파일, `SHA256SUMS`. `mgr\`는 옛 폴더를 먼저 지우고(`Remove-Item -Recurse C:\46Hz\mgr`) 새로 복사해요. 덮어쓰기만 하면 옛 런타임 파일이 남아요. **`hz-server.env`, `settings.toml`, `data\`, `keys\`, `logs\`, 인덱서 설정은 덮어쓰지 않아요.** 새 `settings.toml`에 바뀐 것이 있으면 릴리스 노트를 보고 손으로 옮겨요. 새 판이 요구하거나 더하는 환경 변수(예: 패스키 판의 `HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`, 연결 진단용 `HZ_HTTP_PROTO_HEADER=x-hz-http-proto`, `HZ_TLS_VERSION_HEADER=x-hz-tls-version`, `HZ_TLS_CIPHER_HEADER=x-hz-tls-cipher`, `HZ_TLS_ECH_HEADER=x-hz-tls-ech`, 키 교환 방식용 `HZ_TLS_GROUP_HEADER=x-hz-tls-group`)도 이때 **새 `hz-server.exe`**(`.\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin` 또는 `Hz46.Mgr` Settings; 옛 바이너리는 새 변수를 몰라서 거절해요)로 넣고, `.\hz-server.exe config check --env-file C:\46Hz\hz-server.env`로 확인해요. `C:\Caddy\Caddyfile`의 `zetin.46hz.kr` 블록에도 새 줄(`Caddyfile.example` 참고: ECH는 Caddy 2.10 이상, 키 교환 방식은 `hz_tls_info` 한 줄과 `header_up X-Hz-Tls-Group {hz.tls.group}`이고 46Hz용 caddy.exe가 있어야 해요, 4절)을 손으로 더한 뒤 `Restart-Service caddy`로 다시 시작해요.
-   - 새 판에서 없어진 변수(봉인 재설정 판의 `HZ_ORIGIN_PROBE_BIND`, `HZ_ORIGIN_PROBE_HOST`)는 새 바이너리가 모르는 변수라서 `config set`이 거절해요. 프로그램을 바꾸기 **전에 옛** `hz-server.exe`의 `config set --stdin`에 `{"HZ_ORIGIN_PROBE_BIND": null, "HZ_ORIGIN_PROBE_HOST": null}`을 넣어 지워요(남아 있어도 서버는 시작하고 `UNKNOWN_VARIABLE` 경고만 남겨요).
-   - 새 판의 zip에 없는 프로그램은 지워요(봉인 재설정 판부터 서버 zip에서 빠진 `hz-unseal.exe`).
-   - 마이그레이션이 기록을 지우는 판(스키마 17: 보존 요청이 걸리지 않은 재설정 전 봉인)은 시작하기 전에 `.\hz-server.exe migrate --dry-run --env-file C:\46Hz\hz-server.env`로 무엇을 지우고 무엇이 남는지 먼저 봐요. 데이터베이스를 읽기만 하고, 마이그레이션을 막는 대장 줄이 있으면 알려 줘요.
+4. [ ] 새 폴더에서 프로그램과 스크립트만 `C:\46Hz`로 복사해요: `*.exe`, `*.ps1`, `Hz46.Mgr.cmd`, `mgr\` 폴더, `CHECKLIST.md`, `*.example`, `*.example.toml`, 라이선스 파일, `SHA256SUMS`. `mgr\`는 옛 폴더를 먼저 지우고(`Remove-Item -Recurse C:\46Hz\mgr`) 새로 복사해요. 덮어쓰기만 하면 옛 런타임 파일이 남아요. **`hz-server.env`, `settings.toml`, `data\`, `keys\`, `logs\`, 인덱서 설정은 덮어쓰지 않아요.** 새 `settings.toml`에 바뀐 것이 있으면 릴리스 노트를 보고 손으로 옮겨요. 새 판이 요구하거나 더하는 환경 변수(예: `HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`, 연결 진단용 `HZ_HTTP_PROTO_HEADER=x-hz-http-proto`, `HZ_TLS_VERSION_HEADER=x-hz-tls-version`, `HZ_TLS_CIPHER_HEADER=x-hz-tls-cipher`, `HZ_TLS_ECH_HEADER=x-hz-tls-ech`, 키 교환 방식용 `HZ_TLS_GROUP_HEADER=x-hz-tls-group`)도 이때 **새 `hz-server.exe`**(`.\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin` 또는 `Hz46.Mgr` Settings; 옛 바이너리는 새 변수를 몰라서 거절해요)로 넣고, `.\hz-server.exe config check --env-file C:\46Hz\hz-server.env`로 확인해요. `C:\Caddy\Caddyfile`의 사이트 블록에도 새 줄(`Caddyfile.example` 참고: ECH는 Caddy 2.10 이상, 키 교환 방식은 `hz_tls_info` 한 줄과 `header_up X-Hz-Tls-Group {hz.tls.group}`이고 46Hz용 caddy.exe가 있어야 해요, 4절)을 손으로 더한 뒤 `Restart-Service caddy`로 다시 시작해요.
+   - 새 판에서 없어진 변수는 새 바이너리가 모르는 변수라서 `config set`이 거절해요. 프로그램을 바꾸기 **전에 옛** `hz-server.exe`의 `config set --stdin`에 `{"<변수>": null}`을 넣어 지워요(남아 있어도 서버는 시작하고 `UNKNOWN_VARIABLE` 경고만 남겨요).
+   - 새 판의 zip에 없는 프로그램은 지워요.
+   - 마이그레이션이 기록을 지우는 판은 시작하기 전에 `.\hz-server.exe migrate --dry-run --env-file C:\46Hz\hz-server.env`로 무엇을 지우고 무엇이 남는지 먼저 봐요. 데이터베이스를 읽기만 하고, 마이그레이션을 막는 대장 줄이 있으면 알려 줘요.
 5. [ ] 시작해요: `C:\46Hz\hz-server.exe service start`. 데이터베이스를 올리는 동안 기다렸다가, 실패하면 시작 실패로 알려 줘요.
 6. [ ] 확인해요: `Invoke-RestMethod http://127.0.0.1:4646/api/v1/health`의 `version`과 `schemaVersion`, 관리 앱 "Overview"의 경고, 관리자 화면, `https://<도메인>/diagnosis`의 HTTP 프로토콜·TLS 버전·암호화 스위트·키 교환 방식·ECH·도착 주소와 `C:\Caddy\logs\caddy.log`에 `remote_ip`가 없는지.
 7. [ ] 문제가 있으면 되돌려요: 서비스를 멈추고, 옛 zip의 프로그램을 다시 복사하고, 2단계의 백업으로 데이터베이스를 복원해요(9절의 실제 복원 순서). 백업 뒤에 들어온 편지와 기록은 잃어요.
@@ -86,7 +86,7 @@ Windows Server 한 대에서 같은 PC의 Caddy 뒤에 `hz-server` 서비스를 
     New-NetFirewallRule -DisplayName "46Hz Caddy HTTP/3" -Direction Inbound -Protocol UDP -LocalPort 443 -Program C:\Caddy\caddy.exe -Action Allow
     ```
     이미 만들어 둔 규칙이 꺼져 있으면 `Enable-NetFirewallRule -DisplayName "46Hz Caddy HTTP/3"`로 켜고, HTTP/3를 끌 때는 `Disable-NetFirewallRule`로 다시 꺼요.
-  - `hz-server.exe`에는 UDP 포트를 열지 않아요. UDP 출처 확인은 봉인 재설정(스키마 17)에서 없어졌어요. 예전 판에서 올렸다면 남은 UDP 3478 규칙(예전 템플릿의 이름은 `46Hz origin probe (UDP)`)을 찾아 지워요. Caddy의 TCP 80·443과 UDP 443 규칙은 그대로 둬요.
+  - `hz-server.exe`에는 UDP 포트를 열지 않아요. Caddy의 TCP 80·443과 UDP 443 규칙은 그대로 둬요.
     ```powershell
     Get-NetFirewallRule -Direction Inbound | Where-Object { ($_ | Get-NetFirewallPortFilter).LocalPort -contains '3478' } | Format-Table DisplayName, Enabled
     Remove-NetFirewallRule -DisplayName "<위에서 찾은 이름>"
@@ -100,7 +100,7 @@ Windows Server 한 대에서 같은 PC의 Caddy 뒤에 `hz-server` 서비스를 
 
 - [ ] Caddy가 2.8.0 이상이에요(`{http.request.local.*}` 도착 주소), ECH 헤더(`{http.request.tls.ech}`)까지 쓰려면 **2.10.0 이상**이에요: `C:\Caddy\caddy.exe version`. 낮은 판은 도착 주소나 ECH 헤더를 채우지 않아요.
 - [ ] caddy.exe는 46Hz용 빌드예요. 저장소의 `deploy\caddy\Build-Caddy.ps1`이 Caddy v2.11.9에 Cloudflare DNS 모듈(ECH)과 46Hz 키 교환 모듈(`hz_tls_info`, `/diagnosis`의 키 교환 방식)을 넣어 만들고 SHA256을 함께 적어요(방법은 `deploy\caddy\README.md`). 서버에 놓은 뒤 `C:\Caddy\caddy.exe list-modules --skip-standard`에 `dns.providers.cloudflare`와 `http.handlers.hz_tls_info`가 모두 나와요. **Caddy를 올릴 때도 이 스크립트로 만든 파일을 써요.** 공식 caddy.exe로 바꾸면 Cloudflare 모듈이 없어서 `dns` 줄 때문에, 키 교환 모듈이 없어서 `hz_tls_info` 줄 때문에 시작하지 못해요. 공식 파일을 꼭 써야 한다면 `Caddyfile.example`의 설명대로 `hz_tls_info` 한 줄만 빼요(`header_up X-Hz-Tls-Group` 줄은 두어요).
-- [ ] Caddyfile은 패키지의 `Caddyfile.example`로 만들었어요. 관리 API가 꺼져 있고, `zetin.46hz.kr` 블록 맨 위에 `hz_tls_info`가, `reverse_proxy` 안에 `header_up` 여덟 줄(클라이언트 포트 1줄, 도착 주소·포트 2줄, 연결 진단용 프로토콜·TLS·암호·ECH·키 교환 5줄)이 있고, Caddy 서비스는 LocalService 계정으로 돌아요.
+- [ ] Caddyfile은 패키지의 `Caddyfile.example`로 만들었어요. 관리 API가 꺼져 있고, 사이트 블록 맨 위에 `hz_tls_info`가, `reverse_proxy` 안에 `header_up` 여덟 줄(클라이언트 포트 1줄, 도착 주소·포트 2줄, 연결 진단용 프로토콜·TLS·암호·ECH·키 교환 5줄)이 있고, Caddy 서비스는 LocalService 계정으로 돌아요.
 - [ ] `C:\Caddy` 폴더를 Administrators와 SYSTEM만 바꿀 수 있게 잠갔어요(Caddy 서비스 계정 LocalService는 읽기만, `logs`는 쓰기도). 누구나 `caddy.exe`나 Caddyfile을 바꿀 수 있으면 웹 서버를 통째로 넘겨주게 되고, SYSTEM으로 도는 주소 감시 작업(아래)은 잠기지 않은 폴더에서 등록과 실행을 거절해요.
   ```powershell
   icacls C:\Caddy /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-19:(OI)(CI)RX"
@@ -182,7 +182,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
   .\hz-server.exe seal status --env-file C:\46Hz\hz-server.env
   ```
   `hz-unseal`은 서버 zip에 들어 있지 않아요(열쇠 PC 키트에만 있어요). 예전 판에서 올린 서비스 폴더에 `hz-unseal.exe`가 남아 있으면 지워요.
-- [ ] **여는 열쇠(대표의 비밀 열쇠)는 서버에 두지 않아요.** 서버로 복사하지 않고, 메일이나 메신저로 보내지 않아요. 서버도 비밀 열쇠가 든 파일은 받지 않아요. 열쇠는 대표가 인터넷과 떨어진 열쇠 PC에서 열쇠 PC 키트(`npm run package:keypc`, 안내 `GUIDE-ko.txt`)로 만들고, 사본을 보관하는 방법은 대표의 운영 매뉴얼을 따라요.
+- [ ] **여는 열쇠(대표의 비밀 열쇠)는 서버에 두지 않아요.** 서버로 복사하지 않고, 메일이나 메신저로 보내지 않아요. 서버도 비밀 열쇠가 든 파일은 받지 않아요. 열쇠는 대표가 인터넷과 떨어진 열쇠 PC에서 열쇠 PC 키트(`npm run package:keypc`, 안내 `GUIDE-ko.txt`)로 만들고, 사본을 어디에 어떻게 보관할지는 운영하는 곳에서 미리 정해 글로 남겨 두세요.
 - [ ] 첫 편지가 들어온 뒤 봉인 실패가 없는지, 열쇠 지문과 만료일이 맞는지 확인했어요. 이 명령은 기록 수만 세고 아무것도 열지 않아요.
   ```powershell
   .\hz-server.exe origin stats --env-file C:\46Hz\hz-server.env
@@ -197,7 +197,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
   .\hz-server.exe staff add <아이디> --role admin --name "<표시 이름>" --env-file C:\46Hz\hz-server.env
   ```
   - 앱에서: "Staff"(또는 "First-run setup"의 첫 관리자 단계)에서 만들어요. 세 단어는 대화상자에 한 번만 나오고 복사할 수 없어요. 저장되지도 않아요.
-- [ ] 단어를 받은 사람이 **자기 기기에서** `https://<HZ_WEBAUTHN_RP_ID>/admin`(예: `https://zetin.46hz.kr/admin`)을 열고 패스키 만들기를 골라 단어를 입력해 패스키를 등록했어요. 서버 PC의 `http://127.0.0.1:4646/admin`이나 관리 앱이 여는 이 PC 주소에서는 패스키를 만들 수 없어요(IP 주소는 신뢰 당사자가 될 수 없어요). 등록하면 단어는 바로 지워지고, 그 뒤로는 패스키로만 로그인해요.
+- [ ] 단어를 받은 사람이 **자기 기기에서** `https://<HZ_WEBAUTHN_RP_ID>/admin`(예: `https://letters.example.com/admin`)을 열고 패스키 만들기를 골라 단어를 입력해 패스키를 등록했어요. 서버 PC의 `http://127.0.0.1:4646/admin`이나 관리 앱이 여는 이 PC 주소에서는 패스키를 만들 수 없어요(IP 주소는 신뢰 당사자가 될 수 없어요). 등록하면 단어는 바로 지워지고, 그 뒤로는 패스키로만 로그인해요.
 - [ ] ADMIN은 패스키를 **두 개 이상** 등록했어요. 로그인한 뒤 `/admin/account`에서 예비 기기(다른 휴대전화, 보안 키 등)의 패스키를 더해요. 더할 때는 기존 패스키로 한 번 더 확인해요. 패스키를 모두 잃으면 다른 ADMIN이 `/admin/staff`에서, 또는 서버 콘솔에서 `staff reset`으로 초기화(모든 패스키 삭제와 새 등록 단어)해야만 다시 들어갈 수 있어요.
 - [ ] 수사기관 요청을 다룰 대표 계정을 표시했어요(ADMIN 하나만).
   ```powershell
@@ -336,7 +336,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
 
 ## 10. ASN 표 (`/diagnosis` 전용, 선택)
 
-ASN 표는 `/diagnosis`("내 연결 진단")에서 방문자에게 자기 연결의 통신망 번호와 이름을 보여 줄 때만 써요. 출처 기록에는 통신망을 저장하지 않고(스키마 15부터), 운영진 화면과 "내 기록"에도 나오지 않아요. 표 없이 운영해도 돼요.
+ASN 표는 `/diagnosis`("내 연결 진단")에서 방문자에게 자기 연결의 통신망 번호와 이름을 보여 줄 때만 써요. 출처 기록에는 통신망을 저장하지 않고, 운영진 화면과 "내 기록"에도 나오지 않아요. 표 없이 운영해도 돼요.
 
 - [ ] (쓴다면) 매달 ASN 표를 받는 예약 작업을 등록했어요. SYSTEM으로 돌고, 표 경로는 `hz-server.env`의 `HZ_ASN_DATA_PATH`를 따라요.
   ```powershell

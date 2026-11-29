@@ -65,7 +65,7 @@ npm run dev
 | [기록과 개인정보](docs/operations/compliance.md) | 운영진 접속 기록, 수사기관 요청, 가입 동의와 내 기록, 개인정보 처리방침 |
 | [Docker와 Compose](docs/operations/docker.md) | 컨테이너로 띄우기, 백업, 옮겨 오기 |
 | [Windows 서버 운영](docs/operations/windows.md) | Windows 서비스, 서버 관리 앱, 서버 관리 명령 |
-| [백업과 데이터베이스 이전](docs/operations/maintenance.md) | 백업, 운영 점검, PostgreSQL로 옮기기 |
+| [백업, 업그레이드, 데이터베이스 이전](docs/operations/maintenance.md) | 백업, 운영 점검, 판 올리기, PostgreSQL로 옮기기 |
 
 그 밖의 문서예요.
 

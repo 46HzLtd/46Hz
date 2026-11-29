@@ -27,8 +27,8 @@
 #   HZ_TLS_ECH_HEADER=x-hz-tls-ech         (the same)
 #   HZ_TLS_GROUP_HEADER=x-hz-tls-group     (the same; the value needs the 46Hz caddy.exe, see below)
 #   HZ_COOKIE_SECURE=true
-#   HZ_WEBAUTHN_RP_ID=zetin.46hz.kr        (the site name below: every staff passkey is bound to it)
-#   HZ_WEBAUTHN_ORIGINS=https://zetin.46hz.kr (the https origin staff open the console at)
+#   HZ_WEBAUTHN_RP_ID=letters.example.com        (the site name below: every staff passkey is bound to it)
+#   HZ_WEBAUTHN_ORIGINS=https://letters.example.com (the https origin staff open the console at)
 # Staff sign in with passkeys, which need this https site: register and use them at
 # https://<site>/admin, never at http://127.0.0.1:4646 on the server PC.
 # hz-server believes these headers only from a peer on this machine (HZ_TRUSTED_PROXIES defaults
@@ -121,8 +121,8 @@
 }
 
 # List every domain of the service on this one line so all of them keep the header_up lines, e.g.
-#   zetin.46hz.kr, other.example {
-zetin.46hz.kr {
+#   letters.example.com, other.example {
+letters.example.com {
 	# Sets {hz.tls.group}, the TLS key exchange of the visitor's connection, for the last header_up
 	# line. Needs the 46Hz caddy.exe; leave this one line out with the stock Caddy (see above).
 	hz_tls_info

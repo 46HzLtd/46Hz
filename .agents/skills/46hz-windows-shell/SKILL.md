@@ -49,18 +49,27 @@ Do not rely on Git Bash or `sh` for commands: on a PC that enforces Mandatory AS
 (`exit code 0xC0000142`, `fork: Resource temporarily unavailable`). An agent never changes exploit protection or any
 other security setting to get around it; only the machine's owner does.
 
-## Signed commits
-A plain `git commit -S` can fail with an empty "failed to write commit object" when Git's own `ssh-keygen` cannot
-run. Point git at Windows OpenSSH (with the maintainer's name and GitHub noreply address, AGENTS.md section 5):
+## Commits and pull requests
+Every change lands through a pull request, never by a push to `main`. AGENTS.md section 5 says which steps are a
+contributor's (a branch of the fork; the contributor opens the pull request) and which a maintainer's (a branch of
+this repository; the agent opens the pull request and it lands once its checks are green).
 
 ```powershell
-git -c user.name=<name> -c user.email=<GitHub noreply address> `
-    -c gpg.ssh.program=C:/WINDOWS/System32/OpenSSH/ssh-keygen.exe commit -S -F <message-file> -- <paths>
-git push origin main
+git switch -c <topic-branch>
+git commit -F <message-file> -- <paths>
+git push -u origin <topic-branch>
+gh pr create --base main --title "<title>" --body-file <body-file>
 ```
 
-End the message with the agent's `Co-Authored-By` line. Commit everything in the tree (AGENTS.md section 5), except
-work your own agents are still building and secrets. After the push, check CI with `gh run list -L 4`.
+The commits of a pull request are signed (AGENTS.md section 5). On Windows a plain `git commit -S` can fail with an empty "failed to write commit
+object" when Git's own `ssh-keygen` cannot run; point git at Windows OpenSSH:
+
+```powershell
+git -c gpg.ssh.program=C:/WINDOWS/System32/OpenSSH/ssh-keygen.exe commit -S -F <message-file> -- <paths>
+```
+
+End a commit message with the agent's `Co-Authored-By` line. A contributor's agent commits only the files of its
+change and leaves everything else in the tree alone.
 
 ## Background jobs and servers
 - Long gates: run them with the tool's background option and wait for the notification; do not poll with sleep.
@@ -70,7 +79,9 @@ work your own agents are still building and secrets. After the push, check CI wi
 - A throwaway development server: `HZ_BIND=127.0.0.1:<port>`, `HZ_DATABASE_PATH=<temp>\46hz.db`,
   `HZ_SETTINGS_OVERRIDE_PATH=<temp>\override.json`, no AI keys in the environment.
 
-## Things only the representative does
-Starting the Android emulator (adb only, never `adb reboot`), anything that needs computer use, downloads and
-installs, accepting licences, tagging and publishing releases, pushing images, and pressing the EXIT hotline call
-buttons in a UI test (never: a phone-link app on the PC could dial a crisis line).
+## Things an agent does not do on its own
+Starting an Android emulator or rebooting a device (`adb reboot`), anything that needs computer use, downloads and
+installs, accepting licences, and changing a machine's security settings: ask your user first. Tagging and
+publishing releases and pushing images are for maintainers, and only on the representative's word (the 46hz-release
+skill). Never press the EXIT hotline call buttons in a UI test: a phone dials the crisis line directly, and on a PC a
+phone-link app can.

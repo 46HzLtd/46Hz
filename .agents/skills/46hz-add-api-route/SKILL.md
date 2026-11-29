@@ -15,7 +15,11 @@ hz-server owns all data and logic; the web app, MAUI and WinUI are REST + SSE cl
   module's router. Request and response types live in `crates/hz-server/src/api/*.rs` (serde `camelCase`, utoipa
   `ToSchema`). Document the operation with `#[utoipa::path(...)]` and add new schemas to the components list in
   `crates/hz-server/src/openapi.rs`.
-- Extractors: `ResolvedUser` / `MaybeStaff` / `Staff` / `Admin` (see `auth.rs`). Rate limits through
+- Extractors (see `auth.rs`): for users `MaybeUser` (optional), `AuthUser` (an active user) and `SessionUser`
+  (suspended users allowed); for staff `MaybeStaff`, `Staff` (the holder's own-account routes only), `Moderator`
+  (ADMIN or MODERATOR), `Counselor` (COUNSELOR or ADMIN: `/admin/counsel/*`), `Admin` and `Representative` (the
+  request and disclosure routes). Every staff route that is not an own-account route names the role it needs; never
+  guard it with plain `Staff` (AGENTS.md section 2). Rate limits through
   `rate_limit.rs`; configurable numbers come from `hz_core::settings`, never constants in the handler.
 - `tests/openapi_coverage.rs` serves every documented operation: a documented route must not answer 404 for an
   unknown id with a valid shape where the test expects it served (use 401/409 codes as the docs say).

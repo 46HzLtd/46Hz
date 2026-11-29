@@ -27,7 +27,8 @@ x86_64와 Arm64 모두에서 개발해요. 명령은 어디서나 같아요.
 | **Windows** (x86_64 · Arm64) | `rustup`, Node.js, .NET 11 SDK, 그리고 Rust가 쓸 llvm-mingw([Windows의 툴체인](#windows의-툴체인)). PowerShell 7에서 실행해요 |
 | **macOS** | `rustup`과 Node.js |
 
-- **CI가 확인하는 곳**: Linux x86_64(Rust, 웹, 공유 계약, `Hz46.Tests`, Docker 이미지, 정적 musl 바이너리; arm64용은 크로스 빌드)와 Windows on Arm(llvm-mingw로 빌드한 서버와 함께 Android 앱 빌드와 종단 검사, WinUI 앱·열쇠 PC 앱의 ARM64 · x64 빌드와 실행 검사)이에요. x86_64 Windows PC와 macOS에서 도는 작업은 없으니, 막히는 곳이 있으면 이슈로 알려 주세요.
+- **CI가 확인하는 곳**: Linux x86_64(Rust, 웹, 공유 계약, `Hz46.Tests`, Docker 이미지, 정적 musl 바이너리; arm64용은 크로스 빌드)와 Windows on Arm(llvm-mingw로 빌드한 서버와 함께 Android 앱 빌드와 종단 검사, WinUI 앱과 열쇠 PC 앱의 ARM64 · x64 빌드, WinUI 앱의 실행 검사)이에요.
+- **CI가 확인하지 않는 곳**: 서버 관리 앱(`Hz46.Mgr`)의 빌드와 `verify:mgr`, 열쇠 PC 앱의 실행 검사는 CI에 없어요(두 앱 핵심 로직의 단위 테스트는 `Hz46.Tests`로 돌아요). 이 앱들을 바꿨다면 Windows PC에서 직접 빌드하고, 그러지 못했다면 풀 리퀘스트에 적어 주세요. x86_64 Windows PC와 macOS에서 도는 작업도 없으니, 막히는 곳이 있으면 이슈로 알려 주세요.
 - **Windows에서만 되는 것**: WinUI 앱, 서버 관리 앱, 열쇠 PC 앱의 빌드와 `verify:winui`, `verify:mgr`, `package:windows`, `package:keypc`. `verify:winui`와 `package:windows`는 그 PC의 아키텍처로 빌드해요(x86_64 PC에서는 `win-x64`와 x64 zip).
 - **Windows 서버 zip**: CI가 아니라 Windows PC에서 만들어요. 릴리스용 x64 zip은 `npm run package:windows:x64`예요([Windows 서버 운영](operations/windows.md)).
 - **Linux 빌드가 필요한 Windows PC**: WSL2를 써요. 툴체인 설치, 정적 musl 바이너리, `cargo-mutants` 변이 테스트는 [`scripts/wsl/README.md`](../scripts/wsl/README.md)에 있어요(x86_64와 arm64 모두).
@@ -103,10 +104,13 @@ npm run tokens:m3              # 브랜드 기준색으로 Android Material 3 �
 ## 검증 게이트
 
 ```powershell
-npm run gate:changed           # 변경된 경로에 해당하는 게이트만 실행 (-- --list 미리 보기, -- --since <ref> 지정 가능)
-npm run gate:all               # 전체 26개 게이트 순서대로 실행
-npm test                       # 단위 수준 전체 테스트 (codegen:check, contracts, launcher, scripts, rust, web, native)
+npm run gate:changed                         # 아직 커밋하지 않은 변경에 해당하는 게이트만 실행 (-- --list로 미리 보기)
+npm run gate:changed -- --since origin/main  # 이미 커밋했다면: origin/main 뒤의 커밋과 작업 트리의 변경을 함께 봐요
+npm run gate:all                             # 전체 26개 게이트를 순서대로 실행 (Windows 전용 게이트가 있어서 Windows PC에서만 모두 통과해요)
+npm test                                     # 단위 수준 전체 테스트 (codegen:check, contracts, launcher, scripts, rust, web, native)
 ```
+
+커밋을 마친 뒤에 `--since` 없이 돌리면 볼 변경이 없어서 아무 게이트도 돌지 않아요. 쓰는 운영체제에서 돌릴 수 없는 게이트는 풀 리퀘스트의 CI가 맡아요(CI에 없는 것은 [플랫폼별 준비](#플랫폼별-준비)에 적었어요).
 
 영역별로 직접 실행할 수 있는 주요 게이트예요.
 
@@ -128,6 +132,10 @@ npm test                       # 단위 수준 전체 테스트 (codegen:check, 
 
 ## CI와 절차 스킬
 
-- **CI 워크플로**: [`ci.yml`](../.github/workflows/ci.yml), [`maui-windows-arm64.yml`](../.github/workflows/maui-windows-arm64.yml), [`winui-windows-arm64.yml`](../.github/workflows/winui-windows-arm64.yml), [`release.yml`](../.github/workflows/release.yml). 이 공개 저장소에서는 모두 GitHub 호스티드 러너에서 실행돼요.
+- **CI 워크플로**: [`ci.yml`](../.github/workflows/ci.yml), [`maui-windows-arm64.yml`](../.github/workflows/maui-windows-arm64.yml), [`winui-windows-arm64.yml`](../.github/workflows/winui-windows-arm64.yml), [`release.yml`](../.github/workflows/release.yml). 이 공개 저장소에서는 모두 GitHub 호스티드 러너(`ubuntu-24.04`, `windows-11-arm`)에서 실행돼요.
+  - `ci.yml`은 모든 풀 리퀘스트와 `main` 푸시에서 돌아요. 마지막 작업 `CI passed`가 통과해야 풀 리퀘스트를 합칠 수 있어요.
+  - Windows on Arm 워크플로 두 개는 네이티브 앱, `shared/`, `crates/`처럼 정해 둔 경로가 바뀐 풀 리퀘스트와 `main` 푸시에서만 돌아요.
+  - `release.yml`은 `v*` 태그를 올릴 때 돌아요.
+  - 바깥 기여자의 풀 리퀘스트는 유지 관리자가 승인한 뒤에 CI가 돌 수 있어요. 풀 리퀘스트를 보내는 방법은 [`CONTRIBUTING.md`](../CONTRIBUTING.md)에 있어요.
 - **자체 호스팅 러너**: 공개 저장소에는 등록하지 않아요. 비공개 사본에서만 저장소 변수 `HZ_SELF_HOSTED_RUNNER` · `HZ_LINUX_RUNNER`로 써요.
 - **절차 스킬 (`.agents/skills/`)**: 작업별 세부 절차는 [`46hz-windows-shell`](../.agents/skills/46hz-windows-shell/SKILL.md), [`46hz-add-migration`](../.agents/skills/46hz-add-migration/SKILL.md), [`46hz-add-api-route`](../.agents/skills/46hz-add-api-route/SKILL.md), [`46hz-add-locale-key`](../.agents/skills/46hz-add-locale-key/SKILL.md), [`46hz-release`](../.agents/skills/46hz-release/SKILL.md)를 참고하세요.

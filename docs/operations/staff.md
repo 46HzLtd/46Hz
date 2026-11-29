@@ -36,7 +36,7 @@ docker compose exec hz-server hz-server staff add <아이디> --role admin --nam
 
 ## 계정 관리와 역할
 
-- 인증 앱(OTP)과 계정 잠금은 없어졌어요.
+- 로그인 수단은 패스키뿐이에요. 비밀번호, 인증 앱(OTP), 계정 잠금은 없어요.
 - 틀린 단어는 어느 계정에도 세지 않고 접속 주소마다 `[security.admin_login]` 한도로만 막아요(패스키 로그인, 등록 옵션과 완료, 패스키 추가를 세고, 로그인과 패스키 추가의 옵션 요청만 세지 않아요).
 - MCP와 스크립트용 운영진 권한은 지금처럼 `HZ_MCP_TOKEN`이에요.
 - 추가 계정 관리는 `/admin/staff`에서, 콘솔 관리는 `hz-server staff list | disable <아이디> | enable <아이디> | reset <아이디> | representative <아이디> [--clear]`를 사용하세요(`representative`는 [수사기관 요청과 제공 대장](compliance.md)).

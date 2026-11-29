@@ -1,6 +1,6 @@
 # hz-indexer
 
-네이티브(MAUI) 클라이언트를 위한 서버 디렉터리입니다.
+네이티브 클라이언트(.NET MAUI Android 앱, WinUI 3 Windows 앱)를 위한 서버 디렉터리입니다.
 
 클라이언트에는 인덱서 주소와 고정(pin)한 Ed25519 공개 키가 빌드 시점에 들어갑니다. 클라이언트는 인덱서에 어떤
 46Hz 서버가 있고 상태가 어떤지 묻고, 사용자가 하나를 고르면 그 뒤로는 해당 hz-server와 **직접** 통신하며 그 서버를
@@ -15,7 +15,7 @@ client ──GET /api/v1/servers?locale=..──▶ hz-indexer ──GET /api/v1
 
 ## 실행 (Running)
 
-실제 운영 설정과 개인 키는 **소스 체크아웃 밖**에 두세요(저장소의 `.gitignore`는 이 파일들을 다루지 않습니다).
+실제 운영 설정과 개인 키는 **소스 체크아웃 밖**에 두세요(저장소의 `.gitignore`는 루트의 `indexer.toml`·`servers.toml`과 `*.pk8`·`*.pem`만 무시하므로, 그것에 기대지 마세요).
 예를 들어 `/etc/46hz/`(Windows에서는 `C:\ProgramData\46hz\`)에 둡니다.
 
 ```sh
@@ -53,7 +53,7 @@ Start-Service hz-indexer
 - 서비스에는 콘솔이 없으므로 `log_dir`이 없으면 설정 옆 `logs`에 일별 로그 파일을 씁니다.
 - 중지 요청이나 시스템 종료 전 알림을 받으면 연결을 정리하고 끝납니다.
 
-자세한 Windows Server 배포(앞단 프록시, 백업)는 저장소 루트의 `README.md`에 있습니다.
+서비스 제어와 설정 관리 명령(`service start|stop|restart|status`, `manage status`, `config check|write|history|diff|restore|snapshot`, 모두 `--json` 지원)은 서버 관리 앱 `Hz46.Mgr.exe`가 부르는 것과 같은 명령입니다. 쓰는 법과 Windows Server 배포(서비스, 서버 관리 명령)는 [`docs/operations/windows.md`](../../docs/operations/windows.md)에 있습니다. 앞단 프록시는 `deploy/windows/Caddyfile.example`과 `deploy/windows/CHECKLIST.md`에, 백업은 [`docs/operations/maintenance.md`](../../docs/operations/maintenance.md)에 있습니다.
 
 ## 설정 (`indexer.toml`)
 
@@ -176,7 +176,7 @@ URL은 오리진으로 정규화합니다(`HTTPS://Seoul.46hz.kr:443/` → `http
     "latencyMs": 42,
     "version": "1.0.0",
     "dbEngine": "postgres",
-    "schemaVersion": 2,
+    "schemaVersion": 17,
     "serverIdMatches": true,
     "consecutiveFailures": 0,
     "lastCheckedAt": "2026-11-03T09:29:58.120Z",
@@ -250,7 +250,7 @@ Everyone/Users(Windows)나 group/others(Unix)가 읽을 수 있는 키를 불러
 
 키 교체: 이전 키와 새 키를 모두 고정한(`keyid`로 선택) 클라이언트를 먼저 배포한 다음, 인덱서를 새 키로 바꿉니다.
 
-## 클라이언트 흐름 (Client flow, MAUI)
+## 클라이언트 흐름 (Client flow, 네이티브 앱)
 
 1. **저장된 서버 먼저.** 앱을 시작할 때 이전에 고른 서버가 있으면 그 서버의 `GET {url}/api/v1/health`를 직접
    호출합니다. `service == "46hz-server"`로 응답하고 `serverId`(null이 아닐 때)가 저장된 id와 같으면 연결하며,

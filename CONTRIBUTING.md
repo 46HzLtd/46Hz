@@ -26,18 +26,24 @@ end.
 
 ## 풀 리퀘스트
 
-1. 저장소를 포크해서 브랜치에서 작업해요. 큰 변경은 먼저 이슈로 방향을 이야기해 주세요.
+모든 변경은 풀 리퀘스트로 들어와요. 유지 관리자도 같은 길을 쓰고, 아무도 `main`에 바로 푸시하지 않아요.
+
+1. 저장소를 포크해서 브랜치에서 작업해요(포크의 `main`이 아니라 브랜치예요). 큰 변경은 먼저 이슈로 방향을 이야기해 주세요.
 2. 개발 환경(x86_64 · Arm64)은 [docs/development.md](docs/development.md)에, 구조는
    [docs/architecture.md](docs/architecture.md)에 있어요. 지켜야 하는 규칙(크레이트 경계, 계약 재생성, 문구 위치, 접근성,
    검증 게이트)은 [AGENTS.md](AGENTS.md)에 있어요. AI 코딩 도구를 쓴다면 그 도구가 `AGENTS.md`를 읽게 해 주세요.
-   다만 `AGENTS.md` 5절의 커밋 규칙(`main`에 바로 서명 커밋하고 푸시하기, 다른 브랜치를 두지 않기)은 유지 관리자에게만
-   해당해요.
+   거기서 "Maintainers"라고 적힌 규칙은 유지 관리자에게만 해당해요.
 3. 바꾼 곳에 맞는 검증을 돌려요. 아직 커밋하지 않았다면 `npm run gate:changed`, 이미 커밋했다면
    `npm run gate:changed -- --since origin/main`이에요(끝에 `--list`를 붙이면 무엇이 돌지 미리 볼 수 있어요). 쓰는
-   운영체제에서 돌릴 수 없는 검증은 CI가 맡아요.
-4. `main`을 대상으로 풀 리퀘스트를 열어요. CI가 통과해야 해요. 바깥 기여자의 CI는 유지 관리자가 승인한 뒤에 돌 수
+   운영체제에서 돌릴 수 없는 검증은 CI가 맡아요. 돌리지 못한 검증은 풀 리퀘스트에 적어 주세요.
+4. 커밋에 서명해 주세요. `main`은 서명된 커밋만 받고, GitHub는 풀 리퀘스트 안의 커밋도 확인해요. 서명 없는 커밋이
+   하나라도 있으면 합칠 수 없어요. 방법은 GitHub의
+   [커밋 서명 안내](https://docs.github.com/ko/authentication/managing-commit-signature-verification/signing-commits)에
    있어요.
-5. 유지 관리자는 리베이스나 스쿼시로 합쳐서 `main`의 이력을 한 줄로 유지해요(머지 커밋이 없어요).
+5. `main`을 대상으로 풀 리퀘스트를 열어요. CI의 `CI passed` 검사가 통과해야 하고, 바깥 기여자의 CI는 유지 관리자가
+   승인한 뒤에 돌 수 있어요.
+6. 유지 관리자가 스쿼시로 합쳐요. `main`의 이력은 한 줄이고 머지 커밋이 없어요. 브랜치를 최신으로 맞출 때는 `main`을
+   머지하지 말고 `git rebase`를 써 주세요.
 
 지켜 주세요.
 
@@ -59,16 +65,22 @@ end.
 Contributions are welcome.
 
 - **Issues are for technical topics only**: bugs, build, install and deployment problems, errors in the documents,
-  technical proposals and technical questions. Issues and pull requests are public, so do not post worries, letter content or anyone's
-  personal data. If you need support now, contact your local emergency service or a support organization, not this
-  repository; Zetin's support page is <https://zetin.46hz.kr/support-resources>.
+  technical proposals and technical questions. Issues and pull requests are public, so do not post worries, letter
+  content or anyone's personal data. If you need support now, contact your local emergency service or a support
+  organization, not this repository; Zetin's support page is <https://zetin.46hz.kr/support-resources>.
 - **Security problems** are reported privately: see [SECURITY.md](SECURITY.md).
-- **Pull requests** go to `main` from a fork. Read [docs/development.md](docs/development.md) for the set-up (x86_64 and Arm64) and [AGENTS.md](AGENTS.md)
-  for the rules (crate boundaries, generated contracts, all user-facing text in the three `shared/locales` files,
-  accessibility, verification gates); the commit rules in its section 5 (signed commits straight to `main`, no
-  other branch) are for maintainers only. Run `npm run gate:changed -- --since origin/main` before you open one
-  (plain `npm run gate:changed` only sees work that is not committed yet); CI covers the gates your platform cannot
-  run. Maintainers land pull requests by rebase or squash, so `main` stays one straight line.
+- **Pull requests** are how every change lands, the maintainers' own included: nobody pushes to `main`. Work on a
+  branch of your fork and open the pull request against `main`. Read [docs/development.md](docs/development.md) for
+  the set-up (x86_64 and Arm64) and [AGENTS.md](AGENTS.md) for the rules (crate boundaries, generated contracts, all
+  user-facing text in the three `shared/locales` files, accessibility, verification gates); the rules marked
+  "Maintainers" there are for maintainers only. Run `npm run gate:changed -- --since origin/main` before you open one
+  (plain `npm run gate:changed` only sees work that is not committed yet) and say which gates your platform could not
+  run: CI covers them. Sign your commits: `main` takes signed commits only and GitHub checks the commits of a pull
+  request too, so one unsigned commit blocks the merge
+  ([how to sign](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits)).
+  CI on a pull request from a fork may wait for a maintainer's approval, and its `CI passed` check must be green. A
+  maintainer lands the pull request by squash, so `main` stays one straight line; bring your branch up to date with
+  `git rebase`, not by merging `main` into it.
 - Never commit secrets, personal data, or the paths and names of a personal machine. Crisis hotlines are limited to
   the Republic of Korea and Mainland China (`AGENTS.md` section 4).
 - **Licence**: your contribution is provided under the same [GNU AGPL-3.0-or-later](LICENSE) as the project. By

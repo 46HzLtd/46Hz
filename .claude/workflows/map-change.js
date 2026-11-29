@@ -35,9 +35,9 @@ The planned change: ${args.change}
 Map your layer precisely: every file and line range that must change and how (quote function names, types, routes, locale keys, tests), plus the risks (things that could silently break, mixed client versions, generated files, gates).`
 
 const LAYERS = args.layers || [
-  { key: 'server', scope: 'Rust: crates/hz-core, hz-storage (both migration engines, sql/contract.rs, the TestStorage in crates/hz-scheduler/tests/common/mod.rs), hz-server (routes, auth, config, settings, MCP, SSE, CLI), their tests.' },
-  { key: 'web-scripts', scope: 'apps/web (views, api client, i18n, static export rules, tests), shared/locales, scripts/verify_*.ts and scripts/*.test.ts, start.ts, compose.yaml, .env.example, hz-server.env.example, README.md, docs/**, release notes.' },
-  { key: 'native', scope: 'apps/native/core (HzApiClient, SessionStore, view models, generated models), the MAUI and WinUI pages and XAML (apps/native/maui, apps/native/winui), apps/native/tests; older and newer servers (shared/openapi/compat-baseline.json).' },
+  { key: 'server', scope: 'Rust: crates/hz-core, hz-storage (both migration engines, sql/contract.rs, the TestStorage in crates/hz-scheduler/tests/common/mod.rs), hz-server (routes, auth, config, settings, MCP, SSE, CLI), any other crate the change names (hz-ai, hz-scheduler, hz-indexer, hz-platform, hz-seal, hz-unseal), their tests.' },
+  { key: 'web-scripts', scope: 'apps/web (views, api client, i18n, static export rules, tests), shared/locales, scripts/verify_*.ts and scripts/*.test.ts, start.ts, compose.yaml, .env.example, hz-server.env.example, README.md and README.zh-CN.md, docs/**, release notes.' },
+  { key: 'native', scope: 'apps/native/core (HzApiClient, SessionStore, view models, generated models), the MAUI and WinUI pages and XAML (apps/native/maui, apps/native/winui), the server manager and the key-PC app (apps/native/mgr, apps/native/unseal), apps/native/tests; older and newer servers (shared/openapi/compat-baseline.json).' },
 ]
 
 phase('Map')

@@ -20,8 +20,8 @@
   - 모더레이터가 그 답장을 거절하거나, 편지를 쓴 사람이 신고하거나, 답장 쓴 사람이 이용 정지되면 그때부터 예전처럼 편지에도 셈해요.
   - 모더레이터가 답장에 지정하는 위험도는 `NORMAL`·`SENSITIVE`뿐이고(그 밖은 `422 riskLevel: invalid`), 거절할 때는 검사가 매긴 위험도가 그대로 남아요.
   - 관리자 답장 목록은 위험도(`?risk=`)로 거를 수 있어요.
-  - 이 기능으로 스키마 버전이 15가 돼요(`replies.risk_level` 열 추가, 그 전에 받은 답장은 위험도가 비어 있어요).
-- **예전 앱**: `routedToSupport`를 모르는 예전 Android·Windows 앱은 위기 답장에도 보냈다고만 안내해요. 그래도 서버에서 똑같이 보류·거절되고 운영진 알림도 가요.
+  - 답장의 위험도는 `replies.risk_level` 열에 남아요.
+- **막는 곳은 서버예요**: 응답의 `routedToSupport`를 모르는 클라이언트를 써도 서버에서 똑같이 보류·거절되고 운영진 알림도 가요.
 - **위기 알림(브라우저)**
   - 관리자 화면 머리나 `/admin/account`의 알림 스위치를 켜면, 위기(`HIGH`)나 위협(`BLOCKED`)으로 걸린 편지·답장의 `moderation.alert`를 브라우저 알림으로 띄워요.
   - 알림 권한은 스위치를 누를 때만 묻고, 켠 상태는 그 브라우저에만 기억해요.
@@ -42,7 +42,7 @@
   - 공명 확장도 없어요(`canExpand: false`, `POST /letters/{id}/expand`는 `409`).
 - **동료 답장 막기**
   - 이 사람에게 `GET /api/v1/reply-pool`은 빈 목록과 `counselorOnly: true`를 주고, 리스 잡기·답장 맥락·답장 코치·답장 제출은 레이트 리밋·저장소·AI보다 먼저 `403 MINOR_PEER_REPLY`로 거절해요.
-  - 이 코드를 모르는 예전 Android·Windows 앱도 응답의 `message`에 담긴 그 사람 언어의 안내를 보여 줘요(진짜 막는 곳은 서버예요).
+  - 이 코드를 모르는 클라이언트도 응답의 `message`에 담긴 그 사람 언어의 안내를 보여 줘요(진짜 막는 곳은 서버예요).
 - **상담가 화면**: 상담가(그리고 ADMIN)는 `/admin/counsel`에서 대기열을 보고 답장해요. 모든 호출은 스태프 접속 기록에 남고, MODERATOR는 `403`이에요.
   - `GET /api/v1/admin/counsel/letters?state=unanswered|answered|all`: 기본은 아직 상담가가 답하지 않은 편지. `PENDING`·`APPROVED`·`ROUTED_TO_SUPPORT`인 상담가 풀 편지를 `HIGH` 먼저, 그다음 오래된 순으로 최대 200통, 가린 본문의 앞 160자만 보여 줘요.
   - `GET /api/v1/admin/counsel/letters/{id}`: 개인정보를 가린 본문과 상담가 답장만 보여 줘요. 원문, 쓴 사람의 별칭·신뢰 점수·출처 기록, 그 사람의 다른 편지는 보여 주지 않아요. 동료 풀 편지는 `404`예요.
@@ -62,8 +62,6 @@
   - 운영 전에 상담가 계정을 하나 이상 만들어 주세요.
   - 관리자 답장 목록(`GET /admin/replies`)은 풀로 거르지 않아서 상담가 답장도 함께 보여요.
   - MCP의 공명 현황은 동료 풀만 세요.
-- **스키마 16 (마이그레이션 0016)**
-  - `staff_accounts.role`과 `moderation_events.actor_role`이 `COUNSELOR`를 받아요(SQLite는 두 표를 다시 만들고 패스키와 검토 기록 순서를 그대로 옮겨요).
-  - `staff_accounts.counselor_user_id`, `users.kind`, `letters.pool` 열이 생겨요.
-  - 업그레이드하면 이미 있던 14~17세의 편지가 상담가 풀로 옮겨지고, 그 편지에 열려 있던 답장 리스는 SSE 알림 없이 끝나요(`EXPIRED`).
-  - 이미 제출된 동료 답장은 모더레이터의 결정을 기다려요.
+- **저장하는 곳**
+  - `staff_accounts.role`과 `moderation_events.actor_role`이 `COUNSELOR`를 받아요.
+  - 상담가와 풀은 `staff_accounts.counselor_user_id`, `users.kind`, `letters.pool` 열에 남아요.

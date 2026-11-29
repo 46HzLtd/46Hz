@@ -1,6 +1,6 @@
-# 백업과 데이터베이스 이전
+# 백업, 업그레이드, 데이터베이스 이전
 
-백업과 운영 점검, 내장 SQLite에서 PostgreSQL로 한 번 옮기는 방법을 적었어요.
+백업과 운영 점검, 판을 올릴 때 볼 것, 내장 SQLite에서 PostgreSQL로 한 번 옮기는 방법을 적었어요.
 
 [문서 안내로 돌아가기](../../README.md#문서)
 
@@ -29,6 +29,7 @@
   - 상대 경로 `--out`은 명령을 실행한 폴더 기준이에요.
 - **`Backup-Hz46.ps1`**
   - 위 명령을 `--json`으로 부르고, 사본의 크기와 SHA-256을 보고서·`.sha256`과 맞춰 본 뒤에만 그 폴더의 `46hz-backup-<시각>.db`와 `.db.sha256` 중 이름의 시각이 `-KeepDays`(기본: 실행 중인 서버의 `backupRetentionDays`, 읽지 못하면 경고와 함께 30일)보다 오래된 것을 지워요.
+  - 가장 새로운 `-KeepCount`개(기본 7개)는 나이와 상관없이 남겨요. 예약 작업이 오래 멈췄다면 보관 기간을 넘긴 사본이 남았는지 손으로 확인해요.
   - 다른 파일과 하위 폴더는 건드리지 않고, 백업이 실패하면 아무것도 지우지 않아요.
   - 종료 코드는 0 성공, 1 백업 실패, 2 설정 문제, 3 옛 사본 일부를 못 지움이에요.
   - Windows PowerShell 5.1과 PowerShell 7에서 돌아요.
@@ -37,6 +38,36 @@
 - **운영 점검표**
   - [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md)에 서버 PC 점검(BIOS·마이크로코드, 인텔 기본 전력 설정, 랜카드 Server 드라이버, OEM 라이선스, ECC 없음 대비, TPM), 서비스 폴더 잠금, 방화벽 80·443(UDP 443은 HTTP/3를 켤 때만), Cloudflare DNS only, Caddy 2.8.0 이상(ECH 헤더는 2.10.0 이상)·접속 로그 끄기·`/diagnosis` 연결 확인, 시각 동기화, DDNS, 봉인 열쇠, 첫 관리자, `HZ_SESSION_SECRET` 교체의 결과, 매일 백업 예약 작업과 복원 연습, 유출 대응(72시간, 30일 게시), 정기 점검 표가 있어요.
   - Windows 릴리스 zip에도 들어 있어요.
+
+## 업그레이드할 때
+
+새 판의 첫 시작이 데이터베이스를 올려요(마이그레이션). 한 번 올린 데이터베이스는 옛 판으로 열 수 없어요.
+
+- **먼저 백업해요**: 위의 `hz-server backup`(PostgreSQL은 `pg_dump`) 사본이 되돌아갈 유일한 길이에요.
+- **미리 보기**: `hz-server migrate --dry-run [--env-file <경로>] [--json]`은 데이터베이스를 읽기만 해요.
+  - 지금 스키마 버전과 적용할 마이그레이션을 보여 줘요.
+  - `migrate`가 끝까지 가지 못할 때는 이유를 알리고 종료 코드 1로 끝나요.
+- **없어진 환경 변수**: 프로그램을 바꾸기 전에 옛 `hz-server`로 지워요([설정과 환경 변수](configuration.md)).
+- **Windows Server에서의 순서**: [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 2절의 "업그레이드"를 따라요.
+
+### 공개 전 판의 데이터베이스 (스키마 16 이하)
+
+이 저장소가 공개되기 전의 판에서 쓰던 데이터베이스를 올릴 때만 해당해요. 아래 마이그레이션은 기록을 옮기거나 지워요.
+
+- **0015**
+  - `origin_records`의 `asn`, `asn_name` 값을 비우고 두 열을 지워요.
+  - PostgreSQL은 올린 뒤 `VACUUM FULL origin_records`를 한 번 돌려요.
+  - 그 전에 받은 답장은 위험도(`replies.risk_level`)가 비어 있어요.
+- **0016**
+  - 14~17세가 쓴 편지를 상담가 풀로 옮기고, 그 편지에 열려 있던 답장 리스를 알림 없이 끝내요(`EXPIRED`).
+  - 이미 제출된 답장은 모더레이터의 결정을 기다려요.
+  - SQLite는 `staff_accounts`와 `moderation_events` 두 표를 다시 만들어요(패스키와 검토 기록의 순서는 그대로예요).
+- **0017 (봉인 재설정)**
+  - 보존 요청이 걸리지 않은 봉인(`SEALED` 출처 기록과 봉인 사본)을 모두 지워요. 지금의 개봉 프로그램은 그 형식을 열지 않아요.
+  - 대장에 `MANIFEST`나 `DISC_SHREDDED` 줄이 있으면 마이그레이션이 되돌려져요.
+  - `migrate --dry-run`이 지울 봉인 수, 보존 요청으로 남을 수, 막는 대장 줄 수를 먼저 보여 줘요.
+- **동의 기록**: 동의 절차가 생기기 전에 만든 편지함은 "내 기록"에 동의 기록이 없다고 표시돼요.
+- **없어진 것**: UDP 출처 확인의 환경 변수(`HZ_ORIGIN_PROBE_BIND`, `HZ_ORIGIN_PROBE_HOST`)와 UDP 3478 방화벽 규칙, 서비스 폴더에 남은 `hz-unseal.exe`는 지워요.
 
 ## PostgreSQL로 옮기기 (`hz-server transfer`)
 
