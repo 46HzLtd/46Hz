@@ -206,30 +206,39 @@ public sealed class DurableStringMapFileTests : IDisposable
     // (c) Locked files
 
     [Fact]
-    public async Task A_briefly_locked_file_is_read_and_changed_after_a_retry()
+    public void A_briefly_locked_file_is_read_and_changed_after_a_retry()
     {
         var store = NewStore();
         store.Set("session", "token-1");
 
-        var holder = new FileStream(StorePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        var release = Task.Run(async () =>
-        {
-            await Task.Delay(150);
-            await holder.DisposeAsync();
-        });
+        var release = ReleaseSoon(new FileStream(StorePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
         Assert.Equal("token-1", NewStore().Get("session"));
-        await release;
+        release.Join();
 
-        holder = new FileStream(StorePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        release = Task.Run(async () =>
-        {
-            await Task.Delay(150);
-            await holder.DisposeAsync();
-        });
+        release = ReleaseSoon(new FileStream(StorePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
         NewStore().Set("vault", "key-1");
-        await release;
+        release.Join();
 
         Assert.Equal(Map(("session", "token-1"), ("vault", "key-1")), NewStore().Read());
+    }
+
+    /// <summary>
+    /// Lets go of a file lock after 150 ms, from a thread of its own. The test's thread waits inside the store's
+    /// retries meanwhile (about 1.3 s in all), and a thread-pool task can be scheduled later than that on a busy
+    /// machine: it once held the lock for the whole test on a hosted CI runner.
+    /// </summary>
+    private static Thread ReleaseSoon(FileStream holder)
+    {
+        var thread = new Thread(() =>
+        {
+            Thread.Sleep(150);
+            holder.Dispose();
+        })
+        {
+            IsBackground = true,
+        };
+        thread.Start();
+        return thread;
     }
 
     [Fact]
