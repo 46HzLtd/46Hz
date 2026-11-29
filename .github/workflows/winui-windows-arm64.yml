@@ -13,66 +13,24 @@ name: WinUI on Windows Arm64
 # the machine's own toolchain (scripts/windows-arm64/Enter-DevShell.ps1). The launch check opens a window, so a
 # self-hosted runner must run in a signed-in desktop session.
 #
-# Like ci.yml, it runs on pull requests and pushes to main that touch the paths below, and on demand
-# (workflow_dispatch). The paths include what the app's csproj links from outside apps/native/winui (the fonts, the EXIT
-# sign, LICENSE and THIRD_PARTY_NOTICES.md) and every crate the launch check's hz-server and hz-indexer build from:
-# keep them in step with Hz46.WinUI.csproj. Hz46.Unseal links the WinUI app's icons and the shared locales (shared/**).
+# It has no push or pull_request trigger of its own. ci.yml calls it (job winui) on pull requests and pushes to main
+# that change a path the job builds from, which makes it part of the required check "CI passed". The paths are in
+# scripts/ci_changes.ts: what the app's csproj links from outside apps/native/winui (the fonts, the EXIT sign, LICENSE
+# and THIRD_PARTY_NOTICES.md), every crate the launch check's hz-server and hz-indexer build from, and for Hz46.Unseal
+# the WinUI app's icons and the shared locales (shared/**). Keep that list in step with Hz46.WinUI.csproj. It also
+# runs on demand: `gh workflow run winui-windows-arm64.yml`.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/native/winui/**"
-      - "apps/native/core/**"
-      - "apps/native/unseal/**"
-      - "apps/native/Directory.Build.props"
-      - "apps/native/Directory.Packages.props"
-      - "apps/native/Hz46.WinUI.sln"
-      - "apps/native/Hz46.Unseal.sln"
-      - "apps/native/maui/Resources/Images/exit_sign.svg"
-      - "apps/web/fonts/**"
-      - "LICENSE"
-      - "THIRD_PARTY_NOTICES.md"
-      - "shared/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".cargo/**"
-      - "scripts/verify_winui.ts"
-      - "scripts/windows-arm64/Enter-DevShell.ps1"
-      - "global.json"
-      - ".github/actions/**"
-      - ".github/workflows/winui-windows-arm64.yml"
-  pull_request:
-    paths:
-      - "apps/native/winui/**"
-      - "apps/native/core/**"
-      - "apps/native/unseal/**"
-      - "apps/native/Directory.Build.props"
-      - "apps/native/Directory.Packages.props"
-      - "apps/native/Hz46.WinUI.sln"
-      - "apps/native/Hz46.Unseal.sln"
-      - "apps/native/maui/Resources/Images/exit_sign.svg"
-      - "apps/web/fonts/**"
-      - "LICENSE"
-      - "THIRD_PARTY_NOTICES.md"
-      - "shared/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".cargo/**"
-      - "scripts/verify_winui.ts"
-      - "scripts/windows-arm64/Enter-DevShell.ps1"
-      - "global.json"
-      - ".github/actions/**"
-      - ".github/workflows/winui-windows-arm64.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A group of its own. In a called workflow github.workflow is the caller's name, so ci.yml's group (ci-...) here
+# would make the job cancel the run that called it.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: winui-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

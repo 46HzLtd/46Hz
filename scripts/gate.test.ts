@@ -376,6 +376,14 @@ describe("planGates", () => {
     assert.equal(checklistPlan.markdownOnly, false);
   });
 
+  it("maps the workflow files to test:scripts", () => {
+    // scripts/ci_changes.test.ts checks how ci.yml calls the client workflows and what "CI passed" waits for.
+    assert.deepEqual(labels([".github/workflows/ci.yml"]), ["npm run test:scripts"]);
+    assert.deepEqual(labels([".github/workflows/maui-windows-arm64.yml"]), ["npm run test:scripts"]);
+    assert.deepEqual(planGates([".github/workflows/release.yml"]).unmatchedPaths, []);
+    assert.deepEqual(labels(["scripts/ci_changes.ts"]), ["npm run test:scripts"]);
+  });
+
   it("maps start.ts and start.test.ts to test:launcher", () => {
     assert.deepEqual(labels(["start.ts"]), ["npm run test:launcher"]);
     assert.deepEqual(labels(["start.test.ts"]), ["npm run test:launcher"]);
