@@ -8,8 +8,8 @@ namespace Hz46.Core.Generated;
 
 public static class BuildDefaults
 {
-    public const string BrandName = "Zetin";
-    public const string BrandTitle = "Zetin";
+    public const string BrandName = "46Hz";
+    public const string BrandTitle = "46Hz";
     public const string BrandTagline = "A quiet anonymous emotional support letterbox.";
     public const string DefaultLocale = "ko_KR";
     public const string DefaultTheme = "system";

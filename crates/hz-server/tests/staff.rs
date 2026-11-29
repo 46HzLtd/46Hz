@@ -508,7 +508,7 @@ async fn enrollment_words_enroll_one_passkey_once() {
         options.assert_status(200);
         assert_eq!(options.header("cache-control"), Some("no-store"));
         let body = options.json();
-        assert_eq!(body["rp"], json!({"id": "localhost", "name": "Zetin"}));
+        assert_eq!(body["rp"], json!({"id": "localhost", "name": "46Hz"}));
         assert_eq!(
             body["user"],
             json!({

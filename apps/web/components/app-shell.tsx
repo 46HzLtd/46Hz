@@ -7,7 +7,7 @@ import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import { BrandMark } from "@/components/ui";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { PreferenceForm } from "@/components/preference-form";
-import { configReplacements, runningCommit, useConfig } from "@/lib/config/provider";
+import { configReplacements, runningCommit, sourceUrl, useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { isActivePath } from "@/lib/routing";
 import { useSession } from "@/lib/session/provider";
@@ -32,6 +32,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const brandName = config.brand.name;
   const brandTagline = t("shell.tagline");
   const commit = pathname === "/" ? runningCommit(publicConfig) : null;
+  // Where the source of the running version is published: every page offers it, as the licence asks of a service.
+  const source = sourceUrl(publicConfig);
   useNavigationFocus(pathname);
 
   return (
@@ -173,6 +175,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {t("shell.diagnosisLink")}
             </Link>
+            {source ? (
+              <a
+                href={source}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="footer-source-link"
+                className="inline-flex min-h-[44px] items-center text-2xs font-medium text-muted-foreground hover:text-foreground transition-colors underline-offset-4 hover:underline"
+              >
+                {t("shell.sourceLink")}
+              </a>
+            ) : null}
           </div>
         </div>
         {commit ? (

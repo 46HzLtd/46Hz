@@ -502,7 +502,8 @@ function pageRoutes(ko: Record<string, string>, trailingSlash = false): Array<[s
     ["/support-resources",[ko["resources.title"], 'href="tel:109"', 'href="tel:15889191"']],
     ["/licenses", [ko["license.title"], "GNU AFFERO GENERAL PUBLIC LICENSE"]],
     // The policy prerenders its static text; the live facts load in the browser (until then it says so).
-    ["/privacy", [ko["privacy.title"], ko["privacy.aim"], ko["privacy.loading"]]],
+    // The policy speaks under the build's brand name until the live one arrives.
+    ["/privacy", [ko["privacy.title"], ko["privacy.aim"].replace("{brand}", readBrandName()), ko["privacy.loading"]]],
     ["/diagnosis", [ko["diagnosis.title"], ko["diagnosis.onlyYouNote"]]],
     ["/admin", loading],
     ["/admin/letters", loading],
@@ -1919,6 +1920,13 @@ async function verifyStandalone(options: Options): Promise<void> {
 function readBrandTitle(): string {
   const source = readFileSync(join(WEB_ROOT, "lib", "config", "defaults.gen.ts"), "utf8");
   const match = /brand:\s*\{[^}]*title:\s*"([^"]+)"/.exec(source);
+  return match ? match[1] : "46Hz";
+}
+
+/** BUILD_DEFAULTS.brand.name (what `{brand}` reads in the prerendered pages), read from the generated defaults. */
+function readBrandName(): string {
+  const source = readFileSync(join(WEB_ROOT, "lib", "config", "defaults.gen.ts"), "utf8");
+  const match = /brand:\s*\{[^}]*name:\s*"([^"]+)"/.exec(source);
   return match ? match[1] : "46Hz";
 }
 

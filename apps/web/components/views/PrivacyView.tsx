@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, RotateCcw } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { AiProcessingRegionValues, type AiProcessingRegion, type PublicConfig } from "@/lib/api/types.gen";
-import { useConfig } from "@/lib/config/provider";
+import { brandReplacements, useConfig } from "@/lib/config/provider";
 import { intlLocale } from "@/lib/dates";
 import { useI18n } from "@/lib/i18n/context";
 import { usePageTitle } from "@/lib/use-page-title";
@@ -191,7 +191,9 @@ function FactList({ rows }: { rows: Array<[string, string]> }) {
 export function PrivacyView() {
   const { t, locale } = useI18n();
   const headingRef = usePageTitle(t("privacy.title"));
-  const { publicConfig, status, refresh } = useConfig();
+  const { config, publicConfig, status, refresh } = useConfig();
+  // The policy speaks under the service's own name (the live `brandName`).
+  const brand = brandReplacements(config);
   const facts = publicConfig ? privacyFacts(publicConfig) : null;
   const failed = !facts && status === "error";
   const incomplete = facts !== null && missingLiveNumbers(facts);
@@ -421,7 +423,7 @@ export function PrivacyView() {
                   ? t("privacy.rightsObjection", { contact: facts.appealContact })
                   : t("privacy.rightsObjectionFallback")
                 : null,
-              t("privacy.rightsAnonymous")
+              t("privacy.rightsAnonymous", brand)
             ]}
           />
         </>
@@ -472,10 +474,10 @@ export function PrivacyView() {
         <h1 ref={headingRef} tabIndex={-1} className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
           {t("privacy.title")}
         </h1>
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">{t("privacy.subtitle")}</p>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">{t("privacy.subtitle", brand)}</p>
         {effectiveDate ? <div className="mt-3">{effectiveDate}</div> : null}
         <p className="mt-5 rounded-xl border border-accent/25 bg-accent/5 p-4 text-sm leading-relaxed text-foreground">
-          {t("privacy.aim")}
+          {t("privacy.aim", brand)}
         </p>
       </header>
 

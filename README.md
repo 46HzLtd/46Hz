@@ -442,7 +442,8 @@ npm test                       # 단위 수준 전체 테스트 (codegen:check, 
 - **기여**: 누구나 기여할 수 있어요. 방법과 지킬 점은 [`CONTRIBUTING.md`](CONTRIBUTING.md)에 있어요.
 - **이슈**: 버그, 빌드와 설치 문제, 기술 제안과 질문처럼 기술에 관한 이슈를 받아요. 이슈는 누구나 볼 수 있으니 고민이나 개인적인 이야기는 적지 말아 주세요. 지금 힘든 일이 있다면 가까운 응급 서비스나 지원 기관에 연락해 주세요(<https://zetin.46hz.kr/support-resources>).
 - **보안 취약점**: 공개 이슈로 올리지 말고 [`SECURITY.md`](SECURITY.md)에 적힌 방법으로 비공개로 알려 주세요.
-- **이름과 로고**: 쓰는 규칙은 [`TRADEMARK.md`](TRADEMARK.md)에 있어요. 이 코드로 서비스를 운영할 때는 기본 이름 "Zetin"을 여러분의 이름으로 바꿔 주세요([`settings.toml`](settings.toml)의 `[brand]`, `shared/locales`의 문구).
+- **이름과 로고**: 쓰는 규칙은 [`TRADEMARK.md`](TRADEMARK.md)에 있어요. 이 코드의 기본 이름은 "46Hz"예요. 서비스를 운영할 때는 [`settings.toml`](settings.toml)의 `[brand]`나 `/admin/settings`에서 여러분의 이름을 정하세요(`reading`에 한글 읽기를 적으면 한국어 첫 화면에서 이름 옆에 보여요). 화면 문구는 그 이름을 `{brand}` 자리에 넣어 보여 줘요. 미리 만들어 두는 화면(제목, 설명, 머리말)에도 그 이름을 넣으려면 웹을 빌드할 때 `NEXT_PUBLIC_HZ_BRAND_NAME` · `_TITLE` · `_TAGLINE` · `_READING`을 주세요([`.env.example`](.env.example)).
+- **소스 코드 링크**: 서비스의 바닥글은 실행 중인 판의 소스를 가리켜요(`Cargo.toml`의 `repository`, GitHub라면 빌드한 커밋까지). 고친 판으로 서비스를 운영한다면 `repository`를 여러분의 저장소로 바꿔 주세요. 이용자가 그 판의 소스를 받을 수 있어야 해요(AGPL 13조).
 
 ## 라이선스
 

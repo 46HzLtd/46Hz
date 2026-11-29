@@ -33,6 +33,7 @@ import type { PasskeyCreationOptions, PasskeyRequestOptions, StaffRole } from "@
 import { liveAlertText } from "@/lib/crisis-alerts";
 import { browserTimeZone } from "@/lib/dates";
 import { useHzEvent } from "@/lib/events/provider";
+import { brandReplacements, useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { useHeadingFocus, usePageTitle } from "@/lib/use-page-title";
 import { dropPendingBundle, hasUnconfirmedBundle, usePendingBundle } from "@/lib/pending-bundle";
@@ -450,6 +451,7 @@ function CounselorHome({ role }: { role: StaffRole }) {
 
 function Dashboard({ role }: { role: StaffRole }) {
   const { t } = useI18n();
+  const { config } = useConfig();
   const { staffCapabilities } = useSession();
   const [toast, setToast] = useState("");
   const dashboard = useApiQuery(
@@ -468,7 +470,7 @@ function Dashboard({ role }: { role: StaffRole }) {
 
   const header = (
     <>
-      <StaffHeader role={role} title={t("admin.dashboardTitle")} subtitle={t("admin.dashboardSubtitle")} />
+      <StaffHeader role={role} title={t("admin.dashboardTitle", brandReplacements(config))} subtitle={t("admin.dashboardSubtitle")} />
       <div role="status" aria-live="polite" className={toast ? "mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-semibold text-rose-800 dark:text-rose-300" : "sr-only"}>
         {toast}
       </div>
@@ -693,6 +695,7 @@ function Dashboard({ role }: { role: StaffRole }) {
  */
 export function AdminView() {
   const { t } = useI18n();
+  const { config } = useConfig();
   const { status, staffRole, staffCapabilities, error, refresh } = useSession();
   // Only a role that counsels and does not moderate gets the counselor home; anything else asks for the dashboard (and
   // a role a newer server adds is answered by the server).
@@ -700,7 +703,9 @@ export function AdminView() {
     ? !staffCanModerate(staffRole, staffCapabilities) && staffCanCounsel(staffRole, staffCapabilities)
     : false;
   // The page is named like its heading: the sign-in, the counselor home or the dashboard.
-  usePageTitle(t(!staffRole ? "admin.staffAccessTitle" : counselorOnly ? "admin.counselTitle" : "admin.dashboardTitle"));
+  usePageTitle(
+    t(!staffRole ? "admin.staffAccessTitle" : counselorOnly ? "admin.counselTitle" : "admin.dashboardTitle", brandReplacements(config))
+  );
   if (status === "loading") return <PageSkeleton />;
   if (status === "error") return <ErrorPanel error={error} onRetry={() => void refresh()} />;
   if (!staffRole) return <StaffLogin />;

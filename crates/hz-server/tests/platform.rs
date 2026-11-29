@@ -51,11 +51,28 @@ async fn health_reports_engine_schema_and_server_id() {
 async fn public_config_mirrors_live_settings() {
     let app = TestApp::new().await;
     let body = app.get("/api/v1/config/public").send().await.json();
-    assert_eq!(body["brand"]["name"], "Zetin");
+    // The factory name is the software's own; no Korean reading is stated until an operator sets one.
+    assert_eq!(body["brand"]["name"], "46Hz");
+    assert!(body["brand"].get("reading").is_none());
     // The build commit build.rs embedded (tests/build_commit.rs checks it is HEAD), or no member at all.
+    // The source address is the workspace's repository, at that commit when there is one.
+    let repository = env!("CARGO_PKG_REPOSITORY");
+    assert!(
+        repository.starts_with("https://github.com/"),
+        "{repository}"
+    );
     match option_env!("HZ_BUILD_COMMIT_SHORT") {
-        Some(commit) => assert_eq!(body["brand"]["commit"], commit),
-        None => assert!(body["brand"].get("commit").is_none()),
+        Some(commit) => {
+            assert_eq!(body["brand"]["commit"], commit);
+            assert_eq!(
+                body["brand"]["sourceUrl"],
+                format!("{repository}/tree/{commit}")
+            );
+        }
+        None => {
+            assert!(body["brand"].get("commit").is_none());
+            assert_eq!(body["brand"]["sourceUrl"], repository);
+        }
     }
     assert_eq!(body["i18n"]["defaultLocale"], "ko_KR");
     assert_eq!(
@@ -98,8 +115,13 @@ async fn public_config_mirrors_live_settings() {
         s.origin_retention_months = 6;
         s.troubling_retention_months = 24;
         s.retention_appeal_contact = "  appeal@46hz.example  ".into();
+        s.brand_name = "Maeum".into();
+        s.brand_reading = "  마음  ".into();
     });
     let live = app.get("/api/v1/config/public").send().await.json();
+    // An operator's own name and its Korean reading (trimmed) reach every client.
+    assert_eq!(live["brand"]["name"], "Maeum");
+    assert_eq!(live["brand"]["reading"], "마음");
     assert_eq!(live["claiming"]["leaseDurationMinutes"], 20);
     assert_eq!(live["privacy"]["originRetentionMonths"], 6);
     assert_eq!(live["privacy"]["troublingRetentionMonths"], 24);

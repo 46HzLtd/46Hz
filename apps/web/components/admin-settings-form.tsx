@@ -35,6 +35,7 @@ import type {
   EditableSystemSettings,
   SystemSettings
 } from "@/lib/api/types.gen";
+import { useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { cn } from "@/lib/utils";
 
@@ -280,7 +281,7 @@ function tomlKey(section: string, key: string): string {
 /** `settings.toml`-style preview of the draft; the AI key is always masked. */
 export function settingsPreview(draft: SystemSettings): string {
   const sections: Array<[string, Array<keyof SystemSettings>]> = [
-    ["brand", ["brandName", "brandVersion", "brandTitle", "brandTagline"]],
+    ["brand", ["brandName", "brandReading", "brandVersion", "brandTitle", "brandTagline"]],
     ["resonance", ["defaultMaxReplies", "expandedMaxReplies", "deliveryDelaySeconds"]],
     ["comments", ["commentMaxPerUser"]],
     [
@@ -387,7 +388,10 @@ export function AdminSettingsForm({
   onValidationError: () => void;
 }) {
   const { t } = useI18n();
+  const { config } = useConfig();
   const [draft, setDraft] = useState<SystemSettings>(initial.settings);
+  // `{brand}` in the descriptions below: the name being typed, or the live one while that field is empty.
+  const brand = { brand: draft.brandName.trim() || config.brand.name };
   const options = initial.options;
   /** What `PUT` validates for `name`: the value range of a number, the trimmed length of a text. */
   const bound = (name: keyof SystemSettings): Bounds | undefined => initial.bounds?.[name];
@@ -610,6 +614,11 @@ export function AdminSettingsForm({
           <SectionHeader icon={Waves} title={t("admin.settingsSecBrandTitle")} desc={t("admin.settingsSecBrandDesc")} />
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             {textInput("brandName", "admin.settingsBrandNameLabel", { errorKey: "admin.settingsBrandNameError" })}
+            {textInput("brandReading", "admin.settingsBrandReadingLabel", {
+              errorKey: "admin.settingsBrandReadingError",
+              descKey: "admin.settingsBrandReadingDesc",
+              required: false
+            })}
             {textInput("brandVersion", "admin.settingsBrandVersionLabel", { errorKey: "admin.settingsBrandVersionError" })}
             {textInput("brandTitle", "admin.settingsBrandTitleLabel", { errorKey: "admin.settingsBrandTitleError", wide: true })}
             {textInput("brandTagline", "admin.settingsBrandTaglineLabel", { errorKey: "admin.settingsBrandTaglineError", wide: true })}
@@ -949,7 +958,7 @@ export function AdminSettingsForm({
                 ))}
               </select>
               <p id="aiDefaultProvider-desc" className="mt-1 text-2xs text-muted-foreground">
-                {t("admin.settingsAiEngineDesc")}
+                {t("admin.settingsAiEngineDesc", brand)}
               </p>
             </div>
 
@@ -1034,7 +1043,7 @@ export function AdminSettingsForm({
             <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border/80 bg-background/60 p-4">
               <label htmlFor="aiStoreInteractions" className="flex-1 cursor-pointer">
                 <span className="block text-xs font-semibold text-foreground">{t("admin.settingsAiStoreInteractionsLabel")}</span>
-                <span className="mt-0.5 block text-2xs text-muted-foreground">{t("admin.settingsAiStoreInteractionsDesc")}</span>
+                <span className="mt-0.5 block text-2xs text-muted-foreground">{t("admin.settingsAiStoreInteractionsDesc", brand)}</span>
               </label>
               <input
                 id="aiStoreInteractions"
@@ -1065,7 +1074,7 @@ export function AdminSettingsForm({
                   {t("admin.settingsAiResetPrompt")}
                 </button>
               </div>
-              <p className="text-2xs text-muted-foreground">{t("admin.settingsAiSystemPromptDesc")}</p>
+              <p className="text-2xs text-muted-foreground">{t("admin.settingsAiSystemPromptDesc", brand)}</p>
               {promptEditor("aiSystemPrompt", 4)}
             </div>
           </div>

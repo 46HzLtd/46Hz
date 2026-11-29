@@ -143,7 +143,7 @@ async fn protocol_parity_with_v022() {
         let text = result["content"][0]["text"].as_str().unwrap();
         assert!(!text.contains("AQ."), "{text}");
         let settings = tool_json(&result);
-        assert_eq!(settings["brandName"], "Zetin");
+        assert_eq!(settings["brandName"], "46Hz");
         assert_eq!(settings["aiApiKey"], "********");
         assert!(result.get("isError").is_none());
 

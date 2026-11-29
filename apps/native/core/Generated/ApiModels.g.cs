@@ -1216,6 +1216,23 @@ public sealed record ConfigBrand
     [JsonPropertyName("name")]
     public required string Name { get; init; }
 
+    /// <summary>
+    /// How the name is read in Korean (live `brandReading`), shown beside the name on the Korean home page. Absent
+    /// when none is set, and from older servers.
+    /// </summary>
+    [JsonPropertyName("reading")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reading { get; init; }
+
+    /// <summary>
+    /// Where the source code of this build is published: the repository the build names (the workspace's Cargo
+    /// `repository`), at the built commit when it is a GitHub repository and the commit is known. The clients link
+    /// it, so that whoever uses a service can get the source of the version it runs. Absent from older servers.
+    /// </summary>
+    [JsonPropertyName("sourceUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceUrl { get; init; }
+
     [JsonPropertyName("tagline")]
     public required string Tagline { get; init; }
 
@@ -2755,9 +2772,21 @@ public sealed record EditableSystemSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BackupRetentionDays { get; init; }
 
+    /// <summary>
+    /// The name of the service an operator runs on this software. The factory
+    /// value is the software's own name; an operator sets their own.
+    /// </summary>
     [JsonPropertyName("brandName")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BrandName { get; init; }
+
+    /// <summary>
+    /// How `brand_name` is read in Korean (Hangul), shown beside the name on
+    /// the Korean home page. Empty: the name stands alone.
+    /// </summary>
+    [JsonPropertyName("brandReading")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BrandReading { get; init; }
 
     [JsonPropertyName("brandTagline")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -7357,8 +7386,21 @@ public sealed record SystemSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BackupRetentionDays { get; init; }
 
+    /// <summary>
+    /// The name of the service an operator runs on this software. The factory
+    /// value is the software's own name; an operator sets their own.
+    /// </summary>
     [JsonPropertyName("brandName")]
     public required string BrandName { get; init; }
+
+    /// <summary>
+    /// How `brand_name` is read in Korean (Hangul), shown beside the name on
+    /// the Korean home page. Empty: the name stands alone.
+    /// </summary>
+    /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
+    [JsonPropertyName("brandReading")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BrandReading { get; init; }
 
     [JsonPropertyName("brandTagline")]
     public required string BrandTagline { get; init; }

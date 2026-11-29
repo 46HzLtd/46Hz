@@ -8343,6 +8343,20 @@
           "name": {
             "type": "string"
           },
+          "reading": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How the name is read in Korean (live `brandReading`), shown beside the name on the Korean home page. Absent\nwhen none is set, and from older servers."
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the source code of this build is published: the repository the build names (the workspace's Cargo\n`repository`), at the built commit when it is a GitHub repository and the commit is known. The clients link\nit, so that whoever uses a service can get the source of the version it runs. Absent from older servers."
+          },
           "tagline": {
             "type": "string"
           },
@@ -10046,7 +10060,7 @@
           },
           "aiSystemPrompt": {
             "type": "string",
-            "default": "You are an empathetic, trauma-informed, and non-judgmental emotional support companion for Zetin. You protect user privacy by strictly scrubbing personal identifiers (Zero PII), evaluate safety with utmost care, and offer gentle, warm, and authentic support without clinical preachiness or generic platitudes."
+            "default": "You are an empathetic, trauma-informed, and non-judgmental emotional support companion for an anonymous letter service. You protect user privacy by strictly scrubbing personal identifiers (Zero PII), evaluate safety with utmost care, and offer gentle, warm, and authentic support without clinical preachiness or generic platitudes."
           },
           "aiTemperature": {
             "type": "number",
@@ -10072,7 +10086,13 @@
           },
           "brandName": {
             "type": "string",
-            "default": "Zetin"
+            "description": "The name of the service an operator runs on this software. The factory\nvalue is the software's own name; an operator sets their own.",
+            "default": "46Hz"
+          },
+          "brandReading": {
+            "type": "string",
+            "description": "How `brand_name` is read in Korean (Hangul), shown beside the name on\nthe Korean home page. Empty: the name stands alone.",
+            "default": ""
           },
           "brandTagline": {
             "type": "string",
@@ -10080,7 +10100,7 @@
           },
           "brandTitle": {
             "type": "string",
-            "default": "Zetin"
+            "default": "46Hz"
           },
           "brandVersion": {
             "type": "string",
@@ -10141,7 +10161,7 @@
           },
           "dataMinimizationNotice": {
             "type": "string",
-            "default": "Zetin aims to keep no readable personal data: no legal names, email, phone numbers or passwords. Only because the law requires it, the network origin of each letter, reply and comment is recorded when it is submitted, sealed to the representative's offline key and never stored in clear; the server cannot open it."
+            "default": "This service aims to keep no readable personal data: no legal names, email, phone numbers or passwords. Only because the law requires it, the network origin of each letter, reply and comment is recorded when it is submitted, sealed to the representative's offline key and never stored in clear; the server cannot open it."
           },
           "defaultLocale": {
             "type": "string",
@@ -14755,6 +14775,7 @@
           "aiTimeoutMs",
           "backupRetentionDays",
           "brandName",
+          "brandReading",
           "brandTagline",
           "brandTitle",
           "brandVersion",
@@ -14864,7 +14885,7 @@
           },
           "aiSystemPrompt": {
             "type": "string",
-            "default": "You are an empathetic, trauma-informed, and non-judgmental emotional support companion for Zetin. You protect user privacy by strictly scrubbing personal identifiers (Zero PII), evaluate safety with utmost care, and offer gentle, warm, and authentic support without clinical preachiness or generic platitudes."
+            "default": "You are an empathetic, trauma-informed, and non-judgmental emotional support companion for an anonymous letter service. You protect user privacy by strictly scrubbing personal identifiers (Zero PII), evaluate safety with utmost care, and offer gentle, warm, and authentic support without clinical preachiness or generic platitudes."
           },
           "aiTemperature": {
             "type": "number",
@@ -14890,7 +14911,13 @@
           },
           "brandName": {
             "type": "string",
-            "default": "Zetin"
+            "description": "The name of the service an operator runs on this software. The factory\nvalue is the software's own name; an operator sets their own.",
+            "default": "46Hz"
+          },
+          "brandReading": {
+            "type": "string",
+            "description": "How `brand_name` is read in Korean (Hangul), shown beside the name on\nthe Korean home page. Empty: the name stands alone.",
+            "default": ""
           },
           "brandTagline": {
             "type": "string",
@@ -14898,7 +14925,7 @@
           },
           "brandTitle": {
             "type": "string",
-            "default": "Zetin"
+            "default": "46Hz"
           },
           "brandVersion": {
             "type": "string",
@@ -14959,7 +14986,7 @@
           },
           "dataMinimizationNotice": {
             "type": "string",
-            "default": "Zetin aims to keep no readable personal data: no legal names, email, phone numbers or passwords. Only because the law requires it, the network origin of each letter, reply and comment is recorded when it is submitted, sealed to the representative's offline key and never stored in clear; the server cannot open it."
+            "default": "This service aims to keep no readable personal data: no legal names, email, phone numbers or passwords. Only because the law requires it, the network origin of each letter, reply and comment is recorded when it is submitted, sealed to the representative's offline key and never stored in clear; the server cannot open it."
           },
           "defaultLocale": {
             "type": "string",

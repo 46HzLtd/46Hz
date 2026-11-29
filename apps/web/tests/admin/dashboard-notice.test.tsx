@@ -49,6 +49,7 @@ vi.mock("@/lib/session/provider", () => ({ useSession: () => session }));
 import { AdminView } from "@/components/views/AdminView";
 import { getAdminDashboard } from "@/lib/api/endpoints";
 import type { DashboardResponse, ModerationAlert } from "@/lib/api/types.gen";
+import { BUILD_DEFAULTS } from "@/lib/config/defaults";
 import { useHzEvent } from "@/lib/events/provider";
 import { I18nProvider, translate } from "@/lib/i18n";
 
@@ -142,7 +143,7 @@ describe("AdminView dashboard notices", () => {
   it("no longer shows an ASN table line (the table serves /diagnosis only)", async () => {
     vi.mocked(getAdminDashboard).mockResolvedValue(BASE_DASHBOARD);
     await renderAdmin("en_US");
-    expect(container.textContent).toContain(translate("en_US", "admin.dashboardTitle"));
+    expect(container.textContent).toContain(translate("en_US", "admin.dashboardTitle", { brand: BUILD_DEFAULTS.brand.name }));
     expect(container.textContent).not.toMatch(/\bASN\b/);
   });
 

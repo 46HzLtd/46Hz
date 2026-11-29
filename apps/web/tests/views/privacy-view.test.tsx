@@ -19,6 +19,7 @@ import { PrivacyView, formatPolicyDate, missingLiveNumbers, privacyFacts } from 
 import { ApiError } from "@/lib/api/client";
 import { getPublicConfig } from "@/lib/api/endpoints";
 import type { PublicConfig } from "@/lib/api/types.gen";
+import { BUILD_DEFAULTS } from "@/lib/config/defaults";
 import { ConfigProvider } from "@/lib/config/provider";
 import { I18nProvider, locales, translate, type StandardLocale } from "@/lib/i18n";
 
@@ -99,7 +100,8 @@ function unmount() {
 }
 
 const text = () => container.textContent ?? "";
-const en = (key: string, values?: Record<string, string>) => translate("en_US", key, values);
+// `{brand}` reads the build's brand name: the fixtures below state no other.
+const en = (key: string, values?: Record<string, string>) => translate("en_US", key, { brand: BUILD_DEFAULTS.brand.name, ...values });
 const alerts = () => Array.from(container.querySelectorAll('[role="alert"]')).map((node) => node.textContent ?? "");
 const sectionIds = () => Array.from(container.querySelectorAll("section[id]")).map((section) => section.id);
 

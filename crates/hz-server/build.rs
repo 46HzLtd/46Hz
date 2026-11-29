@@ -1,5 +1,6 @@
 //! Embeds the commit the server is built from as `HZ_BUILD_COMMIT_SHORT` (seven lowercase hex digits). The public
-//! config serves it as `brand.commit` and the Zetin home page states it as the running version.
+//! config serves it as `brand.commit`, the home page states it as the running version, and the footer's source link
+//! points at it (`brand.sourceUrl`).
 //!
 //! The input is `HZ_BUILD_COMMIT`: when it is set, it decides alone (a valid hash is stated, anything else, the empty
 //! value included, states none). A container build context has no `.git`, so the images take it as a build argument,

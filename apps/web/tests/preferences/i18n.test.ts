@@ -60,10 +60,22 @@ describe("i18n preferences", () => {
   });
 
   it("verifies Zetin branding and clear warm claiming keys across locales without shadowban ambiguity", () => {
-    // The hero names the service once, in the badge above the h1 (with its Korean pronunciation).
-    expect(translate("en_US", "home.schumannBadge")).toBe("Zetin");
-    expect(translate("zh_CN", "home.schumannBadge")).toBe("Zetin");
-    expect(translate("ko_KR", "home.schumannBadge")).toBe("Zetin(제틴)");
+    // The hero names the service once, in the badge above the h1: the live brand name, and in Korean its reading
+    // beside it when the operator states one. No name is written into the text itself.
+    const brand = { brand: "Zetin" };
+    expect(translate("en_US", "home.schumannBadge", brand)).toBe("Zetin");
+    expect(translate("zh_CN", "home.schumannBadge", brand)).toBe("Zetin");
+    expect(translate("ko_KR", "home.schumannBadge", brand)).toBe("Zetin");
+    expect(translate("ko_KR", "home.schumannBadgeReading", { ...brand, reading: "제틴" })).toBe("Zetin(제틴)");
+    for (const dictionary of Object.values(dictionaries)) {
+      for (const [key, value] of Object.entries(dictionary)) {
+        expect(value, key).not.toMatch(/Zetin|제틴/);
+      }
+    }
+    // Korean copy never puts a particle that depends on the name's last sound right after the name.
+    for (const [key, value] of Object.entries(dictionaries.ko_KR)) {
+      expect(value, key).not.toMatch(/\{brand\}(은|는|이|가|을|를|과|와|로|으로)(?![가-힣])/);
+    }
 
     // Warm, non-shadowban copy
     expect(translate("zh_CN", "reply.alreadyRepliedTitle")).toBe("您已经送出过温暖的回信了");

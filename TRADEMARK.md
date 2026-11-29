@@ -17,9 +17,8 @@ English follows the Korean text. If the two differ, the Korean text applies.
 
 - Zetin™은 유한회사 사십육헤르쯔의 상표예요.
 - 유한회사 사십육헤르쯔의 공식 서면 허가를 받지 않은 모든 사용을 금지해요.
-- 이 저장소의 기본 설정과 문구에는 "Zetin"이라는 이름이 들어 있어요(`settings.toml`의 `[brand]`, `shared/locales`의
-  문구). 유한회사 사십육헤르쯔가 운영하는 서비스의 이름이에요. 이 코드로 서비스를 운영하거나 앱을 내놓을 때는 먼저
-  그 이름을 여러분의 이름으로 바꿔 주세요.
+- "Zetin"은 유한회사 사십육헤르쯔가 운영하는 서비스의 이름이에요. 이 저장소의 기본 이름은 "46Hz"이고, 여러분의
+  서비스 이름은 설정(`settings.toml`의 `[brand]`, 또는 관리자 설정)에서 정해요.
 
 ## 3. 로고
 
@@ -51,9 +50,8 @@ them.
 
 - Zetin™ is a trademark of 유한회사 사십육헤르쯔.
 - Any use without the company's official written permission is prohibited.
-- The default settings and text of this repository contain the name "Zetin" (`[brand]` in `settings.toml`, the text
-  in `shared/locales`). It is the name of the service 유한회사 사십육헤르쯔 runs. Before you run a service or
-  release an app from this code, replace that name with your own.
+- "Zetin" is the name of the service 유한회사 사십육헤르쯔 runs. The default name in this repository is "46Hz", and
+  you give your own service its name in the settings (`[brand]` in `settings.toml`, or the admin settings).
 
 ## 3. Logos
 

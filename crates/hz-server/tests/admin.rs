@@ -1840,7 +1840,8 @@ async fn settings_validation_redaction_encryption_and_reset() {
         assert_eq!(body["aiApiKeyConfigured"], false);
         assert_eq!(body["encryptsAtRest"], true);
         assert_eq!(body["canEdit"], true);
-        assert_eq!(body["factoryDefaults"]["brandName"], "Zetin");
+        assert_eq!(body["factoryDefaults"]["brandName"], "46Hz");
+        assert_eq!(body["factoryDefaults"]["brandReading"], "");
         assert_eq!(body["factoryDefaults"]["deliveryDelaySeconds"], 2760);
         assert_eq!(body["options"]["aiProviders"], json!(["gemini", "openai"]));
         assert_eq!(
@@ -2049,7 +2050,7 @@ async fn settings_validation_redaction_encryption_and_reset() {
             .await;
         reset.assert_status(200);
         let reset = reset.json();
-        assert_eq!(reset["settings"]["brandName"], "Zetin");
+        assert_eq!(reset["settings"]["brandName"], "46Hz");
         assert_eq!(reset["settings"]["defaultMaxReplies"], 7);
         assert_eq!(reset["settings"]["troublingRetentionMonths"], 12);
         assert_eq!(reset["settings"]["retentionAppealContact"], "");

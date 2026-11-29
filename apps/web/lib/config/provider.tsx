@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { getPublicConfig } from "@/lib/api/endpoints";
 import { ConfigValidationDefaults, type ConfigValidation, type PublicConfig } from "@/lib/api/types.gen";
-import { BUILD_DEFAULTS, type BuildLocale, type BuildTheme } from "@/lib/config/defaults";
+import { BUILD_BRAND_READING, BUILD_DEFAULTS, type BuildLocale, type BuildTheme } from "@/lib/config/defaults";
 import { isStandardLocale } from "@/lib/i18n/config";
 import { THEME_COOKIE } from "@/lib/i18n/resolve";
 import { getClientLocale, getLocaleSource, setClientLocale } from "@/lib/i18n/store";
@@ -15,7 +15,8 @@ import { normalizeThemePreference } from "@/lib/theme";
  * `/config/public` answers, then the live settings.
  */
 export interface EffectiveConfig {
-  brand: { name: string; title: string; tagline: string };
+  /** `reading`: how the name is read in Korean, `""` when none is stated. */
+  brand: { name: string; title: string; tagline: string; reading: string };
   i18n: { defaultLocale: BuildLocale; supportedLocales: readonly BuildLocale[] };
   theme: { defaultTheme: BuildTheme };
   resonance: { defaultMaxReplies: number; expandedMaxReplies: number };
@@ -37,7 +38,7 @@ export interface ConfigContextValue {
 }
 
 export const BUILD_CONFIG: EffectiveConfig = {
-  brand: { ...BUILD_DEFAULTS.brand },
+  brand: { ...BUILD_DEFAULTS.brand, reading: BUILD_BRAND_READING },
   i18n: { ...BUILD_DEFAULTS.i18n },
   theme: { defaultTheme: BUILD_DEFAULTS.theme.defaultTheme },
   resonance: { ...BUILD_DEFAULTS.resonance },
@@ -57,11 +58,15 @@ export function toEffectiveConfig(config: PublicConfig): EffectiveConfig {
   for (const key of Object.keys(validation) as Array<keyof ConfigValidation>) {
     validation[key] = positive(config.validation?.[key], validation[key]);
   }
+  const name = config.brand?.name || BUILD_CONFIG.brand.name;
+  const liveReading = typeof config.brand?.reading === "string" ? config.brand.reading.trim() : "";
   return {
     brand: {
-      name: config.brand?.name || BUILD_CONFIG.brand.name,
+      name,
       title: config.brand?.title || BUILD_CONFIG.brand.title,
-      tagline: config.brand?.tagline || BUILD_CONFIG.brand.tagline
+      tagline: config.brand?.tagline || BUILD_CONFIG.brand.tagline,
+      // The build's reading belongs to the build's name: it never follows another name.
+      reading: liveReading || (name === BUILD_CONFIG.brand.name ? BUILD_CONFIG.brand.reading : "")
     },
     i18n: {
       defaultLocale: isStandardLocale(config.i18n?.defaultLocale) ? config.i18n.defaultLocale : BUILD_CONFIG.i18n.defaultLocale,
@@ -94,6 +99,41 @@ const BUILD_COMMIT = /^[0-9a-f]{7}$/;
 export function runningCommit(config: PublicConfig | null): string | null {
   const commit: unknown = config?.brand?.commit;
   return typeof commit === "string" && BUILD_COMMIT.test(commit) ? commit : null;
+}
+
+/**
+ * Where the source code of the running build is published (`brand.sourceUrl`), or null: until `/config/public`
+ * answers, when the server states none (older servers) and for anything but an https address.
+ */
+export function sourceUrl(config: PublicConfig | null): string | null {
+  const stated: unknown = config?.brand?.sourceUrl;
+  if (typeof stated !== "string") return null;
+  try {
+    const url = new URL(stated);
+    return url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `{brand}` for copy that names the service: the live `brandName`, never a name written into the text. */
+export function brandReplacements(config: EffectiveConfig): Record<string, string> {
+  return { brand: config.brand.name };
+}
+
+/**
+ * The service's name as the home page shows it: with its Korean reading beside it where one is stated and the page is
+ * in Korean, the name alone otherwise.
+ */
+export function brandBadge(
+  t: (key: string, values?: Record<string, string>) => string,
+  locale: string,
+  config: EffectiveConfig
+): string {
+  const { name, reading } = config.brand;
+  return locale === "ko_KR" && reading
+    ? t("home.schumannBadgeReading", { brand: name, reading })
+    : t("home.schumannBadge", { brand: name });
 }
 
 /**

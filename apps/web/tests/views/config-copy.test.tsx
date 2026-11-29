@@ -88,6 +88,24 @@ describe("home page", () => {
     expect(text).not.toMatch(UNFILLED);
   });
 
+  it("speaks under the build's brand name, then under the live one, and never shows a name written into the text", async () => {
+    const before = await render(<HomeView />);
+    expect(before).toContain(t("home.crisisDesc", { brand: BUILD_CONFIG.brand.name }));
+    expect(before).toContain(`${BUILD_CONFIG.brand.name} is not a medical service`);
+    act(() => root?.unmount());
+    container.remove();
+
+    const config = {
+      ...LIVE,
+      brand: { name: "Maeum", title: "Maeum", tagline: "t", version: "1.0.0", reading: "마음" }
+    } as unknown as PublicConfig;
+    const text = await render(<HomeView />, { live: true, config });
+    expect(text).toContain("Maeum is not a medical service");
+    // The Korean reading belongs to Korean pages; this one is in English.
+    expect(text).not.toContain("마음");
+    expect(text).not.toMatch(UNFILLED);
+  });
+
   it("then from /config/public", async () => {
     const text = await render(<HomeView />, { live: true });
     expect(getPublicConfig).toHaveBeenCalledTimes(1);
@@ -156,6 +174,33 @@ describe("app shell footer", () => {
       expect(versionLine()).toBeNull();
     }
   );
+
+  const withSource = (sourceUrl: unknown) =>
+    ({ ...LIVE, brand: { name: "Zetin", title: "Zetin", tagline: "t", version: "1.0.0", sourceUrl } }) as unknown as PublicConfig;
+  const sourceLink = () => container.querySelector('[data-testid="footer-source-link"]');
+
+  it("links the source of the running version from the footer of every page", async () => {
+    navigation.pathname = "/inbox";
+    await render(<AppShell>page</AppShell>, { live: true, config: withSource("https://github.com/46HzLtd/46Hz/tree/211b085") });
+    expect(sourceLink()?.textContent).toBe(t("shell.sourceLink"));
+    expect(sourceLink()?.getAttribute("href")).toBe("https://github.com/46HzLtd/46Hz/tree/211b085");
+    expect(sourceLink()?.getAttribute("rel")).toBe("noopener noreferrer");
+    // A touch target like the other footer links.
+    expect(sourceLink()?.className).toContain("min-h-[44px]");
+  });
+
+  it.each([undefined, null, "", "http://example.org/source", "javascript:alert(1)", "not a url"])(
+    "offers no source link for the address %j",
+    async (address) => {
+      await render(<AppShell>page</AppShell>, { live: true, config: withSource(address) });
+      expect(sourceLink()).toBeNull();
+    }
+  );
+
+  it("offers no source link before /config/public answers", async () => {
+    await render(<AppShell>page</AppShell>);
+    expect(sourceLink()).toBeNull();
+  });
 });
 
 describe("resonance meter", () => {

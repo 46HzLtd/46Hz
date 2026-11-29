@@ -17,6 +17,9 @@ WinUI and the server's localized answers. No Korean, English or Chinese copy is 
   text (several i18n tests check this).
 - Korean in gentle, dignified 해요체 ("~해요", "~해 주세요"). English plain and warm. Simplified Chinese for mainland
   China. Crisis copy names only Korean and mainland Chinese hotlines (AGENTS.md section 4).
+- Never write the service's name into a string: use `{brand}` (the web fills it with `brandReplacements(config)`,
+  the live `brandName`). In Korean, do not follow `{brand}` with a particle that depends on the name's last sound
+  (은/는, 이/가, 을/를, 과/와, 로/으로): write `{brand}에서`, `{brand}의`, or put a noun in between.
 - API errors use `error.<WIRE_NAME>` matching `hz_core::ErrorCode`.
 
 ## Steps

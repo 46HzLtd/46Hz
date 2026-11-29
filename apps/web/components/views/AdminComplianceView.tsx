@@ -12,6 +12,7 @@ import { replyStatusTone, riskLabelKey, riskTone } from "@/components/views/Admi
 import { getComplianceOverview } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
 import { useRequireStaff } from "@/lib/guards";
+import { brandReplacements, useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { usePageTitle } from "@/lib/use-page-title";
 import type { TranslationKey } from "@/lib/i18n/keys.gen";
@@ -64,6 +65,7 @@ function CharterCardSkeleton() {
 export function AdminComplianceView() {
   const guard = useRequireStaff({ scope: "moderate" });
   const { t, locale } = useI18n();
+  const { config } = useConfig();
   const headingRef = usePageTitle(t("admin.complianceTitle"));
   const ready = guard.status === "ready";
   const overview = useApiQuery(
@@ -111,7 +113,7 @@ export function AdminComplianceView() {
         <div className="rounded-2xl border border-border/80 bg-surface p-6 shadow-soft">
           <div className="flex items-center gap-2 text-base font-bold text-foreground">
             <Scale className="h-5 w-5 text-accent" aria-hidden="true" />
-            <span>{t("admin.complianceCharterTitle")}</span>
+            <span>{t("admin.complianceCharterTitle", brandReplacements(config))}</span>
           </div>
           <div className="mt-4 grid gap-3 text-xs leading-5 text-muted-foreground sm:grid-cols-3">
             <CharterCard title={t("admin.complianceZeroPiiTitle")} desc={t("admin.complianceZeroPiiDesc")} />

@@ -48,6 +48,34 @@ pub struct ConfigBrand {
     /// version. Absent when the build stated no commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// How the name is read in Korean (live `brandReading`), shown beside the name on the Korean home page. Absent
+    /// when none is set, and from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading: Option<String>,
+    /// Where the source code of this build is published: the repository the build names (the workspace's Cargo
+    /// `repository`), at the built commit when it is a GitHub repository and the commit is known. The clients link
+    /// it, so that whoever uses a service can get the source of the version it runs. Absent from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+}
+
+/// The address [`ConfigBrand::source_url`] states. A fork changes `repository` in the workspace's `Cargo.toml`, and
+/// its service then links its own source.
+pub fn source_url() -> Option<String> {
+    source_url_of(env!("CARGO_PKG_REPOSITORY"), BUILD_COMMIT)
+}
+
+fn source_url_of(repository: &str, commit: Option<&str>) -> Option<String> {
+    let repository = repository.trim().trim_end_matches('/');
+    if !repository.starts_with("https://") {
+        return None;
+    }
+    Some(match commit {
+        Some(commit) if repository.starts_with("https://github.com/") => {
+            format!("{repository}/tree/{commit}")
+        }
+        _ => repository.to_owned(),
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -256,6 +284,8 @@ impl PublicConfig {
                 tagline: s.brand_tagline.clone(),
                 version: s.brand_version.clone(),
                 commit: BUILD_COMMIT.map(str::to_owned),
+                reading: Some(s.brand_reading.trim().to_owned()).filter(|r| !r.is_empty()),
+                source_url: source_url(),
             },
             i18n: ConfigI18n {
                 default_locale: s.default_locale.clone(),
@@ -319,6 +349,49 @@ impl PublicConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_source_address_is_the_repository_at_the_built_commit() {
+        let github = "https://github.com/example/letters";
+        assert_eq!(
+            source_url_of(github, Some("abc1234")).as_deref(),
+            Some("https://github.com/example/letters/tree/abc1234")
+        );
+        // Without a commit, and on a host whose address for a commit is not known: the repository itself.
+        assert_eq!(source_url_of(github, None).as_deref(), Some(github));
+        assert_eq!(
+            source_url_of(" https://git.example.org/letters/ ", Some("abc1234")).as_deref(),
+            Some("https://git.example.org/letters")
+        );
+        // Nothing a page could not safely link.
+        for unusable in [
+            "",
+            "   ",
+            "http://example.org/x",
+            "javascript:alert(1)",
+            "git@github.com:a/b.git",
+        ] {
+            assert_eq!(source_url_of(unusable, Some("abc1234")), None, "{unusable}");
+        }
+        // This build names its own repository.
+        let stated = source_url().expect("the workspace states its repository");
+        assert!(stated.starts_with(env!("CARGO_PKG_REPOSITORY")), "{stated}");
+    }
+
+    #[test]
+    fn the_korean_reading_is_absent_until_it_is_set() {
+        let mut s = EditableSystemSettings::factory();
+        let brand = |s: &EditableSystemSettings| {
+            serde_json::to_value(PublicConfig::from_settings(s, Vec::new())).unwrap()["brand"]
+                .clone()
+        };
+        assert_eq!(brand(&s)["name"], "46Hz");
+        assert!(brand(&s).get("reading").is_none());
+        s.brand_reading = "   ".into();
+        assert!(brand(&s).get("reading").is_none());
+        s.brand_reading = " 제틴 ".into();
+        assert_eq!(brand(&s)["reading"], "제틴");
+    }
 
     #[test]
     fn unpublished_privacy_facts_are_absent_and_the_numbers_are_live() {

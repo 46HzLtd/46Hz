@@ -587,6 +587,17 @@ export interface ConfigBrand {
    */
   commit?: string | null;
   name: string;
+  /**
+   * How the name is read in Korean (live `brandReading`), shown beside the name on the Korean home page. Absent
+   * when none is set, and from older servers.
+   */
+  reading?: string | null;
+  /**
+   * Where the source code of this build is published: the repository the build names (the workspace's Cargo
+   * `repository`), at the built commit when it is a GitHub repository and the commit is known. The clients link
+   * it, so that whoever uses a service can get the source of the version it runs. Absent from older servers.
+   */
+  sourceUrl?: string | null;
   tagline: string;
   title: string;
   version: string;
@@ -1320,7 +1331,16 @@ export interface EditableSystemSettings {
    * @format int32
    */
   backupRetentionDays?: number;
+  /**
+   * The name of the service an operator runs on this software. The factory
+   * value is the software's own name; an operator sets their own.
+   */
   brandName?: string;
+  /**
+   * How `brand_name` is read in Korean (Hangul), shown beside the name on
+   * the Korean home page. Empty: the name stands alone.
+   */
+  brandReading?: string;
   brandTagline?: string;
   brandTitle?: string;
   brandVersion?: string;
@@ -3467,7 +3487,16 @@ export interface SystemSettings {
    * @format int32
    */
   backupRetentionDays: number;
+  /**
+   * The name of the service an operator runs on this software. The factory
+   * value is the software's own name; an operator sets their own.
+   */
   brandName: string;
+  /**
+   * How `brand_name` is read in Korean (Hangul), shown beside the name on
+   * the Korean home page. Empty: the name stands alone.
+   */
+  brandReading: string;
   brandTagline: string;
   brandTitle: string;
   brandVersion: string;

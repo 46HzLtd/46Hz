@@ -22,6 +22,7 @@ export const SETTINGS: SystemSettings = {
   aiTimeoutMs: 15000,
   backupRetentionDays: 30,
   brandName: "46Hz",
+  brandReading: "",
   brandTagline: "A quiet anonymous letterbox.",
   brandTitle: "46Hz Letterbox",
   brandVersion: "1.0.0",

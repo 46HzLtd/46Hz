@@ -18,8 +18,8 @@ export interface BuildDefaults {
 
 export const BUILD_DEFAULTS: BuildDefaults = {
   brand: {
-    name: "Zetin",
-    title: "Zetin",
+    name: "46Hz",
+    title: "46Hz",
     tagline: "A quiet anonymous emotional support letterbox."
   },
   i18n: { defaultLocale: "ko_KR", supportedLocales: ["ko_KR", "en_US", "zh_CN"] },

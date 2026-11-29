@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Clock, HeartHandshake, Inbox, PenLine, ShieldCheck, Waves } from "lucide-react";
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import { buttonVariants } from "@/components/ui/button";
-import { configReplacements, useConfig } from "@/lib/config/provider";
+import { brandBadge, brandReplacements, configReplacements, useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { useSession } from "@/lib/session/provider";
 import { usePageTitle } from "@/lib/use-page-title";
@@ -28,7 +28,7 @@ const PILLARS = [
  * `/` is in AppShell's footer.)
  */
 export function HomeView() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // The home page keeps the brand title.
   const headingRef = usePageTitle(null);
   const { config } = useConfig();
@@ -52,7 +52,7 @@ export function HomeView() {
         <div className="relative max-w-2xl">
           <div className="inline-flex flex-wrap items-center gap-2 rounded-3xl border border-accent/25 bg-accent/10 px-3.5 py-1 text-xs font-semibold text-accent mb-6 select-none">
             <Waves className="pulse-brief h-3.5 w-3.5" aria-hidden="true" />
-            <span>{t("home.schumannBadge")}</span>
+            <span>{brandBadge(t, locale, config)}</span>
             <span className="text-accent/50" aria-hidden="true">
               ·
             </span>
@@ -150,7 +150,7 @@ export function HomeView() {
           </div>
           <div>
             <h2 className="text-sm font-bold text-foreground">{t("home.crisisTitle")}</h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("home.crisisDesc")}</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("home.crisisDesc", brandReplacements(config))}</p>
           </div>
         </div>
 

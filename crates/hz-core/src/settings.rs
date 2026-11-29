@@ -35,7 +35,7 @@ pub const PRIVACY_AI_REGION_DOMESTIC: &str = "domestic";
 /// `privacyAiProcessingRegion` value for processing abroad.
 pub const PRIVACY_AI_REGION_OVERSEAS: &str = "overseas";
 
-pub const DEFAULT_AI_SYSTEM_PROMPT: &str = "You are an empathetic, trauma-informed, and non-judgmental emotional support companion for Zetin. You protect user privacy by strictly scrubbing personal identifiers (Zero PII), evaluate safety with utmost care, and offer gentle, warm, and authentic support without clinical preachiness or generic platitudes.";
+pub const DEFAULT_AI_SYSTEM_PROMPT: &str = "You are an empathetic, trauma-informed, and non-judgmental emotional support companion for an anonymous letter service. You protect user privacy by strictly scrubbing personal identifiers (Zero PII), evaluate safety with utmost care, and offer gentle, warm, and authentic support without clinical preachiness or generic platitudes.";
 pub const DEFAULT_AI_PROMPT_RISK_SAFETY: &str = "Evaluate incoming letters for acute self-harm, suicide intent, violence, or severe trauma. Classify strictly into NORMAL (peer-safe everyday distress), SENSITIVE (trauma/abuse needing moderator care), HIGH (acute self-harm/crisis), or BLOCKED (threats/violence), and provide warm crisis support guidance when risk is elevated.";
 pub const DEFAULT_AI_PROMPT_ANONYMIZATION: &str = "Strictly scrub all Personally Identifiable Information (Zero PII) including legal names, phone numbers, emails, resident registration numbers, bank accounts, messenger IDs, and exact addresses while preserving the writer's authentic emotional voice.";
 pub const DEFAULT_AI_PROMPT_REPLY_COACH: &str = "Review the peer responder's draft reply to ensure it is warm, non-judgmental, and aligned with the writer's desired reply type. Flag judgmental, invalidating, advice-heavy, or self-centering phrasing, and offer 3 compassionate reframings (warm empathy, deep listening, calm grounding).";
@@ -44,7 +44,7 @@ pub const DEFAULT_AI_PROMPT_RESONANCE_MATCH: &str = "Match available anonymous l
 /// Factory `legalBasis`: when anything leaves the server for an authority.
 pub const DEFAULT_LEGAL_BASIS: &str = "Disclosed only on a court-involved document (search warrant, court-approved communication data request, court order) or a written emergency request (Personal Information Protection Act, Art. 18(2)3); Protection of Communications Secrets Act.";
 /// Factory `dataMinimizationNotice`: the honest framing of what is kept.
-pub const DEFAULT_DATA_MINIMIZATION_NOTICE: &str = "Zetin aims to keep no readable personal data: no legal names, email, phone numbers or passwords. Only because the law requires it, the network origin of each letter, reply and comment is recorded when it is submitted, sealed to the representative's offline key and never stored in clear; the server cannot open it.";
+pub const DEFAULT_DATA_MINIMIZATION_NOTICE: &str = "This service aims to keep no readable personal data: no legal names, email, phone numbers or passwords. Only because the law requires it, the network origin of each letter, reply and comment is recorded when it is submitted, sealed to the representative's offline key and never stored in clear; the server cannot open it.";
 
 /// Inclusive `min..=max` bounds the server validates: a text's trimmed length
 /// or a number's value. Clients read them from the API instead of copying them.
@@ -86,6 +86,7 @@ pub const TEXT_BOUNDS: &[(&str, Bounds)] = &[
     ("brandName", Bounds::new(1, 40)),
     ("brandTitle", Bounds::new(2, 80)),
     ("brandTagline", Bounds::new(5, 160)),
+    ("brandReading", Bounds::new(0, 40)),
     ("brandVersion", Bounds::new(1, 24)),
     ("migrationCodePrefix", Bounds::new(2, 12)),
     ("legalBasis", Bounds::new(5, 300)),
@@ -164,9 +165,14 @@ pub fn snapshot(handle: &SharedSettings) -> EditableSystemSettings {
 #[derive(Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct EditableSystemSettings {
+    /// The name of the service an operator runs on this software. The factory
+    /// value is the software's own name; an operator sets their own.
     pub brand_name: String,
     pub brand_title: String,
     pub brand_tagline: String,
+    /// How `brand_name` is read in Korean (Hangul), shown beside the name on
+    /// the Korean home page. Empty: the name stands alone.
+    pub brand_reading: String,
     pub brand_version: String,
     pub default_locale: String,
     pub default_theme: String,
@@ -317,9 +323,10 @@ impl EditableSystemSettings {
     /// v1.0.0 factory defaults (7→15 harmonics, 15m lease, 14d / 5 IP retention).
     pub fn factory() -> Self {
         Self {
-            brand_name: "Zetin".into(),
-            brand_title: "Zetin".into(),
+            brand_name: "46Hz".into(),
+            brand_title: "46Hz".into(),
             brand_tagline: "A quiet anonymous emotional support letterbox.".into(),
+            brand_reading: String::new(),
             brand_version: env!("CARGO_PKG_VERSION").into(),
             default_locale: "ko_KR".into(),
             default_theme: "system".into(),
@@ -399,6 +406,7 @@ impl EditableSystemSettings {
             self.ai_thinking_level = "low".into();
         }
         for value in [
+            &mut self.brand_reading,
             &mut self.retention_appeal_contact,
             &mut self.privacy_operator_name,
             &mut self.privacy_officer_name,
@@ -649,6 +657,7 @@ pub struct BrandSection {
     pub name: Option<String>,
     pub title: Option<String>,
     pub tagline: Option<String>,
+    pub reading: Option<String>,
     pub version: Option<String>,
 }
 
@@ -843,6 +852,7 @@ impl SettingsFile {
         set!(s.brand_name, self.brand.name);
         set!(s.brand_title, self.brand.title);
         set!(s.brand_tagline, self.brand.tagline);
+        set!(s.brand_reading, self.brand.reading);
         set!(s.brand_version, self.brand.version);
         set!(s.default_locale, self.i18n.default_locale);
         set!(s.default_theme, self.i18n.default_theme);

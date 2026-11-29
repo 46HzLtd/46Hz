@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ConfigValidationDefaults, type PublicConfig } from "@/lib/api/types.gen";
-import { BUILD_DEFAULTS } from "@/lib/config/defaults";
-import { BUILD_CONFIG, configReplacements, toEffectiveConfig } from "@/lib/config/provider";
+import { BUILD_BRAND_READING, BUILD_DEFAULTS } from "@/lib/config/defaults";
+import { BUILD_CONFIG, brandBadge, brandReplacements, configReplacements, sourceUrl, toEffectiveConfig } from "@/lib/config/provider";
+import { translate } from "@/lib/i18n";
 
 const live: PublicConfig = {
   ai: { enabled: true, replyCoach: true, resonanceMatch: true, writingSparks: false },
@@ -31,7 +32,10 @@ const live: PublicConfig = {
 
 describe("effective config", () => {
   it("starts from the build defaults generated from settings.toml", () => {
-    expect(BUILD_CONFIG.brand).toEqual(BUILD_DEFAULTS.brand);
+    // The brand is the software's own name, with no Korean reading, unless the build states another.
+    expect(BUILD_DEFAULTS.brand.name).toBe("46Hz");
+    expect(BUILD_BRAND_READING).toBe("");
+    expect(BUILD_CONFIG.brand).toEqual({ ...BUILD_DEFAULTS.brand, reading: "" });
     expect(BUILD_CONFIG.resonance).toEqual(BUILD_DEFAULTS.resonance);
     expect(BUILD_CONFIG.claiming.leaseDurationMinutes).toBe(BUILD_DEFAULTS.claiming.leaseDurationMinutes);
     expect(BUILD_CONFIG.session.migrationCodePrefix).toBe(BUILD_DEFAULTS.session.migrationCodePrefix);
@@ -45,7 +49,7 @@ describe("effective config", () => {
 
   it("maps the live public config", () => {
     expect(toEffectiveConfig(live)).toEqual({
-      brand: { name: "Brand", title: "Brand Title", tagline: "Tagline" },
+      brand: { name: "Brand", title: "Brand Title", tagline: "Tagline", reading: "" },
       i18n: { defaultLocale: "en_US", supportedLocales: ["ko_KR", "en_US", "zh_CN"] },
       theme: { defaultTheme: "dark" },
       resonance: { defaultMaxReplies: 5, expandedMaxReplies: 9 },
@@ -70,6 +74,32 @@ describe("effective config", () => {
       leaseDurationMinutes: String(BUILD_DEFAULTS.claiming.leaseDurationMinutes),
       originRetentionMonths: String(BUILD_DEFAULTS.privacy.originRetentionMonths)
     });
+  });
+
+  it("names the service by its live name in copy, with the Korean reading only on a Korean page", () => {
+    const t = (locale: "ko_KR" | "en_US" | "zh_CN") => (key: string, values?: Record<string, string>) => translate(locale, key, values);
+    const zetin = toEffectiveConfig({ ...live, brand: { ...live.brand, name: "Zetin", reading: "  제틴 " } });
+    expect(zetin.brand.reading).toBe("제틴");
+    expect(brandReplacements(zetin)).toEqual({ brand: "Zetin" });
+    expect(brandBadge(t("ko_KR"), "ko_KR", zetin)).toBe("Zetin(제틴)");
+    expect(brandBadge(t("en_US"), "en_US", zetin)).toBe("Zetin");
+    expect(brandBadge(t("zh_CN"), "zh_CN", zetin)).toBe("Zetin");
+    // No reading stated (and an older server that states none): the name alone, in every language.
+    const plain = toEffectiveConfig(live);
+    expect(plain.brand.reading).toBe("");
+    expect(brandBadge(t("ko_KR"), "ko_KR", plain)).toBe("Brand");
+    expect(translate("ko_KR", "home.crisisDesc", brandReplacements(plain))).toContain("Brand에서 주고받는 편지는");
+    expect(translate("ko_KR", "privacy.subtitle", brandReplacements(plain))).toBe("Brand에서 어떤 정보를 왜, 얼마 동안 다루는지 솔직하게 적었어요.");
+  });
+
+  it("links the source of the running build only when the server states an https address", () => {
+    const withSource = (value: unknown) => ({ ...live, brand: { ...live.brand, sourceUrl: value } }) as unknown as PublicConfig;
+    expect(sourceUrl(withSource("https://github.com/46HzLtd/46Hz/tree/abc1234"))).toBe("https://github.com/46HzLtd/46Hz/tree/abc1234");
+    for (const unusable of [undefined, null, "", "http://example.org/x", "javascript:alert(1)", "not a url", 7]) {
+      expect(sourceUrl(withSource(unusable)), String(unusable)).toBeNull();
+    }
+    expect(sourceUrl(live)).toBeNull();
+    expect(sourceUrl(null)).toBeNull();
   });
 
   it("keeps the build-default origin retention for a server that does not publish it", () => {
