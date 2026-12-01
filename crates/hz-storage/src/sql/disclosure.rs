@@ -896,10 +896,6 @@ async fn export_tx(
         if !target.origin && !target.text {
             return Err(StorageError::validation(&field, "nothing_selected"));
         }
-        if target.text && !new.ground.allows_item(DisclosureItemKind::Text) {
-            // Art. 18(2)3: the origin items only, never the text.
-            return Err(StorageError::validation(&field, "emergency_no_text"));
-        }
         if target.origin {
             let rows = sealed_origins(conn, target, &target_id).await?;
             if rows.is_empty() {

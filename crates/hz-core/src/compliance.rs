@@ -427,8 +427,8 @@ pub struct BundleManifest {
 
 impl BundleManifest {
     /// Checks the manifest is whole and allowed: the format, a ground that
-    /// exports, only item kinds that ground allows (an emergency provision
-    /// carries origin items only), unique item ids and canonical values.
+    /// exports (every such ground may carry every item kind, an emergency
+    /// provision too), unique item ids and canonical values.
     pub fn validate(&self) -> Result<(), BundleError> {
         if self.format != BUNDLE_FORMAT {
             return Err(bundle_err(format!(
@@ -474,12 +474,6 @@ impl BundleManifest {
         let mut seen = std::collections::HashSet::new();
         for (index, item) in self.items.iter().enumerate() {
             item.validate(index)?;
-            if !self.ground.allows_item(item.kind) {
-                return Err(bundle_err(format!(
-                    "items[{index}]: a {} item may not leave on the ground {}",
-                    item.kind, self.ground
-                )));
-            }
             if !seen.insert(item.item_id.as_str()) {
                 return Err(bundle_err(format!("items[{index}].itemId is listed twice")));
             }
@@ -971,22 +965,27 @@ mod disclosure_tests {
     }
 
     #[test]
-    fn an_emergency_bundle_carries_origin_items_only_and_preservation_exports_nothing() {
-        let origin_only = manifest(
+    fn every_exporting_ground_carries_every_kind_and_preservation_exports_nothing() {
+        // An emergency provision may carry the text too: the server never
+        // refuses what the representative judges a rescue needs.
+        for ground in [
             DisclosureGround::Emergency,
-            vec![entry("i1", DisclosureItemKind::Origin, "one")],
-        );
-        origin_only.validate().unwrap();
-        for kind in [DisclosureItemKind::Text, DisclosureItemKind::SealedCopy] {
-            let with_text = manifest(
-                DisclosureGround::Emergency,
-                vec![
-                    entry("i1", DisclosureItemKind::Origin, "one"),
-                    entry("i2", kind, "two"),
-                ],
-            );
-            assert!(with_text.validate().is_err(), "{kind} in an emergency");
-            assert!(with_text.to_json().is_err());
+            DisclosureGround::Warrant,
+            DisclosureGround::CourtApprovedRequest,
+            DisclosureGround::CourtOrder,
+        ] {
+            assert!(ground.allows_export());
+            for kind in DisclosureItemKind::ALL {
+                let with_kind = manifest(
+                    ground,
+                    vec![
+                        entry("i1", DisclosureItemKind::Origin, "one"),
+                        entry("i2", *kind, "two"),
+                    ],
+                );
+                with_kind.validate().unwrap();
+                with_kind.to_json().unwrap();
+            }
         }
         let preservation = manifest(
             DisclosureGround::Preservation,
@@ -994,15 +993,6 @@ mod disclosure_tests {
         );
         assert!(preservation.validate().is_err());
         assert!(!DisclosureGround::Preservation.allows_export());
-        for ground in [
-            DisclosureGround::Warrant,
-            DisclosureGround::CourtApprovedRequest,
-            DisclosureGround::CourtOrder,
-        ] {
-            for kind in DisclosureItemKind::ALL {
-                assert!(ground.allows_item(*kind));
-            }
-        }
         assert!(
             manifest(DisclosureGround::Warrant, Vec::new())
                 .validate()

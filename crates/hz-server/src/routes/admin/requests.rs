@@ -487,7 +487,7 @@ pub async fn release_hold(
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (every account but the representative's)", body = ErrorBody),
         (status = 409, description = "CONFLICT (`seal`: `not_configured`, this server has no seal keys, so nothing is sealed and nothing can be provided)", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`ground`: `type`, `enum`, `no_export` for `PRESERVATION`; `agency`, `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required` unless the ground is `EMERGENCY`, `sha256`; `periodFrom`, `periodTo`, `noticeFrom`: `datetime`; `period`: `inverted`; `note`: `length_0_1000`, `control_characters`; `secrecy`: `type`; `targets`: `required`, `type`, `too_many`; `targets[n]`: `type`, `invalid_id`, `duplicate`, `nothing_selected`, `emergency_no_text` (an emergency provision carries origin items only), `origin_unavailable` (no sealed origin record), `text_unavailable` (neither the text nor a sealed copy exists), `outside_period`; `targets[n].targetType`: `type`, `enum`; `targets[n].targetId`: `type`, `required`; `targets[n].origin`, `targets[n].text`: `type`; `bundle`: `build_failed`, `invalid`). Nothing is exported and nothing is recorded", body = ErrorBody)
+        (status = 422, description = "VALIDATION_FAILED (`ground`: `type`, `enum`, `no_export` for `PRESERVATION`; `agency`, `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required` unless the ground is `EMERGENCY`, `sha256`; `periodFrom`, `periodTo`, `noticeFrom`: `datetime`; `period`: `inverted`; `note`: `length_0_1000`, `control_characters`; `secrecy`: `type`; `targets`: `required`, `type`, `too_many`; `targets[n]`: `type`, `invalid_id`, `duplicate`, `nothing_selected`, `origin_unavailable` (no sealed origin record), `text_unavailable` (neither the text nor a sealed copy exists), `outside_period`; `targets[n].targetType`: `type`, `enum`; `targets[n].targetId`: `type`, `required`; `targets[n].origin`, `targets[n].text`: `type`; `bundle`: `build_failed`, `invalid`). Nothing is exported and nothing is recorded", body = ErrorBody)
     )
 )]
 pub async fn create_provision(
@@ -526,10 +526,6 @@ pub async fn create_provision(
         let identity = target_identity(&mut f, &field, object, OriginTargetType::parse);
         let origin = target_flag(&mut f, &field, object, "origin");
         let text = target_flag(&mut f, &field, object, "text");
-        if text && emergency {
-            // Refused here, before storage reads anything about the target.
-            f.push(&field, "emergency_no_text");
-        }
         if let Some((target_type, target_id)) = identity {
             if !origin && !text {
                 f.push(&field, "nothing_selected");

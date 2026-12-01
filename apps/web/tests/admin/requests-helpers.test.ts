@@ -124,7 +124,7 @@ describe("labels", () => {
 
 describe("field errors", () => {
   it("maps the server's codes onto admin.requestsError.* and everything else onto the generic line", () => {
-    for (const code of ["required", "sha256", "emergency_no_text", "origin_unavailable", "already_extended", "exists", "not_configured", "no_export"]) {
+    for (const code of ["required", "sha256", "nothing_selected", "origin_unavailable", "already_extended", "exists", "not_configured", "no_export"]) {
       expect(requestErrorKey(code)).toBe(`admin.requestsError.${code}`);
     }
     expect(requestErrorKey("length_1_200")).toBe("admin.requestsError.too_long");
@@ -257,12 +257,17 @@ describe("request bodies", () => {
     });
   });
 
-  it("asks for the scan's digest on a paper, not on an emergency, and never sends a text in an emergency", () => {
+  it("asks for the scan's digest on a paper, not on an emergency, and sends the text in an emergency too", () => {
     const paper = buildProvisionRequest(provisionForm({ requestSha256: "" }), LIMITS);
     expect(paper.ok ? [] : paper.errors).toEqual([{ field: "requestSha256", code: "required" }]);
 
+    // A rescue may need what the letter says: an emergency provision carries the text when the row asks for it.
     const emergency = buildProvisionRequest(provisionForm({ ground: "EMERGENCY", requestSha256: "" }), LIMITS);
-    expect(emergency.ok ? [] : emergency.errors).toEqual([{ field: "targets[0]", code: "emergency_no_text" }]);
+    expect(emergency.ok).toBe(true);
+    if (emergency.ok) {
+      expect(emergency.body.requestSha256).toBeNull();
+      expect(emergency.body.targets).toEqual([{ targetType: "REPLY", targetId: "reply-1", origin: true, text: true }]);
+    }
 
     const originOnly = buildProvisionRequest(
       provisionForm({ ground: "EMERGENCY", requestSha256: "", targets: [{ ...newTargetRow("LETTER"), targetId: "l1", origin: true, text: false }] }),

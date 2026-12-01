@@ -1480,7 +1480,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * representative's is answered (the development admin before the mark, and a moderator, get 403; the mark counts at
  * once, both ways). A preservation request opens nothing, extends once and releases, and leaves no trace in the
  * writer's "My records" (byte for byte) or in the letter's delete notice. A provision names only what a paper names:
- * an emergency never carries a text, a preservation exports nothing, a paper needs its scan's digest, and a server
+ * an emergency may carry the text too, a preservation exports nothing, a paper needs its scan's digest, and a server
  * without seal keys makes none (nothing is recorded then). The register chains every entry, only the server writes it
  * (the retired notes route answers 404), and the half-year counts match. Digests are random, and nothing sealed or
  * secret is printed.
@@ -1571,12 +1571,18 @@ async function requestsFlow(origin: string, hz: Hz, staff: Browser, writer: Brow
 
   // Provisions: every refusal comes before anything is read or recorded.
   const paper = { agency: "verify_web court", documentNumber: `${documentNumber}-W` };
-  const emergencyText = await staff.json("POST", "/api/v1/admin/requests/provisions", 422, "an emergency provision asking for a text is refused", {
-    ...paper,
-    ground: "EMERGENCY",
-    targets: [{ targetType: "LETTER", targetId: ids.letterId, origin: true, text: true }]
-  });
-  check(fieldCodesOf(emergencyText.json).includes("targets[0]:emergency_no_text"), "the refusal is emergency_no_text (connection records only)");
+  const emergencyText = await staff.json(
+    "POST",
+    "/api/v1/admin/requests/provisions",
+    409,
+    "an emergency provision may ask for the text (this server has no seal keys, so it makes none)",
+    {
+      ...paper,
+      ground: "EMERGENCY",
+      targets: [{ targetType: "LETTER", targetId: ids.letterId, origin: true, text: true }]
+    }
+  );
+  check(fieldCodesOf(emergencyText.json).includes("seal:not_configured"), "the text is not refused on an emergency: only the missing seal keys stop it");
   const preservationExport = await staff.json("POST", "/api/v1/admin/requests/provisions", 422, "a preservation request exports nothing", {
     ...paper,
     ground: "PRESERVATION",

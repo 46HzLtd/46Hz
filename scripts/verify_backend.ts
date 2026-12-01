@@ -6152,11 +6152,6 @@ async function verifyRequests(ctx: Context, refs: RequestRefs): Promise<void> {
     [{ ...warrant, ground: "PRESERVATION", targets: origin }, "ground/no_export", "a preservation request exports nothing"],
     [{ ...warrant, ground: "SUBPOENA", targets: origin }, "ground/enum", "a ground the server does not know"],
     [{ ...warrant, requestSha256: undefined, targets: origin }, "requestSha256/required", "a warrant without the digest of its scan"],
-    [
-      { ground: "EMERGENCY", agency, documentNumber: `EMG-${tag}`, targets: [{ targetType: "LETTER", targetId: letterId, origin: true, text: true }] },
-      "targets[0]/emergency_no_text",
-      "an emergency request asking for the letter's text (Art. 18(2)3: the origin items only)"
-    ],
     [{ ...warrant, targets: [{ targetType: "LETTER", targetId: letterId }] }, "targets[0]/nothing_selected", "a target with neither its origin nor its text"],
     [
       { ...warrant, periodFrom: wholeIso(Date.now()), periodTo: wholeIso(Date.now() - DAY_MS), targets: origin },
@@ -6172,7 +6167,11 @@ async function verifyRequests(ctx: Context, refs: RequestRefs): Promise<void> {
   }
   for (const [body, label] of [
     [{ ...warrant, targets: origin }, "a warrant"],
-    [{ ground: "EMERGENCY", agency, documentNumber: `EMG-${tag}`, targets: origin }, "an emergency request without a scan digest (it may come by telephone first)"]
+    [{ ground: "EMERGENCY", agency, documentNumber: `EMG-${tag}`, targets: origin }, "an emergency request without a scan digest (it may come by telephone first)"],
+    [
+      { ground: "EMERGENCY", agency, documentNumber: `EMG-${tag}`, targets: [{ targetType: "LETTER", targetId: letterId, origin: true, text: true }] },
+      "an emergency request with the letter's text too (a rescue may need what it says)"
+    ]
   ] as const) {
     const noKeys = await post(provisionsPath, { ...asRep, body });
     expectError(noKeys, 409, "CONFLICT", `${label} on a server without seal keys`);
@@ -6400,8 +6399,8 @@ async function verifyRequests(ctx: Context, refs: RequestRefs): Promise<void> {
 
 /**
  * Step 7d on a second, throwaway embedded server with seal keys (the hz-seal test key as the representative's
- * key): an emergency provision carries the sealed origin items only, a warrant also the text sealed for the
- * bundle; only what the paper names leaves; the bundle is checked byte for byte (and its signature offline when
+ * key): an emergency provision here carries the sealed origin items, a warrant also the text sealed for the
+ * bundle (an emergency may carry it too); only what the paper names leaves; the bundle is checked byte for byte (and its signature offline when
  * hz-unseal is built); the receipt, the notice date and the secrecy flag decide what "my records" shows; a
  * letter deleted under a preservation request leaves a copy nobody sees, which a provision can carry and the
  * release removes; every bundle opens with the representative's throwaway key in hz-unseal, item for item (when
@@ -6523,7 +6522,7 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
     ];
     const provisionsPath = `${REQUESTS_PATH}/provisions`;
 
-    // An emergency request (Art. 18(2)3): the origin items only, shown to the person from a date that has come.
+    // An emergency request (Art. 18(2)3), here with the origin items only, shown to the person from a date that has come.
     const emergencyRes = await post(provisionsPath, {
       ...asRep,
       body: {
@@ -6657,11 +6656,6 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
         },
         "targets[1]/duplicate",
         "the same target twice"
-      ],
-      [
-        { ground: "EMERGENCY", agency, documentNumber: `EMG-2-${tag}`, targets: [{ targetType: "LETTER", targetId: letter.id, text: true }] },
-        "targets[0]/emergency_no_text",
-        "an emergency request asking for a text"
       ]
     ];
     for (const [body, field, label] of refusals) {
