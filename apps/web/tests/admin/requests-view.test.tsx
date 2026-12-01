@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The requests screen (compliance P9): only the representative's account sees it; preservation requests open nothing,
-// a provision names only what the paper names (an emergency never carries a text), the bundle is saved once from
+// a provision names only what the paper names (an emergency may carry the text too), the bundle is saved once from
 // memory, and the register is listed with its chain check. The screen is split into sub-tabs (`?tab=`) whose panels
 // all stay mounted.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -484,7 +484,7 @@ describe("provisions", () => {
     await click(option ?? null);
   }
 
-  it("makes an emergency provision with connection records only, after a confirmation, and hands out the bundle once", async () => {
+  it("makes an emergency provision with the text a rescue needs, after a confirmation, and hands out the bundle once", async () => {
     vi.mocked(createProvision).mockResolvedValueOnce(MADE);
     const createObjectURL = vi.fn((blob: Blob) => (blob ? "blob:bundle" : ""));
     const revokeObjectURL = vi.fn();
@@ -500,9 +500,12 @@ describe("provisions", () => {
     const provisionForm = form("requests-provision-new-title");
     expect(provisionForm.textContent).toContain(en("admin.requestsEmergencyNote"));
     expect(provisionForm.textContent).toContain(en("admin.requestsRequestSha256EmergencyHint"));
+    // The text can be chosen on an emergency too.
     const textChoice = provisionForm.querySelector('input[name="targets[0].text"]') as HTMLInputElement;
-    expect(textChoice.disabled).toBe(true);
+    expect(textChoice.disabled).toBe(false);
     expect(textChoice.checked).toBe(false);
+    await click(textChoice);
+    expect(textChoice.checked).toBe(true);
 
     await type(provisionForm.querySelector("#requests-provision-agency"), "Gangnam Police");
     await type(provisionForm.querySelector("#requests-provision-document"), "2026-E-4");
@@ -524,7 +527,7 @@ describe("provisions", () => {
       note: null,
       noticeFrom: null,
       secrecy: false,
-      targets: [{ targetType: "LETTER", targetId: "letter-9", origin: true, text: false }]
+      targets: [{ targetType: "LETTER", targetId: "letter-9", origin: true, text: true }]
     });
     expect(text()).toContain(en("admin.requestsProvisionDone"));
     expect(text()).toContain(MADE.provision.bundleSha256);

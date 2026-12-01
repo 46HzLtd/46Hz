@@ -1,7 +1,8 @@
 //! Requests from authorities (plan P9, migration 0011): the hash-chained
 //! register that refuses direct changes, preservation requests that stop the
 //! purges and never show, provisions that carry exactly what a paper names
-//! (an emergency one never a text), and the representative-only rule.
+//! (an emergency one the text too, when the rescue needs it), and the
+//! representative-only rule.
 
 #[macro_use]
 mod common;
@@ -32,7 +33,7 @@ dual!(
     a_letter_deleted_under_a_hold_keeps_a_silent_copy,
     a_comment_deleted_under_a_hold_keeps_a_silent_copy,
     export_carries_only_the_named_items,
-    an_emergency_provision_carries_no_text,
+    an_emergency_provision_may_carry_the_text,
     provisions_show_in_my_records_only_when_marked_visible,
     the_report_counts_without_naming,
 );
@@ -1263,31 +1264,12 @@ async fn export_carries_only_the_named_items(s: SqlStorage) {
     assert!(manifest.recipients.is_empty() || manifest.recipients == [RECIPIENT]);
 }
 
-async fn an_emergency_provision_carries_no_text(s: SqlStorage) {
+async fn an_emergency_provision_may_carry_the_text(s: SqlStorage) {
     let rep = representative(&s).await;
     let author = user(&s).await;
     let letter = approved(&s, &author.id).await;
     seal_origin(&s, OriginTargetType::Letter, &letter.id, "ORIGIN").await;
 
-    // The text of a letter never leaves on an emergency request, whatever
-    // else the request names.
-    for targets in [
-        vec![target(OriginTargetType::Letter, &letter.id, true, true)],
-        vec![target(OriginTargetType::Letter, &letter.id, false, true)],
-    ] {
-        let error = s
-            .export_disclosure(
-                disclosure(&rep, DisclosureGround::Emergency, targets),
-                builder(),
-                mins(1),
-            )
-            .await
-            .unwrap_err();
-        assert!(
-            is_validation(&error, "targets[0]", "emergency_no_text"),
-            "{error:?}"
-        );
-    }
     // A preservation request exports nothing at all.
     let error = s
         .export_disclosure(
@@ -1308,33 +1290,58 @@ async fn an_emergency_provision_carries_no_text(s: SqlStorage) {
         0
     );
 
-    // The origin items alone are provided.
+    // The text leaves on an emergency request too, sealed like on any other
+    // ground: the storage never refuses what a rescue may need.
+    let kinds = |bundle: &[u8]| -> Vec<DisclosureItemKind> {
+        DisclosureBundle::from_bytes(bundle)
+            .unwrap()
+            .check()
+            .unwrap()
+            .items
+            .iter()
+            .map(|item| item.kind)
+            .collect()
+    };
     let mut new = disclosure(
         &rep,
         DisclosureGround::Emergency,
-        vec![target(OriginTargetType::Letter, &letter.id, true, false)],
+        vec![target(OriginTargetType::Letter, &letter.id, true, true)],
     );
     new.notice_from = hz_core::compliance::default_notice_from(new.ground, mins(2), 30);
     let export = s.export_disclosure(new, builder(), mins(2)).await.unwrap();
-    let manifest = DisclosureBundle::from_bytes(&export.bundle)
-        .unwrap()
-        .check()
-        .unwrap();
-    assert!(
-        manifest
-            .items
-            .iter()
-            .all(|item| item.kind == DisclosureItemKind::Origin)
+    assert_eq!(
+        kinds(&export.bundle),
+        [DisclosureItemKind::Origin, DisclosureItemKind::Text]
     );
-    assert_eq!(manifest.items.len(), 1);
     assert!(
-        !String::from_utf8(export.bundle)
+        !String::from_utf8(export.bundle.clone())
             .unwrap()
             .contains(&letter.raw_text)
     );
     assert_eq!(export.case.notice_from, Some(mins(2) + Duration::days(30)));
     assert!(!export.case.visible_to_person(mins(3)));
     assert!(export.case.visible_to_person(mins(2) + Duration::days(30)));
+
+    // The origin items alone, and the text alone, remain possible.
+    for (origin, text, expected) in [
+        (true, false, vec![DisclosureItemKind::Origin]),
+        (false, true, vec![DisclosureItemKind::Text]),
+    ] {
+        let export = s
+            .export_disclosure(
+                disclosure(
+                    &rep,
+                    DisclosureGround::Emergency,
+                    vec![target(OriginTargetType::Letter, &letter.id, origin, text)],
+                ),
+                builder(),
+                mins(3),
+            )
+            .await
+            .unwrap();
+        assert_eq!(kinds(&export.bundle), expected);
+    }
+    assert_eq!(register_len(&s).await, 3);
 }
 
 async fn provisions_show_in_my_records_only_when_marked_visible(s: SqlStorage) {

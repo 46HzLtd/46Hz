@@ -93,7 +93,7 @@ function emptyProvisionForm(): ProvisionFormState {
 
 /**
  * Makes a provision (`POST /admin/requests/provisions`) after an explicit confirmation: only the letters, items and
- * period the paper names. An emergency provision carries connection records only (the text choice is disabled).
+ * period the paper names. An emergency provision may carry the text too, when the rescue needs it.
  * While the bundle of the last provision is open and not yet confirmed saved (`unsavedBundle`), a new one would replace
  * it: the form first asks to close that panel (like its Close button), and only then for the new provision.
  */
@@ -138,12 +138,7 @@ export function ProvisionForm({
 
   function chooseGround(value: string) {
     const ground = (PROVISION_GROUNDS as readonly string[]).includes(value) ? (value as ProvisionGround) : "WARRANT";
-    setForm((previous) => ({
-      ...previous,
-      ground,
-      // An emergency provision never carries a text: the choice is cleared, not just hidden.
-      targets: ground === "EMERGENCY" ? previous.targets.map((row) => ({ ...row, text: false })) : previous.targets
-    }));
+    setForm((previous) => ({ ...previous, ground }));
     setConfirming(false);
   }
 
@@ -292,7 +287,7 @@ export function ProvisionForm({
         newRow={() => newTargetRow("LETTER")}
         errors={errors}
         limits={limits}
-        provision={{ emergency }}
+        provision
       />
       <div className="grid gap-4 sm:grid-cols-2">
         <RequestsField

@@ -2521,7 +2521,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`ground`: `type`, `enum`, `no_export` for `PRESERVATION`; `agency`, `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required` unless the ground is `EMERGENCY`, `sha256`; `periodFrom`, `periodTo`, `noticeFrom`: `datetime`; `period`: `inverted`; `note`: `length_0_1000`, `control_characters`; `secrecy`: `type`; `targets`: `required`, `type`, `too_many`; `targets[n]`: `type`, `invalid_id`, `duplicate`, `nothing_selected`, `emergency_no_text` (an emergency provision carries origin items only), `origin_unavailable` (no sealed origin record), `text_unavailable` (neither the text nor a sealed copy exists), `outside_period`; `targets[n].targetType`: `type`, `enum`; `targets[n].targetId`: `type`, `required`; `targets[n].origin`, `targets[n].text`: `type`; `bundle`: `build_failed`, `invalid`). Nothing is exported and nothing is recorded",
+            "description": "VALIDATION_FAILED (`ground`: `type`, `enum`, `no_export` for `PRESERVATION`; `agency`, `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required` unless the ground is `EMERGENCY`, `sha256`; `periodFrom`, `periodTo`, `noticeFrom`: `datetime`; `period`: `inverted`; `note`: `length_0_1000`, `control_characters`; `secrecy`: `type`; `targets`: `required`, `type`, `too_many`; `targets[n]`: `type`, `invalid_id`, `duplicate`, `nothing_selected`, `origin_unavailable` (no sealed origin record), `text_unavailable` (neither the text nor a sealed copy exists), `outside_period`; `targets[n].targetType`: `type`, `enum`; `targets[n].targetId`: `type`, `required`; `targets[n].origin`, `targets[n].text`: `type`; `bundle`: `build_failed`, `invalid`). Nothing is exported and nothing is recorded",
             "content": {
               "application/json": {
                 "schema": {
@@ -12899,7 +12899,7 @@
               "boolean",
               "null"
             ],
-            "description": "The text: sealed for the bundle when the target still exists; for a\ndeleted letter, the sealed copies kept of it (default `false`).\nRefused on the ground `EMERGENCY`."
+            "description": "The text: sealed for the bundle when the target still exists; for a\ndeleted letter, the sealed copies kept of it (default `false`). Every\nground that exports may carry it, `EMERGENCY` too."
           }
         }
       },

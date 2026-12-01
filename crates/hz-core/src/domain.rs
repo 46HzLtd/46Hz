@@ -424,22 +424,13 @@ wire_enum! {
 
 impl DisclosureGround {
     /// Whether anything may leave the server on this ground. A preservation
-    /// request never exports.
+    /// request never exports. Every ground that exports may carry every item
+    /// kind: an emergency provision too may carry the text of a letter, reply
+    /// or comment (live or as a sealed copy) when the representative judges
+    /// that the rescue needs it. The server never refuses what could save a
+    /// life; the representative decides, offline, what leaves.
     pub const fn allows_export(self) -> bool {
         !matches!(self, DisclosureGround::Preservation)
-    }
-
-    /// Whether `kind` may be part of a bundle exported on this ground. An
-    /// emergency provision carries the sealed origin items only: the text of
-    /// a letter, reply or comment (live or as a sealed copy) is refused.
-    pub const fn allows_item(self, kind: DisclosureItemKind) -> bool {
-        match self {
-            DisclosureGround::Preservation => false,
-            DisclosureGround::Emergency => matches!(kind, DisclosureItemKind::Origin),
-            DisclosureGround::Warrant
-            | DisclosureGround::CourtApprovedRequest
-            | DisclosureGround::CourtOrder => true,
-        }
     }
 }
 

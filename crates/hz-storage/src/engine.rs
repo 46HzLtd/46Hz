@@ -1790,8 +1790,8 @@ pub struct DisclosureTarget {
     /// The sealed origin record(s) of the target.
     pub origin: bool,
     /// The text: sealed for the bundle when the target still exists; for a
-    /// deleted letter, the sealed copies kept of it. Refused on an emergency
-    /// request.
+    /// deleted letter, the sealed copies kept of it. Every ground that exports
+    /// may carry it, an emergency request too.
     pub text: bool,
 }
 
@@ -3106,8 +3106,7 @@ pub trait StorageEngine: Send + Sync + 'static {
     ///
     /// Refused with `Validation`, exporting and recording nothing:
     /// `ground` / `no_export` (a preservation request exports nothing);
-    /// `targets[<n>]` / `emergency_no_text` (an emergency provision carries
-    /// origin items only), `origin_unavailable` (no sealed origin record),
+    /// `targets[<n>]` / `origin_unavailable` (no sealed origin record),
     /// `text_unavailable` (neither the text nor a sealed copy exists),
     /// `outside_period`, `duplicate`, `nothing_selected`;
     /// `bundle` / `build_failed` or `invalid`.

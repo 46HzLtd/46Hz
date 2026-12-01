@@ -224,7 +224,6 @@ const ERROR_CODES = new Set([
   "control_characters",
   "datetime",
   "duplicate",
-  "emergency_no_text",
   "ended",
   "exists",
   "future",
@@ -345,13 +344,9 @@ export function newTargetRow(targetType: string, origin = true): TargetRow {
 
 /**
  * Checks the target rows like the server does (`targets`: `required` | `too_many`; `targets[n].targetId`:
- * `required`; `targets[n]`: `duplicate`, and for a provision `nothing_selected` | `emergency_no_text`).
+ * `required`; `targets[n]`: `duplicate`, and for a provision `nothing_selected`).
  */
-function checkTargets(
-  rows: readonly TargetRow[],
-  limits: RequestsLimits,
-  provision: { emergency: boolean } | null
-): RequestFieldError[] {
+function checkTargets(rows: readonly TargetRow[], limits: RequestsLimits, provision: boolean): RequestFieldError[] {
   if (rows.length === 0) return [{ field: "targets", code: "required" }];
   if (rows.length > limits.maxTargets) return [{ field: "targets", code: "too_many" }];
   const errors: RequestFieldError[] = [];
@@ -365,10 +360,7 @@ function checkTargets(
     const identity = `${row.targetType}\u0000${id}`;
     if (seen.has(identity)) errors.push({ field: `targets[${index}]`, code: "duplicate" });
     seen.add(identity);
-    if (provision) {
-      if (provision.emergency && row.text) errors.push({ field: `targets[${index}]`, code: "emergency_no_text" });
-      else if (!row.origin && !row.text) errors.push({ field: `targets[${index}]`, code: "nothing_selected" });
-    }
+    if (provision && !row.origin && !row.text) errors.push({ field: `targets[${index}]`, code: "nothing_selected" });
   });
   return errors;
 }
@@ -418,7 +410,7 @@ export function buildHoldRequest(form: HoldFormState, limits: RequestsLimits, no
   const receivedAt = checkTime(errors, "receivedAt", form.receivedAt);
   if (receivedAt && new Date(receivedAt).getTime() > now.getTime()) errors.push({ field: "receivedAt", code: "future" });
   const note = checkNote(errors, form.note, limits.noteMax);
-  errors.push(...checkTargets(form.targets, limits, null));
+  errors.push(...checkTargets(form.targets, limits, false));
   if (errors.length > 0 || !requestSha256) return { ok: false, errors };
   return {
     ok: true,
@@ -448,8 +440,8 @@ export interface ProvisionFormState {
 }
 
 /**
- * `POST /admin/requests/provisions` from the form, or the field errors the server would answer with. An emergency
- * provision never asks for a text: a row's `text` is refused here before the server refuses it.
+ * `POST /admin/requests/provisions` from the form, or the field errors the server would answer with. Every ground
+ * may carry the text, an emergency too (a rescue may need what the letter says).
  */
 export function buildProvisionRequest(form: ProvisionFormState, limits: RequestsLimits): Built<CreateProvisionRequest> {
   const errors: RequestFieldError[] = [];
@@ -471,7 +463,7 @@ export function buildProvisionRequest(form: ProvisionFormState, limits: Requests
   }
   const note = checkNote(errors, form.note, limits.noteMax);
   const noticeFrom = checkTime(errors, "noticeFrom", form.noticeFrom);
-  errors.push(...checkTargets(form.targets, limits, { emergency }));
+  errors.push(...checkTargets(form.targets, limits, true));
   if (errors.length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -489,7 +481,7 @@ export function buildProvisionRequest(form: ProvisionFormState, limits: Requests
         targetType: row.targetType as OriginTargetType,
         targetId: row.targetId.trim(),
         origin: row.origin,
-        text: emergency ? false : row.text
+        text: row.text
       }))
     }
   };

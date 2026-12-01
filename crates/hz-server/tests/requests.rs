@@ -10,7 +10,7 @@
 //!   what it names and changes no answer a user gets;
 //! - a provision carries exactly the named items, every one sealed, with a
 //!   manifest the server signed, and is registered in the same step;
-//! - an emergency provision never carries a text;
+//! - an emergency provision may carry the text too, sealed like any other;
 //! - the person sees a provision in "my records" only from its notice date
 //!   and never under a secrecy flag.
 //!
@@ -769,7 +769,7 @@ async fn a_provision_carries_only_the_named_items_sealed_and_is_registered() {
 }
 
 #[tokio::test]
-async fn an_emergency_provision_never_carries_a_text() {
+async fn an_emergency_provision_may_carry_the_text() {
     let keys = keys();
     for app in TestApp::engines_with(|b| b.seal(keys.seal.clone())).await {
         let (_, token) = representative(&app).await;
@@ -787,10 +787,6 @@ async fn an_emergency_provision_never_carries_a_text() {
             })
         };
 
-        // Asking for the text is refused, and nothing is exported or recorded.
-        let res = post(&app, &token, path, emergency(&first, true)).await;
-        res.assert_error(422, "VALIDATION_FAILED");
-        assert_eq!(fields(&res), vec![field("targets[0]", "emergency_no_text")]);
         // A preservation request exports nothing, and a paper needs its scan.
         let mut preservation = emergency(&first, false);
         preservation["ground"] = json!("PRESERVATION");
@@ -808,9 +804,10 @@ async fn an_emergency_provision_never_carries_a_text() {
         let overview = get(&app, &token, "/api/v1/admin/requests").await.json();
         assert_eq!(overview["provisions"], json!([]));
 
-        // The origin items only: made without a scan (the request may come by
-        // telephone first), visible to the person after the live delay.
-        let res = post(&app, &token, path, emergency(&first, false)).await;
+        // The origin items and the text, because a rescue may need what the
+        // letter says: made without a scan (the request may come by telephone
+        // first), visible to the person after the live delay.
+        let res = post(&app, &token, path, emergency(&first, true)).await;
         res.assert_status(201);
         let answer = res.json();
         let delay = i64::from(app.state.settings().disclosure_notice_delay_days);
@@ -823,21 +820,31 @@ async fn an_emergency_provision_never_carries_a_text() {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(answer["bundleBase64"].as_str().unwrap())
             .unwrap();
-        let manifest = DisclosureBundle::from_bytes(&bytes)
-            .unwrap()
-            .check()
-            .unwrap();
+        let bundle = DisclosureBundle::from_bytes(&bytes).unwrap();
+        let manifest = bundle.check().unwrap();
         assert_eq!(manifest.ground, DisclosureGround::Emergency);
-        assert!(
-            manifest
-                .items
-                .iter()
-                .all(|item| item.kind == DisclosureItemKind::Origin),
-            "an emergency bundle holds origin items only"
+        let kinds: Vec<DisclosureItemKind> = manifest.items.iter().map(|item| item.kind).collect();
+        assert_eq!(
+            kinds,
+            [DisclosureItemKind::Origin, DisclosureItemKind::Text]
         );
+        // The text is sealed like on any other ground: nothing is readable in
+        // the file, and only the representative's key opens it.
+        let letter = app.storage().get_letter(&first).await.unwrap().unwrap();
+        let file = String::from_utf8(bytes.clone()).unwrap();
+        assert!(
+            !file.contains(letter.raw_text.as_str()),
+            "the text is in the bundle in clear"
+        );
+        let text_item = &manifest.items[1];
+        let opened = open_text(bundle.sealed(&text_item.item_id).unwrap(), &keys);
+        assert_eq!(opened.text, letter.raw_text);
+        assert_eq!(opened.binding.item_id, text_item.item_id);
+        assert_eq!(opened.binding.target_id, first);
         assert_eq!(my_provisions(&app, &writer).await, json!([]));
 
-        // With no delay the person sees it at once.
+        // The origin items alone remain possible; with no delay the person
+        // sees the provision at once.
         app.set_settings(|s| s.disclosure_notice_delay_days = 0);
         post(&app, &token, path, emergency(&second, false))
             .await

@@ -156,8 +156,8 @@ pub struct ProvisionTargetDto {
     /// The sealed origin record(s) of the target (default `false`).
     pub origin: Option<bool>,
     /// The text: sealed for the bundle when the target still exists; for a
-    /// deleted letter, the sealed copies kept of it (default `false`).
-    /// Refused on the ground `EMERGENCY`.
+    /// deleted letter, the sealed copies kept of it (default `false`). Every
+    /// ground that exports may carry it, `EMERGENCY` too.
     pub text: Option<bool>,
 }
 

@@ -5542,8 +5542,8 @@ public sealed record ProvisionTargetDto
 
     /// <summary>
     /// The text: sealed for the bundle when the target still exists; for a
-    /// deleted letter, the sealed copies kept of it (default `false`).
-    /// Refused on the ground `EMERGENCY`.
+    /// deleted letter, the sealed copies kept of it (default `false`). Every
+    /// ground that exports may carry it, `EMERGENCY` too.
     /// </summary>
     [JsonPropertyName("text")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

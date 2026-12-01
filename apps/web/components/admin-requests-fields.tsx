@@ -276,7 +276,7 @@ export function Digest({ children }: { children: string }) {
 
 /**
  * The list of what a paper names: kind and id per row, and for a provision whether its connection record and its
- * text are provided (text disabled for an emergency provision). Each row shows its own error.
+ * text are provided (on every ground, an emergency too). Each row shows its own error.
  */
 export function TargetsEditor({
   idPrefix,
@@ -298,7 +298,7 @@ export function TargetsEditor({
   errors: readonly RequestFieldError[];
   limits: RequestsLimits;
   /** Set for a provision: shows the connection record / text choices. */
-  provision?: { emergency: boolean };
+  provision?: boolean;
 }) {
   const { t } = useI18n();
   const update = (index: number, change: Partial<TargetRow>) =>
@@ -384,8 +384,7 @@ export function TargetsEditor({
                     id={`${idPrefix}-target-${row.key}-text`}
                     name={`targets[${index}].text`}
                     label={t("admin.requestsTargetText")}
-                    checked={provision.emergency ? false : row.text}
-                    disabled={provision.emergency}
+                    checked={row.text}
                     onChange={(checked) => update(index, { text: checked })}
                   />
                 </div>
