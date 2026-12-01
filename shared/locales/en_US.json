@@ -1416,7 +1416,7 @@
   "privacy.securityStaff": "Staff sign in only with their own accounts, using a passkey: the server keeps only its public key, and the fingerprint, face or PIN that unlocks it never leaves their device. Every time they view a record it is written to the staff access log. The representative checks that log every month.",
   "privacy.securityTitle": "How information is kept safe",
   "privacy.securityTransport": "Connections are encrypted (HTTPS), migration codes and sessions are stored only as digests, and the apps' vault is encrypted on the device.",
-  "privacy.sensitiveBody": "Letters and replies may hold sensitive information such as your state of mind or health. So when a letterbox is created, the purpose, items, retention period and your right to refuse are shown and a separate consent is asked. When you consented and which version of the notice you saw are shown in \"My records\".",
+  "privacy.sensitiveBody": "Letters and replies may hold sensitive information such as your state of mind or health. So when a letterbox is created, the purpose, items, retention period and your right to refuse are shown and a separate consent is asked. When a life is in imminent danger, your writing may be provided to the police or fire service. When you consented and which version of the notice you saw are shown in \"My records\".",
   "privacy.sensitiveTitle": "Sensitive information",
   "privacy.settingsDesc": "See what is kept, why, and for how long.",
   "privacy.subtitle": "What {brand} handles, why, and for how long, written plainly.",
