@@ -42,7 +42,7 @@
                 </FlexLayout>
 
                 <!-- The separate consent to the processing of sensitive information: purpose, items, retention (the
-                     server's live months) and the right to refuse, then the box. -->
+                     server's live months), the emergency provision and the right to refuse, then the box. -->
                 <Border>
                     <VerticalStackLayout Spacing="8">
                         <Label Text="{i18n:Translate Key=onboarding.consentTitle}" Style="{StaticResource Heading}" />
@@ -53,6 +53,8 @@
                         <Label Text="{i18n:Translate Key=onboarding.consentItems}" />
                         <Label Text="{i18n:Translate Key=onboarding.consentRetentionLabel}" IsVisible="{Binding HasConsentRetention}" Style="{StaticResource Strong}" />
                         <Label Text="{Binding ConsentRetentionText}" IsVisible="{Binding HasConsentRetention}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentProvideLabel}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentProvide}" />
                         <Label Text="{i18n:Translate Key=onboarding.consentRefuseLabel}" Style="{StaticResource Strong}" />
                         <Label Text="{i18n:Translate Key=onboarding.consentRefuse}" />
                         <!-- The chosen server's privacy policy, readable before consenting (system browser). -->

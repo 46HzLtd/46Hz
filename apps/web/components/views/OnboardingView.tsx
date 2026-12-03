@@ -208,6 +208,7 @@ export function OnboardingView() {
         </span>
       )
     ],
+    [t("onboarding.consentProvideLabel"), t("onboarding.consentProvide")],
     [t("onboarding.consentRefuseLabel"), t("onboarding.consentRefuse")]
   ];
 
