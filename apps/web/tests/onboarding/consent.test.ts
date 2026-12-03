@@ -75,6 +75,8 @@ describe("consent and under-14 copy", () => {
       "onboarding.consentItems",
       "onboarding.consentRetentionLabel",
       "onboarding.consentRetention",
+      "onboarding.consentProvideLabel",
+      "onboarding.consentProvide",
       "onboarding.consentRefuseLabel",
       "onboarding.consentRefuse",
       "onboarding.consentCheckbox",

@@ -59,7 +59,7 @@
                 </RadioButtons>
 
                 <!-- The separate consent to the processing of sensitive information: purpose, items, retention (the
-                     server's live months) and the right to refuse, then the box. -->
+                     server's live months), the emergency provision and the right to refuse, then the box. -->
                 <Border Style="{StaticResource HzCardStyle}">
                     <StackPanel Spacing="8">
                         <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.OnboardingConsentTitle, Mode=OneWay}" />
@@ -72,6 +72,8 @@
                             <TextBlock Margin="0,4,0,0" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.OnboardingConsentRetentionLabel, Mode=OneWay}" />
                             <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Vm.ConsentRetentionText, Mode=OneWay}" />
                         </StackPanel>
+                        <TextBlock Margin="0,4,0,0" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.OnboardingConsentProvideLabel, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.OnboardingConsentProvide, Mode=OneWay}" />
                         <TextBlock Margin="0,4,0,0" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.OnboardingConsentRefuseLabel, Mode=OneWay}" />
                         <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.OnboardingConsentRefuse, Mode=OneWay}" />
                         <!-- The chosen server's privacy policy, readable before consenting (default browser). -->

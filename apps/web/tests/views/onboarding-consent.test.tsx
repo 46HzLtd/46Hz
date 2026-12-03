@@ -175,6 +175,8 @@ describe("onboarding consent", () => {
         "onboarding.consentItemsLabel",
         "onboarding.consentItems",
         "onboarding.consentRetentionLabel",
+        "onboarding.consentProvideLabel",
+        "onboarding.consentProvide",
         "onboarding.consentRefuseLabel",
         "onboarding.consentRefuse",
         "onboarding.consentCheckbox"
