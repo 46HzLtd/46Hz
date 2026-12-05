@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The privacy policy (compliance P12): every sentence from shared/locales, every number and company fact from the
+// The 24-article privacy policy: every sentence from shared/locales, every number and company fact from the
 // server's live settings (`GET /config/public`), and nothing stated before the server said it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
@@ -113,42 +113,61 @@ afterEach(() => {
 // These run first: the ConfigProvider keeps the last `/config/public` answer for the whole test file, so "no answer
 // yet" can only be shown before another test has loaded one.
 describe("privacy policy before /config/public answered", () => {
-  it("shows the whole static policy, states no live number and says the details are loading", async () => {
+  it("shows all 24 static articles, states no live number and says the details are loading", async () => {
     await render({ live: "none" });
     const page = text();
+    expect(sectionIds()).toHaveLength(24);
     for (const key of [
       "privacy.title",
       "privacy.subtitle",
       "privacy.aim",
       "privacy.loading",
-      "privacy.officerDesc",
+      "privacy.purposeLead",
       "privacy.purposeService",
+      "privacy.purposeNoTraining",
       "privacy.collectOriginWhen",
       "privacy.collectOriginSealed",
       "privacy.collectOriginClear",
       "privacy.collectSelfReported",
       "privacy.collectAddressNote",
       "privacy.collectDiagnosis",
+      "privacy.collectContentCaution",
       "privacy.basisOrigin",
       "privacy.basisNoConsentNote",
-      "privacy.sensitiveBody",
+      "privacy.childrenBody",
+      "privacy.childrenTeens",
       "privacy.retentionContent",
       "privacy.retentionRegister",
       "privacy.destroyMethod",
       "privacy.provideCourt",
       "privacy.provideEmergency",
       "privacy.provideServer",
+      "privacy.additionalBody",
+      "privacy.aiLocalBody",
       "privacy.aiFailsafe",
+      "privacy.aiSupervision",
+      "privacy.overseasLoadingNote",
+      "privacy.securitySeal",
+      "privacy.securityBreach",
+      "privacy.sensitiveBody",
+      "privacy.sensitiveVisibility",
+      "privacy.pseudonymBody",
+      "privacy.cookiesPurpose",
+      "privacy.behavioralBody",
+      "privacy.rightsList",
+      "privacy.rightsSealed",
+      "privacy.rightsProcess",
+      "privacy.reviewAutomatedIntro",
       "privacy.reviewAll",
       "privacy.reviewMinors",
       "privacy.reviewFailsafe",
       "privacy.reviewTroubling",
-      "privacy.rightsList",
-      "privacy.rightsSealed",
-      "privacy.childrenBody",
-      "privacy.securitySeal",
-      "privacy.securityBreach",
+      "privacy.officerDesc",
+      "privacy.domesticRepBody",
       "privacy.remedyKopico",
+      "privacy.fixedVideoBody",
+      "privacy.mobileVideoBody",
+      "privacy.voluntaryReceiptSeal",
       "privacy.changesBody"
     ]) {
       expect(page, key).toContain(en(key));
@@ -160,8 +179,9 @@ describe("privacy policy before /config/public answered", () => {
     expect(page).not.toContain(en("privacy.notPublished"));
     expect(page).not.toContain(en("privacy.aiDomestic"));
     expect(page).not.toContain(en("privacy.aiWhat"));
+    expect(page).not.toContain(en("privacy.overseasItems"));
+    expect(page).not.toContain(en("privacy.overseasNoneDomestic"));
     expect(container.querySelector("time")).toBeNull();
-    expect(sectionIds()).not.toContain("privacy-overseas");
     expect(page).not.toMatch(UNFILLED);
     // Loading is plain text, not announced; there is no failure to announce.
     expect(alerts()).toEqual([]);
@@ -190,7 +210,9 @@ describe("privacy policy", () => {
     for (const locale of locales) {
       await render({ locale });
       const page = text();
-      const t = (key: string, values?: Record<string, string>) => translate(locale, key, values);
+      const t = (key: string, values?: Record<string, string>) =>
+        translate(locale, key, { brand: BUILD_DEFAULTS.brand.name, ...values });
+      expect(sectionIds(), locale).toHaveLength(24);
       for (const [key, values] of [
         ["privacy.collectDevice", { cookieDays: NUMBERS.cookieDays }],
         ["privacy.retentionAccount", { cookieDays: NUMBERS.cookieDays }],
@@ -210,15 +232,18 @@ describe("privacy policy", () => {
       for (const value of ["46Hz LLC", "The representative", "privacy@46hz.example", "Example AI Co. (ai@example.com)"]) {
         expect(page, `${locale} ${value}`).toContain(value);
       }
+      expect(page, locale).toContain(t("privacy.aiLocalBody"));
       expect(page, locale).toContain(t("privacy.aiWhat"));
       expect(page, locale).toContain(t("privacy.aiDomestic"));
+      expect(page, locale).toContain(t("privacy.overseasNoneDomestic"));
       expect(page, locale).not.toContain(t("privacy.aiDisabled"));
+      expect(page, locale).not.toContain(t("privacy.overseasItems"));
       expect(page, locale).not.toContain(t("privacy.rightsObjectionFallback"));
       expect(page, locale).not.toContain(t("privacy.notPublished"));
       expect(page, locale).not.toContain(t("privacy.loading"));
-      // Abroad only when the operator says so: no overseas-transfer section for processing in Korea.
-      expect(sectionIds(), locale).not.toContain("privacy-overseas");
-      expect(page, locale).not.toContain(t("privacy.overseasTitle"));
+      // Never claim staff can read raw originals or raw unmasked letters are sent to external AI.
+      expect(page, locale).not.toMatch(/staff can see the original|운영진은 안전 검토를 위해 원문을 볼 수|工作人员为了安全审核可以看到原文/);
+      expect(page, locale).not.toMatch(/the original letter \(exactly as written\)|편지 원문\(쓴 그대로의 글\)/);
       expect(page, locale).not.toMatch(UNFILLED);
       expect(alerts(), locale).toEqual([]);
       unmount();
@@ -242,12 +267,15 @@ describe("privacy policy", () => {
     expect(marked).toEqual(["privacy.basisOrigin", "privacy.basisTroubling", "privacy.basisStaffLog", "privacy.basisProvide"].map((key) => en(key)));
   });
 
-  it("adds the overseas-transfer section, with the recipient and the country, when processing is abroad", async () => {
+  it("publishes statutory cross-border transfer details in Article 10 when external AI runs abroad", async () => {
     await render({ live: config({ ...PRIVACY, aiProcessingRegion: "OVERSEAS", aiProcessingCountry: "United States" }) });
     const page = text();
     expect(page).toContain(en("privacy.aiOverseas", { country: "United States" }));
     expect(page).not.toContain(en("privacy.aiDomestic"));
-    expect(sectionIds()).toContain("privacy-overseas");
+    expect(page).not.toContain(en("privacy.overseasNoneDomestic"));
+    const overseasSection = container.querySelector("#privacy-overseas");
+    expect(overseasSection).not.toBeNull();
+    const overseasText = overseasSection?.textContent ?? "";
     for (const [key, values] of [
       ["privacy.overseasTitle", {}],
       ["privacy.overseasRecipient", { processor: "Example AI Co. (ai@example.com)" }],
@@ -258,7 +286,7 @@ describe("privacy policy", () => {
       ["privacy.overseasRefuse", {}],
       ["privacy.overseasBasis", {}]
     ] as Array<[string, Record<string, string>]>) {
-      expect(page, key).toContain(en(key, values));
+      expect(overseasText, key).toContain(en(key, values));
     }
     expect(container.querySelector('nav a[href="#privacy-overseas"]')?.textContent).toBe(en("privacy.overseasTitle"));
     expect(page).not.toMatch(UNFILLED);
@@ -286,11 +314,12 @@ describe("privacy policy", () => {
     expect(container.querySelector("time")).toBeNull();
     expect(page).toContain(en("privacy.aiRegionUnpublished"));
     expect(page).toContain(en("privacy.aiDisabled"));
+    expect(page).toContain(en("privacy.overseasNoneDisabled"));
     expect(page).not.toContain(en("privacy.aiWhat"));
+    expect(page).not.toContain(en("privacy.overseasItems"));
     expect(page).toContain(en("privacy.rightsObjectionFallback"));
     // Zero is a valid notice delay, not a missing number.
     expect(page).toContain(en("privacy.provideNotice", { noticeDays: "0" }));
-    expect(sectionIds()).not.toContain("privacy-overseas");
     expect(alerts()).toEqual([]);
     expect(page).not.toMatch(UNFILLED);
   });
@@ -311,7 +340,8 @@ describe("privacy policy", () => {
   it("reads a region this build does not know as not published", async () => {
     await render({ live: config({ ...PRIVACY, aiProcessingRegion: "ORBIT" }) });
     expect(text()).toContain(en("privacy.aiRegionUnpublished"));
-    expect(sectionIds()).not.toContain("privacy-overseas");
+    expect(text()).toContain(en("privacy.overseasNoneUnpublished"));
+    expect(text()).not.toContain(en("privacy.overseasItems"));
   });
 
   it("leaves out a sentence whose number an older server does not send, and says so", async () => {
@@ -325,11 +355,11 @@ describe("privacy policy", () => {
     expect(page).not.toMatch(UNFILLED);
   });
 
-  it("links every contents entry to its section, in page order", async () => {
+  it("links all 24 contents entries to their sections in page order, with accessible tables", async () => {
     await render({ live: config({ ...PRIVACY, aiProcessingRegion: "OVERSEAS" }) });
     const links = Array.from(container.querySelectorAll('nav a[href^="#"]')).map((a) => a.getAttribute("href")?.slice(1));
     expect(links).toEqual(sectionIds());
-    expect(links.length).toBeGreaterThanOrEqual(16);
+    expect(links).toHaveLength(24);
     const nav = container.querySelector("nav");
     expect(nav?.getAttribute("aria-label")).toBe(en("privacy.tocLabel"));
     for (const id of links) {
@@ -339,6 +369,17 @@ describe("privacy policy", () => {
     // One page heading; the sections are not extra landmarks.
     expect(container.querySelectorAll("h1")).toHaveLength(1);
     expect(container.querySelectorAll("section[aria-labelledby], section[aria-label]")).toHaveLength(0);
+
+    // Responsive semantic tables carry keyboard-focusable region wrappers, captions and scoped headers.
+    const tableRegions = Array.from(container.querySelectorAll('.privacy-table-wrapper[role="region"][tabindex="0"]'));
+    expect(tableRegions).toHaveLength(2);
+    for (const region of tableRegions) {
+      const labelledBy = region.getAttribute("aria-labelledby");
+      expect(labelledBy).toBeTruthy();
+      expect(region.querySelector(`caption#${labelledBy}`)?.textContent).toBeTruthy();
+      expect(region.querySelectorAll('thead th[scope="col"]').length).toBe(4);
+      expect(region.querySelectorAll('tbody th[scope="row"]').length).toBeGreaterThanOrEqual(2);
+    }
   });
 
   it("leads to My records, connection diagnosis and back home", async () => {
