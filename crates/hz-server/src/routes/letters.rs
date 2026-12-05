@@ -22,21 +22,25 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
-use hz_core::ai::{AnonymizationInput, ProcessLetterInput, RiskClassificationInput};
+use hz_ai::offline::screen_risk_level;
+use hz_ai::pii_local::MaskKind;
+use hz_core::ai::{AiMode, AnonymizationInput, ProcessLetterInput, RiskClassificationInput};
 use hz_core::domain::{DEBUG_LOCALE, is_supported_locale};
 use hz_core::events::{CounselLetter, HzEvent, LeaseUpdated, ModerationAlert};
 use hz_core::moderation::action;
 use hz_core::routing::{should_mask_letter_content, should_show_support_resources};
 use hz_core::settings::FieldError;
 use hz_core::{
-    ErrorCode, LetterPool, LetterStatus, MatchStatus, ModerationTargetType, OriginTargetType,
-    ReplyType,
+    ErrorCode, LetterPool, LetterStatus, MaskState, MatchStatus, ModerationTargetType,
+    OriginTargetType, ReplyType, RiskLevel, new_id,
 };
 use hz_storage::{ConfirmDraft, NewDraft};
 use utoipa::OpenApi;
+use zeroize::Zeroize;
 
 use crate::client_ip::ClientIp;
 use crate::origin::{self, OriginTarget};
+use crate::pii;
 
 use crate::api::common::ErrorBody;
 use crate::api::letters::{
@@ -200,7 +204,7 @@ pub async fn preview(
     let raw_text = f.string_len("rawText", limits::LETTER_MIN, limits::LETTER_MAX);
     let language = opt_language(&mut f, admin);
     f.finish()?;
-    let Some(raw_text) = raw_text else {
+    let Some(mut raw_text) = raw_text else {
         return Err(ApiError::field("rawText", "type"));
     };
     let locale = resolve_request_locale(
@@ -210,20 +214,73 @@ pub async fn preview(
         &settings.default_locale,
     );
 
-    let result = state
-        .ai
-        .process_letter(ProcessLetterInput {
-            text: raw_text.clone(),
-            language: locale.clone(),
-            preferred_reply_type: ctx.user.preferred_reply_type,
-        })
-        .await;
+    // 1. Offline crisis screen on unmasked text.
+    let raw_screen = screen_risk_level(&raw_text);
+    // 2. Seal unmasked original text (`46hz-raw-v1`) before masking; never fails submission.
+    let now = state.now();
+    let letter_id = new_id();
+    let raw_seal = origin::seal_raw_text(
+        state.seal.as_deref(),
+        OriginTargetType::Letter,
+        &letter_id,
+        &raw_text,
+        None,
+        None,
+        now,
+    );
+    // 3–4. Local Stage 1 PII masking (rules + optional local model + suffix pass).
+    let masked = pii::mask_text(
+        state.local_pii.as_deref(),
+        state.config.local_pii.required,
+        &raw_text,
+        &locale,
+        MaskKind::Letter,
+    )
+    .await;
+    // 8. Wipe unmasked text from memory as soon as sealing and masking finish.
+    raw_text.zeroize();
+
+    let masked_screen = screen_risk_level(&masked.text);
+    let ai_input = ProcessLetterInput {
+        text: masked.text.clone(),
+        language: locale.clone(),
+        preferred_reply_type: ctx.user.preferred_reply_type,
+    };
+    let mut result = if masked.external_ai_allowed {
+        let mut res = state.ai.process_letter(ai_input).await;
+        res.processed_text = pii::scrub_ai_output(&res.processed_text, &locale, MaskKind::Letter);
+        res
+    } else {
+        hz_ai::offline_processed_letter(&ai_input, AiMode::OfflineFallback)
+    };
+
+    let mut final_risk = result.risk.level.max(masked.risk_hint.minimum_risk_level());
+    if let Some(level) = raw_screen {
+        final_risk = final_risk.max(level);
+    }
+    if let Some(level) = masked_screen {
+        final_risk = final_risk.max(level);
+    }
+    if final_risk != result.risk.level {
+        result.risk.level = final_risk;
+        result.risk.peer_safe = final_risk == RiskLevel::Normal;
+        if matches!(final_risk, RiskLevel::High | RiskLevel::Blocked)
+            && result.risk.support_message.is_none()
+        {
+            result.risk.support_message =
+                hz_ai::offline::fail_safe_risk(&masked.text, &locale).support_message;
+        }
+    }
+    let flagged_terms =
+        pii::merge_flagged_terms(masked.flagged_terms, result.anonymization.flagged_terms);
+
     let letter = state
         .storage
         .create_draft(
             NewDraft {
+                letter_id: Some(letter_id),
                 author_id: ctx.user.id.clone(),
-                raw_text,
+                raw_text: masked.text,
                 processed_text: result.processed_text,
                 emotion_tags: result.emotion_tags,
                 situation_tags: result.situation_tags,
@@ -231,8 +288,11 @@ pub async fn preview(
                 risk_level: result.risk.level,
                 language: stored_language(&locale, &settings.default_locale),
                 max_replies: settings.default_max_replies,
+                raw_seal,
+                mask_state: MaskState::Full,
+                pending_text: None,
             },
-            state.now(),
+            now,
         )
         .await?;
     let analysis = DraftAnalysis {
@@ -242,9 +302,7 @@ pub async fn preview(
             peer_safe: result.risk.peer_safe,
             support_message: result.risk.support_message,
         },
-        anonymization: DraftAnonymization {
-            flagged_terms: result.anonymization.flagged_terms,
-        },
+        anonymization: DraftAnonymization { flagged_terms },
         ai_mode: result.ai_mode,
     };
     Ok((
@@ -334,7 +392,7 @@ pub async fn confirm(
     let letter_id = f.string_len("letterId", 1, ID_MAX);
     let processed = f.string_len("processedText", limits::REVIEW_MIN, limits::REVIEW_MAX);
     f.finish()?;
-    let (Some(letter_id), Some(processed)) = (letter_id, processed) else {
+    let (Some(letter_id), Some(mut processed)) = (letter_id, processed) else {
         return Err(ApiError::field("*", "type"));
     };
     let draft = state
@@ -343,27 +401,67 @@ pub async fn confirm(
         .await?
         .ok_or_else(|| ApiError::new(ErrorCode::DraftNotFound))?;
 
+    let now = state.now();
     let reprocessed = processed != draft.processed_text.trim();
-    let (processed_text, risk_level) = if reprocessed {
-        let (anonymized, risk) = tokio::join!(
-            state.ai.anonymize(AnonymizationInput {
-                text: processed.clone(),
-                language: draft.language.clone(),
-            }),
-            state.ai.classify_risk(RiskClassificationInput {
-                text: processed.clone(),
-                language: draft.language.clone(),
-            }),
+    let (processed_text, risk_level, edit_sealed, mask_state) = if reprocessed {
+        let raw_screen = screen_risk_level(&processed);
+        let edit_seal = origin::seal_raw_text(
+            state.seal.as_deref(),
+            OriginTargetType::Letter,
+            &letter_id,
+            &processed,
+            None,
+            None,
+            now,
         );
+        let masked = pii::mask_text(
+            state.local_pii.as_deref(),
+            state.config.local_pii.required,
+            &processed,
+            &draft.language,
+            MaskKind::Letter,
+        )
+        .await;
+        processed.zeroize();
+        let masked_screen = screen_risk_level(&masked.text);
+        let (final_text, ai_risk) = if masked.external_ai_allowed {
+            let (anonymized, risk) = tokio::join!(
+                state.ai.anonymize(AnonymizationInput {
+                    text: masked.text.clone(),
+                    language: draft.language.clone(),
+                }),
+                state.ai.classify_risk(RiskClassificationInput {
+                    text: masked.text.clone(),
+                    language: draft.language.clone(),
+                }),
+            );
+            (
+                pii::scrub_ai_output(anonymized.text.trim(), &draft.language, MaskKind::Letter),
+                risk.level,
+            )
+        } else {
+            (masked.text.trim().to_owned(), RiskLevel::Sensitive)
+        };
+        let mut risk_level = draft
+            .risk_level
+            .max(masked.risk_hint.minimum_risk_level())
+            .max(ai_risk);
+        if let Some(level) = raw_screen {
+            risk_level = risk_level.max(level);
+        }
+        if let Some(level) = masked_screen {
+            risk_level = risk_level.max(level);
+        }
         (
-            anonymized.text.trim().to_owned(),
-            draft.risk_level.max(risk.level),
+            final_text,
+            risk_level,
+            edit_seal.sealed,
+            Some(MaskState::Full),
         )
     } else {
-        (processed, draft.risk_level)
+        (processed, draft.risk_level, None, None)
     };
 
-    let now = state.now();
     // Sealed before the write transaction, so the embedded writer lock is
     // never held during the signing and encryption.
     let origin = origin::collect(
@@ -388,6 +486,9 @@ pub async fn confirm(
                 processed_text,
                 risk_level,
                 origin,
+                edit_sealed,
+                mask_state,
+                pending_text: None,
             },
             now,
         )

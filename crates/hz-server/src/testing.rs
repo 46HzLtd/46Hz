@@ -45,6 +45,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use chrono::{DateTime, TimeZone, Utc};
 use http_body_util::BodyExt;
+use hz_ai::LocalPiiClient;
 use hz_core::ai::{
     AiConnectionOverrides, AiConnectionTestResult, AiMiddleware, AiMode, AnonymizationInput,
     AnonymizationResult, CoachReplyInput, CoachedReplyResult, ProcessLetterInput,
@@ -106,6 +107,8 @@ pub fn test_settings() -> EditableSystemSettings {
 #[derive(Debug, Default)]
 pub struct FakeAi {
     calls: AtomicUsize,
+    /// The texts sent to `process_letter`, in order.
+    letter_texts: std::sync::Mutex<Vec<String>>,
     /// The texts sent to `classify_reply_risk`, in order.
     reply_risk_texts: std::sync::Mutex<Vec<String>>,
 }
@@ -114,6 +117,14 @@ impl FakeAi {
     /// Total middleware calls so far.
     pub fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)
+    }
+
+    /// Every text sent to `process_letter` so far.
+    pub fn letter_texts(&self) -> Vec<String> {
+        self.letter_texts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Every text sent to `classify_reply_risk` so far (what a provider would
@@ -182,6 +193,10 @@ impl FakeAi {
 impl AiMiddleware for FakeAi {
     async fn process_letter(&self, input: ProcessLetterInput) -> ProcessedLetterResult {
         self.hit();
+        self.letter_texts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(input.text.clone());
         let anonymization = Self::scrub(input.text.trim());
         let lower = input.text.to_lowercase();
         let mut emotion_tags = Vec::new();
@@ -298,12 +313,19 @@ pub struct TestAppBuilder {
     web: Option<Arc<dyn AssetSource>>,
     ai: Option<AiSource>,
     seal: Option<Arc<OriginSeal>>,
+    local_pii: Option<Arc<LocalPiiClient>>,
 }
 
 impl TestAppBuilder {
-    /// Seals origins with `seal` (without it they are stored as `NO_KEY`).
+    /// Seals origins and raw text with `seal` (without it they are stored as `NO_KEY`).
     pub fn seal(mut self, seal: Arc<OriginSeal>) -> Self {
         self.seal = Some(seal);
+        self
+    }
+
+    /// Runs Stage 1 local PII masking through `client` (e.g. against a wiremock server).
+    pub fn local_pii(mut self, client: Arc<LocalPiiClient>) -> Self {
+        self.local_pii = Some(client);
         self
     }
 
@@ -391,6 +413,7 @@ impl TestAppBuilder {
                 clock: clock.clone(),
                 web: self.web,
                 seal: self.seal,
+                local_pii: self.local_pii,
             },
         )
         .await
@@ -491,6 +514,7 @@ impl TestApp {
             web: None,
             ai: None,
             seal: None,
+            local_pii: None,
         }
     }
 
@@ -844,6 +868,7 @@ impl TestApp {
                 clock: self.clock.clone(),
                 web: self.state.web.clone(),
                 seal: self.state.seal.clone(),
+                local_pii: self.state.local_pii.clone(),
             },
         )
         .await

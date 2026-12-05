@@ -135,7 +135,7 @@ public class UnsealIntegrationTests
 
         await wizard.Practice.RunCommand.ExecuteAsync(new FakePassphraseEntry(Passphrase));
         Assert.True(wizard.Practice.Succeeded, wizard.Practice.Notice?.ToString() + " " + wizard.Practice.Notice?.Details);
-        Assert.Equal("형식 46hz-origin-v4, 46hz-copy-v3, 46hz-text-v3", wizard.Practice.Notice!.Message);
+        Assert.Equal("형식 46hz-origin-v4, 46hz-copy-v4, 46hz-text-v3, 46hz-raw-v1", wizard.Practice.Notice!.Message);
     }
 
     [RealUnsealFact]

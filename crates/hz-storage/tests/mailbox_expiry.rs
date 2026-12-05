@@ -214,6 +214,7 @@ fn sealing(calls: &Arc<AtomicUsize>) -> SealCopyFactory {
                 seal_signer: Some("SIGNER".into()),
                 seal_recipients: vec!["RECIPIENT".into()],
                 content_sha256: sha256_hex(input.raw_text.as_bytes()),
+                raw_sealed: input.raw_sealed,
             }))
         });
         Some(seal)
@@ -461,7 +462,7 @@ async fn upgrade_check(s: &SqlStorage) {
     .unwrap();
 
     let before = Utc::now().timestamp_millis();
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     let after = Utc::now().timestamp_millis();
 
     assert_eq!(stamp_of(s, "u-with").await, None);

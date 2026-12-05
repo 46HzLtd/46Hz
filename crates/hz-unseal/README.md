@@ -3,7 +3,7 @@
 대표의 인터넷과 떨어진 열쇠 PC에서 쓰는 프로그램입니다. 순수 양자내성 v4 출처 봉인용 열쇠(**FIPS 205
 `SLH-DSA-SHAKE-256s` 루트 + FIPS 203 `ML-KEM-1024` 암호화 키**)를 만들고 지키며(`generate`, `key-info`,
 `export-public`, `backup`, `practice`), 서버가 **FIPS 204 `ML-DSA-87`**로 서명하고 봉인한 출처 기록(`46hz-origin-v4`),
-지운 문제 편지의 봉인 사본(`46hz-copy-v3`), 기관 요청에 따라 서버가 내보낸 묶음(`46hz-bundle-v1`, 글은 `46hz-text-v3`)을
+원문 봉인(`46hz-raw-v1`), 지운 문제 편지의 봉인 사본(`46hz-copy-v4`, 기존 `v3` 호환), 기관 요청에 따라 서버가 내보낸 묶음(`46hz-bundle-v2`, 기존 `v1` 호환, 글은 `46hz-text-v3` 및 원문 `46hz-raw-v1`)을
 메모리 안에서 열고 서버 서명과 묶인 값을 모두 확인합니다(`open`, `bundle-info`, `open --bundle`). 열쇠 PC 앱
 `Hz46.Unseal`이 이 프로그램을 `--json`으로 부릅니다.
 
@@ -30,7 +30,7 @@
 | `bundle-info <bundle.json> --signer <signer.asc>` | 없음 | 묶음 목록의 서명, 요청 정보, 항목마다 봉인된 열쇠(`encryptedTo`) |
 | `open --bundle <bundle.json> --signer <s> --secret <s> --out <dir> [--lang <locale>]` | 암호문구 | 모든 항목을 한 번의 잠금 해제로 열고 서명된 목록과 대조합니다. 모두 맞을 때만 확인한 기록, 제공 문서, 제18조 제5항 요청서 초안, 수령증을 씁니다(전부 아니면 하나도 쓰지 않음) |
 | `signer-check <signer.asc>` | 없음 | 서버 ML-DSA-87 서명 공개 키와 그 지문 |
-| `selftest` | 없음 | 보호된 임시 열쇠로 세 형식과 묶음을 메모리에서 봉인, 열기, 확인하고 `secret-openssl.pem`을 만들고 다시 엽니다 |
+| `selftest` | 없음 | 보호된 임시 열쇠로 네 형식(`origin`·`raw`·`copy`·`text`)과 묶음을 메모리에서 봉인, 열기, 확인하고 `secret-openssl.pem`을 만들고 다시 엽니다 |
 | `check`, `bundle-unpack`, `check --bundle --opened` | 없음 | OpenSSL 3.5+ 비상 복구 경로: `bundle-unpack`이 암호문과 메타데이터를 꺼내고, `check`가 복호화된 `*.inner.json`을 검증합니다 |
 
 `--json`을 붙이면 어떤 명령이든 JSON 객체 하나를 출력합니다(`hz-unseal-v3`). 종료 코드는 성공 0, 실패 1, 사용법 오류

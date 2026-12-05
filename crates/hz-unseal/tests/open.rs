@@ -4,7 +4,7 @@ mod common;
 
 use std::time::SystemTime;
 
-use hz_seal::{ALG_KEM, SealKeys, SealedCopy, SealedOrigin};
+use hz_seal::{ALG_KEM, SealKeys, SealedCopy, SealedOrigin, SealedRaw};
 
 use common::{
     CLASSICAL_SEALED, PASSPHRASE, arg, generate_cli, generate_key, json_of, line, seal_raw_v4,
@@ -124,7 +124,7 @@ fn open_verifies_a_record_and_a_copy_in_memory() {
         "BAD_PASSPHRASE"
     );
 
-    // Sealed copy (`46hz-copy-v3`).
+    // Sealed copy (`46hz-copy-v4`).
     let copy = SealedCopy::sample(chrono::Utc::now());
     std::fs::write(
         dir.path().join("copy.asc"),
@@ -152,10 +152,44 @@ fn open_verifies_a_record_and_a_copy_in_memory() {
     assert!(output.status.success(), "{}", stdout(&output));
     let value = json_of(&output);
     assert_eq!(value["result"]["kind"], "copy");
-    assert_eq!(value["result"]["format"], "46hz-copy-v3");
+    assert_eq!(value["result"]["format"], "46hz-copy-v4");
     assert_eq!(
         SealedCopy::from_json(&std::fs::read(dir.path().join("copy.json")).unwrap()).unwrap(),
         copy
+    );
+
+    // Submission-time sealed original raw text (`46hz-raw-v1`).
+    let raw = SealedRaw::sample(chrono::Utc::now());
+    std::fs::write(
+        dir.path().join("raw.asc"),
+        keys.seal_raw(&raw, &server).unwrap(),
+    )
+    .unwrap();
+    let output = unseal_with(
+        dir.path(),
+        &[
+            "open",
+            "raw.asc",
+            "--secret",
+            &secret,
+            "--signer",
+            "signer.asc",
+            "--expect",
+            "raw:letter:sample-raw-letter",
+            "--out",
+            "raw.json",
+            "--passphrase-stdin",
+            "--json",
+        ],
+        &line(PASSPHRASE),
+    );
+    assert!(output.status.success(), "{}", stdout(&output));
+    let value = json_of(&output);
+    assert_eq!(value["result"]["kind"], "raw");
+    assert_eq!(value["result"]["format"], "46hz-raw-v1");
+    assert_eq!(
+        SealedRaw::from_json(&std::fs::read(dir.path().join("raw.json")).unwrap()).unwrap(),
+        raw
     );
 }
 

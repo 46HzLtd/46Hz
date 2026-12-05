@@ -521,6 +521,42 @@ impl fmt::Debug for VerifiedText {
     }
 }
 
+/// A submission-time sealed original text (`46hz-raw-v1`) whose server
+/// signature verified.
+#[derive(Clone, PartialEq, Eq)]
+pub struct VerifiedRaw {
+    pub raw: crate::raw::SealedRaw,
+    pub json: Zeroizing<Vec<u8>>,
+    pub signer_fingerprint: String,
+    pub signed_at: Option<DateTime<Utc>>,
+}
+
+impl fmt::Debug for VerifiedRaw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VerifiedRaw")
+            .field("raw", &self.raw)
+            .field("json", &redacted(&self.json))
+            .field("signer_fingerprint", &self.signer_fingerprint)
+            .field("signed_at", &self.signed_at)
+            .finish()
+    }
+}
+
+/// Checks an opened `46hz-raw-v1` sealed original text against `signer`.
+pub fn verify_unwrapped_raw<'a>(
+    opened: impl Into<Opened<'a>>,
+    signer: &SignerKey,
+) -> Result<VerifiedRaw, SealError> {
+    let (json, signed_at) = verify_signed_message(opened.into(), signer)?;
+    let raw = crate::raw::SealedRaw::from_json(&json)?;
+    Ok(VerifiedRaw {
+        raw,
+        json,
+        signer_fingerprint: signer.fingerprint.clone(),
+        signed_at,
+    })
+}
+
 /// Checks an opened `46hz-text-v3` sealed text against `signer`.
 pub fn verify_unwrapped_text<'a>(
     opened: impl Into<Opened<'a>>,

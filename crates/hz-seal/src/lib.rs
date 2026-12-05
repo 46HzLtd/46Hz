@@ -52,6 +52,7 @@ pub mod format;
 pub mod inspect;
 pub mod keys;
 pub mod origin;
+pub mod raw;
 pub mod signer;
 pub mod text;
 
@@ -60,12 +61,14 @@ use std::path::PathBuf;
 use chrono::{DateTime, Utc};
 
 pub use bundle::{
-    CheckedBundle, CheckedItem, DisclosureDocuments, check_bundle, check_bundle_item,
-    disclosure_documents, opened_file_name, sealed_file_name,
+    CheckedBundle, CheckedItem, CheckedRawAttachment, DisclosureDocuments, check_bundle,
+    check_bundle_item, check_bundle_item_raw, disclosure_documents, edit_opened_file_name,
+    edit_sealed_file_name, opened_file_name, raw_opened_file_name, raw_sealed_file_name,
+    sealed_file_name,
 };
 pub use copy::{
     CopyComment, CopyReply, CopyReportReason, MAX_TROUBLING_REASON_CHARS, SEALED_COPY_FORMAT,
-    SealedCopy, SealedCopyBinding,
+    SEALED_COPY_FORMAT_V3, SealedCopy, SealedCopyBinding,
 };
 pub use format::{
     ALG_CIPHER, ALG_KDF, ALG_KEM, ALG_ROOT, ALG_SIGNER, ARMOR_DETACHED_SIG, ARMOR_PUBLIC_KEY,
@@ -82,9 +85,11 @@ pub use origin::{
     MAX_ID_LEN, MAX_REPORTED_CHARS, MAX_USER_AGENT_BYTES, ORIGIN_FORMAT, OriginBinding, OriginKind,
     OriginSecret, PAD_BLOCK, SealedOrigin, ServerEndpoint, reported_value,
 };
+pub use raw::{SEALED_RAW_FORMAT, SealedRaw, SealedRawBinding};
 pub use signer::{
-    GeneratedSigner, Opened, SealSigner, SignerKey, VerifiedCopy, VerifiedRecord, VerifiedText,
-    verify_unwrapped, verify_unwrapped_copy, verify_unwrapped_text,
+    GeneratedSigner, Opened, SealSigner, SignerKey, VerifiedCopy, VerifiedRaw, VerifiedRecord,
+    VerifiedText, verify_unwrapped, verify_unwrapped_copy, verify_unwrapped_raw,
+    verify_unwrapped_text,
 };
 pub use text::{SEALED_TEXT_FORMAT, SealedText, SealedTextBinding};
 

@@ -12,7 +12,8 @@ use hz_core::routing::reply_routing;
 use hz_core::{Match, ModerationTargetType, OriginTargetType, Reply, RiskLevel};
 
 use super::lease::evaluate;
-use super::origins::{escalate_origin_to_troubling_tx, insert_origin};
+use super::origins::{escalate_origin_to_troubling_tx, insert_origin, recipients_text};
+use super::raw_seal::validate_raw_seal;
 use super::{
     Audit, AuditActor, Conn, Dialect, MATCH_COLS, SqlStorage, insert_event, match_from_row, ms,
 };
@@ -76,12 +77,15 @@ async fn submit_tx(
     if input.origin.user_id != input.responder_id {
         return Err(StorageError::validation("origin.userId", "mismatch"));
     }
+    validate_raw_seal(&input.raw_seal)?;
     let id = input.reply_id.clone();
     let routing = reply_routing(input.risk_level);
+    let raw_recipients = recipients_text(&input.raw_seal.recipients);
     let inserted = sqlx::query(
         "INSERT INTO replies (id, letter_id, responder_id, raw_text, coached_text, status, risk_level, \
-         delivered_at, dispatched_at, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, $8, $8)",
+         delivered_at, dispatched_at, created_at, updated_at, raw_sealed, raw_seal_state, \
+         raw_seal_signer, raw_seal_recipients, mask_state, pending_text) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, $8, $8, $9, $10, $11, $12, $13, $14)",
     )
     .bind(id.as_str())
     .bind(input.letter_id.as_str())
@@ -91,6 +95,12 @@ async fn submit_tx(
     .bind(routing.submit_status.as_str())
     .bind(input.risk_level.as_str())
     .bind(ms(now))
+    .bind(input.raw_seal.sealed.as_deref())
+    .bind(input.raw_seal.state.as_str())
+    .bind(input.raw_seal.signer.as_deref())
+    .bind(raw_recipients.as_deref())
+    .bind(input.mask_state.as_str())
+    .bind(input.pending_text.as_deref())
     .execute(&mut *conn)
     .await;
     match inserted.map_err(StorageError::from) {

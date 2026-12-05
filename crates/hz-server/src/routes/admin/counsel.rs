@@ -194,6 +194,15 @@ pub async fn reply(
     // Sealed before the write transaction (see `letters::confirm`): the
     // counselor's own network origin, like any submitted reply's.
     let reply_id = new_id();
+    let raw_seal = origin::seal_raw_text(
+        state.seal.as_deref(),
+        OriginTargetType::Reply,
+        &reply_id,
+        &text,
+        None,
+        None,
+        now,
+    );
     let origin = origin::collect(
         state.seal.as_deref(),
         &client,
@@ -217,6 +226,7 @@ pub async fn reply(
                 text,
                 actor: staff.actor(),
                 origin,
+                raw_seal,
             },
             now,
             state.settings().delivery_delay_seconds,

@@ -304,6 +304,9 @@ async fn origin_records_follow_letters_and_replies(s: SqlStorage) {
         processed_text: draft.processed_text.clone(),
         risk_level: RiskLevel::Normal,
         origin,
+        edit_sealed: None,
+        mask_state: None,
+        pending_text: None,
     };
 
     // Refused writes: `sealed` without SEALED, and another user's origin.
@@ -464,6 +467,9 @@ async fn origin_records_follow_comments(s: SqlStorage) {
         content: "이 문장이 오래 남아요.".into(),
         max_per_user,
         origin: testing::origin_input(who, mins(5)),
+        raw_seal: hz_storage::RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     };
     let records = |id: &'static str| {
         let s = s.clone();
@@ -1374,8 +1380,8 @@ async fn data_contract_verifies(s: SqlStorage) {
             hz_storage::Dialect::Postgres => EngineKind::Postgres,
         }
     );
-    assert_eq!(report.schema_version, "17");
-    assert_eq!(s.schema_version().await.unwrap(), 17);
+    assert_eq!(report.schema_version, "18");
+    assert_eq!(s.schema_version().await.unwrap(), 18);
     assert_eq!(report.profile_hash, migrate::profile_hash(s.dialect()));
     assert_eq!(
         report.models,
@@ -1415,11 +1421,13 @@ async fn data_contract_verifies(s: SqlStorage) {
             "HoldTargetType",
             "LetterPool",
             "LetterStatus",
+            "MaskState",
             "MatchStatus",
             "ModerationTargetType",
             "OriginTargetType",
             "OriginTier",
             "OsFamily",
+            "RawSealState",
             "RegisterEntryKind",
             "ReplyStatus",
             "ReplyType",

@@ -716,6 +716,10 @@ struct ExpectedItem {
     stored: Option<String>,
     /// A text sealed for the bundle: SHA-256 of the text.
     text_sha256: Option<String>,
+    /// Receipt-time `46hz-raw-v1` seal: the bundle must carry it byte for byte.
+    raw_sealed: Option<String>,
+    /// Confirm-time `46hz-raw-v1` seal of an edited letter: byte for byte.
+    edit_sealed: Option<String>,
 }
 
 /// The sealed origin records of one target, oldest first.
@@ -747,7 +751,7 @@ async fn live_text(
         OriginTargetType::Letter => {
             sqlx::query(
                 "SELECT l.author_id AS user_id, l.raw_text AS body, l.processed_text AS processed, \
-                 l.created_at FROM letters l WHERE l.id = $1 AND l.status <> $2",
+                 l.raw_sealed, l.edit_sealed, l.created_at FROM letters l WHERE l.id = $1 AND l.status <> $2",
             )
             .bind(target_id)
             .bind(LetterStatus::Draft.as_str())
@@ -756,7 +760,7 @@ async fn live_text(
         }
         OriginTargetType::Reply => sqlx::query(
             "SELECT r.responder_id AS user_id, r.raw_text AS body, r.coached_text AS processed, \
-                 r.created_at FROM replies r WHERE r.id = $1",
+                 r.raw_sealed, NULL AS edit_sealed, r.created_at FROM replies r WHERE r.id = $1",
         )
         .bind(target_id)
         .fetch_optional(&mut *conn)
@@ -764,7 +768,7 @@ async fn live_text(
         OriginTargetType::Comment => {
             sqlx::query(
                 "SELECT c.author_id AS user_id, c.content AS body, c.selected_text AS processed, \
-                 c.created_at FROM letter_comments c WHERE c.id = $1",
+                 c.raw_sealed, NULL AS edit_sealed, c.created_at FROM letter_comments c WHERE c.id = $1",
             )
             .bind(target_id)
             .fetch_optional(&mut *conn)
@@ -786,6 +790,8 @@ async fn live_text(
         text: row.text("body")?,
         processed_text,
         selected_text,
+        raw_sealed: row.opt_text("raw_sealed")?,
+        edit_sealed: row.opt_text("edit_sealed")?,
     };
     Ok(Some((input, row.ts("created_at")?)))
 }
@@ -845,6 +851,18 @@ fn check_built_bundle(
             if &entry.content_sha256 != text_sha256 {
                 return Err(format!("text item {} names another text", entry.item_id));
             }
+        }
+        if bundle.raw_sealed(&entry.item_id) != want.raw_sealed.as_deref() {
+            return Err(format!(
+                "item {} does not carry the stored raw seal",
+                entry.item_id
+            ));
+        }
+        if bundle.edit_sealed(&entry.item_id) != want.edit_sealed.as_deref() {
+            return Err(format!(
+                "item {} does not carry the stored edit seal",
+                entry.item_id
+            ));
         }
     }
     Ok(manifest)
@@ -918,6 +936,8 @@ async fn export_tx(
                     content_sha256: row.text("content_sha256")?,
                     reason: None,
                     sealed: row.text("sealed")?,
+                    raw_sealed: None,
+                    edit_sealed: None,
                 };
                 expected.push(ExpectedItem {
                     item_id: item.item_id.clone(),
@@ -928,6 +948,8 @@ async fn export_tx(
                     record_id: item.record_id.clone(),
                     stored: Some(item.sealed.clone()),
                     text_sha256: None,
+                    raw_sealed: None,
+                    edit_sealed: None,
                 });
                 stored.push(item);
             }
@@ -949,6 +971,8 @@ async fn export_tx(
                     record_id: text.item_id.clone(),
                     stored: None,
                     text_sha256: Some(sha256_hex(text.text.as_bytes())),
+                    raw_sealed: text.raw_sealed.clone(),
+                    edit_sealed: text.edit_sealed.clone(),
                 });
                 texts.push(text);
             } else if target.target_type == OriginTargetType::Letter {
@@ -956,7 +980,7 @@ async fn export_tx(
                 // already, and leaves as it is stored.
                 let rows = sqlx::query(
                     "SELECT s.id, s.user_id, s.troubling_since, s.troubling_reason, s.sealed, \
-                     s.content_sha256 FROM sealed_items s WHERE s.letter_id = $1 \
+                     s.content_sha256, s.raw_sealed FROM sealed_items s WHERE s.letter_id = $1 \
                      ORDER BY s.created_at, s.id",
                 )
                 .bind(target_id.as_str())
@@ -966,6 +990,7 @@ async fn export_tx(
                     return Err(StorageError::validation(&field, "text_unavailable"));
                 }
                 for row in &rows {
+                    let raw_sealed = row.opt_text("raw_sealed")?;
                     let item = BundleStoredItem {
                         item_id: new_id(),
                         ordinal: u32::try_from(expected.len()).unwrap_or(u32::MAX),
@@ -978,6 +1003,8 @@ async fn export_tx(
                         content_sha256: row.text("content_sha256")?,
                         reason: Some(row.text("troubling_reason")?),
                         sealed: row.text("sealed")?,
+                        raw_sealed: raw_sealed.clone(),
+                        edit_sealed: None,
                     };
                     expected.push(ExpectedItem {
                         item_id: item.item_id.clone(),
@@ -988,6 +1015,8 @@ async fn export_tx(
                         record_id: item.record_id.clone(),
                         stored: Some(item.sealed.clone()),
                         text_sha256: None,
+                        raw_sealed,
+                        edit_sealed: None,
                     });
                     stored.push(item);
                 }
@@ -1825,8 +1854,8 @@ pub(crate) async fn held_replies(
         return Ok(Vec::new());
     }
     let rows = sqlx::query(
-        "SELECT r.id, r.responder_id, r.raw_text, r.coached_text, r.created_at FROM replies r \
-         WHERE r.letter_id = $1 ORDER BY r.created_at, r.id",
+        "SELECT r.id, r.responder_id, r.raw_text, r.coached_text, r.raw_sealed, r.created_at \
+         FROM replies r WHERE r.letter_id = $1 ORDER BY r.created_at, r.id",
     )
     .bind(letter_id)
     .fetch_all(&mut *conn)
@@ -1840,6 +1869,7 @@ pub(crate) async fn held_replies(
                 raw_text: row.text("raw_text")?,
                 coached_text: row.text("coached_text")?,
                 created_at: whole_seconds(row.ts("created_at")?),
+                raw_sealed: row.opt_text("raw_sealed")?,
             });
         }
     }
@@ -1856,8 +1886,8 @@ pub(crate) async fn held_comments(
         return Ok(Vec::new());
     }
     let rows = sqlx::query(
-        "SELECT c.id, c.author_id, c.selected_text, c.content, c.created_at FROM letter_comments c \
-         WHERE c.letter_id = $1 ORDER BY c.created_at, c.id",
+        "SELECT c.id, c.author_id, c.selected_text, c.content, c.raw_sealed, c.created_at \
+         FROM letter_comments c WHERE c.letter_id = $1 ORDER BY c.created_at, c.id",
     )
     .bind(letter_id)
     .fetch_all(&mut *conn)
@@ -1871,6 +1901,7 @@ pub(crate) async fn held_comments(
                 selected_text: row.text("selected_text")?,
                 content: row.text("content")?,
                 created_at: whole_seconds(row.ts("created_at")?),
+                raw_sealed: row.opt_text("raw_sealed")?,
             });
         }
     }

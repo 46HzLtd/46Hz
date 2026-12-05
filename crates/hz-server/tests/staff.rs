@@ -1771,6 +1771,7 @@ async fn production_disables_and_empties_the_development_accounts() {
             clock: app.clock.clone(),
             web: None,
             seal: None,
+            local_pii: None,
         },
     )
     .await

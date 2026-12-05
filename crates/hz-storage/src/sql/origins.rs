@@ -31,7 +31,8 @@ const ORIGIN_COLS: &str = "o.id, o.target_type, o.target_id, o.user_id, o.collec
      o.content_sha256, o.tier, o.troubling_since, o.troubling_reason";
 
 const SEALED_ITEM_COLS: &str = "s.id, s.target_type, s.letter_id, s.user_id, s.troubling_since, \
-     s.troubling_reason, s.sealed, s.seal_signer, s.seal_recipients, s.content_sha256, s.created_at";
+     s.troubling_reason, s.sealed, s.seal_signer, s.seal_recipients, s.content_sha256, s.created_at, \
+     s.raw_sealed";
 
 pub(crate) fn whole_seconds(t: DateTime<Utc>) -> DateTime<Utc> {
     DateTime::from_timestamp(t.timestamp(), 0).unwrap_or_else(|| trunc(t))
@@ -84,6 +85,7 @@ fn sealed_item_from_row(row: &AnyRow) -> StorageResult<SealedItemRecord> {
         seal_recipients: recipients_from(row.opt_text("seal_recipients")?),
         content_sha256: row.text("content_sha256")?,
         created_at: row.ts("created_at")?,
+        raw_sealed: row.opt_text("raw_sealed")?,
     })
 }
 

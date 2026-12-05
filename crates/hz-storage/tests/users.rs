@@ -19,6 +19,9 @@ fn comment_input(letter_id: &str, author_id: &str, minute: i64) -> NewComment {
         content: "이 문장이 오래 남아요.".into(),
         max_per_user: 10,
         origin: testing::origin_input(author_id, mins(minute)),
+        raw_seal: hz_storage::RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     }
 }
 

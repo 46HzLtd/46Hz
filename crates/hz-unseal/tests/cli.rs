@@ -280,8 +280,9 @@ fn selftest_passes() {
     assert!(text.starts_with("selftest: ok"), "{text}");
     assert!(
         text.contains("46hz-origin-v4")
-            && text.contains("46hz-copy-v3")
-            && text.contains("46hz-text-v3"),
+            && text.contains("46hz-copy-v4")
+            && text.contains("46hz-text-v3")
+            && text.contains("46hz-raw-v1"),
         "selftest runs all v4 formats: {text}"
     );
     assert!(text.contains("OpenSSL"), "{text}");
@@ -325,7 +326,7 @@ fn check_reads_sealed_copy() {
     );
     assert!(output.status.success(), "{}", stderr(&output));
     let text = stdout(&output);
-    assert!(text.contains("format 46hz-copy-v3"), "{text}");
+    assert!(text.contains("format 46hz-copy-v4"), "{text}");
     let opened = std::fs::read(dir.path().join("opened.json")).unwrap();
     assert_eq!(hz_seal::SealedCopy::from_json(&opened).unwrap(), copy);
 }
@@ -402,7 +403,12 @@ fn json_usage_errors_selftest_and_version() {
     assert_eq!(value["command"], "selftest");
     assert_eq!(
         value["result"]["formats"],
-        serde_json::json!(["46hz-origin-v4", "46hz-copy-v3", "46hz-text-v3"])
+        serde_json::json!([
+            "46hz-origin-v4",
+            "46hz-copy-v4",
+            "46hz-text-v3",
+            "46hz-raw-v1"
+        ])
     );
     assert_eq!(value["result"]["transferCopy"], true);
 

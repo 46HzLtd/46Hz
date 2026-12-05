@@ -34,9 +34,16 @@ async fn preview_creates_a_screened_draft() {
         res.assert_status(201);
         let draft = res.json();
         assert_eq!(draft["status"], "DRAFT");
-        assert_eq!(draft["rawText"], text, "stored trimmed");
+        let raw = draft["rawText"].as_str().unwrap();
+        assert!(
+            raw.contains("[email removed]") && !raw.contains("me@example.com"),
+            "rawText is masked before storage: {raw}"
+        );
         let processed = draft["processedText"].as_str().unwrap();
-        assert!(processed.contains("[email]") && !processed.contains("me@example.com"));
+        assert!(
+            processed.contains("[email removed]") && !processed.contains("me@example.com"),
+            "processedText stays masked: {processed}"
+        );
         assert_eq!(draft["emotionTags"], json!(["lonely"]));
         assert_eq!(draft["situationTags"], json!(["work"]));
         assert_eq!(draft["desiredReplyType"], "COMFORT");
@@ -48,7 +55,7 @@ async fn preview_creates_a_screened_draft() {
         let analysis = &draft["analysis"];
         assert_eq!(
             analysis["anonymization"]["flaggedTerms"],
-            json!(["me@example.com"])
+            json!(["email address"])
         );
         assert_eq!(analysis["risk"]["level"], "NORMAL");
         assert_eq!(analysis["risk"]["peerSafe"], true);
@@ -277,7 +284,10 @@ async fn confirm_routes_by_the_final_risk() {
         assert_eq!(body["routedToSupport"], true);
         assert_eq!(body["reprocessed"], true);
         let text = body["letter"]["processedText"].as_str().unwrap();
-        assert!(text.contains("[email]") && !text.contains("a@b.example"));
+        assert!(
+            text.contains("[이메일 비공개]") && !text.contains("a@b.example"),
+            "{text}"
+        );
         assert_eq!(audit_actions(&app, id).await, vec!["SAFETY_ROUTED"]);
         let alert = staff
             .next_event("moderation.alert", FRAME_WAIT)
@@ -790,7 +800,9 @@ async fn deleting_troubling_letter_seals_copy_for_author_only_and_skips_ordinary
 
         let opened = open_sealed_copy(&item.sealed, &keys);
         assert_eq!(opened.format, SEALED_COPY_FORMAT);
-        assert_eq!(opened.format, "46hz-copy-v3");
+        assert_eq!(opened.format, "46hz-copy-v4");
+        assert!(item.raw_sealed.is_some());
+        assert_eq!(opened.raw_sealed, item.raw_sealed);
         assert_eq!(opened.binding.item_id, item.id);
         assert_eq!(opened.binding.letter_id, troubling_id);
         assert_eq!(opened.binding.content_sha256, item.content_sha256);
@@ -966,18 +978,27 @@ async fn ai_helpers_need_a_session_and_have_their_own_limits() {
         .await
         .assert_error(429, "RATE_LIMITED");
 
-    // Anonymize has its own key; validation runs after the limiter.
+    // Anonymize runs locally only (never calls the external AI provider);
+    // validation runs after the limiter.
+    let ai_calls_before = app.fake_ai.calls();
     let res = app
         .post("/api/v1/ai/anonymize")
         .user(&user)
-        .json(&json!({ "text": "  call 010-1234-5678 or mail x@y.example  " }))
+        .json(&json!({ "text": "  call 010-1234-5678 or mail x@y.example  ", "language": "en_US" }))
         .send()
         .await;
     res.assert_status(200);
     assert_eq!(
-        res.json(),
-        json!({ "text": "call [phone] or mail [email]", "flaggedTerms": ["010-1234-5678", "x@y.example"] })
+        app.fake_ai.calls(),
+        ai_calls_before,
+        "/api/v1/ai/anonymize must never call external AI"
     );
+    let anon = res.json();
+    let anon_text = anon["text"].as_str().unwrap();
+    assert!(!anon_text.contains("010-1234-5678") && !anon_text.contains("x@y.example"));
+    assert!(anon_text.contains("[phone removed]") && anon_text.contains("[email removed]"));
+    let flagged = anon["flaggedTerms"].as_array().unwrap();
+    assert!(flagged.contains(&json!("phone number")) && flagged.contains(&json!("email address")));
 
     let fresh = TestApp::new().await;
     let user = fresh.onboard().await;

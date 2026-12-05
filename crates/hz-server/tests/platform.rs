@@ -30,7 +30,7 @@ async fn health_reports_engine_schema_and_server_id() {
         assert_eq!(body["serverId"], "kr-seoul-1");
         assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(body["dbEngine"], app.engine.as_str());
-        assert_eq!(body["schemaVersion"], 17);
+        assert_eq!(body["schemaVersion"], 18);
         assert!(body["uptimeSeconds"].as_u64().is_some());
         assert_eq!(res.header("cache-control"), Some("no-store"));
         let alias = app.get("/api/health").send().await;
@@ -1110,10 +1110,13 @@ async fn cli_migrate_dry_run_reads_only() {
     assert_eq!(dry.status.code(), Some(0), "{dry:?}");
     let plan: serde_json::Value = serde_json::from_slice(&dry.stdout).unwrap();
     assert_eq!(plan["schemaVersion"], 16);
-    assert_eq!(plan["latestVersion"], 17);
+    assert_eq!(plan["latestVersion"], 18);
     assert_eq!(
         plan["pending"],
-        serde_json::json!([{ "version": 17, "name": "seal_reset" }])
+        serde_json::json!([
+            { "version": 17, "name": "seal_reset" },
+            { "version": 18, "name": "raw_text_sealing" }
+        ])
     );
     assert_eq!(plan["sealReset"]["sealedOriginsDeleted"], 0);
     assert_eq!(
@@ -1144,7 +1147,7 @@ async fn cli_migrate_dry_run_reads_only() {
     // `migrate` applies it; the dry run then has nothing to do.
     let migrated = run(&["migrate"], &path);
     assert_eq!(migrated.status.code(), Some(0), "{migrated:?}");
-    assert!(String::from_utf8_lossy(&migrated.stdout).contains("schema version 17"));
+    assert!(String::from_utf8_lossy(&migrated.stdout).contains("schema version 18"));
     let current = run(&["migrate", "--dry-run"], &path);
     assert_eq!(current.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&current.stdout).contains("up to date"));

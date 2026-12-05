@@ -19,9 +19,10 @@ use super::disclosure::comment_hold_ids;
 use super::lease::may_answer_peers;
 use super::letters::seal_and_store_copy;
 use super::origins::{
-    escalate_origin_to_troubling_tx, insert_origin, supersede_automatic_reply_reason_tx,
-    whole_seconds,
+    escalate_origin_to_troubling_tx, insert_origin, recipients_text,
+    supersede_automatic_reply_reason_tx, whole_seconds,
 };
+use super::raw_seal::validate_raw_seal;
 use super::{Audit, AuditActor, Conn, Dialect, RowExt, SqlStorage, clean_reason, insert_event, ms};
 use crate::engine::{
     FeedbackOutcome, NewComment, SealCopyFn, SealedCopyComment, SealedCopyInput, SubmitFeedback,
@@ -252,10 +253,14 @@ async fn add_comment_tx(
     if input.origin.user_id != input.author_id {
         return Err(StorageError::validation("origin.userId", "mismatch"));
     }
+    validate_raw_seal(&input.raw_seal)?;
     let id = input.comment_id.clone();
+    let raw_recipients = recipients_text(&input.raw_seal.recipients);
     sqlx::query(
-        "INSERT INTO letter_comments (id, letter_id, author_id, selected_text, content, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $6)",
+        "INSERT INTO letter_comments (id, letter_id, author_id, selected_text, content, created_at, \
+         updated_at, raw_sealed, raw_seal_state, raw_seal_signer, raw_seal_recipients, mask_state, \
+         pending_text) \
+         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(id.as_str())
     .bind(input.letter_id.as_str())
@@ -263,6 +268,12 @@ async fn add_comment_tx(
     .bind(input.selected_text.as_str())
     .bind(input.content.as_str())
     .bind(ms(now))
+    .bind(input.raw_seal.sealed.as_deref())
+    .bind(input.raw_seal.state.as_str())
+    .bind(input.raw_seal.signer.as_deref())
+    .bind(raw_recipients.as_deref())
+    .bind(input.mask_state.as_str())
+    .bind(input.pending_text.as_deref())
     .execute(&mut *conn)
     .await?;
     // One origin record per comment, in the comment's own transaction: a
@@ -305,7 +316,7 @@ async fn delete_comment_tx(
 ) -> StorageResult<()> {
     let row = sqlx::query(
         "SELECT c.letter_id, c.author_id AS comment_author, l.author_id AS letter_author, \
-         c.selected_text, c.content, c.created_at \
+         c.selected_text, c.content, c.raw_sealed, c.created_at \
          FROM letter_comments c JOIN letters l ON l.id = c.letter_id WHERE c.id = $1",
     )
     .bind(comment_id)
@@ -339,7 +350,10 @@ async fn delete_comment_tx(
                 selected_text: row.text("selected_text")?,
                 content: row.text("content")?,
                 created_at: whole_seconds(row.ts("created_at")?),
+                raw_sealed: row.opt_text("raw_sealed")?,
             }],
+            raw_sealed: None,
+            edit_sealed: None,
         };
         seal_and_store_copy(conn, input, true, &hold_ids, seal_copy, now, false).await?;
     }

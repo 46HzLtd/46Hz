@@ -180,7 +180,7 @@ public sealed class PracticeResult
 
     public string EncryptionKeyId { get; init; } = string.Empty;
 
-    /// <summary>The formats of the samples it opened (<c>46hz-origin-v4</c>, <c>46hz-copy-v3</c>, <c>46hz-text-v3</c>).</summary>
+    /// <summary>The formats of the samples it opened (<c>46hz-origin-v4</c>, <c>46hz-copy-v4</c>, <c>46hz-text-v3</c>, <c>46hz-raw-v1</c>).</summary>
     public IReadOnlyList<string> Formats { get; init; } = [];
 
     /// <summary><c>CHECKED</c>: the transfer copy beside the key holds the same key.</summary>
@@ -267,6 +267,12 @@ public sealed class BundleInfoItem
 
     /// <summary>Sealed to a legacy / classical / hybrid OpenPGP key: hz-unseal cannot open it.</summary>
     public bool SealedClassical { get; init; }
+
+    /// <summary><c>46hz-bundle-v2</c>: this item carries a receipt-time <c>46hz-raw-v1</c> sealed original text.</summary>
+    public bool HasRawSealed { get; init; }
+
+    /// <summary><c>46hz-bundle-v2</c>: this item carries a confirm-time <c>46hz-raw-v1</c> sealed edited text.</summary>
+    public bool HasEditSealed { get; init; }
 }
 
 /// <summary><c>bundle-info &lt;bundle.json&gt; --signer &lt;signer.asc&gt;</c>: the signed manifest and who each item is sealed to.</summary>

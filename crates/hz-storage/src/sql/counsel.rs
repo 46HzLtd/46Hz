@@ -23,7 +23,8 @@ use hz_core::{
 };
 use sqlx::any::AnyRow;
 
-use super::origins::insert_origin;
+use super::origins::{insert_origin, recipients_text};
+use super::raw_seal::validate_raw_seal;
 use super::{
     Audit, AuditActor, Conn, Dialect, RowExt, SqlStorage, fetch_letter, insert_event, limit_or, ms,
 };
@@ -260,6 +261,7 @@ async fn submit_tx(
     if input.origin.user_id != input.counselor_user_id {
         return Err(StorageError::validation("origin.userId", "mismatch"));
     }
+    validate_raw_seal(&input.raw_seal)?;
     let letter = fetch_letter(conn, d, &input.letter_id, true)
         .await?
         .filter(|l| l.pool == LetterPool::Counselor && in_queue(l.status))
@@ -267,10 +269,12 @@ async fn submit_tx(
     link_counselor_user(conn, d, input, &letter.language, now).await?;
 
     let delivered_at = now + delivery_delay(delivery_delay_seconds);
+    let raw_recipients = recipients_text(&input.raw_seal.recipients);
     let inserted = sqlx::query(
         "INSERT INTO replies (id, letter_id, responder_id, raw_text, coached_text, status, risk_level, \
-         delivered_at, dispatched_at, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $4, $5, NULL, $6, NULL, $7, $7)",
+         delivered_at, dispatched_at, created_at, updated_at, raw_sealed, raw_seal_state, \
+         raw_seal_signer, raw_seal_recipients, mask_state, pending_text) \
+         VALUES ($1, $2, $3, $4, $4, $5, NULL, $6, NULL, $7, $7, $8, $9, $10, $11, 'FULL', NULL)",
     )
     .bind(input.reply_id.as_str())
     .bind(letter.id.as_str())
@@ -279,6 +283,10 @@ async fn submit_tx(
     .bind(ReplyStatus::Approved.as_str())
     .bind(ms(delivered_at))
     .bind(ms(now))
+    .bind(input.raw_seal.sealed.as_deref())
+    .bind(input.raw_seal.state.as_str())
+    .bind(input.raw_seal.signer.as_deref())
+    .bind(raw_recipients.as_deref())
     .execute(&mut *conn)
     .await;
     match inserted.map_err(StorageError::from) {

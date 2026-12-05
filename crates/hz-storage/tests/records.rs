@@ -31,6 +31,9 @@ fn comment_input(letter_id: &str, author_id: &str, minute: i64) -> NewComment {
         content: "이 문장이 오래 남아요.".into(),
         max_per_user: 10,
         origin: testing::origin_input(author_id, mins(minute)),
+        raw_seal: hz_storage::RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     }
 }
 
@@ -155,6 +158,7 @@ async fn records_outlive_their_letter_and_show_sealed_copies(s: SqlStorage) {
                     seal_signer: Some("SIGNER".into()),
                     seal_recipients: vec!["RECIPIENT".into()],
                     content_sha256: hz_core::crypto::sha256_hex(input.raw_text.as_bytes()),
+                    raw_sealed: input.raw_sealed,
                 }))
             })),
         )
@@ -288,6 +292,9 @@ async fn records_never_carry_sealed_values(s: SqlStorage) {
                     content_sha256: content_sha256.clone(),
                     ..testing::origin_input(&author.id, t0())
                 },
+                edit_sealed: None,
+                mask_state: None,
+                pending_text: None,
             },
             t0(),
         )
@@ -303,6 +310,7 @@ async fn records_never_carry_sealed_values(s: SqlStorage) {
                 seal_signer: Some(SIGNER_MARKER.into()),
                 seal_recipients: vec![RECIPIENT_MARKER.into()],
                 content_sha256: COPY_DIGEST_MARKER.into(),
+                raw_sealed: None,
             }))
         })),
     )

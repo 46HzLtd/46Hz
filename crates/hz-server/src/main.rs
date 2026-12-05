@@ -9,6 +9,7 @@
 //! hz-server healthcheck [--url U] [--timeout-ms N]   exit 0 iff /api/v1/health is ok
 //! hz-server verify-contract              print the data-contract report; exit 1 if not ok
 //! hz-server seal-signing-key <out.asc>   new origin signing key (+ <out>.public.asc); never overwrites
+//! hz-server seal-existing [--env-file <path>] [--dry-run] [--no-vacuum] [--json]   seal and mask existing unsealed letters, replies and comments (see `hz_server::seal_existing_cli`)
 //! hz-server origin stats [--env-file <path>] [--json]   counts of the origin records and the seal keys (reads only)
 //! hz-server service install|uninstall|run   Windows service (see `hz_server::service`)
 //! hz-server service start|stop|restart|status [--json]   control it (see `hz_server::manage_cli`)
@@ -42,6 +43,7 @@ use hz_storage::StorageEngine;
 const USAGE: &str = "usage: hz-server [serve | migrate [--env-file <path>] | seed-demo | emit-openapi <path> | healthcheck [--url U] [--timeout-ms N] | verify-contract | --version | --help]
        hz-server migrate --dry-run [--env-file <path>] [--json]      the schema version, the pending migrations and what they would delete (reads only; exit 1 when migrate would not finish)
        hz-server seal-signing-key <out.asc>                         write a new origin signing key and its public half <out>.public.asc
+       hz-server seal-existing [--env-file <path>] [--dry-run] [--no-vacuum] [--json]   seal and mask existing unsealed letters, replies and comments, then vacuum raw tables
        hz-server origin stats [--env-file <path>] [--json]           counts of the origin records per seal state and the seal keys (reads only)
        hz-server service install --env-file <path> [--name <name>]   Windows, elevated: register a service (default name hz-server)
        hz-server service uninstall [--name <name>]                   Windows, elevated: stop and remove it
@@ -218,6 +220,7 @@ fn main() -> ExitCode {
         }
         "healthcheck" => healthcheck(&args[1..]),
         "seal-signing-key" => seal_signing_key(&args[1..]),
+        "seal-existing" => seal_existing_command(&args[1..]),
         "service" => service_command(&args[1..]),
         "staff" => staff_command(&args[1..]),
         "origin" => origin_command(&args[1..]),
@@ -460,6 +463,36 @@ fn migrate_command(args: &[String]) -> ExitCode {
             }
         }
     })
+}
+
+/// `hz-server seal-existing`: seals and masks pre-existing unsealed letters,
+/// replies and comments, then reclaims dead tuples (unless `--no-vacuum`).
+fn seal_existing_command(args: &[String]) -> ExitCode {
+    use hz_server::{seal_existing_cli, staff_cli};
+    let parsed = match seal_existing_cli::parse_args(args) {
+        Ok(parsed) => parsed,
+        Err(message) => {
+            eprintln!("hz-server: {message}\nusage: {}", seal_existing_cli::USAGE);
+            return ExitCode::from(2);
+        }
+    };
+    let config = match staff_cli::load_config(parsed.env_file.as_deref()) {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("hz-server: {message}");
+            return ExitCode::from(2);
+        }
+    };
+    match runtime().block_on(seal_existing_cli::run(&config, &parsed)) {
+        Ok(output) => {
+            println!("{output}");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("hz-server: {message}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `hz-server origin stats`: the report goes to stdout (text, or one JSON

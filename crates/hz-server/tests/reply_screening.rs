@@ -242,7 +242,12 @@ async fn the_delivered_text_is_masked_and_the_origin_hashes_it() {
         let reply_id = body["reply"]["id"].as_str().unwrap().to_owned();
         let stored = app.storage().get_reply(&reply_id).await.unwrap().unwrap();
         assert_eq!(stored.coached_text, delivered);
-        assert_eq!(stored.raw_text, coached, "the raw text stays as written");
+        assert!(
+            !stored.raw_text.contains(phone) && !stored.raw_text.contains("1234-5678"),
+            "stored raw_text is also masked: {}",
+            stored.raw_text
+        );
+        assert_eq!(stored.raw_text, delivered);
         assert_eq!(
             reply_origin(&app, &reply_id).await.content_sha256,
             sha256_hex(&delivered),

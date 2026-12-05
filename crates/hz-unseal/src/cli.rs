@@ -38,8 +38,9 @@ usage:
 
   opening (on the key PC):
   hz-unseal open <sealed.asc> --secret <secret.asc> --signer <signer.asc>
-                 --expect <letter|reply|comment|copy>:<id> [--binding <binding.json>]
-                 [--body <text file>] [--out <opened.json>] [--passphrase-stdin]
+                 --expect <letter|reply|comment|copy|raw:letter|raw:reply|raw:comment>:<id>
+                 [--binding <binding.json>] [--body <text file>] [--out <opened.json>]
+                 [--passphrase-stdin]
                      open one sealed value in memory, check the server ML-DSA-87
                      signature, the target named in the request (--expect), the
                      binding and the text; --out writes the verified record
@@ -61,12 +62,13 @@ usage:
                      check the server's ML-DSA-87 signing public key and print its
                      fingerprint (compare it with the paper)
   hz-unseal selftest seal, open and verify a sample of each format (46hz-origin-v4,
-                     46hz-copy-v3, 46hz-text-v3) and a bundle in memory with a
+                     46hz-copy-v4, 46hz-text-v3, 46hz-raw-v1) and a bundle in memory with a
                      throwaway protected key, and make and reopen secret-openssl.pem
 
   the OpenSSL 3.5+ emergency fallback (OpenSSL decapsulates, hz-unseal checks):
   hz-unseal check <inner.json> <binding.json> --signer <signer.asc>
-                  --expect <letter|reply|comment|copy>:<id> [--body <file>] [--out <file>]
+                  --expect <letter|reply|comment|copy|raw:letter|raw:reply|raw:comment>:<id>
+                  [--body <file>] [--out <file>]
   hz-unseal bundle-unpack <bundle.json> --signer <signer.asc> --out <dir>
   hz-unseal check --bundle <bundle.json> --signer <signer.asc> --opened <dir> --out <dir>
                   [--lang <locale>]
@@ -81,15 +83,17 @@ console, never from an argument, a file or the environment. The secret key is
 read only from the path given. Opened values go only into --out files, never to
 the screen or the JSON.
 
-Only pure post-quantum v4 formats are read (46hz-origin-v4, 46hz-copy-v3,
-46hz-text-v3); earlier formats and classical or hybrid OpenPGP seals are refused.";
+Only pure post-quantum v4 formats are read (46hz-origin-v4, 46hz-copy-v4/v3,
+46hz-text-v3, 46hz-raw-v1, 46hz-bundle-v2/v1); earlier formats and classical or
+hybrid OpenPGP seals are refused.";
 
 /// What `--expect` names: an origin record of a letter, reply or comment,
-/// or a sealed copy of a letter.
+/// a sealed copy of a letter, or a submission-time sealed raw text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExpectKind {
     Origin(OriginKind),
     Copy,
+    Raw(OriginKind),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -199,8 +203,22 @@ impl Command {
 }
 
 pub fn parse_expect(value: &str) -> Result<(ExpectKind, String), String> {
+    if let Some(rest) = value.strip_prefix("raw:") {
+        let (kind, id) = rest.split_once(':').ok_or(
+            "--expect takes <letter|reply|comment|copy|raw:letter|raw:reply|raw:comment>:<id>, the target named in the request",
+        )?;
+        let Some(origin_kind) = OriginKind::parse(kind) else {
+            return Err(format!(
+                "--expect: unknown raw kind `{kind}` (raw:letter, raw:reply or raw:comment)"
+            ));
+        };
+        if id.is_empty() {
+            return Err("--expect needs the id after the colon".to_owned());
+        }
+        return Ok((ExpectKind::Raw(origin_kind), id.to_owned()));
+    }
     let (kind, id) = value.split_once(':').ok_or(
-        "--expect takes <letter|reply|comment|copy>:<id>, the target named in the request",
+        "--expect takes <letter|reply|comment|copy|raw:letter|raw:reply|raw:comment>:<id>, the target named in the request",
     )?;
     let kind = if kind == "copy" {
         ExpectKind::Copy
@@ -208,7 +226,7 @@ pub fn parse_expect(value: &str) -> Result<(ExpectKind, String), String> {
         ExpectKind::Origin(origin_kind)
     } else {
         return Err(format!(
-            "--expect: unknown kind `{kind}` (letter, reply, comment or copy)"
+            "--expect: unknown kind `{kind}` (letter, reply, comment, copy or raw:<kind>)"
         ));
     };
     if id.is_empty() {

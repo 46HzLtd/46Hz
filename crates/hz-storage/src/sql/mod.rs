@@ -30,6 +30,7 @@ mod lease;
 mod letters;
 mod moderation;
 mod origins;
+mod raw_seal;
 mod records;
 mod replies;
 mod sessions;
@@ -1790,6 +1791,41 @@ impl StorageEngine for SqlStorage {
     ) -> StorageResult<()> {
         self.delete_comment_impl(comment_id, user_id, trunc(now), seal_copy)
             .await
+    }
+
+    async fn count_unsealed_raw(&self) -> StorageResult<UnsealedRawCounts> {
+        self.count_unsealed_raw_impl().await
+    }
+
+    async fn list_unsealed_raw_letters(&self, limit: u32) -> StorageResult<Vec<UnsealedRawLetter>> {
+        self.list_unsealed_raw_letters_impl(limit).await
+    }
+
+    async fn list_unsealed_raw_replies(&self, limit: u32) -> StorageResult<Vec<UnsealedRawReply>> {
+        self.list_unsealed_raw_replies_impl(limit).await
+    }
+
+    async fn list_unsealed_raw_comments(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<UnsealedRawComment>> {
+        self.list_unsealed_raw_comments_impl(limit).await
+    }
+
+    async fn apply_sealed_raw_letter(&self, update: ApplySealedRawLetter) -> StorageResult<bool> {
+        self.apply_sealed_raw_letter_impl(update).await
+    }
+
+    async fn apply_sealed_raw_reply(&self, update: ApplySealedRawReply) -> StorageResult<bool> {
+        self.apply_sealed_raw_reply_impl(update).await
+    }
+
+    async fn apply_sealed_raw_comment(&self, update: ApplySealedRawComment) -> StorageResult<bool> {
+        self.apply_sealed_raw_comment_impl(update).await
+    }
+
+    async fn vacuum_raw_tables(&self) -> StorageResult<()> {
+        self.vacuum_raw_tables_impl().await
     }
 }
 

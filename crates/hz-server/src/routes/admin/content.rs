@@ -243,7 +243,7 @@ pub async fn list_letters(
     params(("id" = String, Path, description = "Letter id")),
     security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
     responses(
-        (status = 200, description = "The full letter (raw text included) and its legal next statuses", body = AdminLetterDetail),
+        (status = 200, description = "The full letter (masked original and processed text) and its legal next statuses", body = AdminLetterDetail),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody)
@@ -363,7 +363,7 @@ pub async fn list_replies(
     params(("id" = String, Path, description = "Reply id")),
     security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
     responses(
-        (status = 200, description = "The full reply (raw and coached text) and its legal next statuses", body = AdminReplyDetail),
+        (status = 200, description = "The full reply (masked original and coached text) and its legal next statuses", body = AdminReplyDetail),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody)

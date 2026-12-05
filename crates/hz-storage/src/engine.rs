@@ -32,10 +32,10 @@ use hz_core::compliance::{
 use hz_core::lease::ClaimGrant;
 use hz_core::{
     AccessLogOutcome, AgeRange, DisclosureGround, DisclosureItemKind, HoldEnd, HoldTargetType,
-    Letter, LetterComment, LetterPool, LetterRetentionInfo, LetterStatus, Match, ModerationEvent,
-    ModerationTargetType, OriginTargetType, OriginTier, OsFamily, RegisterEntryKind, Reply,
-    ReplyStatus, ReplyType, RiskLevel, SealState, SealedCopyTargetType, StaffAccountStatus,
-    StaffActor, StaffEventAction, StaffRole, SupportResource, User,
+    Letter, LetterComment, LetterPool, LetterRetentionInfo, LetterStatus, MaskState, Match,
+    ModerationEvent, ModerationTargetType, OriginTargetType, OriginTier, OsFamily, RawSealState,
+    RegisterEntryKind, Reply, ReplyStatus, ReplyType, RiskLevel, SealState, SealedCopyTargetType,
+    StaffAccountStatus, StaffActor, StaffEventAction, StaffRole, SupportResource, User,
 };
 use serde::Serialize;
 
@@ -214,8 +214,197 @@ pub struct PreferencesPatch {
     pub preferred_reply_type: Option<ReplyType>,
 }
 
+/// Receipt-time sealed original text (`46hz-raw-v1`), carried on a letter,
+/// reply or passage comment row. `Debug` shows the sealed value's size only.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RawSealData {
+    pub state: RawSealState,
+    /// ASCII-armored `46hz-seal-v4` envelope carrying `46hz-raw-v1`, when `state == SEALED`.
+    pub sealed: Option<String>,
+    /// Fingerprint of the server signing key that signed `sealed`.
+    pub signer: Option<String>,
+    /// Fingerprints of the keys `sealed` is encrypted to.
+    pub recipients: Vec<String>,
+}
+
+impl Default for RawSealData {
+    fn default() -> Self {
+        Self {
+            state: RawSealState::NoKey,
+            sealed: None,
+            signer: None,
+            recipients: Vec::new(),
+        }
+    }
+}
+
+impl std::fmt::Debug for RawSealData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RawSealData")
+            .field("state", &self.state)
+            .field("sealed", &self.sealed.as_ref().map(String::len))
+            .field("signer", &self.signer)
+            .field("recipients", &self.recipients.len())
+            .finish()
+    }
+}
+
+/// Counts of rows whose original text has not been sealed to `46hz-raw-v1` yet
+/// (`raw_seal_state = 'NO_KEY' AND raw_sealed IS NULL`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnsealedRawCounts {
+    pub letters: i64,
+    pub replies: i64,
+    pub comments: i64,
+}
+
+impl UnsealedRawCounts {
+    pub fn total(&self) -> i64 {
+        self.letters + self.replies + self.comments
+    }
+}
+
+/// One existing letter row read by `hz-server seal-existing`. `Debug` hides its text.
+#[derive(Clone, PartialEq, Eq)]
+pub struct UnsealedRawLetter {
+    pub id: String,
+    pub language: String,
+    pub raw_text: String,
+    pub processed_text: String,
+}
+
+impl std::fmt::Debug for UnsealedRawLetter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnsealedRawLetter")
+            .field("id", &self.id)
+            .field("language", &self.language)
+            .field("raw_text", &REDACTED)
+            .field("processed_text", &REDACTED)
+            .finish()
+    }
+}
+
+/// One existing reply row read by `hz-server seal-existing`. `Debug` hides its text.
+#[derive(Clone, PartialEq, Eq)]
+pub struct UnsealedRawReply {
+    pub id: String,
+    pub letter_language: String,
+    pub raw_text: String,
+    pub coached_text: String,
+    /// True for a staff-authored counselor reply (kept unmasked as written).
+    pub from_counselor: bool,
+}
+
+impl std::fmt::Debug for UnsealedRawReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnsealedRawReply")
+            .field("id", &self.id)
+            .field("letter_language", &self.letter_language)
+            .field("raw_text", &REDACTED)
+            .field("coached_text", &REDACTED)
+            .field("from_counselor", &self.from_counselor)
+            .finish()
+    }
+}
+
+/// One existing passage comment row read by `hz-server seal-existing`. `Debug` hides its text.
+#[derive(Clone, PartialEq, Eq)]
+pub struct UnsealedRawComment {
+    pub id: String,
+    pub letter_language: String,
+    pub selected_text: String,
+    pub content: String,
+}
+
+impl std::fmt::Debug for UnsealedRawComment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnsealedRawComment")
+            .field("id", &self.id)
+            .field("letter_language", &self.letter_language)
+            .field("selected_text", &REDACTED)
+            .field("content", &REDACTED)
+            .finish()
+    }
+}
+
+/// Upgrade write for one letter row (`hz-server seal-existing`). `Debug` hides texts.
+#[derive(Clone)]
+pub struct ApplySealedRawLetter {
+    pub id: String,
+    pub raw_text: String,
+    pub processed_text: String,
+    pub raw_seal: RawSealData,
+    pub mask_state: MaskState,
+    pub pending_text: Option<String>,
+}
+
+impl std::fmt::Debug for ApplySealedRawLetter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ApplySealedRawLetter")
+            .field("id", &self.id)
+            .field("raw_text", &REDACTED)
+            .field("processed_text", &REDACTED)
+            .field("raw_seal", &self.raw_seal)
+            .field("mask_state", &self.mask_state)
+            .field("pending_text", &self.pending_text.as_ref().map(String::len))
+            .finish()
+    }
+}
+
+/// Upgrade write for one reply row (`hz-server seal-existing`). `Debug` hides texts.
+#[derive(Clone)]
+pub struct ApplySealedRawReply {
+    pub id: String,
+    pub raw_text: String,
+    pub coached_text: String,
+    pub raw_seal: RawSealData,
+    pub mask_state: MaskState,
+    pub pending_text: Option<String>,
+}
+
+impl std::fmt::Debug for ApplySealedRawReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ApplySealedRawReply")
+            .field("id", &self.id)
+            .field("raw_text", &REDACTED)
+            .field("coached_text", &REDACTED)
+            .field("raw_seal", &self.raw_seal)
+            .field("mask_state", &self.mask_state)
+            .field("pending_text", &self.pending_text.as_ref().map(String::len))
+            .finish()
+    }
+}
+
+/// Upgrade write for one comment row (`hz-server seal-existing`). `Debug` hides texts.
+#[derive(Clone)]
+pub struct ApplySealedRawComment {
+    pub id: String,
+    pub selected_text: String,
+    pub content: String,
+    pub raw_seal: RawSealData,
+    pub mask_state: MaskState,
+    pub pending_text: Option<String>,
+}
+
+impl std::fmt::Debug for ApplySealedRawComment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ApplySealedRawComment")
+            .field("id", &self.id)
+            .field("selected_text", &REDACTED)
+            .field("content", &REDACTED)
+            .field("raw_seal", &self.raw_seal)
+            .field("mask_state", &self.mask_state)
+            .field("pending_text", &self.pending_text.as_ref().map(String::len))
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct NewDraft {
+    /// Chosen by the caller when a `46hz-raw-v1` seal binds this letter id before insert;
+    /// `None` lets storage generate a fresh id.
+    pub letter_id: Option<String>,
     pub author_id: String,
     pub raw_text: String,
     pub processed_text: String,
@@ -226,6 +415,12 @@ pub struct NewDraft {
     pub risk_level: RiskLevel,
     pub language: String,
     pub max_replies: i32,
+    /// Receipt-time `46hz-raw-v1` seal of the original text.
+    pub raw_seal: RawSealData,
+    /// Masking state (`FULL` normally, `PENDING` when waiting for the local PII model).
+    pub mask_state: MaskState,
+    /// Encrypted rule-masked payload while `mask_state == PENDING`.
+    pub pending_text: Option<String>,
 }
 
 /// Final submission of a DRAFT. The caller has already re-screened edited text;
@@ -239,6 +434,12 @@ pub struct ConfirmDraft {
     pub risk_level: RiskLevel,
     /// Written in the same transaction (target: this letter).
     pub origin: NewOriginRecord,
+    /// `46hz-raw-v1` seal of the edited text when the author edited the draft at confirm time.
+    pub edit_sealed: Option<String>,
+    /// Updated masking state when the draft was edited (`None` keeps the draft's state).
+    pub mask_state: Option<MaskState>,
+    /// Updated encrypted pending text when `mask_state` is `Some(MaskState::Pending)`.
+    pub pending_text: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -248,7 +449,7 @@ pub struct SubmitReply {
     pub letter_id: String,
     pub responder_id: String,
     pub raw_text: String,
-    /// The delivered body, already masked by the offline PII scrubber.
+    /// The delivered body, already masked by the PII masker.
     pub coached_text: String,
     /// The automatic screen's result. The engine stores it and applies
     /// `routing::reply_routing`: HIGH and BLOCKED escalate the origin to
@@ -256,6 +457,10 @@ pub struct SubmitReply {
     pub risk_level: RiskLevel,
     /// Written in the same transaction (target: this reply).
     pub origin: NewOriginRecord,
+    /// Receipt-time `46hz-raw-v1` seal of the original reply (and coached text).
+    pub raw_seal: RawSealData,
+    pub mask_state: MaskState,
+    pub pending_text: Option<String>,
 }
 
 /// The origin record written with a confirmed letter, a submitted reply or a
@@ -323,6 +528,10 @@ pub struct NewComment {
     pub max_per_user: u32,
     /// Written in the same transaction (target: this comment).
     pub origin: NewOriginRecord,
+    /// Receipt-time `46hz-raw-v1` seal of the original comment and passage.
+    pub raw_seal: RawSealData,
+    pub mask_state: MaskState,
+    pub pending_text: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1124,6 +1333,11 @@ pub struct SealedCopyInput {
     /// Passage comments deleted with the letter (or the one comment being
     /// deleted) that an active preservation request covers.
     pub comments: Vec<SealedCopyComment>,
+    /// Receipt-time `46hz-raw-v1` seal of the letter's original text, carried
+    /// verbatim into both `sealed_items.raw_sealed` and the `46hz-copy-v4` payload.
+    pub raw_sealed: Option<String>,
+    /// Receipt-time `46hz-raw-v1` seal of the letter's confirm-time edited text, if any.
+    pub edit_sealed: Option<String>,
 }
 
 /// A reply kept in a sealed copy because a preservation request covers it.
@@ -1135,6 +1349,8 @@ pub struct SealedCopyReply {
     pub coached_text: String,
     /// Whole seconds.
     pub created_at: DateTime<Utc>,
+    /// Receipt-time `46hz-raw-v1` seal of the original reply, if present.
+    pub raw_sealed: Option<String>,
 }
 
 impl std::fmt::Debug for SealedCopyReply {
@@ -1144,6 +1360,7 @@ impl std::fmt::Debug for SealedCopyReply {
             .field("raw_text", &"[REDACTED]")
             .field("coached_text", &"[REDACTED]")
             .field("created_at", &self.created_at)
+            .field("raw_sealed", &self.raw_sealed.as_ref().map(String::len))
             .finish()
     }
 }
@@ -1157,6 +1374,8 @@ pub struct SealedCopyComment {
     pub content: String,
     /// Whole seconds.
     pub created_at: DateTime<Utc>,
+    /// Receipt-time `46hz-raw-v1` seal of the original comment, if present.
+    pub raw_sealed: Option<String>,
 }
 
 impl std::fmt::Debug for SealedCopyComment {
@@ -1166,6 +1385,7 @@ impl std::fmt::Debug for SealedCopyComment {
             .field("selected_text", &"[REDACTED]")
             .field("content", &"[REDACTED]")
             .field("created_at", &self.created_at)
+            .field("raw_sealed", &self.raw_sealed.as_ref().map(String::len))
             .finish()
     }
 }
@@ -1187,6 +1407,8 @@ impl std::fmt::Debug for SealedCopyInput {
             .field("report_reasons_count", &self.report_reasons.len())
             .field("replies_count", &self.replies.len())
             .field("comments_count", &self.comments.len())
+            .field("raw_sealed", &self.raw_sealed.as_ref().map(String::len))
+            .field("edit_sealed", &self.edit_sealed.as_ref().map(String::len))
             .finish()
     }
 }
@@ -1198,6 +1420,8 @@ pub struct SealedCopyPayload {
     pub seal_signer: Option<String>,
     pub seal_recipients: Vec<String>,
     pub content_sha256: String,
+    /// Receipt-time `46hz-raw-v1` seal moved from `letters.raw_sealed`, if present.
+    pub raw_sealed: Option<String>,
 }
 
 impl std::fmt::Debug for SealedCopyPayload {
@@ -1207,6 +1431,7 @@ impl std::fmt::Debug for SealedCopyPayload {
             .field("seal_signer", &self.seal_signer)
             .field("seal_recipients", &self.seal_recipients)
             .field("content_sha256", &self.content_sha256)
+            .field("raw_sealed", &self.raw_sealed.as_ref().map(String::len))
             .finish()
     }
 }
@@ -1260,7 +1485,7 @@ pub struct SealedItemSummary {
     pub created_at: DateTime<Utc>,
 }
 
-/// Full `sealed_items` row (with `sealed` PGP message redacted in `Debug`).
+/// Full `sealed_items` row (with `sealed` and `raw_sealed` redacted in `Debug`).
 #[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SealedItemRecord {
@@ -1275,6 +1500,8 @@ pub struct SealedItemRecord {
     pub seal_recipients: Vec<String>,
     pub content_sha256: String,
     pub created_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_sealed: Option<String>,
 }
 
 impl SealedItemRecord {
@@ -1308,6 +1535,7 @@ impl std::fmt::Debug for SealedItemRecord {
             .field("seal_recipients", &self.seal_recipients)
             .field("content_sha256", &self.content_sha256)
             .field("created_at", &self.created_at)
+            .field("raw_sealed", &self.raw_sealed.as_ref().map(String::len))
             .finish()
     }
 }
@@ -1544,6 +1772,8 @@ pub struct SubmitCounselorReply {
     /// Written in the same transaction (target: this reply, user: the
     /// counselor's row).
     pub origin: NewOriginRecord,
+    /// Optional receipt-time `46hz-raw-v1` seal of the counselor's reply.
+    pub raw_seal: RawSealData,
 }
 
 /// `Debug` is written by hand: the flagged text never reaches logs or panic
@@ -1837,6 +2067,10 @@ pub struct BundleStoredItem {
     /// `SEALED_COPY`: the reason code sealed with the copy.
     pub reason: Option<String>,
     pub sealed: String,
+    /// `SEALED_COPY`: receipt-time `46hz-raw-v1` seal moved from `sealed_items.raw_sealed`.
+    pub raw_sealed: Option<String>,
+    /// Always `None` for stored items (kept symmetrical with `BundleTextInput`).
+    pub edit_sealed: Option<String>,
 }
 
 impl std::fmt::Debug for BundleStoredItem {
@@ -1848,6 +2082,8 @@ impl std::fmt::Debug for BundleStoredItem {
             .field("target_id", &self.target_id)
             .field("record_id", &self.record_id)
             .field("sealed", &self.sealed.len())
+            .field("raw_sealed", &self.raw_sealed.as_ref().map(String::len))
+            .field("edit_sealed", &self.edit_sealed.as_ref().map(String::len))
             .finish_non_exhaustive()
     }
 }
@@ -1862,13 +2098,17 @@ pub struct BundleTextInput {
     pub target_type: OriginTargetType,
     pub target_id: String,
     pub user_id: String,
-    /// A letter's or reply's original text, or a comment's content. Its
+    /// A letter's or reply's masked original text, or a comment's content. Its
     /// SHA-256 is the item's `contentSha256`.
     pub text: String,
     /// A letter's processed text or a reply's coached text.
     pub processed_text: Option<String>,
     /// The passage a comment was written on.
     pub selected_text: Option<String>,
+    /// Receipt-time `46hz-raw-v1` seal carried verbatim into `46hz-bundle-v2`.
+    pub raw_sealed: Option<String>,
+    /// Confirm-time `46hz-raw-v1` seal of an edited letter, carried verbatim.
+    pub edit_sealed: Option<String>,
 }
 
 impl std::fmt::Debug for BundleTextInput {
@@ -1878,6 +2118,8 @@ impl std::fmt::Debug for BundleTextInput {
             .field("target_type", &self.target_type)
             .field("target_id", &self.target_id)
             .field("text", &"[REDACTED]")
+            .field("raw_sealed", &self.raw_sealed.as_ref().map(String::len))
+            .field("edit_sealed", &self.edit_sealed.as_ref().map(String::len))
             .finish_non_exhaustive()
     }
 }
@@ -1934,8 +2176,15 @@ impl BundleDraft {
         recipients: &[String],
         sign: impl FnOnce(&[u8]) -> Result<Option<String>, String>,
     ) -> Result<Vec<u8>, String> {
+        struct PendingEntry {
+            ordinal: u32,
+            entry: BundleItemEntry,
+            sealed: String,
+            raw_sealed: Option<String>,
+            edit_sealed: Option<String>,
+        }
         let created_at = hz_core::compliance::iso_secs(self.created_at);
-        let mut entries: Vec<(u32, BundleItemEntry, String)> = Vec::new();
+        let mut entries: Vec<PendingEntry> = Vec::new();
         for item in self.stored {
             let entry = BundleItemEntry {
                 item_id: item.item_id.clone(),
@@ -1947,8 +2196,22 @@ impl BundleDraft {
                 content_sha256: item.content_sha256,
                 reason: item.reason,
                 sealed_sha256: hz_core::crypto::sha256_hex(item.sealed.as_bytes()),
+                raw_sealed_sha256: item
+                    .raw_sealed
+                    .as_deref()
+                    .map(|s| hz_core::crypto::sha256_hex(s.as_bytes())),
+                edit_sealed_sha256: item
+                    .edit_sealed
+                    .as_deref()
+                    .map(|s| hz_core::crypto::sha256_hex(s.as_bytes())),
             };
-            entries.push((item.ordinal, entry, item.sealed));
+            entries.push(PendingEntry {
+                ordinal: item.ordinal,
+                entry,
+                sealed: item.sealed,
+                raw_sealed: item.raw_sealed,
+                edit_sealed: item.edit_sealed,
+            });
         }
         let mut sealed_texts = sealed_texts;
         for text in self.texts {
@@ -1966,8 +2229,22 @@ impl BundleDraft {
                 content_sha256: hz_core::crypto::sha256_hex(text.text.as_bytes()),
                 reason: None,
                 sealed_sha256: hz_core::crypto::sha256_hex(sealed.as_bytes()),
+                raw_sealed_sha256: text
+                    .raw_sealed
+                    .as_deref()
+                    .map(|s| hz_core::crypto::sha256_hex(s.as_bytes())),
+                edit_sealed_sha256: text
+                    .edit_sealed
+                    .as_deref()
+                    .map(|s| hz_core::crypto::sha256_hex(s.as_bytes())),
             };
-            entries.push((text.ordinal, entry, sealed));
+            entries.push(PendingEntry {
+                ordinal: text.ordinal,
+                entry,
+                sealed,
+                raw_sealed: text.raw_sealed,
+                edit_sealed: text.edit_sealed,
+            });
         }
         if let Some(extra) = sealed_texts.first() {
             return Err(format!(
@@ -1975,15 +2252,17 @@ impl BundleDraft {
                 extra.item_id
             ));
         }
-        entries.sort_by_key(|(ordinal, _, _)| *ordinal);
+        entries.sort_by_key(|item| item.ordinal);
         let mut items = Vec::with_capacity(entries.len());
         let mut sealed = Vec::with_capacity(entries.len());
-        for (_, entry, value) in entries {
+        for item in entries {
             sealed.push(BundleSealedItem {
-                item_id: entry.item_id.clone(),
-                sealed: value,
+                item_id: item.entry.item_id.clone(),
+                sealed: item.sealed,
+                raw_sealed: item.raw_sealed,
+                edit_sealed: item.edit_sealed,
             });
-            items.push(entry);
+            items.push(item.entry);
         }
         let manifest = BundleManifest {
             format: hz_core::compliance::BUNDLE_FORMAT.to_owned(),
@@ -3172,6 +3451,34 @@ pub trait StorageEngine: Send + Sync + 'static {
         now: DateTime<Utc>,
         seal_copy: Option<SealCopyFn>,
     ) -> StorageResult<()>;
+
+    // ── raw text sealing upgrade (`hz-server seal-existing`)
+    /// Counts letters, replies and passage comments whose original text has not
+    /// been sealed to `46hz-raw-v1` yet (`raw_seal_state = 'NO_KEY' AND raw_sealed IS NULL`).
+    async fn count_unsealed_raw(&self) -> StorageResult<UnsealedRawCounts>;
+    /// Lists up to `limit` unsealed letters, oldest first, for `hz-server seal-existing`.
+    async fn list_unsealed_raw_letters(&self, limit: u32) -> StorageResult<Vec<UnsealedRawLetter>>;
+    /// Lists up to `limit` unsealed replies, oldest first, for `hz-server seal-existing`.
+    async fn list_unsealed_raw_replies(&self, limit: u32) -> StorageResult<Vec<UnsealedRawReply>>;
+    /// Lists up to `limit` unsealed passage comments, oldest first, for `hz-server seal-existing`.
+    async fn list_unsealed_raw_comments(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<UnsealedRawComment>>;
+    /// Atomically replaces one unsealed letter's visible text with its masked
+    /// version and stores its `46hz-raw-v1` seal. Returns `false` if already sealed.
+    async fn apply_sealed_raw_letter(&self, update: ApplySealedRawLetter) -> StorageResult<bool>;
+    /// Atomically replaces one unsealed reply's visible text with its masked
+    /// version and stores its `46hz-raw-v1` seal. Returns `false` if already sealed.
+    async fn apply_sealed_raw_reply(&self, update: ApplySealedRawReply) -> StorageResult<bool>;
+    /// Atomically replaces one unsealed comment's visible text with its masked
+    /// version and stores its `46hz-raw-v1` seal. Returns `false` if already sealed.
+    async fn apply_sealed_raw_comment(&self, update: ApplySealedRawComment) -> StorageResult<bool>;
+    /// Compacts the three text tables so overwritten plaintext tuples do not
+    /// linger in free database pages (`VACUUM` on SQLite, `VACUUM FULL` on
+    /// `letters`, `replies`, `letter_comments` on PostgreSQL; runs outside any
+    /// transaction).
+    async fn vacuum_raw_tables(&self) -> StorageResult<()>;
 }
 
 #[cfg(test)]
@@ -3229,19 +3536,24 @@ mod tests {
                 raw_text: "secret-held-reply".into(),
                 coached_text: "secret-held-coached".into(),
                 created_at: now,
+                raw_sealed: Some("-----BEGIN 46HZ SEALED RECORD V4-----secret-raw-reply".into()),
             }],
             comments: vec![SealedCopyComment {
                 comment_id: "comment-1".into(),
                 selected_text: "secret-held-selection".into(),
                 content: "secret-held-comment".into(),
                 created_at: now,
+                raw_sealed: Some("-----BEGIN 46HZ SEALED RECORD V4-----secret-raw-comment".into()),
             }],
+            raw_sealed: Some("-----BEGIN 46HZ SEALED RECORD V4-----secret-raw-letter".into()),
+            edit_sealed: Some("-----BEGIN 46HZ SEALED RECORD V4-----secret-edit-letter".into()),
         };
         let copy_payload = SealedCopyPayload {
             sealed: "-----BEGIN 46HZ SEALED RECORD V4-----secret-sealed-copy".into(),
             seal_signer: Some("FFFF".into()),
             seal_recipients: vec!["AAAA".into()],
             content_sha256: "cd".repeat(32),
+            raw_sealed: Some("-----BEGIN 46HZ SEALED RECORD V4-----secret-payload-raw".into()),
         };
         let sealed_item = SealedItemRecord {
             id: "item-1".into(),
@@ -3255,9 +3567,22 @@ mod tests {
             seal_recipients: vec!["AAAA".into()],
             content_sha256: "cd".repeat(32),
             created_at: now,
+            raw_sealed: Some("-----BEGIN 46HZ SEALED RECORD V4-----secret-item-raw".into()),
+        };
+        let raw_seal = RawSealData {
+            state: RawSealState::Sealed,
+            sealed: Some("-----BEGIN 46HZ SEALED RECORD V4-----secret-raw-data".into()),
+            signer: Some("FFFF".into()),
+            recipients: vec!["AAAA".into()],
+        };
+        let unsealed_letter = UnsealedRawLetter {
+            id: "letter-2".into(),
+            language: "ko_KR".into(),
+            raw_text: "secret-unsealed-raw".into(),
+            processed_text: "secret-unsealed-proc".into(),
         };
         let printed = format!(
-            "{session:?} {new_user:?} {origin:?} {copy_report:?} {copy_input:?} {copy_payload:?} {sealed_item:?} {session:#?}"
+            "{session:?} {new_user:?} {origin:?} {copy_report:?} {copy_input:?} {copy_payload:?} {sealed_item:?} {raw_seal:?} {unsealed_letter:?} {session:#?}"
         );
         for secret in [
             "5e555e55",
@@ -3273,6 +3598,15 @@ mod tests {
             "secret-held-coached",
             "secret-held-selection",
             "secret-held-comment",
+            "secret-raw-reply",
+            "secret-raw-comment",
+            "secret-raw-letter",
+            "secret-edit-letter",
+            "secret-payload-raw",
+            "secret-item-raw",
+            "secret-raw-data",
+            "secret-unsealed-raw",
+            "secret-unsealed-proc",
         ] {
             assert!(!printed.contains(secret), "{secret} leaked: {printed}");
         }

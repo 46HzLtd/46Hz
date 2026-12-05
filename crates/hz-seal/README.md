@@ -16,9 +16,9 @@ v4 봉인 체계는 **고전 비대칭 암호를 단 한 곳도 쓰지 않는 �
 | 지문 | 도메인 분리 **SHA-256** (64자리 대문자 16진수) | 256-bit |
 
 이 크레이트는 **쓰는 쪽**입니다. 공개 키 읽기와 검사(`SealKeys`), 서버 서명 키(`SealSigner`, 공개 쪽은 `SignerKey`),
-봉인할 기록(`SealedOrigin`, `SealedCopy`, `SealedText`)과 그 기록이 어느 줄의 것인지 밝히는 묶음 값(`OriginBinding` 등),
-봉인(`SealKeys::seal`, `seal_copy`, `seal_text`), 연 기록의 서버 서명 확인(`verify_unwrapped` 등), 요청 묶음 확인
-(`check_bundle`, `check_bundle_item`, `disclosure_documents`), 봉인값의 수신자 헤더 읽기(`sealed_recipients`)가 있습니다.
+봉인할 기록(`SealedOrigin`, `SealedRaw`, `SealedCopy`, `SealedText`)과 그 기록이 어느 줄의 것인지 밝히는 묶음 값(`OriginBinding`, `RawBinding` 등),
+봉인(`SealKeys::seal`, `seal_raw`, `seal_copy`, `seal_text`), 연 기록의 서버 서명 확인(`verify_unwrapped`, `verify_unwrapped_raw` 등), 요청 묶음 확인
+(`check_bundle`, `check_bundle_item`, `check_bundle_item_raw`, `disclosure_documents`), 봉인값의 수신자 헤더 읽기(`sealed_recipients`)가 있습니다.
 
 봉인을 여는(복호화하는) 코드, 대표의 비밀 키를 받거나 읽거나 풀거나 만드는 코드는 이 크레이트에 **없습니다**
 (`DecapsulationKey`, `slh_dsa::SigningKey`, `argon2`, `open_in_place`가 `src/`에 전혀 없습니다). 키를 만들고 봉인을
@@ -47,9 +47,10 @@ ASCII 포장(armor)한 JSON 봉투(`-----BEGIN 46HZ SEALED RECORD V4-----`)입�
 | 기록 | 태그 |
 | :-- | :-- |
 | 출처 기록 | `46hz-origin-v4` |
-| 봉인 사본 | `46hz-copy-v3` |
+| 원문 봉인 | `46hz-raw-v1` |
+| 봉인 사본 | `46hz-copy-v4` (`46hz-copy-v3` 읽기 호환) |
 | 묶음 글 | `46hz-text-v3` |
-| 요청 묶음 | `46hz-bundle-v1` (목록 서명은 `46HZ SERVER SIGNATURE V4` `ML-DSA-87`) |
+| 요청 묶음 | `46hz-bundle-v2` (`46hz-bundle-v1` 읽기 호환, 목록 서명은 `46HZ SERVER SIGNATURE V4` `ML-DSA-87`) |
 
 ## 받는 공개 키
 

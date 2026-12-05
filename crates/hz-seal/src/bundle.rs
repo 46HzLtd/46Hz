@@ -32,7 +32,8 @@ use crate::SealError;
 use crate::copy::SealedCopyBinding;
 use crate::origin::{OriginBinding, OriginKind};
 use crate::signer::{
-    Opened, SignerKey, verify_unwrapped, verify_unwrapped_copy, verify_unwrapped_text,
+    Opened, SignerKey, verify_unwrapped, verify_unwrapped_copy, verify_unwrapped_raw,
+    verify_unwrapped_text,
 };
 use crate::text::SealedTextBinding;
 use zeroize::Zeroizing;
@@ -49,6 +50,31 @@ pub struct CheckedBundle {
     pub signed_at: Option<DateTime<Utc>>,
 }
 
+/// An opened `46hz-raw-v1` attachment verified alongside a bundle item
+/// (`46hz-bundle-v2`: submission-time raw text or confirm-time edited text).
+/// `Debug` never shows the record.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CheckedRawAttachment {
+    /// The `46hz-raw-v1` JSON exactly as the server signed it (padded). Wiped on drop.
+    pub json: Zeroizing<Vec<u8>>,
+    /// SHA-256 of `json`, lowercase hex.
+    pub opened_sha256: String,
+    pub signed_at: Option<DateTime<Utc>>,
+}
+
+impl std::fmt::Debug for CheckedRawAttachment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CheckedRawAttachment")
+            .field(
+                "json",
+                &format_args!("<{} bytes redacted>", self.json.len()),
+            )
+            .field("opened_sha256", &self.opened_sha256)
+            .field("signed_at", &self.signed_at)
+            .finish()
+    }
+}
+
 /// One item of a bundle, opened and verified against the manifest. `Debug`
 /// never shows the record.
 #[derive(Clone, PartialEq, Eq)]
@@ -61,6 +87,10 @@ pub struct CheckedItem {
     /// document.
     pub opened_sha256: String,
     pub signed_at: Option<DateTime<Utc>>,
+    /// `46hz-bundle-v2`: verified submission-time `46hz-raw-v1` original text.
+    pub raw: Option<CheckedRawAttachment>,
+    /// `46hz-bundle-v2`: verified confirm-time `46hz-raw-v1` edited text.
+    pub edit: Option<CheckedRawAttachment>,
 }
 
 impl std::fmt::Debug for CheckedItem {
@@ -73,6 +103,8 @@ impl std::fmt::Debug for CheckedItem {
             )
             .field("opened_sha256", &self.opened_sha256)
             .field("signed_at", &self.signed_at)
+            .field("raw", &self.raw)
+            .field("edit", &self.edit)
             .finish()
     }
 }
@@ -201,6 +233,33 @@ pub fn check_bundle_item<'a>(
         opened_sha256: sha256_hex(&json),
         json,
         signed_at,
+        raw: None,
+        edit: None,
+    })
+}
+
+/// Checks an opened `46hz-raw-v1` attachment (`rawSealed` or `editSealed` on a
+/// `46hz-bundle-v2` item) against the manifest entry's target and server key.
+pub fn check_bundle_item_raw<'a>(
+    entry: &BundleItemEntry,
+    opened: impl Into<Opened<'a>>,
+    signer: &SignerKey,
+) -> Result<CheckedRawAttachment, SealError> {
+    let verified = verify_unwrapped_raw(opened.into(), signer)?;
+    let mut differ = Vec::new();
+    if verified.raw.binding.kind != origin_kind(entry.target_type) {
+        differ.push("kind");
+    }
+    if verified.raw.binding.target_id != entry.target_id {
+        differ.push("targetId");
+    }
+    if !differ.is_empty() {
+        return Err(mismatch(entry, &differ));
+    }
+    Ok(CheckedRawAttachment {
+        opened_sha256: sha256_hex(&verified.json),
+        json: verified.json,
+        signed_at: verified.signed_at,
     })
 }
 
@@ -224,6 +283,30 @@ pub fn sealed_file_name(position: usize, item_id: &str) -> String {
 /// record (`46hz-signed-record-v4` JSON) to, next to the sealed one.
 pub fn opened_file_name(position: usize, item_id: &str) -> String {
     format!("{position:03}-{item_id}.inner.json")
+}
+
+/// File name of an item's `46hz-raw-v1` submission-time raw seal as
+/// `hz-unseal bundle-unpack` writes it (`46hz-bundle-v2`).
+pub fn raw_sealed_file_name(position: usize, item_id: &str) -> String {
+    format!("{position:03}-{item_id}.raw.sealed.asc")
+}
+
+/// File name the OpenSSL 3.5+ fallback writes the decrypted signed inner
+/// `46hz-raw-v1` record to (`46hz-bundle-v2`).
+pub fn raw_opened_file_name(position: usize, item_id: &str) -> String {
+    format!("{position:03}-{item_id}.raw.inner.json")
+}
+
+/// File name of an item's confirm-time `edit_sealed` `46hz-raw-v1` seal as
+/// `hz-unseal bundle-unpack` writes it (`46hz-bundle-v2`).
+pub fn edit_sealed_file_name(position: usize, item_id: &str) -> String {
+    format!("{position:03}-{item_id}.edit.sealed.asc")
+}
+
+/// File name the OpenSSL 3.5+ fallback writes the decrypted signed inner
+/// confirm-time `edit_sealed` `46hz-raw-v1` record to (`46hz-bundle-v2`).
+pub fn edit_opened_file_name(position: usize, item_id: &str) -> String {
+    format!("{position:03}-{item_id}.edit.inner.json")
 }
 
 /// The three documents that go with a provision, as plain text.
@@ -287,6 +370,18 @@ pub fn disclosure_documents(
         joined.push(':');
         joined.push_str(&item.opened_sha256);
         joined.push('\n');
+        if let Some(raw) = &item.raw {
+            joined.push_str(&item.item_id);
+            joined.push_str(":raw:");
+            joined.push_str(&raw.opened_sha256);
+            joined.push('\n');
+        }
+        if let Some(edit) = &item.edit {
+            joined.push_str(&item.item_id);
+            joined.push_str(":edit:");
+            joined.push_str(&edit.opened_sha256);
+            joined.push('\n');
+        }
     }
     let total = sha256_hex(joined.as_bytes());
 
@@ -353,10 +448,8 @@ pub fn disclosure_documents(
                 ("kst", kst.as_str()),
             ],
         ));
-        let opened = items
-            .iter()
-            .find(|item| item.item_id == entry.item_id)
-            .map_or("-", |item| item.opened_sha256.as_str());
+        let checked_item = items.iter().find(|item| item.item_id == entry.item_id);
+        let opened = checked_item.map_or("-", |item| item.opened_sha256.as_str());
         provision.push(t(
             "disclosureDoc.itemHashLine",
             &[
@@ -364,6 +457,30 @@ pub fn disclosure_documents(
                 ("openedSha256", opened),
             ],
         ));
+        if let Some(raw_sealed_hash) = entry.raw_sealed_sha256.as_deref() {
+            let raw_opened = checked_item
+                .and_then(|item| item.raw.as_ref())
+                .map_or("-", |raw| raw.opened_sha256.as_str());
+            provision.push(t(
+                "disclosureDoc.itemHashLine",
+                &[
+                    ("sealedSha256", raw_sealed_hash),
+                    ("openedSha256", raw_opened),
+                ],
+            ));
+        }
+        if let Some(edit_sealed_hash) = entry.edit_sealed_sha256.as_deref() {
+            let edit_opened = checked_item
+                .and_then(|item| item.edit.as_ref())
+                .map_or("-", |edit| edit.opened_sha256.as_str());
+            provision.push(t(
+                "disclosureDoc.itemHashLine",
+                &[
+                    ("sealedSha256", edit_sealed_hash),
+                    ("openedSha256", edit_opened),
+                ],
+            ));
+        }
     }
     provision.push(String::new());
     provision.push(t(

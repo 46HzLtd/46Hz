@@ -109,6 +109,11 @@ const SQLITE_MIGRATIONS: &[Migration] = &[
         name: "seal_reset",
         sql: include_str!("../migrations/sqlite/0017_seal_reset.sql"),
     },
+    Migration {
+        version: 18,
+        name: "raw_text_sealing",
+        sql: include_str!("../migrations/sqlite/0018_raw_text_sealing.sql"),
+    },
 ];
 
 const POSTGRES_MIGRATIONS: &[Migration] = &[
@@ -196,6 +201,11 @@ const POSTGRES_MIGRATIONS: &[Migration] = &[
         version: 17,
         name: "seal_reset",
         sql: include_str!("../migrations/postgres/0017_seal_reset.sql"),
+    },
+    Migration {
+        version: 18,
+        name: "raw_text_sealing",
+        sql: include_str!("../migrations/postgres/0018_raw_text_sealing.sql"),
     },
 ];
 
@@ -584,6 +594,10 @@ mod tests {
             17,
             "bfdc06a68eddd3a540282ae845be8b63b7b12a4f0c5e340ecc780c48b09fbd03",
         ),
+        (
+            18,
+            "47140eff5f3985855349311d032acf5ed70e9de06558d997c273c3b7e4495301",
+        ),
     ];
     const FROZEN_POSTGRES: &[(i64, &str)] = &[
         (
@@ -653,6 +667,10 @@ mod tests {
         (
             17,
             "60715cf1d314d672291347b7614f35d770f6e6996fef94bdaa9590d9fcea241e",
+        ),
+        (
+            18,
+            "1040a6ef65a1c537a745f294953a958f783eb151e3d96ac972d02953d6a27311",
         ),
     ];
 

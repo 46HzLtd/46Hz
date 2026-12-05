@@ -137,6 +137,9 @@ async fn every_claim_refusal_reason(s: SqlStorage) {
             processed_text: narrow.processed_text.clone(),
             risk_level: RiskLevel::Normal,
             origin: testing::origin_input(&author.id, t0()),
+            edit_sealed: None,
+            mask_state: None,
+            pending_text: None,
         },
         t0(),
     )
@@ -802,6 +805,9 @@ async fn drafts_route_by_risk(s: SqlStorage) {
                 processed_text: "편집된 문장이에요.".into(),
                 risk_level: RiskLevel::Normal,
                 origin: testing::origin_input(&author.id, mins(1)),
+                edit_sealed: None,
+                mask_state: None,
+                pending_text: None,
             },
             mins(1),
         )
@@ -826,6 +832,9 @@ async fn drafts_route_by_risk(s: SqlStorage) {
                 processed_text: escalate.processed_text.clone(),
                 risk_level: RiskLevel::Blocked,
                 origin: testing::origin_input(&author.id, t0()),
+                edit_sealed: None,
+                mask_state: None,
+                pending_text: None,
             },
             t0(),
         )
@@ -862,6 +871,9 @@ async fn cancel_and_draft_visibility(s: SqlStorage) {
                 processed_text: draft.processed_text.clone(),
                 risk_level: RiskLevel::Normal,
                 origin: testing::origin_input(&stranger.id, t0()),
+                edit_sealed: None,
+                mask_state: None,
+                pending_text: None,
             },
             t0(),
         )
@@ -896,6 +908,9 @@ async fn cancel_and_draft_visibility(s: SqlStorage) {
                 processed_text: submitted.processed_text.clone(),
                 risk_level: RiskLevel::Normal,
                 origin: testing::origin_input(&author.id, mins(2)),
+                edit_sealed: None,
+                mask_state: None,
+                pending_text: None,
             },
             mins(2),
         )
@@ -959,6 +974,9 @@ async fn delete_cascades_to_dependents(s: SqlStorage) {
                 max_per_user: 20,
                 comment_id: hz_core::new_id(),
                 origin: testing::origin_input(who, t0()),
+                raw_seal: hz_storage::RawSealData::default(),
+                mask_state: hz_core::MaskState::Full,
+                pending_text: None,
             },
             mins(2),
         )
@@ -1193,6 +1211,9 @@ async fn comment_authorization(s: SqlStorage) {
         max_per_user: 20,
         comment_id: hz_core::new_id(),
         origin: testing::origin_input(who, t0()),
+        raw_seal: hz_storage::RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     };
 
     let by_author = s
@@ -1289,6 +1310,9 @@ async fn comments_are_capped_per_person(s: SqlStorage) {
         max_per_user: 2,
         comment_id: hz_core::new_id(),
         origin: testing::origin_input(who, t0()),
+        raw_seal: hz_storage::RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     };
     let refused = |result: Result<hz_core::LetterComment, StorageError>| {
         assert!(
@@ -1401,6 +1425,9 @@ async fn concurrent_comments_never_pass_the_cap(s: SqlStorage) {
         max_per_user: 10,
         comment_id: hz_core::new_id(),
         origin: testing::origin_input(&author.id, t0()),
+        raw_seal: hz_storage::RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     };
     for i in 0..9 {
         s.add_comment(comment(), mins(i)).await.unwrap();
@@ -1910,6 +1937,9 @@ async fn comments_follow_reply_delivery(s: SqlStorage) {
                     max_per_user: 20,
                     comment_id: hz_core::new_id(),
                     origin: testing::origin_input(who, t0()),
+                    raw_seal: hz_storage::RawSealData::default(),
+                    mask_state: hz_core::MaskState::Full,
+                    pending_text: None,
                 },
                 mins(at),
             )
@@ -1992,6 +2022,9 @@ async fn masked_letters_refuse_comments_and_expansion(s: SqlStorage) {
         max_per_user: 20,
         comment_id: hz_core::new_id(),
         origin: testing::origin_input(who, t0()),
+        raw_seal: hz_storage::RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     };
     let set_risk = |risk, at| {
         let s = s.clone();

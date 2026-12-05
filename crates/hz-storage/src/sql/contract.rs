@@ -6,9 +6,10 @@ use std::collections::BTreeMap;
 
 use hz_core::{
     AccessLogOutcome, ActorRole, AgeRange, DisclosureGround, DisclosureItemKind, HoldEnd,
-    HoldTargetType, LetterPool, LetterStatus, MatchStatus, ModerationTargetType, OriginTargetType,
-    OriginTier, OsFamily, RegisterEntryKind, ReplyStatus, ReplyType, RiskLevel, SealState,
-    SealedCopyTargetType, StaffAccountStatus, StaffEventAction, StaffRole, UserKind,
+    HoldTargetType, LetterPool, LetterStatus, MaskState, MatchStatus, ModerationTargetType,
+    OriginTargetType, OriginTier, OsFamily, RawSealState, RegisterEntryKind, ReplyStatus,
+    ReplyType, RiskLevel, SealState, SealedCopyTargetType, StaffAccountStatus, StaffEventAction,
+    StaffRole, UserKind,
 };
 
 use super::{Dialect, RowExt, SqlStorage};
@@ -116,6 +117,13 @@ const MODELS: &[(&str, &str, &[&str])] = &[
             "dispatched_at",
             "created_at",
             "updated_at",
+            "raw_sealed",
+            "raw_seal_state",
+            "raw_seal_signer",
+            "raw_seal_recipients",
+            "edit_sealed",
+            "mask_state",
+            "pending_text",
         ],
     ),
     (
@@ -129,6 +137,12 @@ const MODELS: &[(&str, &str, &[&str])] = &[
             "content",
             "created_at",
             "updated_at",
+            "raw_sealed",
+            "raw_seal_state",
+            "raw_seal_signer",
+            "raw_seal_recipients",
+            "mask_state",
+            "pending_text",
         ],
     ),
     (
@@ -214,6 +228,12 @@ const MODELS: &[(&str, &str, &[&str])] = &[
             "dispatched_at",
             "created_at",
             "updated_at",
+            "raw_sealed",
+            "raw_seal_state",
+            "raw_seal_signer",
+            "raw_seal_recipients",
+            "mask_state",
+            "pending_text",
         ],
     ),
     (
@@ -232,6 +252,7 @@ const MODELS: &[(&str, &str, &[&str])] = &[
             "content_sha256",
             "created_at",
             "hold_only",
+            "raw_sealed",
         ],
     ),
     (
@@ -416,6 +437,15 @@ fn enum_contract() -> Vec<EnumContract> {
             &[("letters", "ck_letters_status")],
         ),
         (
+            "MaskState",
+            wire(MaskState::ALL, MaskState::as_str),
+            &[
+                ("letters", "ck_letters_mask_state"),
+                ("replies", "ck_replies_mask_state"),
+                ("letter_comments", "ck_letter_comments_mask_state"),
+            ],
+        ),
+        (
             "MatchStatus",
             wire(MatchStatus::ALL, MatchStatus::as_str),
             &[("matches", "ck_matches_status")],
@@ -442,6 +472,15 @@ fn enum_contract() -> Vec<EnumContract> {
             "OsFamily",
             wire(OsFamily::ALL, OsFamily::as_str),
             &[("origin_records", "ck_origin_records_os_family")],
+        ),
+        (
+            "RawSealState",
+            wire(RawSealState::ALL, RawSealState::as_str),
+            &[
+                ("letters", "ck_letters_raw_seal_state"),
+                ("replies", "ck_replies_raw_seal_state"),
+                ("letter_comments", "ck_letter_comments_raw_seal_state"),
+            ],
         ),
         (
             "RegisterEntryKind",
@@ -720,7 +759,7 @@ mod tests {
     #[test]
     fn enum_contract_covers_every_db_enum() {
         let names: Vec<_> = enum_contract().into_iter().map(|(n, _, _)| n).collect();
-        assert_eq!(names.len(), 25);
+        assert_eq!(names.len(), 27);
         assert_eq!(MODELS.len(), 21);
         // Both lists are reported in this order.
         assert!(names.is_sorted());
