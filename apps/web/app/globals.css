@@ -564,6 +564,136 @@ input::placeholder {
   }
 }
 
+/* Modern Web Guidance: responsive-table. Scrollable container with inline-size container query so data tables in
+   the privacy policy stay sticky on wide viewports and stack into labeled cards on narrow viewports. */
+.privacy-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+  border: 1px solid hsl(var(--border) / 0.75);
+  border-radius: 0.75rem;
+  background-color: hsl(var(--background) / 0.6);
+}
+
+.privacy-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.privacy-table caption {
+  caption-side: top;
+  padding: 0.75rem 0.875rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: hsl(var(--foreground));
+  text-align: left;
+}
+
+.privacy-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background-color: hsl(var(--surface));
+}
+
+.privacy-table thead th {
+  padding: 0.625rem 0.75rem;
+  font-weight: 600;
+  color: hsl(var(--foreground));
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.privacy-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  background-color: hsl(var(--background));
+  padding: 0.625rem 0.75rem;
+  font-weight: 600;
+  color: hsl(var(--foreground));
+  vertical-align: top;
+  border-bottom: 1px solid hsl(var(--border) / 0.6);
+}
+
+.privacy-table tbody td {
+  padding: 0.625rem 0.75rem;
+  color: hsl(var(--muted-foreground));
+  vertical-align: top;
+  border-bottom: 1px solid hsl(var(--border) / 0.6);
+}
+
+.privacy-table tbody tr:last-child th,
+.privacy-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+@container (width < 600px) {
+  .privacy-table,
+  .privacy-table tbody,
+  .privacy-table tr,
+  .privacy-table th,
+  .privacy-table td {
+    display: block;
+  }
+
+  .privacy-table thead {
+    display: none;
+  }
+
+  .privacy-table tbody {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0 0.75rem 0.75rem;
+  }
+
+  .privacy-table tbody tr {
+    border: 1px solid hsl(var(--border) / 0.75);
+    border-radius: 0.75rem;
+    background-color: hsl(var(--surface));
+    overflow: hidden;
+  }
+
+  .privacy-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background-color: hsl(var(--muted) / 0.65);
+    border-bottom: 1px solid hsl(var(--border) / 0.6);
+  }
+
+  .privacy-table tbody td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid hsl(var(--border) / 0.4);
+  }
+
+  .privacy-table tbody td:last-child {
+    border-bottom: 0;
+  }
+
+  .privacy-table tbody td::before {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: hsl(var(--foreground));
+    margin-block-end: 0.125rem;
+  }
+
+  .privacy-table tbody td:nth-child(2)::before {
+    content: var(--col-2) ": ";
+  }
+
+  .privacy-table tbody td:nth-child(3)::before {
+    content: var(--col-3) ": ";
+  }
+
+  .privacy-table tbody td:nth-child(4)::before {
+    content: var(--col-4) ": ";
+  }
+}
+
 /* Boot script: hide the page until React renders the locale resolved before first paint (1.5 s fail-open). */
 html[data-locale-pending] body {
   visibility: hidden;

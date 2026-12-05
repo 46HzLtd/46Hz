@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, RotateCcw } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
@@ -134,10 +135,10 @@ function liveSentence(t: TranslateFn, key: TranslationKey, values: Record<string
 interface PolicySectionSpec {
   id: string;
   titleKey: TranslationKey;
-  body: React.ReactNode;
+  body: ReactNode;
 }
 
-function PolicySection({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+function PolicySection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   // A plain section with a heading (no accessible name, so it does not become one more landmark); scroll-margin keeps
   // the heading clear of the sticky header when the contents link jumps to it.
   return (
@@ -148,7 +149,7 @@ function PolicySection({ id, title, children }: { id: string; title: string; chi
   );
 }
 
-function SubHeading({ children }: { children: React.ReactNode }) {
+function SubHeading({ children }: { children: ReactNode }) {
   return <h3 className="pt-3 text-sm font-semibold text-foreground">{children}</h3>;
 }
 
@@ -180,13 +181,63 @@ function FactList({ rows }: { rows: Array<[string, string]> }) {
 }
 
 /**
- * `/privacy` — the public privacy policy. Every sentence is in `shared/locales` (`privacy.*`); the company facts
- * (controller, officer, contact, AI provider, where AI processing takes place, effective date), the retention months
- * and days and the session lifetime come from the server's live settings through `GET /config/public`, so the page
- * never states a number or a fact by itself. Until the server answers, the
- * sentences that need it are left out (the static export prerenders the rest); if it cannot be reached, the page says
- * so and offers to try again. The overseas-transfer section appears only while the AI region is set to abroad. Also
- * documents the narrow `/diagnosis` self-echo exception (`privacy.collectDiagnosis`) and links to `/diagnosis`.
+ * Accessible responsive 4-column table (Modern Web Guidance: responsive-table + accessibility).
+ * Keyboard-scrollable region backed by a visible `<caption>`, `scope="col"`/`scope="row"` headers, and CSS custom
+ * properties that inject localized labels in the narrow `@container` stacked layout.
+ */
+function PolicyTable({
+  captionId,
+  caption,
+  headers,
+  rows
+}: {
+  captionId: string;
+  caption: string;
+  headers: [string, string, string, string];
+  rows: Array<[string, string, string, string]>;
+}) {
+  const labelVars = {
+    "--col-2": JSON.stringify(headers[1]),
+    "--col-3": JSON.stringify(headers[2]),
+    "--col-4": JSON.stringify(headers[3])
+  } as CSSProperties;
+
+  return (
+    <div tabIndex={0} role="region" aria-labelledby={captionId} className="privacy-table-wrapper">
+      <table className="privacy-table" style={labelVars}>
+        <caption id={captionId}>{caption}</caption>
+        <thead>
+          <tr>
+            {headers.map((header) => (
+              <th key={header} scope="col">
+                {header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([head, col2, col3, col4]) => (
+            <tr key={head}>
+              <th scope="row">{head}</th>
+              <td>{col2}</td>
+              <td>{col3}</td>
+              <td>{col4}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * `/privacy` — the public 24-article privacy policy aligned with the 2026 PIPC guideline and its Generative AI
+ * appendix. Every sentence lives in `shared/locales` (`privacy.*`); company facts (controller, officer, contact, AI
+ * provider, AI processing region, effective date), retention periods and session lifetime come from the server's live
+ * settings through `GET /config/public`, so the page never states a number or fact by itself. Until the server answers,
+ * sentences needing live values are left out; if it cannot be reached, the page announces the failure and offers retry.
+ * All 24 articles (`제1조`–`제24조`) stay numbered continuously: Article 10 publishes full statutory cross-border
+ * details whenever external AI is enabled and configured abroad, and otherwise states the live non-overseas status.
  */
 export function PrivacyView() {
   const { t, locale } = useI18n();
@@ -230,39 +281,95 @@ export function PrivacyView() {
         : t("privacy.aiRegionUnpublished")
     : null;
 
+  const overseasActive = facts !== null && facts.aiEnabled && facts.aiRegion === "OVERSEAS";
+
+  const overseasBody = !facts ? (
+    <p>{t("privacy.overseasLoadingNote")}</p>
+  ) : overseasActive ? (
+    <Bullets
+      items={[
+        t("privacy.overseasRecipient", { processor: facts.aiProcessorName ?? notPublished }),
+        t("privacy.overseasCountry", { country: facts.aiCountry ?? notPublished }),
+        t("privacy.overseasItems"),
+        t("privacy.overseasWhen"),
+        t("privacy.overseasPurpose"),
+        t("privacy.overseasRefuse"),
+        t("privacy.overseasBasis")
+      ]}
+    />
+  ) : !facts.aiEnabled ? (
+    <p>{t("privacy.overseasNoneDisabled")}</p>
+  ) : facts.aiRegion === "DOMESTIC" ? (
+    <p>{t("privacy.overseasNoneDomestic")}</p>
+  ) : (
+    <p>{t("privacy.overseasNoneUnpublished")}</p>
+  );
+
   const sections: PolicySectionSpec[] = [
-    {
-      id: "privacy-operator",
-      titleKey: "privacy.operatorTitle",
-      body: (
-        <>
-          {facts ? (
-            <FactList
-              rows={[
-                [t("privacy.operatorLabel"), facts.operatorName ?? notPublished],
-                [t("privacy.officerLabel"), facts.officerName ?? notPublished],
-                [t("privacy.contactLabel"), facts.contact ?? notPublished]
-              ]}
-            />
-          ) : null}
-          <p>{t("privacy.officerDesc")}</p>
-        </>
-      )
-    },
     {
       id: "privacy-purpose",
       titleKey: "privacy.purposeTitle",
-      body: <Bullets items={[t("privacy.purposeService"), t("privacy.purposeSafety"), t("privacy.purposeLaw")]} />
+      body: (
+        <>
+          <p>{t("privacy.purposeLead", brand)}</p>
+          <Bullets items={[t("privacy.purposeService"), t("privacy.purposeSafety"), t("privacy.purposeLaw")]} />
+          <p>{t("privacy.purposeNoTraining")}</p>
+        </>
+      )
     },
     {
       id: "privacy-collect",
       titleKey: "privacy.collectTitle",
       body: (
         <>
+          <p>{t("privacy.collectLead", brand)}</p>
+          <PolicyTable
+            captionId="privacy-collect-table-caption"
+            caption={t("privacy.collectTableCaption")}
+            headers={[
+              t("privacy.collectColCategory"),
+              t("privacy.collectColConsent"),
+              t("privacy.collectColItems"),
+              t("privacy.collectColPath")
+            ]}
+            rows={[
+              [
+                t("privacy.collectAccountTitle"),
+                t("privacy.consentContract"),
+                t("privacy.collectRowAccountItems"),
+                t("privacy.collectRowAccountPath")
+              ],
+              [
+                t("privacy.collectContentTitle"),
+                t("privacy.consentSeparate"),
+                t("privacy.collectRowContentItems"),
+                t("privacy.collectRowContentPath")
+              ],
+              [
+                t("privacy.collectOriginTitle"),
+                t("privacy.consentLegal"),
+                t("privacy.collectRowOriginItems"),
+                t("privacy.collectRowOriginPath")
+              ],
+              [
+                t("privacy.collectDeviceTitle"),
+                t("privacy.consentContract"),
+                t("privacy.collectRowDeviceItems"),
+                t("privacy.collectRowDevicePath")
+              ],
+              [
+                t("privacy.collectStaffTitle"),
+                t("privacy.consentLegal"),
+                t("privacy.collectRowStaffItems"),
+                t("privacy.collectRowStaffPath")
+              ]
+            ]}
+          />
           <SubHeading>{t("privacy.collectAccountTitle")}</SubHeading>
           <Bullets items={[t("privacy.collectAccount"), t("privacy.collectCredentials")]} />
           <SubHeading>{t("privacy.collectContentTitle")}</SubHeading>
           <p>{t("privacy.collectContent")}</p>
+          <p className="rounded-xl border border-border/70 bg-background/60 p-3.5 text-foreground">{t("privacy.collectContentCaution")}</p>
           <SubHeading>{t("privacy.collectOriginTitle")}</SubHeading>
           <p>{t("privacy.collectOriginWhen")}</p>
           <Bullets items={[t("privacy.collectOriginSealed"), t("privacy.collectOriginClear")]} />
@@ -303,33 +410,52 @@ export function PrivacyView() {
         </>
       )
     },
-    { id: "privacy-sensitive", titleKey: "privacy.sensitiveTitle", body: <p>{t("privacy.sensitiveBody")}</p> },
+    {
+      id: "privacy-children",
+      titleKey: "privacy.childrenTitle",
+      body: (
+        <>
+          <p>{t("privacy.childrenBody")}</p>
+          <p>{t("privacy.childrenTeens")}</p>
+        </>
+      )
+    },
     {
       id: "privacy-retention",
       titleKey: "privacy.retentionTitle",
-      body: facts ? (
-        <Bullets
-          items={[
-            t("privacy.retentionContent"),
-            live("privacy.retentionAccount", { cookieDays: facts.cookieDays }),
-            live("privacy.retentionExpiredMailbox", { expiredMailboxDays: facts.expiredMailboxDays }),
-            live("privacy.retentionOrigin", { originMonths: facts.originMonths }),
-            live("privacy.retentionTroubling", { troublingMonths: facts.troublingMonths }),
-            live("privacy.retentionSealedCopy", { troublingMonths: facts.troublingMonths }),
-            live("privacy.retentionStaffLog", { staffLogMonths: facts.staffLogMonths }),
-            live("privacy.retentionBackup", { backupDays: facts.backupDays }),
-            live("privacy.retentionHold", { holdDays: facts.holdDays, extensionDays: facts.extensionDays }),
-            t("privacy.retentionRegister")
-          ]}
-        />
-      ) : (
-        <Bullets items={[t("privacy.retentionContent"), t("privacy.retentionRegister")]} />
+      body: (
+        <>
+          <p>{t("privacy.retentionLead", brand)}</p>
+          {facts ? (
+            <Bullets
+              items={[
+                t("privacy.retentionContent"),
+                live("privacy.retentionAccount", { cookieDays: facts.cookieDays }),
+                live("privacy.retentionExpiredMailbox", { expiredMailboxDays: facts.expiredMailboxDays }),
+                live("privacy.retentionOrigin", { originMonths: facts.originMonths }),
+                live("privacy.retentionTroubling", { troublingMonths: facts.troublingMonths }),
+                live("privacy.retentionSealedCopy", { troublingMonths: facts.troublingMonths }),
+                live("privacy.retentionStaffLog", { staffLogMonths: facts.staffLogMonths }),
+                live("privacy.retentionBackup", { backupDays: facts.backupDays }),
+                live("privacy.retentionHold", { holdDays: facts.holdDays, extensionDays: facts.extensionDays }),
+                t("privacy.retentionRegister")
+              ]}
+            />
+          ) : (
+            <Bullets items={[t("privacy.retentionContent"), t("privacy.retentionRegister")]} />
+          )}
+        </>
       )
     },
     {
       id: "privacy-destroy",
       titleKey: "privacy.destroyTitle",
-      body: <Bullets items={[t("privacy.destroyProcess"), t("privacy.destroyMethod")]} />
+      body: (
+        <>
+          <p>{t("privacy.destroyProcess")}</p>
+          <p>{t("privacy.destroyMethod")}</p>
+        </>
+      )
     },
     {
       id: "privacy-provide",
@@ -350,55 +476,102 @@ export function PrivacyView() {
       )
     },
     {
+      id: "privacy-additional",
+      titleKey: "privacy.additionalTitle",
+      body: (
+        <>
+          <p>{t("privacy.additionalBody", brand)}</p>
+          <p>{t("privacy.additionalCriteriaLead")}</p>
+          <Bullets
+            items={[
+              t("privacy.additionalCriteria1"),
+              t("privacy.additionalCriteria2"),
+              t("privacy.additionalCriteria3"),
+              t("privacy.additionalCriteria4")
+            ]}
+          />
+        </>
+      )
+    },
+    {
       id: "privacy-ai",
       titleKey: "privacy.aiTitle",
       body: (
         <>
+          <PolicyTable
+            captionId="privacy-ai-table-caption"
+            caption={t("privacy.aiTableCaption")}
+            headers={[t("privacy.aiColStage"), t("privacy.aiColActor"), t("privacy.aiColInput"), t("privacy.aiColTraining")]}
+            rows={[
+              [
+                t("privacy.aiRowLocalStage"),
+                t("privacy.aiRowLocalActor"),
+                t("privacy.aiRowLocalInput"),
+                t("privacy.aiRowTrainingNever")
+              ],
+              [
+                t("privacy.aiRowExternalStage"),
+                t("privacy.aiRowExternalActor"),
+                t("privacy.aiRowExternalInput"),
+                t("privacy.aiRowTrainingNever")
+              ]
+            ]}
+          />
+          <SubHeading>{t("privacy.aiLocalTitle")}</SubHeading>
+          <p>{t("privacy.aiLocalBody")}</p>
+          <SubHeading>{t("privacy.aiExternalTitle")}</SubHeading>
           {facts ? <FactList rows={[[t("privacy.aiProcessorLabel"), facts.aiProcessorName ?? notPublished]]} /> : null}
           {facts ? <p>{t(facts.aiEnabled ? "privacy.aiWhat" : "privacy.aiDisabled")}</p> : null}
           {aiRegionSentence ? <p>{aiRegionSentence}</p> : null}
           <p>{t("privacy.aiFailsafe")}</p>
+          <p>{t("privacy.aiSupervision")}</p>
         </>
       )
     },
-    ...(facts?.aiRegion === "OVERSEAS"
-      ? [
-          {
-            id: "privacy-overseas",
-            titleKey: "privacy.overseasTitle" as const,
-            body: (
-              <Bullets
-                items={[
-                  t("privacy.overseasRecipient", { processor: facts.aiProcessorName ?? notPublished }),
-                  t("privacy.overseasCountry", { country: facts.aiCountry ?? notPublished }),
-                  t("privacy.overseasItems"),
-                  t("privacy.overseasWhen"),
-                  t("privacy.overseasPurpose"),
-                  t("privacy.overseasRefuse"),
-                  t("privacy.overseasBasis")
-                ]}
-              />
-            )
-          }
-        ]
-      : []),
     {
-      id: "privacy-review",
-      titleKey: "privacy.reviewTitle",
+      id: "privacy-overseas",
+      titleKey: "privacy.overseasTitle",
+      body: overseasBody
+    },
+    {
+      id: "privacy-security",
+      titleKey: "privacy.securityTitle",
       body: (
         <Bullets
-          items={[
-            t("privacy.reviewAll"),
-            t("privacy.reviewMinors"),
-            t("privacy.reviewSensitive"),
-            t("privacy.reviewHigh"),
-            t("privacy.reviewBlocked"),
-            t("privacy.reviewFailsafe"),
-            t("privacy.reviewTroubling"),
-            t("privacy.reviewAppeal")
-          ]}
+          items={[t("privacy.securitySeal"), t("privacy.securityStaff"), t("privacy.securityTransport"), t("privacy.securityBreach")]}
         />
       )
+    },
+    {
+      id: "privacy-sensitive",
+      titleKey: "privacy.sensitiveTitle",
+      body: (
+        <>
+          <p>{t("privacy.sensitiveBody")}</p>
+          <p>{t("privacy.sensitiveVisibility")}</p>
+        </>
+      )
+    },
+    {
+      id: "privacy-pseudonym",
+      titleKey: "privacy.pseudonymTitle",
+      body: <p>{t("privacy.pseudonymBody", brand)}</p>
+    },
+    {
+      id: "privacy-cookies",
+      titleKey: "privacy.cookiesTitle",
+      body: (
+        <>
+          <p>{t("privacy.cookiesPurpose", brand)}</p>
+          <p>{t("privacy.cookiesRefuse")}</p>
+          <Bullets items={[t("privacy.cookiesStepsWeb"), t("privacy.cookiesStepsMobile")]} />
+        </>
+      )
+    },
+    {
+      id: "privacy-behavioral",
+      titleKey: "privacy.behavioralTitle",
+      body: <p>{t("privacy.behavioralBody", brand)}</p>
     },
     {
       id: "privacy-rights",
@@ -423,21 +596,56 @@ export function PrivacyView() {
                   ? t("privacy.rightsObjection", { contact: facts.appealContact })
                   : t("privacy.rightsObjectionFallback")
                 : null,
-              t("privacy.rightsAnonymous", brand)
+              t("privacy.rightsAnonymous", brand),
+              t("privacy.rightsProcess")
             ]}
           />
         </>
       )
     },
-    { id: "privacy-children", titleKey: "privacy.childrenTitle", body: <p>{t("privacy.childrenBody")}</p> },
     {
-      id: "privacy-security",
-      titleKey: "privacy.securityTitle",
+      id: "privacy-review",
+      titleKey: "privacy.reviewTitle",
       body: (
-        <Bullets
-          items={[t("privacy.securitySeal"), t("privacy.securityStaff"), t("privacy.securityTransport"), t("privacy.securityBreach")]}
-        />
+        <>
+          <p>{t("privacy.reviewAutomatedIntro", brand)}</p>
+          <Bullets
+            items={[
+              t("privacy.reviewAll"),
+              t("privacy.reviewMinors"),
+              t("privacy.reviewSensitive"),
+              t("privacy.reviewHigh"),
+              t("privacy.reviewBlocked"),
+              t("privacy.reviewFailsafe"),
+              t("privacy.reviewTroubling"),
+              t("privacy.reviewAppeal")
+            ]}
+          />
+        </>
       )
+    },
+    {
+      id: "privacy-operator",
+      titleKey: "privacy.operatorTitle",
+      body: (
+        <>
+          {facts ? (
+            <FactList
+              rows={[
+                [t("privacy.operatorLabel"), facts.operatorName ?? notPublished],
+                [t("privacy.officerLabel"), facts.officerName ?? notPublished],
+                [t("privacy.contactLabel"), facts.contact ?? notPublished]
+              ]}
+            />
+          ) : null}
+          <p>{t("privacy.officerDesc")}</p>
+        </>
+      )
+    },
+    {
+      id: "privacy-domestic-rep",
+      titleKey: "privacy.domesticRepTitle",
+      body: <p>{t("privacy.domesticRepBody", brand)}</p>
     },
     {
       id: "privacy-remedy",
@@ -447,6 +655,30 @@ export function PrivacyView() {
           <p>{t("privacy.remedyBody")}</p>
           <Bullets items={[t("privacy.remedyKopico"), t("privacy.remedyKisa"), t("privacy.remedySpo"), t("privacy.remedyPolice")]} />
         </>
+      )
+    },
+    {
+      id: "privacy-fixed-video",
+      titleKey: "privacy.fixedVideoTitle",
+      body: <p>{t("privacy.fixedVideoBody", brand)}</p>
+    },
+    {
+      id: "privacy-mobile-video",
+      titleKey: "privacy.mobileVideoTitle",
+      body: <p>{t("privacy.mobileVideoBody", brand)}</p>
+    },
+    {
+      id: "privacy-voluntary",
+      titleKey: "privacy.voluntaryTitle",
+      body: (
+        <Bullets
+          items={[
+            t("privacy.voluntaryOpenSource", brand),
+            t("privacy.voluntaryReceiptSeal"),
+            t("privacy.voluntarySelfService"),
+            t("privacy.voluntaryNoAds")
+          ]}
+        />
       )
     },
     {
@@ -497,7 +729,7 @@ export function PrivacyView() {
       ) : null}
 
       <nav aria-label={t("privacy.tocLabel")} className="stationery-paper animate-entry p-6 sm:p-8">
-        <ol className="grid list-decimal gap-x-8 pl-5 text-sm marker:text-muted-foreground sm:grid-cols-2">
+        <ol className="grid list-none gap-x-6 gap-y-0.5 text-sm sm:grid-cols-2">
           {sections.map((section) => (
             <li key={section.id}>
               <a
