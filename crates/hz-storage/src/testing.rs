@@ -578,6 +578,7 @@ pub async fn create_submitted_letter(
             ConfirmDraft {
                 author_id: author_id.to_owned(),
                 letter_id: draft.id,
+                raw_text: None,
                 processed_text: draft.processed_text,
                 risk_level,
                 origin: origin_input(author_id, now),

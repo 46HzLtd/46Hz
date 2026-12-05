@@ -49,7 +49,7 @@ async fn letters_tx(
 ) -> StorageResult<Vec<LetterDispatch>> {
     let sql = format!(
         "SELECT l.id, l.author_id, l.available_at, l.risk_level, l.pool FROM letters l \
-         WHERE l.status = 'APPROVED' AND l.dispatched_at IS NULL AND l.available_at <= $1 \
+         WHERE l.status = 'APPROVED' AND l.mask_state = 'FULL' AND l.dispatched_at IS NULL AND l.available_at <= $1 \
          ORDER BY l.available_at ASC, l.id ASC LIMIT $2{}",
         d.skip_locked_of("l")
     );
@@ -89,7 +89,7 @@ async fn replies_tx(
 ) -> StorageResult<Vec<ReplyDispatch>> {
     let sql = format!(
         "SELECT r.id, r.letter_id, l.author_id, r.delivered_at FROM replies r JOIN letters l ON l.id = r.letter_id \
-         WHERE r.status = 'APPROVED' AND r.dispatched_at IS NULL AND r.delivered_at IS NOT NULL \
+         WHERE r.status = 'APPROVED' AND r.mask_state = 'FULL' AND r.dispatched_at IS NULL AND r.delivered_at IS NOT NULL \
          AND r.delivered_at <= $1 ORDER BY r.delivered_at ASC, r.id ASC LIMIT $2{}",
         d.skip_locked_of("r")
     );

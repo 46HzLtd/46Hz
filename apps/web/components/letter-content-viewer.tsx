@@ -13,6 +13,7 @@ interface LetterContentViewerProps {
   rawText: string;
   isAuthor: boolean;
   maskContent: boolean;
+  pendingMasking?: boolean;
   /** Picks the masked notice: a letter still waiting for review says that it waits. */
   status: LetterStatus;
   /** Picks the masked notice too: a counselor-pool letter says a counselor reads it. Absent = `PEER`. */
@@ -59,6 +60,7 @@ export function LetterContentViewer({
   rawText,
   isAuthor,
   maskContent,
+  pendingMasking = false,
   status,
   pool,
   highlightedQuotes = [],
@@ -86,7 +88,7 @@ export function LetterContentViewer({
   // `selectionchange` too, once it settles, for a selection inside this letter. A collapsed selection keeps the offer,
   // so moving to the "Comment on selection" button does not take it away.
   useEffect(() => {
-    if (!onSelectPassage || maskContent) return;
+    if (!onSelectPassage || maskContent || pendingMasking) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const onSelectionChange = () => {
       if (timer) clearTimeout(timer);
@@ -104,13 +106,23 @@ export function LetterContentViewer({
       document.removeEventListener("selectionchange", onSelectionChange);
       if (timer) clearTimeout(timer);
     };
-  }, [onSelectPassage, maskContent]);
+  }, [onSelectPassage, maskContent, pendingMasking]);
 
   if (maskContent) {
     return (
       <article className="stationery-paper p-6 sm:p-8">
         <div className="font-letter whitespace-pre-wrap text-base leading-relaxed text-foreground/90 font-normal break-words">
           {t(maskedNoticeKey(status, pool))}
+        </div>
+      </article>
+    );
+  }
+
+  if (pendingMasking) {
+    return (
+      <article className="stationery-paper p-6 sm:p-8">
+        <div className="font-letter whitespace-pre-wrap text-base leading-relaxed text-foreground/90 font-normal break-words">
+          {t("letter.maskingPendingNotice")}
         </div>
       </article>
     );

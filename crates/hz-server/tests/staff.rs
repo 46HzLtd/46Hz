@@ -1772,6 +1772,7 @@ async fn production_disables_and_empties_the_development_accounts() {
             web: None,
             seal: None,
             local_pii: None,
+            pending_cipher: None,
         },
     )
     .await

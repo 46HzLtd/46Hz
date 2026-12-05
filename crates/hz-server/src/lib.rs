@@ -67,6 +67,7 @@ pub mod openapi;
 pub mod origin;
 pub mod origin_cli;
 pub mod passkey;
+pub mod pending_drain;
 pub mod pii;
 pub mod rate_limit;
 pub mod routes;

@@ -40,6 +40,7 @@ use zeroize::Zeroize;
 
 use crate::client_ip::ClientIp;
 use crate::origin::{self, OriginTarget};
+use crate::pending_drain::{self, PendingLetterPayload};
 use crate::pii;
 
 use crate::api::common::ErrorBody;
@@ -274,23 +275,44 @@ pub async fn preview(
     let flagged_terms =
         pii::merge_flagged_terms(masked.flagged_terms, result.anonymization.flagged_terms);
 
+    let stored_lang = stored_language(&locale, &settings.default_locale);
+    let preview_raw = masked.text.clone();
+    let preview_processed = result.processed_text.clone();
+    let (db_raw, db_processed, mask_state, pending_text) = if masked.pending_masking {
+        let mut payload = PendingLetterPayload {
+            raw_text: masked.text,
+            processed_text: result.processed_text,
+            language: stored_lang.clone(),
+        };
+        let encrypted = pending_drain::encrypt_letter(&state.pending_cipher, &letter_id, &payload);
+        payload.zeroize();
+        (
+            String::new(),
+            String::new(),
+            MaskState::Pending,
+            Some(encrypted),
+        )
+    } else {
+        (masked.text, result.processed_text, MaskState::Full, None)
+    };
+
     let letter = state
         .storage
         .create_draft(
             NewDraft {
                 letter_id: Some(letter_id),
                 author_id: ctx.user.id.clone(),
-                raw_text: masked.text,
-                processed_text: result.processed_text,
+                raw_text: db_raw,
+                processed_text: db_processed,
                 emotion_tags: result.emotion_tags,
                 situation_tags: result.situation_tags,
                 desired_reply_type: result.desired_reply_type,
                 risk_level: result.risk.level,
-                language: stored_language(&locale, &settings.default_locale),
+                language: stored_lang,
                 max_replies: settings.default_max_replies,
                 raw_seal,
-                mask_state: MaskState::Full,
-                pending_text: None,
+                mask_state,
+                pending_text,
             },
             now,
         )
@@ -305,10 +327,14 @@ pub async fn preview(
         anonymization: DraftAnonymization { flagged_terms },
         ai_mode: result.ai_mode,
     };
-    Ok((
-        StatusCode::CREATED,
-        Json(LetterDraft::from_letter(&letter, Some(analysis))),
-    ))
+    let mut draft_dto = LetterDraft::from_letter(&letter, Some(analysis));
+    if letter.mask_state == MaskState::Pending {
+        // Return the author's own rule-masked preview text in memory so they
+        // can review and confirm while readable DB columns remain empty.
+        draft_dto.raw_text = preview_raw;
+        draft_dto.processed_text = preview_processed;
+    }
+    Ok((StatusCode::CREATED, Json(draft_dto)))
 }
 
 #[utoipa::path(
@@ -335,7 +361,20 @@ pub async fn get_draft(
         .get_draft(ctx.user_id(), &id)
         .await?
         .ok_or_else(|| ApiError::new(ErrorCode::DraftNotFound))?;
-    Ok(Json(LetterDraft::from_letter(&draft, None)))
+    let mut dto = LetterDraft::from_letter(&draft, None);
+    if draft.mask_state == MaskState::Pending
+        && let Some(encrypted) = state
+            .storage
+            .get_draft_pending_text(ctx.user_id(), &id)
+            .await?
+        && let Ok(mut payload) =
+            pending_drain::decrypt_letter(&state.pending_cipher, &draft.id, &encrypted)
+    {
+        dto.raw_text = std::mem::take(&mut payload.raw_text);
+        dto.processed_text = std::mem::take(&mut payload.processed_text);
+        payload.zeroize();
+    }
+    Ok(Json(dto))
 }
 
 #[utoipa::path(
@@ -402,19 +441,47 @@ pub async fn confirm(
         .ok_or_else(|| ApiError::new(ErrorCode::DraftNotFound))?;
 
     let now = state.now();
-    let reprocessed = processed != draft.processed_text.trim();
-    let (processed_text, risk_level, edit_sealed, mask_state) = if reprocessed {
+    let mut prior_pending = if draft.mask_state == MaskState::Pending {
+        state
+            .storage
+            .get_draft_pending_text(ctx.user_id(), &letter_id)
+            .await?
+            .and_then(|enc| {
+                pending_drain::decrypt_letter(&state.pending_cipher, &letter_id, &enc).ok()
+            })
+    } else {
+        None
+    };
+    let reprocessed = match &prior_pending {
+        Some(prior) => processed != prior.processed_text.trim(),
+        None => draft.mask_state == MaskState::Pending || processed != draft.processed_text.trim(),
+    };
+
+    let (
+        raw_text_update,
+        processed_text,
+        origin_text,
+        risk_level,
+        edit_sealed,
+        mask_state,
+        pending_text,
+    ) = if reprocessed || draft.mask_state == MaskState::Pending {
         let raw_screen = screen_risk_level(&processed);
-        let edit_seal = origin::seal_raw_text(
-            state.seal.as_deref(),
-            OriginTargetType::Letter,
-            &letter_id,
-            &processed,
-            None,
-            None,
-            now,
-        );
-        let masked = pii::mask_text(
+        let edit_seal = if reprocessed {
+            origin::seal_raw_text(
+                state.seal.as_deref(),
+                OriginTargetType::Letter,
+                &letter_id,
+                &processed,
+                None,
+                None,
+                now,
+            )
+            .sealed
+        } else {
+            None
+        };
+        let masked_proc = pii::mask_text(
             state.local_pii.as_deref(),
             state.config.local_pii.required,
             &processed,
@@ -423,28 +490,74 @@ pub async fn confirm(
         )
         .await;
         processed.zeroize();
-        let masked_screen = screen_risk_level(&masked.text);
-        let (final_text, ai_risk) = if masked.external_ai_allowed {
-            let (anonymized, risk) = tokio::join!(
-                state.ai.anonymize(AnonymizationInput {
-                    text: masked.text.clone(),
-                    language: draft.language.clone(),
-                }),
-                state.ai.classify_risk(RiskClassificationInput {
-                    text: masked.text.clone(),
-                    language: draft.language.clone(),
-                }),
-            );
-            (
-                pii::scrub_ai_output(anonymized.text.trim(), &draft.language, MaskKind::Letter),
-                risk.level,
-            )
-        } else {
-            (masked.text.trim().to_owned(), RiskLevel::Sensitive)
-        };
+        let masked_screen = screen_risk_level(&masked_proc.text);
+
+        // If the draft had a pending raw_text, try masking it too (or reuse
+        // masked_proc when they are identical).
+        let (candidate_raw, raw_pending, raw_risk_hint) =
+            if let Some(prior) = prior_pending.as_ref() {
+                if prior.raw_text.trim() == prior.processed_text.trim() && !reprocessed {
+                    (
+                        Some(masked_proc.text.clone()),
+                        masked_proc.pending_masking,
+                        masked_proc.risk_hint,
+                    )
+                } else if masked_proc.pending_masking {
+                    // Local model is already failing; skip redundant second call.
+                    (
+                        Some(prior.raw_text.clone()),
+                        true,
+                        hz_ai::pii_local::LocalRiskHint::None,
+                    )
+                } else {
+                    let m = pii::mask_text(
+                        state.local_pii.as_deref(),
+                        state.config.local_pii.required,
+                        &prior.raw_text,
+                        &draft.language,
+                        MaskKind::Letter,
+                    )
+                    .await;
+                    (Some(m.text), m.pending_masking, m.risk_hint)
+                }
+            } else {
+                (None, false, hz_ai::pii_local::LocalRiskHint::None)
+            };
+        if let Some(mut prior) = prior_pending.take() {
+            prior.zeroize();
+        }
+
+        let still_pending = masked_proc.pending_masking || raw_pending;
+        let (final_text, ai_risk) =
+            if !still_pending && masked_proc.external_ai_allowed && reprocessed {
+                let (anonymized, risk) = tokio::join!(
+                    state.ai.anonymize(AnonymizationInput {
+                        text: masked_proc.text.clone(),
+                        language: draft.language.clone(),
+                    }),
+                    state.ai.classify_risk(RiskClassificationInput {
+                        text: masked_proc.text.clone(),
+                        language: draft.language.clone(),
+                    }),
+                );
+                (
+                    pii::scrub_ai_output(anonymized.text.trim(), &draft.language, MaskKind::Letter),
+                    risk.level,
+                )
+            } else {
+                (
+                    masked_proc.text.trim().to_owned(),
+                    if reprocessed || still_pending {
+                        RiskLevel::Sensitive
+                    } else {
+                        draft.risk_level
+                    },
+                )
+            };
         let mut risk_level = draft
             .risk_level
-            .max(masked.risk_hint.minimum_risk_level())
+            .max(masked_proc.risk_hint.minimum_risk_level())
+            .max(raw_risk_hint.minimum_risk_level())
             .max(ai_risk);
         if let Some(level) = raw_screen {
             risk_level = risk_level.max(level);
@@ -452,14 +565,46 @@ pub async fn confirm(
         if let Some(level) = masked_screen {
             risk_level = risk_level.max(level);
         }
-        (
-            final_text,
-            risk_level,
-            edit_seal.sealed,
-            Some(MaskState::Full),
-        )
+
+        if still_pending {
+            let mut payload = PendingLetterPayload {
+                raw_text: candidate_raw.unwrap_or_else(|| draft.raw_text.clone()),
+                processed_text: final_text.clone(),
+                language: draft.language.clone(),
+            };
+            let encrypted =
+                pending_drain::encrypt_letter(&state.pending_cipher, &letter_id, &payload);
+            payload.zeroize();
+            (
+                Some(String::new()),
+                String::new(),
+                final_text,
+                risk_level,
+                edit_seal,
+                Some(MaskState::Pending),
+                Some(encrypted),
+            )
+        } else {
+            (
+                candidate_raw,
+                final_text.clone(),
+                final_text,
+                risk_level,
+                edit_seal,
+                Some(MaskState::Full),
+                None,
+            )
+        }
     } else {
-        (processed, draft.risk_level, None, None)
+        (
+            None,
+            processed.clone(),
+            processed,
+            draft.risk_level,
+            None,
+            None,
+            None,
+        )
     };
 
     // Sealed before the write transaction, so the embedded writer lock is
@@ -473,7 +618,7 @@ pub async fn confirm(
             id: &letter_id,
             user_id: ctx.user_id(),
             client: origin::submission_client(ctx.session.client, &headers),
-            text: &processed_text,
+            text: &origin_text,
         },
         now,
     );
@@ -483,34 +628,37 @@ pub async fn confirm(
             ConfirmDraft {
                 author_id: ctx.user.id.clone(),
                 letter_id,
+                raw_text: raw_text_update,
                 processed_text,
                 risk_level,
                 origin,
                 edit_sealed,
                 mask_state,
-                pending_text: None,
+                pending_text,
             },
             now,
         )
         .await?;
     let routed_to_support = should_show_support_resources(letter.risk_level);
-    if routed_to_support {
-        state.bus.publish(HzEvent::ModerationAlert(ModerationAlert {
-            target_type: ModerationTargetType::Letter.as_str().to_owned(),
-            target_id: letter.id.clone(),
-            risk_level: letter.risk_level,
-            action: action::SAFETY_ROUTED.to_owned(),
-            at: now,
-        }));
-    }
-    // A letter of someone aged 14 to 17 waits for a counselor (a HIGH one
-    // too: it is listed first); a rejected one waits for nobody.
-    if letter.pool == LetterPool::Counselor && letter.status != LetterStatus::Rejected {
-        state.bus.publish(HzEvent::CounselLetter(CounselLetter {
-            letter_id: letter.id.clone(),
-            risk_level: letter.risk_level,
-            at: now,
-        }));
+    if letter.mask_state == MaskState::Full {
+        if routed_to_support {
+            state.bus.publish(HzEvent::ModerationAlert(ModerationAlert {
+                target_type: ModerationTargetType::Letter.as_str().to_owned(),
+                target_id: letter.id.clone(),
+                risk_level: letter.risk_level,
+                action: action::SAFETY_ROUTED.to_owned(),
+                at: now,
+            }));
+        }
+        // A letter of someone aged 14 to 17 waits for a counselor (a HIGH one
+        // too: it is listed first); a rejected one waits for nobody.
+        if letter.pool == LetterPool::Counselor && letter.status != LetterStatus::Rejected {
+            state.bus.publish(HzEvent::CounselLetter(CounselLetter {
+                letter_id: letter.id.clone(),
+                risk_level: letter.risk_level,
+                at: now,
+            }));
+        }
     }
     Ok(Json(ConfirmResponse {
         letter: ConfirmedLetter {
@@ -520,6 +668,7 @@ pub async fn confirm(
             risk_level: letter.risk_level,
             processed_text: letter.processed_text,
             pool: Some(letter.pool),
+            mask_state: Some(letter.mask_state),
         },
         routed_to_support,
         reprocessed,
@@ -595,6 +744,7 @@ pub async fn detail(
     let letter = &detail.letter;
     let is_author = detail.viewer_is_author;
     let masked = should_mask_letter_content(letter.status, letter.risk_level);
+    let pending_masking = letter.mask_state == MaskState::Pending;
     // A masked letter shows no replies or comments, except that the author of
     // a counselor-pool letter always reads its delivered counselor replies.
     let replies = ReplyView::visible(&detail.replies, masked, letter.pool, is_author);
@@ -614,7 +764,7 @@ pub async fn detail(
     let resonance = ResonanceState::new(
         count(replies.len()),
         letter.max_replies,
-        is_author && !masked && letter.pool == LetterPool::Peer,
+        is_author && !masked && !pending_masking && letter.pool == LetterPool::Peer,
         settings.default_max_replies,
         settings.expanded_max_replies,
     );
@@ -657,8 +807,8 @@ pub async fn detail(
         // The writer's own: a peer never learns the writer's age band from it
         // (storage serves a counselor-pool letter to its author only).
         pool: is_author.then_some(letter.pool),
-        processed_text: (!masked).then(|| letter.processed_text.clone()),
-        raw_text: (is_author && !masked).then(|| letter.raw_text.clone()),
+        processed_text: (!masked && !pending_masking).then(|| letter.processed_text.clone()),
+        raw_text: (is_author && !masked && !pending_masking).then(|| letter.raw_text.clone()),
         resonance,
         replies,
         comments,
@@ -666,6 +816,7 @@ pub async fn detail(
         retained_until,
         retained_reason,
         appeal_contact,
+        mask_state: Some(letter.mask_state),
     }))
 }
 
@@ -820,6 +971,7 @@ pub async fn delete_letter(
         ReplyView,
         CommentView,
         LetterDetailResponse,
+        MaskState,
         ReplyTypeRequest,
         ReplyTypeResponse,
         ExpandResponse

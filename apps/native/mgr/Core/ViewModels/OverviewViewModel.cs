@@ -724,6 +724,16 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
                     _text.Format(TextKeys.SealKeyExpiringMessage, recipient.Fingerprint, DisplayText.LocalTime(recipient.ExpiresAt)));
             }
         }
+        if (stats.PendingMasking is { Total: > 0 } pending)
+        {
+            yield return new Notice(NoticeIds.PendingMasking, NoticeSeverity.Warning,
+                _text.Format(TextKeys.PendingMaskingTitle, DisplayText.Number(pending.Total)),
+                _text.Format(TextKeys.PendingMaskingMessage,
+                    DisplayText.Number(pending.Total),
+                    DisplayText.Number(pending.Letters),
+                    DisplayText.Number(pending.Replies),
+                    DisplayText.Number(pending.Comments)));
+        }
     }
 
     private IEnumerable<Notice> StaffNotices(CliResult<StaffListReport> result)

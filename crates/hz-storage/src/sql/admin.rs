@@ -66,7 +66,7 @@ impl SqlStorage {
         statuses: &[&'static str],
     ) -> StorageResult<BTreeMap<String, i64>> {
         let rows = sqlx::query(&format!(
-            "SELECT status, COUNT(*) AS n FROM {table} GROUP BY status"
+            "SELECT status, COUNT(*) AS n FROM {table} WHERE mask_state = 'FULL' GROUP BY status"
         ))
         .fetch_all(&self.pool)
         .await?;
@@ -89,7 +89,7 @@ impl SqlStorage {
         statuses: &[&'static str],
     ) -> StorageResult<BTreeMap<String, i64>> {
         let rows = sqlx::query(
-            "SELECT status, COUNT(*) AS n FROM letters WHERE pool = $1 GROUP BY status",
+            "SELECT status, COUNT(*) AS n FROM letters WHERE pool = $1 AND mask_state = 'FULL' GROUP BY status",
         )
         .bind(pool.as_str())
         .fetch_all(&self.pool)
@@ -111,10 +111,12 @@ impl SqlStorage {
         query: AdminLetterQuery,
     ) -> StorageResult<AdminLetterPage> {
         let mut f = Filters::default();
-        // The counselor pool is listed only when asked for.
+        // The counselor pool is listed only when asked for; pending-masking
+        // rows stay hidden from staff queues until masking completes.
         let pool = query.pool.unwrap_or(LetterPool::Peer);
         let n = f.arg(Arg::Text(pool.as_str().to_owned()));
         f.clause(format!("l.pool = ${n}"));
+        f.clause("l.mask_state = 'FULL'".to_owned());
         if let Some(status) = query.status {
             let n = f.arg(Arg::Text(status.as_str().to_owned()));
             f.clause(format!("l.status = ${n}"));
@@ -193,6 +195,7 @@ impl SqlStorage {
         query: AdminReplyQuery,
     ) -> StorageResult<AdminReplyPage> {
         let mut f = Filters::default();
+        f.clause("r.mask_state = 'FULL'".to_owned());
         if let Some(status) = query.status {
             let n = f.arg(Arg::Text(status.as_str().to_owned()));
             f.clause(format!("r.status = ${n}"));
@@ -259,7 +262,7 @@ impl SqlStorage {
         let sql = format!(
             "SELECT {LETTER_COLS}, u.anonymous_handle AS author_handle, u.trust_score AS author_trust_score, \
              (SELECT COUNT(*) FROM replies rt WHERE rt.letter_id = l.id) AS total_reply_count \
-             FROM letters l JOIN users u ON u.id = l.author_id WHERE l.id = $1"
+             FROM letters l JOIN users u ON u.id = l.author_id WHERE l.id = $1 AND l.mask_state = 'FULL'"
         );
         let Some(row) = sqlx::query(&sql)
             .bind(letter_id)
@@ -283,7 +286,8 @@ impl SqlStorage {
         let sql = format!(
             "SELECT {REPLY_COLS}, l.processed_text AS letter_processed_text, \
              u.anonymous_handle AS responder_handle, u.trust_score AS responder_trust_score \
-             FROM replies r JOIN letters l ON l.id = r.letter_id JOIN users u ON u.id = r.responder_id WHERE r.id = $1"
+             FROM replies r JOIN letters l ON l.id = r.letter_id JOIN users u ON u.id = r.responder_id \
+             WHERE r.id = $1 AND r.mask_state = 'FULL'"
         );
         let Some(row) = sqlx::query(&sql)
             .bind(reply_id)
@@ -322,19 +326,22 @@ impl SqlStorage {
         let row = sqlx::query(&format!(
             "SELECT \
              (SELECT COUNT(*) FROM letters WHERE created_at >= $1) AS letters_today, \
-             (SELECT COUNT(*) FROM letters WHERE status = 'PENDING' AND pool = 'PEER') AS pending_letters, \
+             (SELECT COUNT(*) FROM letters WHERE status = 'PENDING' AND pool = 'PEER' AND mask_state = 'FULL') AS pending_letters, \
              (SELECT COUNT(*) FROM letters WHERE risk_level = 'HIGH') AS high_risk, \
              (SELECT COUNT(*) FROM feedback) AS feedback_count, \
              (SELECT COUNT(*) FROM feedback WHERE report_reason IS NOT NULL) AS reports, \
              (SELECT COUNT(*) FROM feedback WHERE felt_understood = TRUE) AS understood_count, \
              (SELECT COUNT(*) FROM replies) AS reply_count, \
              (SELECT COUNT(*) FROM replies WHERE created_at >= $1) AS replies_today, \
-             (SELECT COUNT(*) FROM replies WHERE status = 'PENDING') AS pending_replies, \
+             (SELECT COUNT(*) FROM replies WHERE status = 'PENDING' AND mask_state = 'FULL') AS pending_replies, \
              (SELECT COUNT(*) FROM replies WHERE status = 'REJECTED') AS rejected_replies, \
              (SELECT COUNT(*) FROM users WHERE kind = 'PERSON') AS total_users, \
-             (SELECT COUNT(*) FROM letters l WHERE l.pool = 'COUNSELOR' AND l.status IN {QUEUE_STATUSES} \
-              AND NOT {ANSWERED}) AS counselor_queue, \
-             (SELECT COUNT(*) FROM staff_accounts WHERE role = 'COUNSELOR' AND status = 'ACTIVE') AS active_counselors",
+             (SELECT COUNT(*) FROM letters l WHERE l.pool = 'COUNSELOR' AND l.mask_state = 'FULL' \
+              AND l.status IN {QUEUE_STATUSES} AND NOT {ANSWERED}) AS counselor_queue, \
+             (SELECT COUNT(*) FROM staff_accounts WHERE role = 'COUNSELOR' AND status = 'ACTIVE') AS active_counselors, \
+             ((SELECT COUNT(*) FROM letters WHERE mask_state = 'PENDING') + \
+              (SELECT COUNT(*) FROM replies WHERE mask_state = 'PENDING') + \
+              (SELECT COUNT(*) FROM letter_comments WHERE mask_state = 'PENDING')) AS pending_masking_count",
         ))
         .bind(ms(today_start))
         .fetch_one(&self.pool)
@@ -369,6 +376,7 @@ impl SqlStorage {
             recent_emotion_tags,
             counselor_queue: row.int("counselor_queue")?,
             active_counselors: row.int("active_counselors")?,
+            pending_masking_count: row.int("pending_masking_count")?,
         })
     }
 
@@ -438,7 +446,7 @@ impl SqlStorage {
             "SELECT l.id, l.raw_text, l.risk_level AS classification, l.created_at, \
              u.anonymous_handle AS author_handle, {} \
              FROM letters l JOIN users u ON u.id = l.author_id \
-             WHERE l.risk_level IN ('HIGH', 'BLOCKED') OR l.status = 'ROUTED_TO_SUPPORT' \
+             WHERE l.mask_state = 'FULL' AND (l.risk_level IN ('HIGH', 'BLOCKED') OR l.status = 'ROUTED_TO_SUPPORT') \
              ORDER BY l.created_at DESC, l.id DESC LIMIT $1",
             origin_cols(OriginTargetType::Letter, "l.id"),
         ))
@@ -449,7 +457,7 @@ impl SqlStorage {
             "SELECT r.id, r.raw_text, r.status AS classification, r.created_at, \
              u.anonymous_handle AS author_handle, {} \
              FROM replies r JOIN users u ON u.id = r.responder_id \
-             WHERE r.status = 'REJECTED' OR r.risk_level IN ('HIGH', 'BLOCKED') \
+             WHERE r.mask_state = 'FULL' AND (r.status = 'REJECTED' OR r.risk_level IN ('HIGH', 'BLOCKED')) \
              ORDER BY r.created_at DESC, r.id DESC LIMIT $1",
             origin_cols(OriginTargetType::Reply, "r.id"),
         ))

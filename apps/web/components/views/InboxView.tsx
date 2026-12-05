@@ -171,11 +171,14 @@ export function InboxView() {
                       className="group block rounded-2xl border border-border/85 bg-surface p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-tactile active:scale-[0.99]"
                     >
                       <div className="flex items-center justify-between gap-3 border-b border-border/50 pb-2.5">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge tone="neutral">{t("inbox.othersLetter")}</StatusBadge>
                           <StatusBadge tone={reply.status === "APPROVED" ? "good" : "neutral"}>
                             {t(`status.${reply.status}`)}
                           </StatusBadge>
+                          {reply.maskState === "PENDING" ? (
+                            <StatusBadge tone="warning">{t("letter.maskingPending")}</StatusBadge>
+                          ) : null}
                         </div>
                         <time dateTime={new Date(reply.createdAt).toISOString()} className="text-xs text-muted-foreground">
                           {formatDate(reply.createdAt, locale)}
@@ -187,7 +190,7 @@ export function InboxView() {
                         })}
                       </p>
                       <p className="mt-2 font-letter text-xs leading-relaxed text-foreground/80 font-normal line-clamp-2 break-words">
-                        {reply.coachedText}
+                        {reply.maskState === "PENDING" ? t("letter.maskingPendingNotice") : reply.coachedText}
                       </p>
                       <div className="mt-3 flex items-center justify-end gap-1 text-2xs font-semibold text-accent group-hover:translate-x-0.5 transition-all">
                         <span>{t("inbox.viewOthersLetterAndReplies")}</span>

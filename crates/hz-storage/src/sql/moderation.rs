@@ -15,8 +15,8 @@ use hz_core::moderation::{
 };
 use hz_core::routing::reply_approval_needs_lower_risk;
 use hz_core::{
-    Letter, LetterStatus, ModerationTargetType, OriginTargetType, Reply, ReplyStatus, RiskLevel,
-    StaffActor, StaffRole,
+    Letter, LetterStatus, MaskState, ModerationTargetType, OriginTargetType, Reply, ReplyStatus,
+    RiskLevel, StaffActor, StaffRole,
 };
 
 use super::origins::{escalate_origin_to_troubling_tx, supersede_automatic_reply_reason_tx};
@@ -109,6 +109,7 @@ async fn moderate_letter_tx(
 ) -> StorageResult<Letter> {
     let mut letter = fetch_letter(conn, d, &input.letter_id, true)
         .await?
+        .filter(|l| l.mask_state == MaskState::Full)
         .ok_or(StorageError::NotFound)?;
     let (from, to) = (letter.status, input.status);
     // Same status is allowed: a risk-only edit.
@@ -205,6 +206,7 @@ async fn override_tx(
 ) -> StorageResult<Letter> {
     let mut letter = fetch_letter(conn, d, &input.letter_id, true)
         .await?
+        .filter(|l| l.mask_state == MaskState::Full)
         .ok_or(StorageError::NotFound)?;
     let previous = letter.risk_level;
     let rearm = reenters_pool(letter.status, previous, input.risk_level);
@@ -284,6 +286,7 @@ async fn moderate_reply_tx(
 ) -> StorageResult<Reply> {
     let mut reply = fetch_reply(conn, d, &input.reply_id, true)
         .await?
+        .filter(|r| r.mask_state == MaskState::Full)
         .ok_or(StorageError::NotFound)?;
     let (from, to) = (reply.status, input.status);
     if from != to && !can_transition_reply(from, to) {

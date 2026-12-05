@@ -12,9 +12,10 @@ use std::path::Path;
 use hz_core::settings::FieldError;
 use hz_core::{
     AccessLogOutcome, ActorRole, AgeRange, DisclosureGround, DisclosureItemKind, ErrorCode,
-    HoldEnd, HoldTargetType, LetterPool, LetterStatus, MatchStatus, ModerationTargetType,
-    OnboardAgeRange, OriginTargetType, OriginTier, OsFamily, RegisterEntryKind, ReplyStatus,
-    ReplyType, RiskLevel, StaffAccountStatus, StaffEventAction, StaffRole,
+    HoldEnd, HoldTargetType, LetterPool, LetterStatus, MaskState, MatchStatus,
+    ModerationTargetType, OnboardAgeRange, OriginTargetType, OriginTier, OsFamily,
+    RegisterEntryKind, ReplyStatus, ReplyType, RiskLevel, StaffAccountStatus, StaffEventAction,
+    StaffRole,
 };
 use serde_json::Value;
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
@@ -106,6 +107,7 @@ pub fn wire_enum_values() -> Vec<(&'static str, Vec<&'static str>)> {
         ),
         ("LetterPool", all(LetterPool::ALL, LetterPool::as_str)),
         ("LetterStatus", all(LetterStatus::ALL, LetterStatus::as_str)),
+        ("MaskState", all(MaskState::ALL, MaskState::as_str)),
         ("MatchStatus", all(MatchStatus::ALL, MatchStatus::as_str)),
         (
             "ModerationTargetType",
@@ -474,6 +476,7 @@ mod tests {
             ("HoldTargetType", wire(HoldTargetType::ALL)),
             ("LetterPool", wire(LetterPool::ALL)),
             ("LetterStatus", wire(LetterStatus::ALL)),
+            ("MaskState", wire(MaskState::ALL)),
             ("MatchStatus", wire(MatchStatus::ALL)),
             ("ModerationTargetType", wire(ModerationTargetType::ALL)),
             ("OnboardAgeRange", wire(OnboardAgeRange::ALL)),

@@ -3026,8 +3026,8 @@ async function verify(ctx: Context): Promise<void> {
       const report = stats.json;
       equal(
         Object.keys(report ?? {}).sort(),
-        ["counts", "generatedAt", "newestFailedAt", "retentionMonths", "seal", "sealError"],
-        "origin stats: counts, retention and seal keys only (no record content, no ids)"
+        ["counts", "generatedAt", "newestFailedAt", "pendingMasking", "retentionMonths", "seal", "sealError"],
+        "origin stats: counts, pendingMasking, retention and seal keys only (no record content, no ids)"
       );
       equal(report.counts.map((c: Json) => c.sealState), SEAL_STATES, "origin stats: one count per seal state, in order");
       check(

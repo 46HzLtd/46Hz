@@ -95,6 +95,7 @@ async fn replies_are_screened_and_routed_by_risk() {
                 "createdAt",
                 "id",
                 "letterId",
+                "maskState",
                 "riskLevel",
                 "status"
             ]

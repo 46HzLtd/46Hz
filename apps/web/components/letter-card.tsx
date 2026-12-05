@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Clock, MessageCircleHeart, Sparkles } from "lucide-react";
-import type { LetterPool, LetterStatus, ReplyType, RiskLevel } from "@/lib/api/types.gen";
+import type { LetterPool, LetterStatus, MaskState, ReplyType, RiskLevel } from "@/lib/api/types.gen";
 import { BUILD_DEFAULTS } from "@/lib/config/defaults";
 import { formatTag } from "@/lib/i18n/translator";
 import { maskedNoticeKey, shouldMaskLetterContent } from "@/lib/routing";
@@ -35,6 +35,8 @@ export function LetterCard({
     masked?: boolean;
     /** `COUNSELOR`: a letter of someone aged 14 to 17, answered by counselors (no peer resonance); absent = `PEER`. */
     pool?: LetterPool | null;
+    /** `PENDING`: waiting for the local PII model to finish masking; absent = `FULL`. */
+    maskState?: MaskState | null;
   };
   href: string;
   mode?: "writer" | "responder" | "admin";
@@ -49,9 +51,14 @@ export function LetterCard({
   t?: (key: string, replacements?: Record<string, string>) => string;
 }) {
   const maskContent = mode !== "admin" && (letter.masked === true || shouldMaskLetterContent(letter));
+  const pendingMasking = letter.maskState === "PENDING";
   // A masked letter still waiting for review has not been routed away from peers (yet): it says that it waits; a
   // counselor-pool letter says a counselor reads it (never the peer or moderation wording).
-  const preview = maskContent ? t(maskedNoticeKey(letter.status, letter.pool)) : excerpt(letter.processedText ?? "");
+  const preview = maskContent
+    ? t(maskedNoticeKey(letter.status, letter.pool))
+    : pendingMasking
+      ? t("letter.maskingPendingNotice")
+      : excerpt(letter.processedText ?? "");
 
   const emotionTags = nonNullTags(letter.emotionTags);
   const situationTags = nonNullTags(letter.situationTags);
@@ -82,6 +89,9 @@ export function LetterCard({
           <StatusBadge tone={letter.riskLevel === "NORMAL" ? "good" : "warning"}>
             {t(`status.${letter.riskLevel}`)}
           </StatusBadge>
+          {pendingMasking ? (
+            <StatusBadge tone="warning">{t("letter.maskingPending")}</StatusBadge>
+          ) : null}
           {counselorPool ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-0.5 text-2xs font-semibold text-accent">
               <MessageCircleHeart className="h-3 w-3" aria-hidden="true" />

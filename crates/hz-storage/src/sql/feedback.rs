@@ -11,8 +11,8 @@ use hz_core::lease::ClaimError;
 use hz_core::moderation::{FeedbackSignals, action, next_responder_trust_score, troubling_reason};
 use hz_core::routing::should_mask_letter_content;
 use hz_core::{
-    LetterComment, ModerationTargetType, OriginTargetType, ReplyStatus, SealedCopyTargetType,
-    UserKind, new_id,
+    LetterComment, MaskState, ModerationTargetType, OriginTargetType, ReplyStatus,
+    SealedCopyTargetType, UserKind, new_id,
 };
 
 use super::disclosure::comment_hold_ids;
@@ -45,8 +45,11 @@ impl SqlStorage {
         input: NewComment,
         now: DateTime<Utc>,
     ) -> StorageResult<LetterComment> {
-        if input.content.trim().is_empty() {
+        if input.mask_state == MaskState::Full && input.content.trim().is_empty() {
             return Err(StorageError::validation("content", "required"));
+        }
+        if input.mask_state == MaskState::Pending && input.pending_text.is_none() {
+            return Err(StorageError::validation("pendingText", "required"));
         }
         let mut w = self.begin_write("add_comment").await?;
         let result = add_comment_tx(w.conn(), self.dialect, &input, now).await;
@@ -73,7 +76,7 @@ async fn feedback_tx(
     now: DateTime<Utc>,
 ) -> StorageResult<FeedbackOutcome> {
     let sql = format!(
-        "SELECT r.id, r.letter_id, r.status, r.delivered_at, r.responder_id, l.author_id \
+        "SELECT r.id, r.letter_id, r.status, r.mask_state, r.delivered_at, r.responder_id, l.author_id \
          FROM replies r JOIN letters l ON l.id = r.letter_id WHERE r.id = $1{}",
         d.lock_of("r")
     );
@@ -86,8 +89,9 @@ async fn feedback_tx(
         return Err(refusal(conn, &row.text("letter_id")?, &input.from_user_id).await?);
     }
     let status: ReplyStatus = row.wire("status")?;
+    let mask_state: MaskState = row.wire("mask_state")?;
     let delivered = row.opt_ts("delivered_at")?.is_some_and(|at| at <= now);
-    if status != ReplyStatus::Approved || !delivered {
+    if status != ReplyStatus::Approved || mask_state != MaskState::Full || !delivered {
         return Err(StorageError::Forbidden);
     }
     let existing =
@@ -212,7 +216,7 @@ async fn add_comment_tx(
     // The letter row is locked (Postgres; SQLite writers are serialized) so
     // two comments from one person arriving together cannot both pass the cap.
     let sql = format!(
-        "SELECT l.status, l.risk_level, l.author_id FROM letters l WHERE l.id = $1 AND (l.author_id = $2 \
+        "SELECT l.status, l.risk_level, l.mask_state, l.author_id FROM letters l WHERE l.id = $1 AND (l.author_id = $2 \
          OR (l.pool = 'PEER' AND EXISTS \
          (SELECT 1 FROM replies r WHERE r.letter_id = l.id AND r.responder_id = $2))){}",
         d.lock_of("l")
@@ -230,7 +234,9 @@ async fn add_comment_tx(
     {
         return Err(ClaimError::MinorResponder.into());
     }
-    if should_mask_letter_content(letter.wire("status")?, letter.wire("risk_level")?) {
+    if letter.wire::<MaskState>("mask_state")? != MaskState::Full
+        || should_mask_letter_content(letter.wire("status")?, letter.wire("risk_level")?)
+    {
         return Err(StorageError::LetterMasked);
     }
     // The cap is per person: comments others cannot see yet (a pending or
@@ -285,6 +291,7 @@ async fn add_comment_tx(
         author_id: input.author_id.clone(),
         selected_text: input.selected_text.clone(),
         content: input.content.clone(),
+        mask_state: input.mask_state,
         created_at: now,
         updated_at: now,
     })

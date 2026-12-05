@@ -168,6 +168,7 @@ export function LetterDetailView() {
 
   const isAuthor = letter.isAuthor;
   const maskContent = letter.masked;
+  const pendingMasking = letter.maskState === "PENDING";
   // A masked letter still waiting for review has not been routed away from peers (yet): replies are not "closed".
   const peerRepliesClosed = maskContent && letter.status !== "PENDING";
   const emotionTags = nonNullTags(letter.emotionTags);
@@ -220,6 +221,9 @@ export function LetterDetailView() {
           <StatusBadge tone={letter.riskLevel === "NORMAL" ? "good" : "warning"}>
             {t(`status.${letter.riskLevel}`)}
           </StatusBadge>
+          {pendingMasking ? (
+            <StatusBadge tone="warning">{t("letter.maskingPending")}</StatusBadge>
+          ) : null}
           <DesiredReplyTypeEditor
             letterId={letter.id}
             currentType={letter.desiredReplyType}
@@ -245,9 +249,10 @@ export function LetterDetailView() {
         rawText={isAuthor ? (letter.rawText ?? "") : ""}
         isAuthor={isAuthor}
         maskContent={maskContent}
+        pendingMasking={pendingMasking}
         status={letter.status}
         pool={letter.pool}
-        comments={maskContent ? [] : letter.comments}
+        comments={maskContent || pendingMasking ? [] : letter.comments}
         onCommentsChanged={refetch}
       />
 
@@ -313,12 +318,15 @@ export function LetterDetailView() {
                       {t("letter.otherReplyBadge")}
                     </span>
                   )}
+                  {reply.maskState === "PENDING" ? (
+                    <StatusBadge tone="warning">{t("letter.maskingPending")}</StatusBadge>
+                  ) : null}
                 </div>
                 <time dateTime={new Date(reply.createdAt).toISOString()}>{formatDate(reply.createdAt, locale)}</time>
               </div>
 
               <p className="mt-4 font-letter whitespace-pre-wrap text-base leading-relaxed text-foreground/90 font-normal break-words">
-                {reply.coachedText}
+                {reply.maskState === "PENDING" ? t("letter.maskingPendingNotice") : reply.coachedText}
               </p>
 
               {isAuthor && reply.status === "APPROVED" && !reply.isMine ? (

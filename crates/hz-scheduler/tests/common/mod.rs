@@ -23,13 +23,15 @@ use hz_storage::testing;
 use hz_storage::{
     AdminLetterDetail, AdminLetterPage, AdminLetterQuery, AdminReplyDetail, AdminReplyPage,
     AdminReplyQuery, AdminUserRow, ApplySealedRawComment, ApplySealedRawLetter,
-    ApplySealedRawReply, BuildBundleFn, ComplianceCandidate, ConfirmDraft, CounselLetterDetail,
-    CounselLetterRow, CounselQuery, DashboardMetrics, DataContractReport, DeleteLetterOutcome,
-    DisclosureCase, DisclosureCaseDetail, DisclosureExport, DisclosureReport, DynStorage,
-    EngineKind, ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome, LetterDetail,
+    ApplySealedRawReply, BuildBundleFn, CompletePendingComment, CompletePendingLetter,
+    CompletePendingReply, ComplianceCandidate, ConfirmDraft, CounselLetterDetail, CounselLetterRow,
+    CounselQuery, DashboardMetrics, DataContractReport, DeleteLetterOutcome, DisclosureCase,
+    DisclosureCaseDetail, DisclosureExport, DisclosureReport, DynStorage, EngineKind,
+    ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome, LetterDetail,
     LetterDispatch, LetterPreview, ModerateLetter, ModerateReply, ModerationLogQuery, NewComment,
     NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog, NewStaffAccessLogReview,
     NewStaffAccount, NewStaffPasskey, NewUser, OriginRecord, OriginStats, OverrideLetterRisk,
+    PendingMaskingComment, PendingMaskingCounts, PendingMaskingLetter, PendingMaskingReply,
     PoolLetter, PreferencesPatch, PreservationHold, RawSealData, ReceivedReply, RegisterActor,
     RegisterEntry, RegisterVerification, ReplyContext, ReplyDispatch, ReportRow, SealCopyFactory,
     SealCopyFn, SealedItemRecord, SentReply, SessionClient, SettingsAudit, SqlStorage,
@@ -1415,5 +1417,62 @@ impl StorageEngine for TestStorage {
     }
     async fn vacuum_raw_tables(&self) -> StorageResult<()> {
         self.inner().vacuum_raw_tables().await
+    }
+    async fn get_draft_pending_text(
+        &self,
+        author_id: &str,
+        letter_id: &str,
+    ) -> StorageResult<Option<String>> {
+        self.inner()
+            .get_draft_pending_text(author_id, letter_id)
+            .await
+    }
+    async fn count_pending_masking(&self) -> StorageResult<PendingMaskingCounts> {
+        self.inner().count_pending_masking().await
+    }
+    async fn list_pending_masking_letters(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<PendingMaskingLetter>> {
+        self.inner().list_pending_masking_letters(limit).await
+    }
+    async fn list_pending_masking_replies(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<PendingMaskingReply>> {
+        self.inner().list_pending_masking_replies(limit).await
+    }
+    async fn list_pending_masking_comments(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<PendingMaskingComment>> {
+        self.inner().list_pending_masking_comments(limit).await
+    }
+    async fn complete_pending_letter_masking(
+        &self,
+        update: CompletePendingLetter,
+        now: DateTime<Utc>,
+    ) -> StorageResult<Option<Letter>> {
+        self.inner()
+            .complete_pending_letter_masking(update, now)
+            .await
+    }
+    async fn complete_pending_reply_masking(
+        &self,
+        update: CompletePendingReply,
+        now: DateTime<Utc>,
+    ) -> StorageResult<Option<Reply>> {
+        self.inner()
+            .complete_pending_reply_masking(update, now)
+            .await
+    }
+    async fn complete_pending_comment_masking(
+        &self,
+        update: CompletePendingComment,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        self.inner()
+            .complete_pending_comment_masking(update, now)
+            .await
     }
 }

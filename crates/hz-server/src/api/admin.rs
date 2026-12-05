@@ -456,6 +456,11 @@ pub struct DashboardResponse {
     /// queue. Absent from older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_counselors: Option<i64>,
+    /// Letters, replies and passage comments temporarily waiting for Stage 1
+    /// local PII masking (`mask_state = 'PENDING'`). Zero when healthy. Absent
+    /// from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_masking_count: Option<i64>,
     pub emotion_radar: EmotionRadar,
     /// Letters per local day of `month` (default: the current month).
     pub calendar: CalendarMonth,

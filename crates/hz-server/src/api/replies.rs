@@ -1,7 +1,7 @@
 //! Reply coaching, submission and author feedback DTOs (spec-api §7.13–§7.15).
 
 use hz_core::ai::{AiMode, ReplyReframing, ToneMetrics};
-use hz_core::{ReplyStatus, RiskLevel};
+use hz_core::{MaskState, ReplyStatus, RiskLevel};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -57,6 +57,10 @@ pub struct SubmittedReply {
     /// The automatic screen's result. Absent from older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_level: Option<RiskLevel>,
+    /// Stage 1 local PII masking state (`FULL` or `PENDING`). Absent from
+    /// older servers (`FULL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_state: Option<MaskState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]

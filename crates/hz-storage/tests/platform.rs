@@ -301,6 +301,7 @@ async fn origin_records_follow_letters_and_replies(s: SqlStorage) {
     let confirm = |origin| ConfirmDraft {
         author_id: author.id.clone(),
         letter_id: draft.id.clone(),
+        raw_text: None,
         processed_text: draft.processed_text.clone(),
         risk_level: RiskLevel::Normal,
         origin,

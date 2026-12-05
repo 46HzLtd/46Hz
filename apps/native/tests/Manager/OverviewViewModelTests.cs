@@ -172,6 +172,23 @@ public sealed class OverviewViewModelTests
     }
 
     [Fact]
+    public async Task Pending_masking_submissions_raise_a_warning_until_drained()
+    {
+        using var world = new OverviewWorld().Healthy();
+        world.ServerRunner.OnJson(["origin", "stats"], Docs.OriginStats(pendingLetters: 2, pendingReplies: 1, pendingComments: 3));
+        await world.ViewModel.OnAppearingAsync();
+
+        var notice = Assert.Single(world.ViewModel.Notices, n => n.Id == NoticeIds.PendingMasking);
+        Assert.Equal(NoticeSeverity.Warning, notice.Severity);
+        Assert.Equal("6 submission(s) waiting for local PII masking", notice.Title);
+        Assert.Contains("letters: 2, replies: 1, comments: 3", notice.Message, StringComparison.Ordinal);
+
+        world.ServerRunner.OnJson(["origin", "stats"], Docs.OriginStats());
+        await world.ViewModel.RefreshCommand.ExecuteAsync(null);
+        Assert.DoesNotContain(NoticeIds.PendingMasking, world.NoticeIdsShown);
+    }
+
+    [Fact]
     public async Task A_newer_program_than_the_running_server_does_not_touch_the_staff_database()
     {
         using var world = new OverviewWorld().Healthy();

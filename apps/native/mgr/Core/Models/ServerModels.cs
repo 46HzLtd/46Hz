@@ -176,6 +176,18 @@ public sealed class OriginSealKeys
     public IReadOnlyList<OriginRecipientKey> Recipients { get; init; } = [];
 }
 
+/// <summary>Counts of submissions waiting for local PII masking (zero text, counts only).</summary>
+public sealed class PendingMaskingSummary
+{
+    public long Letters { get; init; }
+
+    public long Replies { get; init; }
+
+    public long Comments { get; init; }
+
+    public long Total { get; init; }
+}
+
 /// <summary>
 /// What <c>hz-server origin stats --json</c> prints: counts per seal state, never a record, an id or an address.
 /// </summary>
@@ -195,6 +207,9 @@ public sealed class OriginStatsReport
     public OriginSealKeys? Seal { get; init; }
 
     public string? SealError { get; init; }
+
+    /// <summary>Submissions waiting for local PII masking (absent on older servers).</summary>
+    public PendingMaskingSummary? PendingMasking { get; init; }
 
     public const string Sealed = "SEALED";
     public const string NoKey = "NO_KEY";

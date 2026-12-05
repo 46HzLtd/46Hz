@@ -6,6 +6,7 @@ import { MessageSquareQuote, Quote, Trash2, Plus, X, CornerDownRight } from "luc
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import { OriginNotice } from "@/components/origin-notice";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { buttonVariants } from "@/components/ui/button";
 import { ApiError, errorKey } from "@/lib/api/client";
@@ -293,14 +294,21 @@ export function LetterPassageComments({
 
         {comments.map((item) => {
           const canDelete = item.canDelete;
+          const pendingMasking = item.maskState === "PENDING";
 
           return (
             <article
               key={item.id}
               className="rounded-xl border border-border/70 bg-muted/15 p-4 transition-all hover:border-border"
             >
+              {pendingMasking && (
+                <div className="mb-2">
+                  <StatusBadge tone="warning">{t("letter.maskingPending")}</StatusBadge>
+                </div>
+              )}
+
               {/* Quoted Excerpt if available */}
-              {item.selectedText && (
+              {!pendingMasking && item.selectedText && (
                 <div className="font-letter mb-2.5 rounded-lg border-l-2 border-accent bg-accent/5 px-3 py-1.5 text-xs italic text-foreground/80 flex items-start gap-1.5">
                   <Quote className="h-3 w-3 shrink-0 text-accent mt-0.5" aria-hidden="true" />
                   <span className="line-clamp-3 break-words">&ldquo;{item.selectedText}&rdquo;</span>
@@ -311,7 +319,7 @@ export function LetterPassageComments({
               <div className="flex items-start gap-2">
                 <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground mt-1" aria-hidden="true" />
                 <p className="font-letter text-sm leading-relaxed text-foreground whitespace-pre-wrap break-words flex-1">
-                  {item.content}
+                  {pendingMasking ? t("letter.maskingPendingNotice") : item.content}
                 </p>
               </div>
 

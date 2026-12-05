@@ -200,4 +200,18 @@ describe("AdminView dashboard notices", () => {
     expect(toggle?.getAttribute("aria-disabled")).toBe("true");
     expect(container.textContent).toContain(translate("en_US", "admin.alertNotifyUnsupported"));
   });
+
+  it("shows a pending-masking warning banner only when pendingMaskingCount > 0", async () => {
+    vi.mocked(getAdminDashboard).mockResolvedValue({ ...BASE_DASHBOARD, pendingMaskingCount: 0 });
+    await renderAdmin("en_US");
+    expect(container.querySelector('[data-testid="pending-masking-warning"]')).toBeNull();
+    act(() => root?.unmount());
+    root = undefined;
+    container?.remove();
+
+    vi.mocked(getAdminDashboard).mockResolvedValue({ ...BASE_DASHBOARD, pendingMaskingCount: 4 });
+    await renderAdmin("en_US");
+    const warning = container.querySelector('[data-testid="pending-masking-warning"]');
+    expect(warning?.textContent).toBe(translate("en_US", "admin.pendingMaskingWarning", { count: "4" }));
+  });
 });

@@ -67,7 +67,7 @@ pub const USAGE: &str = "hz-server config describe [--json]
        hz-server config show --env-file <path> [--json]
        hz-server config check --env-file <path> [--stdin] [--json]      exit 1 when the configuration is invalid
        hz-server config set --env-file <path> --stdin [--json]          changes as one JSON object on standard input: {\"NAME\": \"value\", \"OTHER\": null}
-       hz-server config generate-secret <NAME> --env-file <path> [--replace] [--json]   HZ_SESSION_SECRET | HZ_MIGRATION_CODE_PEPPER | HZ_SETTINGS_ENCRYPTION_KEY | HZ_MCP_TOKEN
+       hz-server config generate-secret <NAME> --env-file <path> [--replace] [--json]   HZ_SESSION_SECRET | HZ_MIGRATION_CODE_PEPPER | HZ_SETTINGS_ENCRYPTION_KEY | HZ_PENDING_TEXT_KEY | HZ_MCP_TOKEN
        hz-server config history [--limit <n>] [--env-file <path>] [--json]
        hz-server config diff <record> [--env-file <path>] [--json]
        hz-server config restore <record> --env-file <path> [--json]     non-secret values only
@@ -1172,6 +1172,11 @@ fn consequences(
     {
         warnings.push(
             "HZ_SETTINGS_ENCRYPTION_KEY changed: an AI API key stored by the web console can no longer be decrypted; enter it again in /admin/settings".to_owned(),
+        );
+    }
+    if changed.iter().any(|c| c == "HZ_PENDING_TEXT_KEY") && had("HZ_PENDING_TEXT_KEY") {
+        warnings.push(
+            "HZ_PENDING_TEXT_KEY changed: any letters, replies or comments still waiting for local PII masking can no longer be decrypted".to_owned(),
         );
     }
     warnings

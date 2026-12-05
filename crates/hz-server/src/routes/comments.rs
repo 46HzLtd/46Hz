@@ -40,6 +40,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiPath, Fields, JsonBody};
 use crate::locale::resolve_request_locale;
 use crate::origin::{self, OriginTarget};
+use crate::pending_drain::{self, PendingCommentPayload};
 use crate::pii;
 use crate::rate_limit::{RateRule, keys};
 use crate::routes::pool::minor_refusal;
@@ -166,8 +167,9 @@ pub async fn create_comment(
     content.zeroize();
     selected_text.zeroize();
 
-    let content = masked_content.text;
-    let selected_text = masked_selected.map(|m| m.text).unwrap_or_default();
+    let pending_masking = masked_content.pending_masking
+        || masked_selected.as_ref().is_some_and(|m| m.pending_masking);
+    let origin_text = masked_content.text.clone();
     let origin = origin::collect(
         state.seal.as_deref(),
         &client,
@@ -177,10 +179,33 @@ pub async fn create_comment(
             id: &comment_id,
             user_id: ctx.user_id(),
             client: origin::submission_client(ctx.session.client, &headers),
-            text: &content,
+            text: &origin_text,
         },
         now,
     );
+    let (selected_text, content, mask_state, pending_text) = if pending_masking {
+        let mut payload = PendingCommentPayload {
+            selected_text: masked_selected.map(|m| m.text).unwrap_or_default(),
+            content: masked_content.text,
+            language: locale,
+        };
+        let encrypted =
+            pending_drain::encrypt_comment(&state.pending_cipher, &comment_id, &payload);
+        payload.zeroize();
+        (
+            String::new(),
+            String::new(),
+            MaskState::Pending,
+            Some(encrypted),
+        )
+    } else {
+        (
+            masked_selected.map(|m| m.text).unwrap_or_default(),
+            masked_content.text,
+            MaskState::Full,
+            None,
+        )
+    };
     let comment = state
         .storage
         .add_comment(
@@ -193,8 +218,8 @@ pub async fn create_comment(
                 max_per_user: state.settings().comment_max_per_user,
                 origin,
                 raw_seal,
-                mask_state: MaskState::Full,
-                pending_text: None,
+                mask_state,
+                pending_text,
             },
             now,
         )
@@ -214,6 +239,7 @@ pub async fn create_comment(
             selected_text: comment.selected_text,
             content: comment.content,
             created_at: rfc3339(comment.created_at),
+            mask_state: Some(comment.mask_state),
         }),
     ))
 }

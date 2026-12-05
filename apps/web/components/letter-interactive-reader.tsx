@@ -12,6 +12,7 @@ interface LetterInteractiveReaderProps {
   rawText: string;
   isAuthor: boolean;
   maskContent: boolean;
+  pendingMasking?: boolean;
   status: LetterStatus;
   /** The letter's pool (its author only; absent = `PEER`): picks the masked notice. */
   pool?: LetterPool | null;
@@ -27,6 +28,7 @@ export function LetterInteractiveReader({
   rawText,
   isAuthor,
   maskContent,
+  pendingMasking = false,
   status,
   pool,
   comments,
@@ -52,6 +54,7 @@ export function LetterInteractiveReader({
         rawText={rawText}
         isAuthor={isAuthor}
         maskContent={maskContent}
+        pendingMasking={pendingMasking}
         status={status}
         pool={pool}
         highlightedQuotes={highlightedQuotes}
@@ -59,7 +62,7 @@ export function LetterInteractiveReader({
         t={t}
       />
 
-      {!maskContent && (
+      {!maskContent && !pendingMasking && (
         <LetterPassageComments
           letterId={letterId}
           comments={comments}

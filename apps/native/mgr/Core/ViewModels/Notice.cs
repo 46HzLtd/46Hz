@@ -56,6 +56,7 @@ public static class NoticeIds
     public const string SealFailures = "seal-failures";
     public const string NoAddress = "no-address";
     public const string SealKeyExpiring = "seal-key-expiring";
+    public const string PendingMasking = "pending-masking";
     public const string OriginUnavailable = "origin-unavailable";
     public const string NoAdmin = "no-admin";
     public const string StaffUnavailable = "staff-unavailable";

@@ -153,6 +153,7 @@ async fn submit_tx(
         coached_text: input.coached_text.clone(),
         status: routing.submit_status,
         risk_level: Some(input.risk_level),
+        mask_state: input.mask_state,
         delivered_at: None,
         dispatched_at: None,
         created_at: now,

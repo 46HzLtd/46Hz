@@ -294,13 +294,15 @@ internal static class Docs
         """;
 
     public static string OriginStats(long failed30 = 0, long failed24 = 0, long noAddress30 = 0, long noAddress24 = 0,
-        bool sealConfigured = true, string? sealError = null, bool expiresSoon = false)
+        bool sealConfigured = true, string? sealError = null, bool expiresSoon = false,
+        long pendingLetters = 0, long pendingReplies = 0, long pendingComments = 0)
     {
         var seal = sealConfigured && sealError is null
             ? "{ \"signerFingerprint\": \"" + new string('A', 40) + "\", \"recipients\": [{ \"fingerprint\": \"" + new string('B', 40)
                 + "\", \"expiresAt\": \"2026-12-01T00:00:00Z\", \"expiresSoon\": " + (expiresSoon ? "true" : "false") + " }] }"
             : "null";
         var newestFailed = failed30 > 0 ? "\"2026-11-15T22:10:00.000Z\"" : "null";
+        var pendingTotal = pendingLetters + pendingReplies + pendingComments;
         return $$"""
             {
               "generatedAt": "2026-11-16T03:00:00.000Z",
@@ -313,7 +315,8 @@ internal static class Docs
               ],
               "newestFailedAt": {{newestFailed}},
               "seal": {{seal}},
-              "sealError": {{Str(sealError)}}
+              "sealError": {{Str(sealError)}},
+              "pendingMasking": { "letters": {{pendingLetters}}, "replies": {{pendingReplies}}, "comments": {{pendingComments}}, "total": {{pendingTotal}} }
             }
             """;
     }

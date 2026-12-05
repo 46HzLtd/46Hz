@@ -68,6 +68,7 @@ use crate::config::ServerConfig;
 use crate::cookies::SESSION_COOKIE;
 use crate::origin::OriginSeal;
 use crate::routes::router;
+use crate::secrets::PendingTextCipher;
 use crate::serve::{AiSource, StateOptions, build_state};
 use crate::state::AppState;
 use crate::web::AssetSource;
@@ -314,6 +315,7 @@ pub struct TestAppBuilder {
     ai: Option<AiSource>,
     seal: Option<Arc<OriginSeal>>,
     local_pii: Option<Arc<LocalPiiClient>>,
+    pending_cipher: Option<Arc<PendingTextCipher>>,
 }
 
 impl TestAppBuilder {
@@ -326,6 +328,12 @@ impl TestAppBuilder {
     /// Runs Stage 1 local PII masking through `client` (e.g. against a wiremock server).
     pub fn local_pii(mut self, client: Arc<LocalPiiClient>) -> Self {
         self.local_pii = Some(client);
+        self
+    }
+
+    /// Overrides the AES-256-GCM cipher used for `pending_text`.
+    pub fn pending_cipher(mut self, cipher: Arc<PendingTextCipher>) -> Self {
+        self.pending_cipher = Some(cipher);
         self
     }
 
@@ -414,6 +422,7 @@ impl TestAppBuilder {
                 web: self.web,
                 seal: self.seal,
                 local_pii: self.local_pii,
+                pending_cipher: self.pending_cipher,
             },
         )
         .await
@@ -515,6 +524,7 @@ impl TestApp {
             ai: None,
             seal: None,
             local_pii: None,
+            pending_cipher: None,
         }
     }
 
@@ -869,6 +879,7 @@ impl TestApp {
                 web: self.state.web.clone(),
                 seal: self.state.seal.clone(),
                 local_pii: self.state.local_pii.clone(),
+                pending_cipher: None,
             },
         )
         .await

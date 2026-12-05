@@ -66,10 +66,11 @@ public static class GeneratedSecrets
     public const string SessionSecret = "HZ_SESSION_SECRET";
     public const string MigrationCodePepper = "HZ_MIGRATION_CODE_PEPPER";
     public const string SettingsEncryptionKey = "HZ_SETTINGS_ENCRYPTION_KEY";
+    public const string PendingTextKey = "HZ_PENDING_TEXT_KEY";
     public const string McpToken = "HZ_MCP_TOKEN";
 
     public static IReadOnlySet<string> Known { get; } =
-        new HashSet<string>(StringComparer.Ordinal) { SessionSecret, MigrationCodePepper, SettingsEncryptionKey, McpToken };
+        new HashSet<string>(StringComparer.Ordinal) { SessionSecret, MigrationCodePepper, SettingsEncryptionKey, PendingTextKey, McpToken };
 }
 
 public enum EnvVarKind

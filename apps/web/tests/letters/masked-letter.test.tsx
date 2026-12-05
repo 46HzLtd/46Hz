@@ -214,3 +214,40 @@ describe("a masked counselor-pool letter", () => {
     for (const key of PEER_WORDING) expect(answered).not.toContain(t(key));
   });
 });
+
+describe("a pending-masking letter", () => {
+  it("shows the masking badge and notice on the detail view and inbox card", async () => {
+    vi.mocked(getLetter).mockResolvedValue({
+      ...maskedDetail("PENDING", "NORMAL"),
+      masked: false,
+      maskState: "PENDING"
+    });
+    const detailText = await render(<LetterDetailView />);
+    expect(detailText).toContain(t("letter.maskingPending"));
+    expect(detailText).toContain(t("letter.maskingPendingNotice"));
+    act(() => root?.unmount());
+    container.remove();
+
+    const cardText = await render(
+      <LetterCard
+        letter={{
+          id: "l1",
+          processedText: null,
+          emotionTags: [],
+          situationTags: [],
+          desiredReplyType: "COMFORT",
+          riskLevel: "NORMAL",
+          status: "PENDING",
+          createdAt: "2026-11-05T00:00:00Z",
+          masked: false,
+          maskState: "PENDING"
+        }}
+        href="/letters/l1"
+        locale="en_US"
+        t={t}
+      />
+    );
+    expect(cardText).toContain(t("letter.maskingPending"));
+    expect(cardText).toContain(t("letter.maskingPendingNotice"));
+  });
+});

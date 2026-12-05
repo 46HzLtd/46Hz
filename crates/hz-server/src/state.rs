@@ -22,6 +22,7 @@ use crate::cookies::{CookieNames, is_https};
 use crate::origin::OriginSeal;
 use crate::passkey::Passkeys;
 use crate::rate_limit::RateLimiter;
+use crate::secrets::PendingTextCipher;
 use crate::settings_store::SettingsStore;
 use crate::sse::{Revocations, StreamSlots};
 use crate::staff::StaffCrypto;
@@ -64,6 +65,9 @@ pub struct AppState {
     pub seal: Option<Arc<OriginSeal>>,
     /// Stage 1 local PII masking client (`HZ_AI_PII_*`); `None` when disabled.
     pub local_pii: Option<Arc<LocalPiiClient>>,
+    /// AES-256-GCM cipher for `pending_text` (`HZ_PENDING_TEXT_KEY`, or
+    /// ephemeral in development/tests).
+    pub pending_cipher: Arc<PendingTextCipher>,
     /// Offline IP-to-ASN lookup table (`HZ_ASN_DATA_PATH`).
     pub asn: Arc<AsnTable>,
 }

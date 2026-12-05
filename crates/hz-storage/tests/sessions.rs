@@ -609,6 +609,7 @@ async fn upgrade_to_v5_keeps_sessions_and_origins(s: SqlStorage) {
             hz_storage::ConfirmDraft {
                 author_id: user.id.clone(),
                 letter_id: draft.id,
+                raw_text: None,
                 processed_text: draft.processed_text,
                 risk_level: hz_core::RiskLevel::Normal,
                 origin: hz_storage::NewOriginRecord {
