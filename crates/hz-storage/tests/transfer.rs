@@ -34,10 +34,10 @@ use hz_storage::transfer::{self, ColumnKind, TABLES, TransferError, TransferRepo
 use hz_storage::{
     BuildBundleFn, BundleDraft, DisclosureTarget, HoldItem, ModerationLogQuery, NewComment,
     NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog, NewStaffAccessLogReview,
-    NewStaffAccount, NewStaffPasskey, NewUser, RegisterActor, SealCopyFn, SealedCopyInput,
-    SealedCopyPayload, SealedTextValue, SessionClient, SettingsAudit, SqlStorage,
-    StaffAccessLogQuery, StaffAccount, StaffPassphrase, StorageConfig, StorageEngine,
-    SubmitCounselorReply, SubmitFeedback, SupportResourceInput, SupportResourceOrder, testing,
+    NewStaffAccount, NewUser, RegisterActor, SealCopyFn, SealedCopyInput, SealedCopyPayload,
+    SealedTextValue, SessionClient, SettingsAudit, SqlStorage, StaffAccessLogQuery, StaffAccount,
+    StaffLoginSuccess, StaffPassphrase, StorageConfig, StorageEngine, SubmitCounselorReply,
+    SubmitFeedback, SupportResourceInput, SupportResourceOrder, testing,
 };
 use sqlx::{Connection, Row};
 
@@ -81,7 +81,7 @@ async fn staff(s: &SqlStorage, login_id: &str, role: StaffRole) -> StaffAccount 
                 digest: words_digest(login_id),
                 iterations: 1,
             },
-            enrollment_expires_at: t0() + Duration::days(7),
+            enrollment_expires_at: Some(t0() + Duration::days(7)),
             dev_seeded: false,
         },
         None,
@@ -268,7 +268,7 @@ async fn fill(s: &SqlStorage) -> Filled {
     let young_letter =
         testing::create_submitted_letter(s, &young.id, RiskLevel::Normal, mins(10)).await;
 
-    // Staff: the representative, a moderator and a counselor, one passkey.
+    // Staff: the representative, a moderator (signed in once) and a counselor.
     let rep_account = staff(s, "representative", StaffRole::Admin).await;
     let rep_account = s
         .set_staff_representative(&rep_account.id, true, t0())
@@ -277,24 +277,18 @@ async fn fill(s: &SqlStorage) -> Filled {
     let rep = rep_account.register_actor();
     let moderator = staff(s, "moderator", StaffRole::Moderator).await;
     let counselor = staff(s, "counselor", StaffRole::Counselor).await;
-    s.enroll_staff_passkey(
-        &moderator.id,
-        &words_digest("moderator"),
-        NewStaffPasskey {
-            // Bytes a text column could not hold.
-            credential_id: vec![0x00, 0xFF, 0x80, 0x27, 0x5C, 0x00, 0x0A, 0xC3, 0x28],
-            public_key_cose: (0u8..=255).collect(),
-            alg: -7,
-            sign_count: 4_294_967_295,
-            backup_eligible: true,
-            backup_state: false,
-            nickname: "모더레이터 노트북".into(),
-        },
-        10,
-        mins(11),
-    )
-    .await
-    .unwrap();
+    assert!(
+        s.record_staff_login_success(
+            &moderator.id,
+            StaffLoginSuccess {
+                credential_version: moderator.credential_version,
+                upgraded_passphrase: None,
+            },
+            mins(11),
+        )
+        .await
+        .unwrap()
+    );
     let counselor_user = new_id();
     let counseled = s
         .submit_counselor_reply(
@@ -701,7 +695,7 @@ async fn assert_same_reads(source: &SqlStorage, target: &SqlStorage, filled: &Fi
     same!("reports", |s| s.list_reports(0).await.unwrap());
     same!("users", |s| s.list_users(0).await.unwrap());
 
-    // Staff, with the passkey's bytes.
+    // Staff accounts and their events.
     let accounts = same!("staff accounts", |s| s.list_staff_accounts().await.unwrap());
     assert_eq!(accounts.len(), 3);
     assert_eq!(accounts.iter().filter(|a| a.is_representative).count(), 1);
@@ -710,23 +704,13 @@ async fn assert_same_reads(source: &SqlStorage, target: &SqlStorage, filled: &Fi
         .await
         .unwrap());
     assert_eq!(counselor_row.as_ref(), Some(&filled.user_ids[4]));
-    let mut passkeys = 0;
     for id in &filled.staff_ids {
-        let keys = same!("passkeys", |s| s.list_staff_passkeys(id).await.unwrap());
-        passkeys += keys.len();
-        for key in &keys {
-            assert_eq!(key.credential_id[..2], [0x00, 0xFF]);
-            assert_eq!(key.public_key_cose.len(), 256);
-            assert_eq!(key.sign_count, 4_294_967_295);
-            assert!(key.backup_eligible && !key.backup_state);
-        }
         let events = same!("staff events", |s| s
             .list_staff_account_events(id, 0)
             .await
             .unwrap());
         assert!(!events.is_empty());
     }
-    assert_eq!(passkeys, 1);
     same!("passphrase iterations", |s| s
         .list_staff_passphrase_iterations()
         .await
@@ -825,7 +809,7 @@ async fn every_row_of_every_table_arrives_and_the_target_serves() {
             let counts = row_counts(&source).await;
             let empty: Vec<_> = counts.iter().filter(|(_, n)| **n == 0).collect();
             assert!(empty.is_empty(), "tables the fixture left empty: {empty:?}");
-            assert_eq!(counts.len(), 24);
+            assert_eq!(counts.len(), 23);
             let database = stop(source, &dir).await;
             let before = fingerprint(&database);
 
@@ -1037,7 +1021,7 @@ async fn a_dry_run_writes_nothing() {
                 hz_storage::Dialect::Postgres
             ))
         );
-        assert!(detail(&planned, check_code::TARGET_EMPTY).contains("24 tables are empty"));
+        assert!(detail(&planned, check_code::TARGET_EMPTY).contains("23 tables are empty"));
         assert!(
             !planned
                 .checks

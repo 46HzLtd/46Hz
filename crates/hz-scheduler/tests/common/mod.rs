@@ -30,18 +30,17 @@ use hz_storage::{
     ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome, LetterDetail,
     LetterDispatch, LetterPreview, ModerateLetter, ModerateReply, ModerationLogQuery, NewComment,
     NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog, NewStaffAccessLogReview,
-    NewStaffAccount, NewStaffPasskey, NewUser, OriginRecord, OriginStats, OverrideLetterRisk,
-    PendingMaskingComment, PendingMaskingCounts, PendingMaskingLetter, PendingMaskingReply,
-    PoolLetter, PreferencesPatch, PreservationHold, RawSealData, ReceivedReply, RegisterActor,
-    RegisterEntry, RegisterVerification, ReplyContext, ReplyDispatch, ReportRow, SealCopyFactory,
-    SealCopyFn, SealedItemRecord, SentReply, SessionClient, SettingsAudit, SqlStorage,
-    StaffAccessLogEntry, StaffAccessLogPage, StaffAccessLogQuery, StaffAccessLogReview,
-    StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffLoginSuccess, StaffPasskey,
-    StaffPasskeyUse, StaffPassphrase, StaffTokenRevocation, StorageEngine, StorageError,
-    StorageResult, SubmitCounselorReply, SubmitFeedback, SubmitReply, SubmittedCounselorReply,
-    SupportResourceInput, SupportResourceOrder, UnsealedRawComment, UnsealedRawCounts,
-    UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords,
-    UserSession,
+    NewStaffAccount, NewUser, OriginRecord, OriginStats, OverrideLetterRisk, PendingMaskingComment,
+    PendingMaskingCounts, PendingMaskingLetter, PendingMaskingReply, PoolLetter, PreferencesPatch,
+    PreservationHold, RawSealData, ReceivedReply, RegisterActor, RegisterEntry,
+    RegisterVerification, ReplyContext, ReplyDispatch, ReportRow, SealCopyFactory, SealCopyFn,
+    SealedItemRecord, SentReply, SessionClient, SettingsAudit, SqlStorage, StaffAccessLogEntry,
+    StaffAccessLogPage, StaffAccessLogQuery, StaffAccessLogReview, StaffAccount, StaffAccountEvent,
+    StaffAccountUpdate, StaffLoginSuccess, StaffPassphrase, StaffTokenRevocation, StorageEngine,
+    StorageError, StorageResult, SubmitCounselorReply, SubmitFeedback, SubmitReply,
+    SubmittedCounselorReply, SupportResourceInput, SupportResourceOrder, UnsealedRawComment,
+    UnsealedRawCounts, UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure,
+    UserRecords, UserSession,
 };
 use tokio::sync::broadcast;
 
@@ -1017,6 +1016,18 @@ impl StorageEngine for TestStorage {
             .reset_staff_account(account_id, passphrase, enrollment_expires_at, actor, now)
             .await
     }
+    async fn rotate_own_staff_passphrase(
+        &self,
+        account_id: &str,
+        expected_version: i64,
+        current_digest: &str,
+        next: StaffPassphrase,
+        now: DateTime<Utc>,
+    ) -> StorageResult<StaffAccount> {
+        self.inner()
+            .rotate_own_staff_passphrase(account_id, expected_version, current_digest, next, now)
+            .await
+    }
     async fn record_staff_login_success(
         &self,
         account_id: &str,
@@ -1031,11 +1042,10 @@ impl StorageEngine for TestStorage {
         &self,
         account_id: &str,
         passphrase: StaffPassphrase,
-        enrollment_expires_at: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> StorageResult<bool> {
         self.inner()
-            .refresh_dev_staff_passphrase(account_id, passphrase, enrollment_expires_at, now)
+            .refresh_dev_staff_passphrase(account_id, passphrase, now)
             .await
     }
     async fn disable_dev_staff_accounts(
@@ -1043,71 +1053,6 @@ impl StorageEngine for TestStorage {
         now: DateTime<Utc>,
     ) -> StorageResult<Vec<StaffAccount>> {
         self.inner().disable_dev_staff_accounts(now).await
-    }
-    async fn find_staff_passkey(
-        &self,
-        credential_id: &[u8],
-    ) -> StorageResult<Option<(StaffPasskey, StaffAccount)>> {
-        self.inner().find_staff_passkey(credential_id).await
-    }
-    async fn list_staff_passkeys(&self, account_id: &str) -> StorageResult<Vec<StaffPasskey>> {
-        self.inner().list_staff_passkeys(account_id).await
-    }
-    async fn enroll_staff_passkey(
-        &self,
-        account_id: &str,
-        words_digest: &str,
-        passkey: NewStaffPasskey,
-        max_passkeys: u32,
-        now: DateTime<Utc>,
-    ) -> StorageResult<(StaffAccount, StaffPasskey)> {
-        self.inner()
-            .enroll_staff_passkey(account_id, words_digest, passkey, max_passkeys, now)
-            .await
-    }
-    async fn add_staff_passkey(
-        &self,
-        account_id: &str,
-        expected_version: i64,
-        step_up: StaffPasskeyUse,
-        passkey: NewStaffPasskey,
-        max_passkeys: u32,
-        now: DateTime<Utc>,
-    ) -> StorageResult<(StaffAccount, StaffPasskey)> {
-        self.inner()
-            .add_staff_passkey(
-                account_id,
-                expected_version,
-                step_up,
-                passkey,
-                max_passkeys,
-                now,
-            )
-            .await
-    }
-    async fn rename_staff_passkey(
-        &self,
-        account_id: &str,
-        passkey_id: &str,
-        nickname: &str,
-        actor: Option<&StaffActor>,
-        now: DateTime<Utc>,
-    ) -> StorageResult<StaffPasskey> {
-        self.inner()
-            .rename_staff_passkey(account_id, passkey_id, nickname, actor, now)
-            .await
-    }
-    async fn remove_staff_passkey(
-        &self,
-        account_id: &str,
-        passkey_id: &str,
-        expected_version: Option<i64>,
-        actor: Option<&StaffActor>,
-        now: DateTime<Utc>,
-    ) -> StorageResult<StaffAccount> {
-        self.inner()
-            .remove_staff_passkey(account_id, passkey_id, expected_version, actor, now)
-            .await
     }
 
     async fn take_due_letter_dispatches(

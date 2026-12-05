@@ -4,8 +4,6 @@ import { api, type RequestOptions } from "./client";
 import type {
   AccessLogListResponse,
   AccessLogReviewItem,
-  AddPasskeyOptionsResponse,
-  AddPasskeyRequest,
   AdminLetterDetail,
   AdminLetterListResponse,
   AdminLoginRequest,
@@ -40,8 +38,6 @@ import type {
   DiagnosisResponse,
   DisclosureCaseDto,
   EditableSystemSettings,
-  EnrollOptionsRequest,
-  EnrollRequest,
   ExpandResponse,
   FeedbackRequest,
   FeedbackResponse,
@@ -56,8 +52,6 @@ import type {
   MyRecordsResponse,
   OnboardRequest,
   OnboardResponse,
-  PasskeyCreationOptions,
-  PasskeyRequestOptions,
   PoolResponse,
   PreferencesRequest,
   PreferencesResponse,
@@ -70,7 +64,6 @@ import type {
   RecoverRequest,
   RecoverResponse,
   RegisterListResponse,
-  RenamePasskeyRequest,
   ReplyContextResponse,
   ReplyTypeRequest,
   ReplyTypeResponse,
@@ -79,13 +72,13 @@ import type {
   RequestsReportResponse,
   RiskOverrideRequest,
   RotateCodeResponse,
+  RotateStaffPassphraseRequest,
+  RotateStaffPassphraseResponse,
   SettingsSavedResponse,
   StaffAccountSummary,
   StaffEventListResponse,
   StaffListResponse,
   StaffOwnAccountResponse,
-  StaffPasskeyDto,
-  StaffPasskeyListResponse,
   StaffPassphraseResponse,
   SubmitReplyRequest,
   SubmitReplyResponse,
@@ -243,29 +236,12 @@ export const writingSparks = (body: WritingSparksRequest, o?: RequestOptions) =>
 // Staff
 
 /**
- * `POST /admin/login/options` — the challenge of a passkey sign-in (no account named: the authenticator offers its
- * discoverable passkeys). Not rate limited; the challenge answers once within `timeout` milliseconds.
- */
-export const adminLoginOptions = (o?: RequestOptions) =>
-  api<PasskeyRequestOptions>("/admin/login/options", { ...o, method: "POST" });
-
-/**
- * `POST /admin/login` `{credential}` — a passkey assertion; sets the HttpOnly `46hz_admin` cookie. One
- * `401 INVALID_CREDENTIALS` for an unknown passkey, a failed check or a disabled account.
+ * `POST /admin/login` `{passphrase}` — three sign-in words; sets the HttpOnly `46hz_admin` cookie. One
+ * `401 INVALID_CREDENTIALS` for unknown words, a disabled account or a production-refused development account;
+ * `401 ENROLLMENT_EXPIRED` when newly issued or reset words were never used in time.
  */
 export const adminLogin = (body: AdminLoginRequest, o?: RequestOptions) =>
   api<AdminLoginResponse>("/admin/login", { ...o, method: "POST", body });
-
-/**
- * `POST /admin/enroll/options` `{passphrase}` — the creation options of an account's first passkey, found by its
- * enrollment words (`401 INVALID_CREDENTIALS` / `ENROLLMENT_EXPIRED`; counted by the sign-in limiter).
- */
-export const staffEnrollOptions = (body: EnrollOptionsRequest, o?: RequestOptions) =>
-  api<PasskeyCreationOptions>("/admin/enroll/options", { ...o, method: "POST", body });
-
-/** `POST /admin/enroll` `{passphrase, credential}` — stores the passkey, uses the words up and signs the holder in. */
-export const staffEnroll = (body: EnrollRequest, o?: RequestOptions) =>
-  api<AdminLoginResponse>("/admin/enroll", { ...o, method: "POST", body });
 
 /** `POST /admin/logout` → 204 */
 export const adminLogout = (o?: RequestOptions) => api<void>("/admin/logout", { ...o, method: "POST" });
@@ -276,37 +252,20 @@ export const getAdminSession = (o?: RequestOptions) => api<AdminSessionResponse>
 /** `GET /admin/account` — the caller's own account (any role). */
 export const getStaffAccount = (o?: RequestOptions) => api<StaffOwnAccountResponse>("/admin/account", o);
 
-/** `GET /admin/account/passkeys` — the caller's passkeys (names and dates only), oldest first, with the form rules. */
-export const listOwnStaffPasskeys = (o?: RequestOptions) => api<StaffPasskeyListResponse>("/admin/account/passkeys", o);
-
 /**
- * `POST /admin/account/passkeys/options` — one challenge for adding a passkey: `stepUp` (a fresh check with one of the
- * caller's passkeys) first, then `creation` (`409 PASSKEY_LIMIT_REACHED`).
+ * `POST /admin/account/passphrase` (`Cache-Control: no-store`) — checks the caller's current three words, issues three
+ * new words shown this once, ends other sessions of the account and re-issues this one (fresh cookie, keeping the
+ * current expiry).
  */
-export const addStaffPasskeyOptions = (o?: RequestOptions) =>
-  api<AddPasskeyOptionsResponse>("/admin/account/passkeys/options", { ...o, method: "POST" });
-
-/** `POST /admin/account/passkeys` → 201 `{stepUp, credential, nickname?}` — no session ends. */
-export const addStaffPasskey = (body: AddPasskeyRequest, o?: RequestOptions) =>
-  api<StaffPasskeyDto>("/admin/account/passkeys", { ...o, method: "POST", body });
-
-/** `PATCH /admin/account/passkeys/{id}` `{nickname}` */
-export const renameOwnStaffPasskey = (id: string, body: RenamePasskeyRequest, o?: RequestOptions) =>
-  api<StaffPasskeyDto>(`/admin/account/passkeys/${seg(id)}`, { ...o, method: "PATCH", body });
-
-/**
- * `DELETE /admin/account/passkeys/{id}` — ends the account's other sessions and re-issues this one (fresh cookie);
- * the last passkey is refused (`409 LAST_PASSKEY`).
- */
-export const removeOwnStaffPasskey = (id: string, o?: RequestOptions) =>
-  api<AdminLoginResponse>(`/admin/account/passkeys/${seg(id)}`, { ...o, method: "DELETE" });
+export const rotateOwnStaffPassphrase = (body: RotateStaffPassphraseRequest, o?: RequestOptions) =>
+  api<RotateStaffPassphraseResponse>("/admin/account/passphrase", { ...o, method: "POST", body });
 
 /** `GET /admin/staff` (ADMIN) — every account by login id, with the form rules. */
 export const listStaffAccounts = (o?: RequestOptions) => api<StaffListResponse>("/admin/staff", o);
 
 /**
- * `POST /admin/staff` → 201 (ADMIN) — creates an ACTIVE account and returns its enrollment words once (they enroll
- * the first passkey, once, before `account.enrollmentExpiresAt`).
+ * `POST /admin/staff` → 201 (ADMIN) — creates an ACTIVE account and returns its three sign-in words once (must be used
+ * for a first sign-in before `account.enrollmentExpiresAt`).
  */
 export const createStaffAccount = (body: CreateStaffRequest, o?: RequestOptions) =>
   api<StaffPassphraseResponse>("/admin/staff", { ...o, method: "POST", body });
@@ -315,20 +274,9 @@ export const createStaffAccount = (body: CreateStaffRequest, o?: RequestOptions)
 export const updateStaffAccount = (id: string, body: UpdateStaffRequest, o?: RequestOptions) =>
   api<StaffAccountSummary>(`/admin/staff/${seg(id)}`, { ...o, method: "PATCH", body });
 
-/** `POST /admin/staff/{id}/reset` (ADMIN) — removes every passkey, ends every sign-in, shows new enrollment words once. */
+/** `POST /admin/staff/{id}/reset` (ADMIN) — replaces the sign-in words, ends every session, shows the new words once. */
 export const resetStaffAccount = (id: string, o?: RequestOptions) =>
   api<StaffPassphraseResponse>(`/admin/staff/${seg(id)}/reset`, { ...o, method: "POST" });
-
-/** `GET /admin/staff/{id}/passkeys` (ADMIN) — another account's passkeys (names and dates only). */
-export const listStaffPasskeys = (id: string, o?: RequestOptions) =>
-  api<StaffPasskeyListResponse>(`/admin/staff/${seg(id)}/passkeys`, o);
-
-/**
- * `DELETE /admin/staff/{id}/passkeys/{passkeyId}` (ADMIN) — ends the account's sessions; the last passkey may go
- * (the account then needs a reset). Your own account: `409 SELF_CHANGE_REFUSED` (use My account).
- */
-export const removeStaffPasskey = (id: string, passkeyId: string, o?: RequestOptions) =>
-  api<StaffAccountSummary>(`/admin/staff/${seg(id)}/passkeys/${seg(passkeyId)}`, { ...o, method: "DELETE" });
 
 /** `GET /admin/staff/{id}/events` (ADMIN) — newest first. */
 export const listStaffAccountEvents = (id: string, o?: RequestOptions) =>

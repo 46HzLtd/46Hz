@@ -323,8 +323,7 @@ public static class TextKeys
     public const string StaffRoleCounselor = "StaffRoleCounselor";
     public const string StaffStatusActive = "StaffStatusActive";
     public const string StaffStatusDisabled = "StaffStatusDisabled";
-    public const string StaffPasskeyOne = "StaffPasskeyOne";
-    public const string StaffPasskeys = "StaffPasskeys";
+    public const string StaffWordsActive = "StaffWordsActive";
     public const string StaffEnrollmentPending = "StaffEnrollmentPending";
     public const string StaffEnrollmentExpired = "StaffEnrollmentExpired";
     public const string StaffNeedsReset = "StaffNeedsReset";
@@ -790,8 +789,7 @@ public static class TextKeys
         StaffRoleCounselor,
         StaffStatusActive,
         StaffStatusDisabled,
-        StaffPasskeyOne,
-        StaffPasskeys,
+        StaffWordsActive,
         StaffEnrollmentPending,
         StaffEnrollmentExpired,
         StaffNeedsReset,

@@ -109,34 +109,16 @@ describe("deploy examples", () => {
     for (const variable of HEADER_VARIABLES) assert.equal(active.has(variable), false, `${variable} is commented out in .env.example`);
   });
 
-  it("the staff passkey relying party is wired across compose, .env.example and hz-server.env.example", () => {
+  it("no template sets the retired WebAuthn relying party variables", () => {
+    // Staff sign in with three words only; HZ_WEBAUTHN_RP_ID and HZ_WEBAUTHN_ORIGINS are retired and ignored.
+    assert.equal(serviceEnv.has("HZ_WEBAUTHN_RP_ID"), false, "hz-server.env.example sets no HZ_WEBAUTHN_RP_ID");
+    assert.equal(serviceEnv.has("HZ_WEBAUTHN_ORIGINS"), false, "hz-server.env.example sets no HZ_WEBAUTHN_ORIGINS");
+    assert.equal(settings(read(".env.example")).has("HZ_WEBAUTHN_RP_ID"), false, ".env.example sets no HZ_WEBAUTHN_RP_ID");
+    assert.equal(settings(read(".env.example")).has("HZ_WEBAUTHN_ORIGINS"), false, ".env.example sets no HZ_WEBAUTHN_ORIGINS");
     const compose = read("compose.yaml");
-    const envExample = read(".env.example");
-    for (const variable of ["HZ_WEBAUTHN_RP_ID", "HZ_WEBAUTHN_ORIGINS"]) {
-      assert.match(compose, new RegExp(`^\\s+${variable}: \\$\\{${variable}:-\\}$`, "m"), `compose.yaml passes ${variable} (empty by default)`);
-      // A development template leaves both unset (relying party localhost, any localhost origin): documented only.
-      assert.match(envExample, new RegExp(`^# ${variable}=`, "m"), `.env.example documents ${variable}`);
-      assert.equal(settings(envExample).has(variable), false, `${variable} is commented out in .env.example`);
-    }
-    assert.match(envExample, /^# HZ_WEBAUTHN_RP_ID=localhost$/m, "the documented development id is localhost (never 127.0.0.1)");
-    // The Windows service is a production server behind Caddy: its relying party is the Caddyfile's site, https only.
-    const rpId = serviceEnv.get("HZ_WEBAUTHN_RP_ID") ?? "";
-    const origins = (serviceEnv.get("HZ_WEBAUTHN_ORIGINS") ?? "").split(",").map((origin) => origin.trim());
-    assert.match(rpId, /^[a-z0-9-]+(\.[a-z0-9-]+)+$/, "hz-server.env.example sets a domain as the relying party id");
-    assert.notEqual(rpId, "localhost");
-    assert.ok(origins.length > 0 && origins.every((origin) => origin.startsWith("https://")), "every origin is https");
-    for (const origin of origins) {
-      const host = new URL(origin).hostname;
-      assert.ok(host === rpId || host.endsWith(`.${rpId}`), `${origin} is on the relying party id ${rpId}`);
-    }
-    const sites = caddyfile
-      .split(/\r?\n/)
-      .filter((line) => /^\S.*\{\s*$/.test(line) && !line.startsWith("#") && !line.startsWith("{"))
-      .flatMap((line) => line.replace("{", "").split(",").map((site) => site.trim()));
-    assert.ok(sites.includes(rpId), `the Caddyfile serves the relying party id ${rpId} (sites: ${sites.join(", ")})`);
-    // The Caddyfile's own note of what hz-server.env must hold says the same.
-    assert.ok(caddyfile.includes(`#   HZ_WEBAUTHN_RP_ID=${rpId} `), `the Caddyfile note names HZ_WEBAUTHN_RP_ID=${rpId}`);
-    assert.ok(caddyfile.includes(`#   HZ_WEBAUTHN_ORIGINS=${origins.join(",")} `), "the Caddyfile note names the same origins");
+    assert.doesNotMatch(compose, /^\s+HZ_WEBAUTHN_RP_ID:/m, "compose.yaml passes no HZ_WEBAUTHN_RP_ID");
+    assert.doesNotMatch(compose, /^\s+HZ_WEBAUTHN_ORIGINS:/m, "compose.yaml passes no HZ_WEBAUTHN_ORIGINS");
+    assert.doesNotMatch(caddyfile, /HZ_WEBAUTHN_/, "Caddyfile.example mentions no HZ_WEBAUTHN_* variable");
   });
 
   it("no template mentions the removed UDP origin probe", () => {

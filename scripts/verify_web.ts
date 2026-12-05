@@ -3,14 +3,13 @@
 //
 // 1. Builds the standalone Next server (apps/web/.next/standalone) with HZ_SERVER_URL pointing at a fresh hz-server
 //    (rewrites are frozen at build time), unless --skip-build.
-// 2. Starts hz-server (debug build, temporary embedded DB, deliveryDelaySeconds = 0, CN support on, no AI keys, the
-//    relying party `localhost` with the page origin as its only origin) and the standalone server, both listening on
-//    127.0.0.1 only. The pages' origin is `http://localhost:<port>` (passkeys never take an IP address).
+// 2. Starts hz-server (debug build, temporary embedded DB, deliveryDelaySeconds = 0, CN support on, no AI keys)
+//    and the standalone server, both listening on 127.0.0.1 only.
 // 3. Drives the browser-visible HTTP flow through the Next origin with per-actor cookie jars, `Origin` and
-//    `X-Hz-Client: web` like a browser, and a software passkey (scripts/passkey.ts) where a browser would ask for one:
+//    `X-Hz-Client: web` like a browser:
 //    every page route, onboarding (cookie, no token in the body), preview → confirm → the seeded development admin
-//    enrolls a passkey with its public words and signs in with it (cookie; the words alone sign nobody in, an
-//    assertion made on another origin is refused) → moderation (the log
+//    signs in with its public three words (cookie only; retired passcode and passkey bodies are refused)
+//    → moderation (the log
 //    names the acting account) → second user's pool → claim → coach → submit → reply approval → the author's inbox
 //    shows the reply and the author's SSE stream (through the Next proxy) receives it. The author's passage comment
 //    carries a Chromium page's client hints: staff see its OS family and never the model. Onboarding needs the
@@ -21,12 +20,12 @@
 //    never shows in the writer's "My records"; refused provisions record nothing; the register chains every entry
 //    and the half-year counts match. The privacy policy (P12): `/privacy` prerenders its static text, and the facts
 //    it prints come from `/config/public` (retention numbers always; company facts only once the admin saved them,
-//    trimmed; a region or date the policy cannot state is refused). Personal staff accounts and their passkeys end
-//    to end in browser sessions: the admin creates a moderator (`/admin/staff`), its three enrollment words enroll
-//    one passkey once, the holder adds a synced passkey after a fresh check, renames it, removes the first (other
-//    sessions end) but never the last, the admin lists and removes passkeys and resets the account (new words enroll
-//    again); the retired passcode and words sign-in bodies are refused. The counselor pool: the development counselor
-//    (`counselor` / `local dev counselor`) enrolls, moderates nothing, and answers the letter of someone aged 14 to 17
+//    trimmed; a region or date the policy cannot state is refused). Personal staff accounts and three-word sign-in
+//    end to end in browser sessions: the admin creates a moderator (`/admin/staff`), its three words sign in directly
+//    (clearing initial expiry), the holder rotates their own words on `/admin/account` (other sessions end, old words
+//    stop working, fresh cookie issued), the admin resets the account (sessions end, new words work), and disables it;
+//    retired passcode and passkey sign-in bodies are refused. The counselor pool: the development counselor
+//    (`counselor` / `local dev counselor`) signs in, moderates nothing, and answers the letter of someone aged 14 to 17
 //    (an empty pool and a refused claim for them, `counsel.letter` on the counselor's stream, the masked text only,
 //    one reply per counselor, delivered to the writer's inbox); `/admin/counsel` is a page. Connection diagnosis (`/diagnosis`,
 //    `/api/v1/diagnosis`, `/api/v1/diagnosis/ping`, `/api/v1/diagnosis/stream`) is checked for both visitors and
@@ -34,7 +33,7 @@
 //    absent from Next and hz-server logs).
 // 4. --embedded additionally builds `hz-server --features embed-web` (embeds apps/web/out; run
 //    `npm run build:export -w apps/web` first), checks the static-export serving rules (spec-web §9.14), connection
-//    diagnosis (`/diagnosis` & `/api/v1/diagnosis*`), and a passkey enrollment and sign-in on the server's own origin.
+//    diagnosis (`/diagnosis` & `/api/v1/diagnosis*`), and three-word staff sign-in on the server's own origin.
 //
 // Exit code 0 = every check passed. Letter text, codes, words, credentials, tokens and IPs are never printed.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -45,7 +44,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { SoftPasskey, type CeremonyOverrides } from "./passkey.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB_ROOT = join(REPO_ROOT, "apps", "web");
@@ -198,10 +196,8 @@ async function stopAll(keep: boolean): Promise<void> {
 
 interface StaffLogin {
   loginId: string;
-  /** The account's enrollment words (a development account's are public and never used up in development). */
+  /** The account's three sign-in words (development accounts carry public words in development). */
   passphrase: string;
-  /** The software passkey the run enrolled for it, once it did. */
-  passkey: SoftPasskey | null;
 }
 
 interface Hz {
@@ -217,10 +213,10 @@ interface Hz {
   dir: string;
 }
 
-/** Seeded by every development start of hz-server (disabled at a production start); their words only enroll a passkey. */
-const devAdmin = (): StaffLogin => ({ loginId: "admin", passphrase: "local dev admin", passkey: null });
-const devModerator = (): StaffLogin => ({ loginId: "moderator", passphrase: "local dev moderator", passkey: null });
-const devCounselor = (): StaffLogin => ({ loginId: "counselor", passphrase: "local dev counselor", passkey: null });
+/** Seeded by every development start of hz-server (disabled at a production start). */
+const devAdmin = (): StaffLogin => ({ loginId: "admin", passphrase: "local dev admin" });
+const devModerator = (): StaffLogin => ({ loginId: "moderator", passphrase: "local dev moderator" });
+const devCounselor = (): StaffLogin => ({ loginId: "counselor", passphrase: "local dev counselor" });
 
 function ensureServerBin(options: Options, features: string[] = []): string {
   if (options.serverBin && features.length === 0) return resolve(options.serverBin);
@@ -237,17 +233,13 @@ function ensureServerBin(options: Options, features: string[] = []): string {
   return bin;
 }
 
-/**
- * Starts hz-server in development with the relying party the pages use: id `localhost`, the one page origin
- * (`HZ_WEBAUTHN_ORIGINS`, so an assertion made on any other origin is refused).
- */
-async function startHz(bin: string, port: number, pageOrigin: string, corsOrigins: string[], label: string): Promise<Hz> {
+/** Starts hz-server in development with the page's CORS origins allowed. */
+async function startHz(bin: string, port: number, corsOrigins: string[], label: string): Promise<Hz> {
   const dir = mkdtempSync(join(tmpdir(), `46hz-verify-web-${label}-`));
   tempDirs.push(dir);
   const settingsPath = join(dir, "settings.toml");
-  // Every staff sign-in, enrollment and passkey change of the run comes from the one loopback address behind the
-  // Next proxy, and the admin-login limiter counts each enrollment (its options too), sign-in and added passkey,
-  // successes included: give the run room for its few dozen.
+  // Every staff sign-in and word rotation of the run comes from the one loopback address behind the Next proxy,
+  // and the admin-login limiter counts each attempt (successes included): give the run room for its few dozen.
   writeFileSync(
     settingsPath,
     "# verify_web.ts: immediate delivery, CN support directory visible, room for the run's staff sign-ins\n[delivery]\ndelivery_delay_seconds = 0\n\n[support_resources]\nenable_china_support_info = true\n\n[security.admin_login]\nmax_requests = 80\nwindow_seconds = 300\n",
@@ -264,8 +256,6 @@ async function startHz(bin: string, port: number, pageOrigin: string, corsOrigin
     HZ_MIGRATION_CODE_PEPPER: secret(32),
     HZ_SETTINGS_ENCRYPTION_KEY: secret(32),
     HZ_CORS_ORIGINS: corsOrigins.join(","),
-    HZ_WEBAUTHN_RP_ID: "localhost",
-    HZ_WEBAUTHN_ORIGINS: pageOrigin,
     HZ_DB_ENGINE: "embedded",
     HZ_DATABASE_PATH: join(dir, "data", "46hz.db"),
     HZ_LOG_FORMAT: "pretty",
@@ -313,10 +303,8 @@ async function runServerCli(hz: Hz, args: string[]): Promise<CliResult> {
 // ───────────────────────────── browser-like HTTP ─────────────────────────────
 
 /**
- * One browser profile: its own cookie jar; same-origin requests carry `Origin` like fetch() does. The page origin is
- * `http://localhost:<port>` (WebAuthn never takes an IP address as the relying party id, and browsers allow passkeys
- * on plain http only for localhost); requests connect to 127.0.0.1, where the servers listen, as a browser resolving
- * localhost to IPv4 would.
+ * One browser profile: its own cookie jar; same-origin requests carry `Origin` like fetch() does. Requests connect
+ * to 127.0.0.1, where the servers listen, as a browser resolving localhost to IPv4 would.
  */
 class Browser {
   readonly jar = new Map<string, string>();
@@ -374,41 +362,15 @@ class Browser {
   }
 }
 
-// ───────────────────────────── passkeys ─────────────────────────────
+// ───────────────────────────── staff sign-in ─────────────────────────────
 
-/**
- * A passkey sign-in the way the sign-in page makes it: `POST /admin/login/options` (no account named), the browser's
- * assertion on the page origin (or `presented`, for a negative check), then `POST /admin/login`.
- */
-async function passkeyLogin(
-  browser: Browser,
-  passkey: SoftPasskey,
-  label: string,
-  expected = 200,
-  overrides: CeremonyOverrides & { presented?: string } = {}
-) {
-  const options = await browser.request("POST", "/api/v1/admin/login/options");
-  const optionsJson = await options.json().catch(() => null);
-  must(options.status === 200 && typeof optionsJson?.challenge === "string", `${label}: sign-in options (${options.status})`);
-  const credential = passkey.assert(optionsJson, overrides.presented ?? browser.origin, overrides);
-  return await browser.json("POST", "/api/v1/admin/login", expected, label, { credential });
+/** Three-word staff sign-in the way the sign-in page makes it: `POST /api/v1/admin/login { passphrase }`. */
+async function staffLogin(browser: Browser, passphrase: string, label: string, expected = 200) {
+  return await browser.json("POST", "/api/v1/admin/login", expected, label, { passphrase });
 }
 
-/**
- * Enrolls the first passkey of the account whose enrollment words are `words`, the way the sign-in page does:
- * `POST /admin/enroll/options` with the words, the browser's registration, then `POST /admin/enroll`.
- */
-async function enrollPasskey(browser: Browser, words: string, label: string, passkey: SoftPasskey = SoftPasskey.es256(), expected = 200) {
-  const optionsRes = await browser.request("POST", "/api/v1/admin/enroll/options", { body: { passphrase: words } });
-  const options = await optionsRes.json().catch(() => null);
-  must(optionsRes.status === 200 && typeof options?.challenge === "string", `${label}: enrollment options (${optionsRes.status})`);
-  const credential = passkey.register(options, browser.origin);
-  const result = await browser.json("POST", "/api/v1/admin/enroll", expected, label, { passphrase: words, credential });
-  return { ...result, passkey, options, optionsRes };
-}
-
-/** Field names that would carry key material, counters or device detail of a passkey (never in an answer). */
-const PASSKEY_SECRET_FIELD = /"(publicKey|publicKeyCose|public_key_cose|credentialId|credential_id|signCount|sign_count|aaguid|transports|userHandle|webauthnUserHandle)"\s*:/;
+/** Field names that would carry a stored digest or retired secret (never in a staff list or account response). */
+const STAFF_SECRET_FIELD = /"(passphraseDigest|passphrase_digest|passwordHash|totpSecret|totpEnabled|publicKey|publicKeyCose|credentialId|webauthnUserHandle)"\s*:/;
 
 interface SseEvent {
   event: string;
@@ -556,11 +518,10 @@ async function checkSecurityHeaders(browser: Browser, label: string): Promise<vo
     `${label}: CSP connect-src allows no bare ws:/wss: (any host)`,
     `connect-src${connectSrc}`
   );
-  // Staff sign in with passkeys on these pages: nothing may switch the WebAuthn features off.
   const permissions = res.headers.get("permissions-policy") ?? "";
   check(
-    !/publickey-credentials-(get|create)=\(\s*\)/.test(permissions),
-    `${label}: Permissions-Policy leaves passkeys (publickey-credentials-get/create) to the page`,
+    permissions.includes("camera=()") && permissions.includes("microphone=()") && permissions.includes("geolocation=()"),
+    `${label}: Permissions-Policy disables camera, microphone and geolocation`,
     permissions
   );
   check(res.headers.get("x-frame-options")?.toUpperCase() === "DENY", `${label}: X-Frame-Options DENY`);
@@ -838,44 +799,25 @@ async function flow(origin: string, hz: Hz, nextProc: Proc | null): Promise<void
   must(confirm.status === 200 || confirm.status === 201, `confirm (${confirm.status})`);
   check(confirmed?.routedToSupport === false, "ordinary letter is not routed to support");
 
-  // The retired sign-in bodies of outdated pages are told so, and sign nobody in: the passcode body, and the words
-  // body (the words only ever enroll a passkey now).
+  // Retired sign-in bodies of outdated pages are told so and sign nobody in: the old passcode body and the retired
+  // passkey credential body.
   const legacy = await staff.json("POST", "/api/v1/admin/login", 401, "retired passcode login body refused", { passcode: hz.admin.passphrase });
   check(legacy.json?.error?.code === "INVALID_PASSCODE", "the retired passcode body answers INVALID_PASSCODE");
-  const wordsLogin = await staff.json("POST", "/api/v1/admin/login", 422, "a words-only sign-in body is refused", { passphrase: hz.admin.passphrase });
+  const retiredPasskey = await staff.json("POST", "/api/v1/admin/login", 422, "retired passkey sign-in body refused", {
+    credential: { id: "AAAA", type: "public-key" }
+  });
   check(
-    wordsLogin.json?.error?.code === "CLIENT_UPDATE_REQUIRED" && typeof wordsLogin.json?.error?.message === "string",
-    "the words body answers CLIENT_UPDATE_REQUIRED with a message"
+    retiredPasskey.json?.error?.code === "CLIENT_UPDATE_REQUIRED" && typeof retiredPasskey.json?.error?.message === "string",
+    "the retired passkey body answers CLIENT_UPDATE_REQUIRED with a message"
   );
   check(!staff.jar.has("46hz_admin"), "a refused login sets no staff cookie");
 
-  // The development admin enrolls a passkey with its public words (development only), then signs in with it.
-  const enrolled = await enrollPasskey(staff, hz.admin.passphrase, "the development admin enrolls a passkey with its words");
-  const creation = enrolled.options;
-  check((enrolled.optionsRes.headers.get("cache-control") ?? "").includes("no-store"), "enrollment options are not cached");
-  check(
-    creation?.rp?.id === "localhost" &&
-      creation?.user?.name === hz.admin.loginId &&
-      creation?.authenticatorSelection?.residentKey === "required" &&
-      creation?.authenticatorSelection?.userVerification === "required" &&
-      creation?.attestation === "none" &&
-      JSON.stringify((creation?.pubKeyCredParams ?? []).map((param: { alg: number }) => param.alg)) === "[-7,-8,-257]",
-    "enrollment asks for a discoverable passkey with user verification, attestation none, ES256/EdDSA/RS256"
-  );
-  check(enrolled.json?.account?.loginId === hz.admin.loginId && !enrolled.json?.staffToken, "enrollment signs the browser in with the cookie only");
-  hz.admin.passkey = enrolled.passkey;
-  const login = await passkeyLogin(staff, enrolled.passkey, "staff login with the development admin's passkey");
+  // The development admin signs in directly with its three public words (development only).
+  const login = await staffLogin(staff, hz.admin.passphrase, "staff login with the development admin's three words");
   const adminCookie = login.res.headers.getSetCookie().find((line) => line.startsWith("46hz_admin="));
   check(adminCookie && /HttpOnly/i.test(adminCookie), "46hz_admin cookie is HttpOnly");
   check(!login.json?.staffToken, "web staff login returns no staffToken");
   check(login.json?.account?.loginId === hz.admin.loginId && login.json?.account?.role === "ADMIN", "login answers with the signed-in account");
-  // The same passkey answered on another origin (an IP address, which can never be the relying party) is refused.
-  const elsewhere = new Browser(staff.origin);
-  const foreign = await passkeyLogin(elsewhere, enrolled.passkey, "an assertion made on another origin is refused", 401, {
-    unchecked: true,
-    presented: staff.base
-  });
-  check(foreign.json?.error?.code === "INVALID_CREDENTIALS" && !elsewhere.jar.has("46hz_admin"), "the foreign-origin assertion answers INVALID_CREDENTIALS");
   const staffMe = await staff.json("GET", "/api/v1/session/me", 200, "staff /session/me");
   check(staffMe.json?.staffRole === "ADMIN", "staff role ADMIN via cookie");
   const adminSession = await staff.json("GET", "/api/v1/admin/session", 200, "staff /admin/session");
@@ -1311,7 +1253,7 @@ const COUNSEL_DETAIL_KEYS = "answeredByMe,createdAt,id,language,preferredReplyTy
 
 /**
  * The counselor pool (people aged 14 to 17) through the web origin, the way the console and the user pages call it:
- * the public config says the pool exists; the development counselor enrolls with its public words, counsels and
+ * the public config says the pool exists; the development counselor signs in with its public words, counsels and
  * moderates nothing (403 on the moderation routes); someone aged 14 to 17 is counselor-only (an empty pool, a claim
  * refused with `MINOR_PEER_REPLY`), and their letter goes to the counselor pool, reaches the counselor's stream as
  * `counsel.letter` (no text) and never an adult's pool; the counselor reads its masked text only, replies once
@@ -1324,15 +1266,11 @@ async function counselorFlow(origin: string, hz: Hz, admin: Browser, adultLetter
   check(config.json?.counselorPool === true, "public config says the server has the counselor pool");
 
   const counselor = new Browser(origin);
-  const enrolled = await enrollPasskey(counselor, hz.counselor.passphrase, "the development counselor enrolls a passkey with its words");
-  hz.counselor.passkey = enrolled.passkey;
+  const login = await staffLogin(counselor, hz.counselor.passphrase, "the development counselor signs in with its words");
   check(
-    enrolled.json?.role === "COUNSELOR" && enrolled.json?.account?.loginId === hz.counselor.loginId,
-    "enrollment answers with the development counselor account"
+    login.json?.role === "COUNSELOR" && login.json?.account?.loginId === hz.counselor.loginId,
+    "three-word sign-in answers with the development counselor account"
   );
-  const signedIn = new Browser(origin);
-  const login = await passkeyLogin(signedIn, enrolled.passkey, "the development counselor signs in with its passkey");
-  check(login.json?.role === "COUNSELOR", "the passkey sign-in is a COUNSELOR session");
   const session = await counselor.json("GET", "/api/v1/admin/session", 200, "counselor /admin/session");
   const capabilities = session.json?.capabilities ?? {};
   check(
@@ -1462,11 +1400,9 @@ async function counselorFlow(origin: string, hz: Hz, admin: Browser, adultLetter
     (counselList.json?.items ?? []).some((letter: { id?: string; pool?: string }) => letter.id === minorLetterId && letter.pool === "COUNSELOR"),
     "pool=COUNSELOR lists it, marked as the counselor pool"
   );
-  if (hz.moderator.passkey) {
-    const moderator = new Browser(origin);
-    await passkeyLogin(moderator, hz.moderator.passkey, "the development moderator signs in");
-    await moderator.json("GET", "/api/v1/admin/counsel/letters", 403, "a moderator cannot open the counselor console");
-  }
+  const moderator = new Browser(origin);
+  await staffLogin(moderator, hz.moderator.passphrase, "the development moderator signs in");
+  await moderator.json("GET", "/api/v1/admin/counsel/letters", 403, "a moderator cannot open the counselor console");
 }
 /** `field:code` of every field error in an error envelope. */
 function fieldCodesOf(json: any): string[] {
@@ -1676,8 +1612,7 @@ async function requestsFlow(origin: string, hz: Hz, staff: Browser, writer: Brow
   check(recordsAfter.text === recordsBefore.text, "nothing of the request ever reached the writer's My records (byte for byte)");
 
   const moderator = new Browser(origin);
-  const moderatorEnrolled = await enrollPasskey(moderator, hz.moderator.passphrase, "the development moderator enrolls a passkey and signs in");
-  hz.moderator.passkey = moderatorEnrolled.passkey;
+  await staffLogin(moderator, hz.moderator.passphrase, "the development moderator signs in");
   await moderator.json("GET", "/api/v1/admin/requests", 403, "a moderator cannot open the requests screen");
   await moderator.json("GET", "/api/v1/admin/requests/register", 403, "a moderator cannot read the register");
 
@@ -1687,61 +1622,60 @@ async function requestsFlow(origin: string, hz: Hz, staff: Browser, writer: Brow
 }
 
 /**
- * Personal staff accounts and their passkeys through the web origin, the way the console's pages call them. The
- * admin creates a moderator (`/admin/staff`): its three enrollment words enroll one passkey in a fresh browser and are
- * used up (wrong words and a words-only sign-in sign nobody in). The holder adds a second, synced passkey after a
- * fresh check with the first (one challenge, answered once), renames it, signs in with it, removes the first (their
- * other session ends, this one continues) and cannot remove the last. The admin lists the account's passkeys, resets
- * it (every passkey and session gone, new words enroll again), removes the new passkey (the session ends), cannot
- * remove their own passkey there, and disables the account. Words, credentials and keys are never printed.
+ * Personal staff accounts and three-word sign-in through the web origin, the way the console's pages call them.
+ * The admin creates a moderator (`/admin/staff`): its three words sign in directly in a fresh browser (clearing
+ * the unused-word expiry; wrong words and a retired passkey body sign nobody in). The holder rotates their own
+ * words on `/admin/account` (ending other sessions, invalidating old words, keeping a fresh cookie). The admin
+ * resets the account (sessions end, old words fail, new words sign in), cannot reset or disable themselves, and
+ * disables the account. Words and tokens are never printed.
  */
 async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<void> {
-  log("\n[staff] personal accounts and passkeys in browser sessions");
+  log("\n[staff] personal accounts and three-word sign-in in browser sessions");
   const listed = await admin.json("GET", "/api/v1/admin/staff", 200, "admin lists the staff accounts");
   const items: Array<Record<string, unknown>> = listed.json?.items ?? [];
   const devAdminItem = items.find((item) => item.loginId === hz.admin.loginId);
   check(
-    devAdminItem?.role === "ADMIN" && devAdminItem?.status === "ACTIVE" && Number(devAdminItem?.passkeys) >= 1 && devAdminItem?.enrollmentPending === false,
-    "the development admin is listed ACTIVE with its passkey"
+    devAdminItem?.role === "ADMIN" && devAdminItem?.status === "ACTIVE" && devAdminItem?.enrollmentPending === false && !("passkeys" in (devAdminItem ?? {})),
+    "the development admin is listed ACTIVE with active words"
   );
   check(
     items.every((item) => !("passphraseDigest" in item) && !("passwordHash" in item) && !("totpSecret" in item) && !("totpEnabled" in item) && !("locked" in item)) &&
-      !PASSKEY_SECRET_FIELD.test(JSON.stringify(items)),
-    "the staff list carries no word digest, authenticator secret, passkey key, credential id or counter"
+      !STAFF_SECRET_FIELD.test(JSON.stringify(items)),
+    "the staff list carries no word digest, key material or secret"
   );
 
   const loginId = `verify-${randomBytes(4).toString("hex")}`;
   const created = await admin.request("POST", "/api/v1/admin/staff", { body: { loginId, displayName: "Verify moderator", role: "MODERATOR" } });
   const createdJson = await created.json().catch(() => null);
   must(created.status === 201, `admin creates a moderator account (${created.status})`);
-  check((created.headers.get("cache-control") ?? "").includes("no-store"), "the enrollment words answer is not cached");
+  check((created.headers.get("cache-control") ?? "").includes("no-store"), "the issued words answer is not cached");
   const words: string = createdJson?.passphrase ?? "";
-  must(words.trim().split(/\s+/).length === 3, "three enrollment words are returned once");
+  must(words.trim().split(/\s+/).length === 3, "three sign-in words are returned once");
   const accountId: string = createdJson?.account?.id ?? "";
   const expiresAt = Date.parse(createdJson?.account?.enrollmentExpiresAt ?? "");
   check(
     createdJson?.account?.status === "ACTIVE" &&
       createdJson?.account?.enrollmentPending === true &&
-      createdJson?.account?.passkeys === 0 &&
       createdJson?.account?.needsReset === false &&
       expiresAt > Date.now() + 6 * DAY_MS &&
       expiresAt < Date.now() + 8 * DAY_MS,
-    "the new account is ACTIVE and waits for its first passkey, with words valid for the default seven days"
+    "the new account is ACTIVE and waits for its first sign-in, with unused words valid for the default seven days"
   );
 
   const holder = new Browser(origin);
-  const wrong = await holder.json("POST", "/api/v1/admin/enroll/options", 401, "wrong enrollment words are refused", { passphrase: "wrong words test" });
+  const wrong = await staffLogin(holder, "wrong words test", "wrong sign-in words are refused", 401);
   check(wrong.json?.error?.code === "INVALID_CREDENTIALS", "wrong words answer INVALID_CREDENTIALS");
-  const wordsOnly = await holder.json("POST", "/api/v1/admin/login", 422, "the words alone sign nobody in", { passphrase: words });
-  check(wordsOnly.json?.error?.code === "CLIENT_UPDATE_REQUIRED" && !holder.jar.has("46hz_admin"), "a words sign-in body sets no staff cookie");
+  const retired = await holder.json("POST", "/api/v1/admin/login", 422, "retired passkey body is refused", {
+    credential: { id: "AAAA", type: "public-key" }
+  });
+  check(retired.json?.error?.code === "CLIENT_UPDATE_REQUIRED" && !holder.jar.has("46hz_admin"), "a retired passkey body sets no staff cookie");
 
-  const first = SoftPasskey.es256();
-  const enrolled = await enrollPasskey(holder, words, "the holder enrolls a passkey with the three words", first);
-  check(holder.jar.has("46hz_admin") && !enrolled.json?.staffToken, "enrollment signs the browser in with the cookie only");
-  check(enrolled.json?.account?.loginId === loginId && enrolled.json?.role === "MODERATOR", "enrollment answers with the moderator account");
-  check(enrolled.options?.user?.name === loginId && enrolled.options?.excludeCredentials?.length === 0, "the creation options name the account and exclude nothing yet");
-  const reused = await new Browser(origin).json("POST", "/api/v1/admin/enroll/options", 401, "used-up enrollment words are refused", { passphrase: words });
-  check(reused.json?.error?.code === "INVALID_CREDENTIALS", "the words worked once");
+  const signedIn = await staffLogin(holder, words, "the holder signs in with the three words");
+  check(holder.jar.has("46hz_admin") && !signedIn.json?.staffToken, "sign-in sets the browser cookie only");
+  check(signedIn.json?.account?.loginId === loginId && signedIn.json?.role === "MODERATOR", "sign-in answers with the moderator account");
+  const afterSignIn = await admin.json("GET", "/api/v1/admin/staff", 200, "staff list after first sign-in");
+  const holderItem = (afterSignIn.json?.items ?? []).find((item: { id?: string }) => item.id === accountId);
+  check(holderItem?.enrollmentPending === false && holderItem?.enrollmentExpiresAt === null, "first sign-in clears the unused-word expiry");
 
   const holderMe = await holder.json("GET", "/api/v1/session/me", 200, "holder /session/me");
   check(holderMe.json?.staffRole === "MODERATOR", "the holder's browser is a MODERATOR session");
@@ -1750,100 +1684,56 @@ async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<vo
   const holderSession = await holder.json("GET", "/api/v1/admin/session", 200, "holder /admin/session");
   check(holderSession.json?.role === "MODERATOR" && holderSession.json?.account?.loginId === loginId, "the browser session is the holder's account");
 
-  const own = await holder.json("GET", "/api/v1/admin/account/passkeys", 200, "My account lists the holder's passkeys");
-  const firstId: string = own.json?.items?.[0]?.id ?? "";
-  check(
-    own.json?.items?.length === 1 && typeof own.json.items[0].nickname === "string" && own.json.items[0].nickname.length > 0 && Number.isInteger(own.json?.limits?.max),
-    "one passkey, named by number, with the form rules"
-  );
-  check(!PASSKEY_SECRET_FIELD.test(JSON.stringify(own.json)), "the passkey list carries no key, credential id, counter or device detail");
-
-  // Adding a passkey: one challenge, a fresh check with the passkey held, the new one, both sent together.
-  const addOptions = await holder.json("POST", "/api/v1/admin/account/passkeys/options", 200, "add-passkey options");
-  check((addOptions.res.headers.get("cache-control") ?? "").includes("no-store"), "add-passkey options are not cached");
-  check(
-    addOptions.json?.stepUp?.challenge === addOptions.json?.creation?.challenge &&
-      addOptions.json?.stepUp?.allowCredentials?.some((entry: { id: string }) => entry.id === first.id) &&
-      addOptions.json?.creation?.excludeCredentials?.some((entry: { id: string }) => entry.id === first.id),
-    "the fresh check allows and the creation excludes the passkey already held, under one challenge"
-  );
-  const second = SoftPasskey.ed25519().synced();
-  const addBody = {
-    stepUp: first.assert(addOptions.json.stepUp, holder.origin),
-    credential: second.register(addOptions.json.creation, holder.origin),
-    nickname: "Verify tablet"
-  };
-  const added = await holder.json("POST", "/api/v1/admin/account/passkeys", 201, "the holder adds a synced EdDSA passkey after a fresh check", addBody);
-  const secondId: string = added.json?.id ?? "";
-  check(added.json?.nickname === "Verify tablet" && added.json?.backedUp === true, "the new passkey keeps its name and reads as synced");
-  const replay = await holder.json("POST", "/api/v1/admin/account/passkeys", 400, "the same answers sent again are refused", addBody);
-  check(replay.json?.error?.code === "PASSKEY_REFUSED", "the challenge answered once (PASSKEY_REFUSED)");
-  await holder.json("PATCH", `/api/v1/admin/account/passkeys/${encodeURIComponent(secondId)}`, 200, "the holder renames the new passkey", {
-    nickname: "Verify phone"
-  });
-  await holder.json("GET", "/api/v1/admin/account", 200, "adding a passkey ended no session");
-
   const holderLogout = await holder.request("POST", "/api/v1/admin/logout", { body: {} });
   await holderLogout.arrayBuffer();
   check(holderLogout.status === 204 && !holder.jar.has("46hz_admin"), `holder signs out (${holderLogout.status})`);
-  await passkeyLogin(holder, second, "the holder signs in with the synced passkey (counter 0)");
+  await staffLogin(holder, words, "the holder signs in again with the three words");
   const otherDevice = new Browser(origin);
-  await passkeyLogin(otherDevice, first, "the holder signs in on another device with the first passkey");
+  await staffLogin(otherDevice, words, "the holder signs in on another browser");
 
-  const removed = await holder.request("DELETE", `/api/v1/admin/account/passkeys/${encodeURIComponent(firstId)}`);
-  await removed.arrayBuffer();
-  check(removed.status === 200 && holder.jar.has("46hz_admin"), `the holder removes the first passkey and keeps a fresh cookie (${removed.status})`);
-  await holder.json("GET", "/api/v1/admin/account", 200, "the removing browser stays signed in");
-  await otherDevice.json("GET", "/api/v1/admin/account", 401, "removing a passkey ends the account's other sessions");
-  await passkeyLogin(new Browser(origin), first, "a removed passkey signs nobody in", 401);
-  const last = await holder.json("DELETE", `/api/v1/admin/account/passkeys/${encodeURIComponent(secondId)}`, 409, "the last passkey cannot be removed");
-  check(last.json?.error?.code === "LAST_PASSKEY", "the refusal is LAST_PASSKEY");
+  // Self-rotation on /admin/account: wrong current words refused; valid words rotate, re-issue cookie and end other sessions.
+  const badRotate = await holder.json("POST", "/api/v1/admin/account/passphrase", 401, "self-rotation refuses wrong current words", {
+    currentPassphrase: "wrong words test"
+  });
+  check(badRotate.json?.error?.code === "INVALID_CREDENTIALS", "wrong current words answer INVALID_CREDENTIALS");
+  const rotatedRes = await holder.request("POST", "/api/v1/admin/account/passphrase", { body: { currentPassphrase: words } });
+  const rotatedJson = await rotatedRes.json().catch(() => null);
+  must(rotatedRes.status === 200, `holder rotates their own three words (${rotatedRes.status})`);
+  check((rotatedRes.headers.get("cache-control") ?? "").includes("no-store"), "rotated words answer is not cached");
+  const rotatedWords: string = rotatedJson?.passphrase ?? "";
+  must(rotatedWords.trim().split(/\s+/).length === 3 && rotatedWords !== words, "self-rotation returns three fresh words");
+  check(holder.jar.has("46hz_admin") && !rotatedJson?.session?.staffToken, "self-rotation keeps the browser signed in via cookie only");
+  await holder.json("GET", "/api/v1/admin/account", 200, "the rotating browser stays signed in");
+  await otherDevice.json("GET", "/api/v1/admin/account", 401, "self-rotation ends the account's other sessions");
+  await staffLogin(new Browser(origin), words, "previous words sign nobody in after self-rotation", 401);
+  await staffLogin(new Browser(origin), rotatedWords, "the newly rotated words sign in immediately");
 
-  must(hz.moderator.passkey !== null, "the development moderator holds a passkey");
   const devModeratorBrowser = new Browser(origin);
-  const devLogin = await passkeyLogin(devModeratorBrowser, hz.moderator.passkey!, "the development moderator signs in with its passkey");
+  const devLogin = await staffLogin(devModeratorBrowser, hz.moderator.passphrase, "the development moderator signs in with its words");
   check(devLogin.json?.role === "MODERATOR" && devLogin.json?.account?.loginId === hz.moderator.loginId, "the seeded moderator account works");
 
-  // The admin's view of the account's passkeys, then a reset: every passkey and session goes, new words enroll again.
-  const adminView = await admin.json("GET", `/api/v1/admin/staff/${encodeURIComponent(accountId)}/passkeys`, 200, "the admin lists the account's passkeys");
-  check(
-    adminView.json?.items?.length === 1 && adminView.json.items[0].nickname === "Verify phone" && !PASSKEY_SECRET_FIELD.test(JSON.stringify(adminView.json)),
-    "the admin sees names and dates only"
-  );
+  // Admin reset: every session ends, old words fail, new words sign in.
   const resetRes = await admin.request("POST", `/api/v1/admin/staff/${encodeURIComponent(accountId)}/reset`, { body: {} });
   const resetJson = await resetRes.json().catch(() => null);
   must(resetRes.status === 200, `admin resets the account (${resetRes.status})`);
   check((resetRes.headers.get("cache-control") ?? "").includes("no-store"), "reset words response is not cached");
   const resetWords: string = resetJson?.passphrase ?? "";
-  must(resetWords.trim().split(/\s+/).length === 3 && resetWords !== words, "reset returns new enrollment words");
-  check(resetJson?.account?.passkeys === 0 && resetJson?.account?.enrollmentPending === true, "the reset removed every passkey");
+  must(resetWords.trim().split(/\s+/).length === 3 && resetWords !== rotatedWords, "reset returns new sign-in words");
+  check(resetJson?.account?.enrollmentPending === true, "the reset marks the new words as waiting for first sign-in");
   await holder.json("GET", "/api/v1/admin/account", 401, "reset ends existing sessions");
-  await passkeyLogin(holder, second, "a passkey from before the reset signs nobody in", 401);
-  const third = await enrollPasskey(holder, resetWords, "the new words enroll a new passkey after the reset");
-  check(third.options?.user?.id === enrolled.options?.user?.id, "the account keeps its user handle across the reset");
+  await staffLogin(holder, rotatedWords, "words from before the reset sign nobody in", 401);
+  await staffLogin(holder, resetWords, "the new reset words sign in");
 
-  // The admin removes that passkey: the holder's session ends, and the account now needs a reset.
-  const thirdList = await admin.json("GET", `/api/v1/admin/staff/${encodeURIComponent(accountId)}/passkeys`, 200, "the admin lists the new passkey");
-  const thirdId: string = thirdList.json?.items?.[0]?.id ?? "";
-  const adminRemoved = await admin.json(
-    "DELETE",
-    `/api/v1/admin/staff/${encodeURIComponent(accountId)}/passkeys/${encodeURIComponent(thirdId)}`,
-    200,
-    "the admin removes the account's last passkey"
-  );
-  check(adminRemoved.json?.passkeys === 0 && adminRemoved.json?.needsReset === true, "without passkey or words the account needs a reset");
-  await holder.json("GET", "/api/v1/admin/account", 401, "the admin's removal ends the holder's session");
-
-  // Your own passkeys are managed in My account, not here.
-  const adminOwn = await admin.json("GET", "/api/v1/admin/account/passkeys", 200, "the admin lists their own passkeys");
+  // An admin cannot reset or disable themselves on account management (self-rotation lives in My account).
   const adminSelf = await admin.json("GET", "/api/v1/admin/session", 200, "the admin's session");
-  const selfRefused = await admin.json(
-    "DELETE",
-    `/api/v1/admin/staff/${encodeURIComponent(adminSelf.json?.account?.id ?? "")}/passkeys/${encodeURIComponent(adminOwn.json?.items?.[0]?.id ?? "")}`,
+  const selfReset = await admin.json(
+    "POST",
+    `/api/v1/admin/staff/${encodeURIComponent(adminSelf.json?.account?.id ?? "")}/reset`,
     409,
-    "account management refuses removing your own passkey"
+    "account management refuses resetting your own account",
+    {}
   );
-  check(selfRefused.json?.error?.code === "SELF_CHANGE_REFUSED", "the refusal is SELF_CHANGE_REFUSED");
+  check(selfReset.json?.error?.code === "SELF_CHANGE_REFUSED", "the refusal is SELF_CHANGE_REFUSED");
 
   // The admin disables the new account.
   const disabled = await admin.json("PATCH", `/api/v1/admin/staff/${encodeURIComponent(accountId)}`, 200, "admin disables the account", { status: "DISABLED" });
@@ -1896,10 +1786,9 @@ async function verifyStandalone(options: Options): Promise<void> {
   if (existsSync(join(WEB_ROOT, "public"))) cpSync(join(WEB_ROOT, "public"), join(STANDALONE_DIR, "public"), { recursive: true });
 
   const webPort = await freePort();
-  // The page origin a browser shows (the relying party id is localhost); connections go to 127.0.0.1.
   const origin = `http://localhost:${webPort}`;
   const listen = `http://127.0.0.1:${webPort}`;
-  const hz = await startHz(bin, hzPort, origin, [origin, listen], "standalone");
+  const hz = await startHz(bin, hzPort, [origin, listen], "standalone");
   pass(`hz-server healthy on 127.0.0.1:${hzPort}`);
   const dir = mkdtempSync(join(tmpdir(), "46hz-verify-web-next-"));
   tempDirs.push(dir);
@@ -1942,7 +1831,7 @@ async function verifyEmbedded(options: Options): Promise<void> {
   const bin = ensureServerBin(options, ["embed-web"]);
   const port = await freePort();
   const origin = `http://localhost:${port}`;
-  const hz = await startHz(bin, port, origin, [origin], "embedded");
+  const hz = await startHz(bin, port, [origin], "embedded");
   pass(`embed-web hz-server healthy on 127.0.0.1:${port} (page origin ${origin})`);
   const browser = new Browser(origin);
   const ko = readLocale("ko_KR");
@@ -1980,16 +1869,14 @@ async function verifyEmbedded(options: Options): Promise<void> {
 }
 
 /**
- * The staff console of the export on the server's own origin: the development admin enrolls a passkey with its public
- * words and signs in with it (cookie only), and `/admin/session` names the account.
+ * The staff console of the export on the server's own origin: the development admin signs in with its public
+ * words (cookie only), and `/admin/session` names the account.
  */
 async function embeddedStaffSignIn(origin: string, hz: Hz): Promise<void> {
   const staff = new Browser(origin);
-  const enrolled = await enrollPasskey(staff, hz.admin.passphrase, "export: the development admin enrolls a passkey");
-  check(staff.jar.has("46hz_admin") && !enrolled.json?.staffToken, "export: enrollment sets the staff cookie, no token");
-  const signedIn = new Browser(origin);
-  await passkeyLogin(signedIn, enrolled.passkey, "export: passkey sign-in on the server's own origin");
-  const session = await signedIn.json("GET", "/api/v1/admin/session", 200, "export: /admin/session");
+  const signedIn = await staffLogin(staff, hz.admin.passphrase, "export: three-word sign-in on the server's own origin");
+  check(staff.jar.has("46hz_admin") && !signedIn.json?.staffToken, "export: sign-in sets the staff cookie, no token");
+  const session = await staff.json("GET", "/api/v1/admin/session", 200, "export: /admin/session");
   check(session.json?.role === "ADMIN" && session.json?.account?.loginId === hz.admin.loginId, "export: the session is the development admin's");
 }
 

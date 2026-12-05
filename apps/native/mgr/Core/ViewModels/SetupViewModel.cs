@@ -61,7 +61,7 @@ public sealed partial class SetupStepItem : ObservableObject
 /// <summary>
 /// The first-run setup (private spec section 1): the environment file and its secrets, the seal keys (the server's
 /// signing key, the representative's public key files and their check), the address and port, the Windows service
-/// (install and start), the first admin (enrollment words shown once: they enroll the admin's first passkey) and the
+/// (install and start), the first admin (three sign-in words shown once) and the
 /// web console. Every step runs hz-server's own
 /// commands; whether a step is done is read back from the installation, so the setup can be opened again at any time
 /// and never repeats or overwrites what exists (no secret is replaced, no key file overwritten).
@@ -78,11 +78,7 @@ public sealed partial class SetupViewModel : PageViewModelBase
     private readonly TimeProvider _time;
     private bool _envInputsFilled;
     private bool _addressInputsFilled;
-    private bool _fillingAddressInputs;
-    private bool _proposingWebAuthnOrigins;
     private string? _addressInputsEnvFile;
-    private string? _proposedWebAuthnOrigins;
-    private ShowReport? _shown;
     private ManageStatus? _service;
 
     public SetupViewModel(HzServerCli server, InstallationState state, IMgrText text, IMgrDialogs dialogs, IShellLauncher shell,
@@ -469,48 +465,9 @@ public sealed partial class SetupViewModel : PageViewModelBase
     [ObservableProperty]
     public partial string ServerId { get; set; } = string.Empty;
 
-    [ObservableProperty]
-    public partial string WebAuthnRpId { get; set; } = string.Empty;
-
-    [ObservableProperty]
-    public partial string WebAuthnOrigins { get; set; } = string.Empty;
-
     /// <summary><c>HZ_COOKIE_SECURE</c>: on behind HTTPS (Caddy).</summary>
     [ObservableProperty]
     public partial bool CookieSecure { get; set; }
-
-    partial void OnWebAuthnRpIdChanged(string value)
-    {
-        if (_fillingAddressInputs)
-        {
-            return;
-        }
-        var proposed = ProposedOriginsForRpId(value);
-        var current = WebAuthnOrigins.Trim();
-        if (string.IsNullOrEmpty(current)
-            || (_proposedWebAuthnOrigins is not null && string.Equals(current, _proposedWebAuthnOrigins, StringComparison.Ordinal)))
-        {
-            _proposingWebAuthnOrigins = true;
-            try
-            {
-                WebAuthnOrigins = proposed ?? string.Empty;
-            }
-            finally
-            {
-                _proposingWebAuthnOrigins = false;
-            }
-            _proposedWebAuthnOrigins = proposed;
-        }
-    }
-
-    partial void OnWebAuthnOriginsChanged(string value)
-    {
-        if (_fillingAddressInputs || _proposingWebAuthnOrigins)
-        {
-            return;
-        }
-        _proposedWebAuthnOrigins = null;
-    }
 
     [ObservableProperty]
     public partial string BindPlaceholder { get; private set; } = string.Empty;
@@ -523,7 +480,7 @@ public sealed partial class SetupViewModel : PageViewModelBase
 
     partial void OnConfigValidChanged(bool value) => Steps[(int)SetupStep.Address].IsDone = value;
 
-    /// <summary>Saves the address, server id, WebAuthn relying-party settings and cookie flag (only what changed), then shows the whole check.</summary>
+    /// <summary>Saves the address, server id and cookie flag (only what changed), then shows the whole check.</summary>
     [RelayCommand]
     private async Task SaveAddressAsync()
     {
@@ -543,8 +500,6 @@ public sealed partial class SetupViewModel : PageViewModelBase
             var changes = new Dictionary<string, string?>(StringComparer.Ordinal);
             AddIfChanged(changes, shown, "HZ_BIND", BindAddress);
             AddIfChanged(changes, shown, "HZ_SERVER_ID", ServerId);
-            AddIfChanged(changes, shown, "HZ_WEBAUTHN_RP_ID", WebAuthnRpId);
-            AddIfChanged(changes, shown, "HZ_WEBAUTHN_ORIGINS", WebAuthnOrigins);
             var cookie = CookieSecure ? "true" : "false";
             if ((ValueOf(shown, "HZ_COOKIE_SECURE") ?? "false") != cookie)
             {
@@ -584,8 +539,7 @@ public sealed partial class SetupViewModel : PageViewModelBase
             notices.AddRange(FindingNotices(report.Warnings, NoticeIds.Finding, NoticeSeverity.Warning, TextKeys.ConfigWarningTitle));
             SetResultNotices(notices);
             _addressInputsFilled = false;
-            _shown = await ShowOrNullAsync(envFile);
-            FillAddressInputs(_shown, envFile);
+            FillAddressInputs(await ShowOrNullAsync(envFile), envFile);
             UpdateConsoleUrl();
         }
         finally
@@ -707,7 +661,7 @@ public sealed partial class SetupViewModel : PageViewModelBase
 
     protected override void OnBusyChanged() => OnPropertyChanged(nameof(CanCreateAdmin));
 
-    /// <summary><c>staff add --role admin</c>: the three enrollment words are shown once in a dialog and kept nowhere.</summary>
+    /// <summary><c>staff add --role admin</c>: the three sign-in words are shown once in a dialog and kept nowhere.</summary>
     [RelayCommand]
     private async Task CreateAdminAsync()
     {
@@ -811,7 +765,6 @@ public sealed partial class SetupViewModel : PageViewModelBase
                 _addressInputsFilled = false;
             }
             var shown = envFile is not null && File.Exists(envFile) ? await ShowOrNullAsync(envFile) : null;
-            _shown = shown;
             ApplyEnvFile(envFile, shown);
             FillAddressInputs(shown, envFile);
             UpdateConsoleUrl();
@@ -925,37 +878,11 @@ public sealed partial class SetupViewModel : PageViewModelBase
         {
             return;
         }
-        _fillingAddressInputs = true;
-        try
-        {
-            BindAddress = ValueOf(shown, "HZ_BIND") ?? string.Empty;
-            ServerId = ValueOf(shown, "HZ_SERVER_ID") ?? string.Empty;
-            WebAuthnRpId = ValueOf(shown, "HZ_WEBAUTHN_RP_ID") ?? string.Empty;
-            WebAuthnOrigins = ValueOf(shown, "HZ_WEBAUTHN_ORIGINS") ?? string.Empty;
-            CookieSecure = ValueOf(shown, "HZ_COOKIE_SECURE") == "true";
-            var proposed = ProposedOriginsForRpId(WebAuthnRpId);
-            _proposedWebAuthnOrigins = proposed is not null
-                && string.Equals(WebAuthnOrigins.Trim(), proposed, StringComparison.Ordinal)
-                ? proposed
-                : null;
-            _addressInputsEnvFile = envFile;
-            _addressInputsFilled = true;
-        }
-        finally
-        {
-            _fillingAddressInputs = false;
-        }
-    }
-
-    private static string? ProposedOriginsForRpId(string? rpId)
-    {
-        var trimmed = rpId?.Trim();
-        if (string.IsNullOrEmpty(trimmed) || !trimmed.Contains('.', StringComparison.Ordinal)
-            || trimmed.Contains("://", StringComparison.Ordinal) || trimmed.Contains('/', StringComparison.Ordinal))
-        {
-            return null;
-        }
-        return "https://" + trimmed;
+        BindAddress = ValueOf(shown, "HZ_BIND") ?? string.Empty;
+        ServerId = ValueOf(shown, "HZ_SERVER_ID") ?? string.Empty;
+        CookieSecure = ValueOf(shown, "HZ_COOKIE_SECURE") == "true";
+        _addressInputsEnvFile = envFile;
+        _addressInputsFilled = true;
     }
 
     private async Task RefreshSealCoreAsync(string envFile)
@@ -1064,10 +991,8 @@ public sealed partial class SetupViewModel : PageViewModelBase
 
     private void UpdateConsoleUrl()
     {
-        var environment = (_shown is not null ? ValueOf(_shown, "HZ_ENV") : null)
-            ?? (UseProduction ? "production" : "development");
         ConsoleUrl = _service is { } current
-            ? ConsoleUrls.Resolve(_shown, current.Health, environment)
+            ? ConsoleUrls.Resolve(current.Health)
             : null;
         FinishText = ConsoleUrl is { } url
             ? Text.Format(TextKeys.FinishConsoleReady, url)

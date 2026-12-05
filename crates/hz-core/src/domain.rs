@@ -216,28 +216,26 @@ wire_enum! {
 
 wire_enum! {
     /// Lifecycle of a personal staff account (`staff_accounts.status`):
-    /// `ACTIVE` from its creation (its enrollment words exist from then on,
-    /// and it waits for its first passkey) or `DISABLED`. Accounts are never
-    /// deleted, so every audit row keeps naming a real account.
+    /// `ACTIVE` from its creation (its sign-in words exist from then on) or
+    /// `DISABLED`. Accounts are never deleted, so every audit row keeps naming
+    /// a real account.
     StaffAccountStatus { Active => "ACTIVE", Disabled => "DISABLED" }
 }
 
 wire_enum! {
     /// What happened to a staff account (`staff_account_events.action`).
-    /// `ENROLLED`: the enrollment words enrolled the account's first passkey
-    /// (and were used up). `PASSKEY_ADDED` / `PASSKEY_REMOVED` /
-    /// `PASSKEY_RENAMED`: a passkey was added by its signed-in holder,
-    /// removed (by the holder or an admin) or renamed (detail: its nickname,
-    /// `<old>-><new>` for a rename).
-    /// `RESET`: an admin or the server console deleted every passkey and
-    /// issued new enrollment words.
+    /// `PASSPHRASE_CHANGED`: the signed-in holder rotated their own three
+    /// sign-in words.
+    /// `RESET`: an admin or the server console issued new sign-in words and
+    /// ended the account's sessions.
     /// `REPRESENTATIVE_SET` / `REPRESENTATIVE_CLEARED`: the server console
     /// marked the account as the representative's (the only account that may
     /// receive requests from authorities), or took the mark away.
     /// Kept only so older rows still read, never written again:
-    /// `PASSPHRASE_CHANGED` (the holder's own new sign-in words),
-    /// `TOTP_ENABLED` / `TOTP_DISABLED` (the retired authenticator codes) and
-    /// `LOCKED` (the retired per-account lockout).
+    /// `TOTP_ENABLED` / `TOTP_DISABLED` (the retired authenticator codes),
+    /// `LOCKED` (the retired per-account lockout), and `ENROLLED` /
+    /// `PASSKEY_ADDED` / `PASSKEY_REMOVED` / `PASSKEY_RENAMED` (the retired
+    /// WebAuthn passkeys).
     StaffEventAction {
         Created => "CREATED",
         PassphraseChanged => "PASSPHRASE_CHANGED",
@@ -262,10 +260,13 @@ wire_enum! {
 impl StaffEventAction {
     /// Values only older rows carry: nothing writes them any more.
     pub const HISTORICAL: &'static [StaffEventAction] = &[
-        StaffEventAction::PassphraseChanged,
         StaffEventAction::TotpEnabled,
         StaffEventAction::TotpDisabled,
         StaffEventAction::Locked,
+        StaffEventAction::Enrolled,
+        StaffEventAction::PasskeyAdded,
+        StaffEventAction::PasskeyRemoved,
+        StaffEventAction::PasskeyRenamed,
     ];
 
     /// Whether only older rows carry this value.
@@ -873,12 +874,16 @@ mod tests {
         assert_eq!(
             historical,
             [
-                "PASSPHRASE_CHANGED",
                 "TOTP_ENABLED",
                 "TOTP_DISABLED",
-                "LOCKED"
+                "LOCKED",
+                "ENROLLED",
+                "PASSKEY_ADDED",
+                "PASSKEY_REMOVED",
+                "PASSKEY_RENAMED"
             ]
         );
+        assert!(!StaffEventAction::PassphraseChanged.is_historical());
         assert!(!StaffEventAction::Reset.is_historical());
     }
 

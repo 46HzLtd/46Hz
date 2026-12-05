@@ -30,8 +30,6 @@ tempfile = { workspace = true, optional = true }
 [dev-dependencies]
 # Self dev-dependency so the integration tests in `tests/` see `hz_storage::testing`.
 hz-storage = { path = ".", features = ["testing"] }
-# The software passkey authenticator (`hz_core::passkey::testing`).
-hz-core = { workspace = true, features = ["testing"] }
 futures.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

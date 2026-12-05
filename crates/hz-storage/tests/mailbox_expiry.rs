@@ -112,7 +112,7 @@ async fn a_letter_under_a_preservation_request_keeps_a_silent_copy(s: SqlStorage
                     digest: sha256_hex("words of the representative"),
                     iterations: 1,
                 },
-                enrollment_expires_at: t0() + chrono::Duration::days(7),
+                enrollment_expires_at: Some(t0() + chrono::Duration::days(7)),
                 dev_seeded: false,
             },
             None,
@@ -462,7 +462,7 @@ async fn upgrade_check(s: &SqlStorage) {
     .unwrap();
 
     let before = Utc::now().timestamp_millis();
-    assert_eq!(s.run_migrations().await.unwrap(), 18);
+    assert_eq!(s.run_migrations().await.unwrap(), 19);
     let after = Utc::now().timestamp_millis();
 
     assert_eq!(stamp_of(s, "u-with").await, None);

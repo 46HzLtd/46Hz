@@ -448,7 +448,7 @@ async fn staff_json_carries_the_words_once_and_nothing_else_secret() {
     assert_eq!(report["account"]["loginId"], "lead");
     assert_eq!(report["account"]["role"], "ADMIN");
     assert_eq!(report["account"]["status"], "ACTIVE");
-    assert_eq!(report["account"]["passkeys"], 0);
+    assert_eq!(report["account"]["hasWords"], true);
     assert_eq!(report["account"]["enrollmentPending"], true);
     let expires = report["account"]["enrollmentExpiresAt"]
         .as_str()
@@ -459,7 +459,7 @@ async fn staff_json_carries_the_words_once_and_nothing_else_secret() {
         (7 * 24 - 2..=7 * 24).contains(&days),
         "staffEnrollmentDays: {days} h"
     );
-    for retired in ["hasWords", "totpEnabled", "locked"] {
+    for retired in ["passkeys", "totpEnabled", "locked"] {
         assert!(report["account"].get(retired).is_none(), "{retired}");
     }
     assert_hidden(&added, SECRET);
@@ -500,6 +500,6 @@ async fn staff_json_carries_the_words_once_and_nothing_else_secret() {
     let reset_report = json_of(&reset);
     let new_words = reset_report["words"].as_str().unwrap().to_owned();
     assert_ne!(new_words, words);
-    assert_eq!(reset_report["account"]["passkeys"], 0);
+    assert_eq!(reset_report["account"]["hasWords"], true);
     assert!(reset_report["account"]["enrollmentExpiresAt"].is_string());
 }

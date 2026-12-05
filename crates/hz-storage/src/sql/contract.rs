@@ -288,7 +288,6 @@ const MODELS: &[(&str, &str, &[&str])] = &[
             "passphrase_digest",
             "passphrase_iterations",
             "enrollment_expires_at",
-            "webauthn_user_handle",
             "credential_version",
             "dev_seeded",
             "created_at",
@@ -309,23 +308,6 @@ const MODELS: &[(&str, &str, &[&str])] = &[
             "actor_id",
             "detail",
             "created_at",
-        ],
-    ),
-    (
-        "StaffPasskey",
-        "staff_passkeys",
-        &[
-            "id",
-            "account_id",
-            "credential_id",
-            "public_key_cose",
-            "alg",
-            "sign_count",
-            "backup_eligible",
-            "backup_state",
-            "nickname",
-            "created_at",
-            "last_used_at",
         ],
     ),
     (
@@ -760,7 +742,7 @@ mod tests {
     fn enum_contract_covers_every_db_enum() {
         let names: Vec<_> = enum_contract().into_iter().map(|(n, _, _)| n).collect();
         assert_eq!(names.len(), 27);
-        assert_eq!(MODELS.len(), 21);
+        assert_eq!(MODELS.len(), 20);
         // Both lists are reported in this order.
         assert!(names.is_sorted());
         assert!(MODELS.iter().map(|(model, _, _)| *model).is_sorted());

@@ -327,7 +327,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// `hz-server staff …`: the enrollment words of `add` / `reset` go to stdout
+/// `hz-server staff …`: the sign-in words of `add` / `reset` go to stdout
 /// only (never through tracing); errors go to stderr.
 fn staff_command(args: &[String]) -> ExitCode {
     use hz_server::staff_cli;

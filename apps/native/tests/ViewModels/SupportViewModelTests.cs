@@ -339,7 +339,7 @@ public sealed class SettingsViewModelTests : IDisposable
     [Fact]
     public async Task The_staff_console_opens_this_servers_own_admin_page_in_the_browser_without_asking_the_api()
     {
-        // Staff sign in there with a passkey: the app has no staff screen, sign-in or token of its own.
+        // Staff sign in there with their three words: the app has no staff screen, sign-in or token of its own.
         var vm = Create();
         Assert.True(vm.HasStaffConsole);
 

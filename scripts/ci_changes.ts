@@ -54,7 +54,6 @@ export const WATCHED: Readonly<Record<JobId, readonly string[]>> = {
     "Cargo.lock",
     ".cargo/**",
     "scripts/verify_maui.ts",
-    "scripts/passkey.ts",
     "global.json",
     ".github/actions/**",
     ".github/workflows/maui-windows-arm64.yml",

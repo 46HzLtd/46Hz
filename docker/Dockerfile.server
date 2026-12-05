@@ -11,13 +11,11 @@
 #   with the Debian cross gcc, so no QEMU is needed (the runtime stages contain no RUN instruction).
 # - The builder and the runtime must share a glibc: rust:*-bookworm  <->  distroless cc-debian12.
 # - Nothing secret is baked in. HZ_ENV=production makes the server refuse to start until
-#   HZ_SESSION_SECRET (32+ bytes), HZ_MIGRATION_CODE_PEPPER (32+ bytes), the staff passkey relying party
-#   (HZ_WEBAUTHN_RP_ID, HZ_WEBAUTHN_ORIGINS: the public https domain) and the origin seal keys
+#   HZ_SESSION_SECRET (32+ bytes), HZ_MIGRATION_CODE_PEPPER (32+ bytes) and the origin seal keys
 #   (HZ_SEAL_SIGNING_KEY, HZ_SEAL_PUBLIC_KEYS: files on a read-only mount) are provided; see .env.example.
 #   Bootstrap the first admin with:
 #     docker exec <container> hz-server staff add <loginId> --role admin
-#   which prints one-time enrollment words once; they register the account's first passkey at
-#   https://<HZ_WEBAUTHN_RP_ID>/admin (staff sign in with passkeys only).
+#   which prints three sign-in words once; sign in directly at https://<your domain>/admin (no login id).
 # - State lives on the /data volume (database file and .settings.override.json).
 
 ARG RUST_VERSION=1.99

@@ -81,7 +81,7 @@
 ```
 
 - **하는 일**
-  - 원본 SQLite 파일을 읽기 트랜잭션 하나(같은 스냅숏)로 읽어 24개 테이블의 모든 줄을 PostgreSQL의 트랜잭션 하나에 넣어요.
+  - 원본 SQLite 파일을 읽기 트랜잭션 하나(같은 스냅숏)로 읽어 23개 테이블의 모든 줄을 PostgreSQL의 트랜잭션 하나에 넣어요.
   - 커밋하기 전에 테이블마다 줄 수와 내용 다이제스트, `INSERT ... RETURNING`으로 확인한 이벤트 테이블의 순서, 제공 대장 사슬의 끝(줄 번호와 해시)이 원본과 같은지, 그동안 원본이 바뀌지 않았는지 확인하고, 하나라도 어긋나면 전부 되돌려요.
   - 그때 대상에는 줄이 하나도 남지 않고(만든 스키마는 남을 수 있어요) 고친 뒤 다시 실행하면 돼요.
   - 원본은 읽기만 해요: `hz-server backup` 사본을 `--from`으로 줘도 `.sha256`이 그대로 맞아요.
@@ -96,13 +96,13 @@
   3. `HZ_DB_ENGINE`은 `embedded`인 채로 `DATABASE_URL`만 `config set --stdin`(또는 서버 관리 앱 Settings의 쓰기 전용 칸)으로 넣어요. 내장 엔진은 이 값을 쓰지 않아서 도는 서버는 달라지지 않아요.
   4. `transfer --dry-run`으로 미리 봐요. 원본(스키마 버전, 무결성, 외래 키, 제공 대장)과 대상(인코딩, 스키마, 비어 있는지)을 검사하고, 원본을 한 번 다 읽어 테이블별 줄 수와 PostgreSQL이 받지 않을 값(U+0000이 든 글 등)이 있는지 알려 줘요.
   5. 서비스를 멈추고 `transfer`를 실행해요. 서버가 응답하는 동안에는 거절해요(복사한 뒤에 쓰인 줄을 잃으니까요).
-     - 첫 줄 `transferred <줄 수> rows in 24 tables to PostgreSQL: verified and committed`, `target:`의 `DATABASE_URL` 출처(`environment file` 또는 `process environment`), `register:` 줄(`head: entry <번호> <해시>`, 비어 있으면 `register: empty (0 entries)`)을 확인해요.
-  6. `config set --stdin`으로 `HZ_DB_ENGINE=postgres`만 바꿔요(이때 `config set`이 데이터는 옮겨지지 않는다는 경고를 내요). **다른 값은 그대로 둬요.** `HZ_MIGRATION_CODE_PEPPER`, `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, `HZ_WEBAUTHN_RP_ID`, 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 이동 코드, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
-  7. 서비스를 시작하고 확인해요: `/api/v1/health`의 `dbEngine`이 `postgres`이고 `schemaVersion`이 그대로인지, `hz-server verify-register`가 5단계의 보고서와 같은 사슬의 끝을 출력하는지(대장이 비어 있으면 보고서는 `register: empty (0 entries)`이고 `verify-register`는 비어 있다고 알려요), `origin stats`의 건수가 같은지, 운영진이 패스키로 로그인되는지.
+     - 첫 줄 `transferred <줄 수> rows in 23 tables to PostgreSQL: verified and committed`, `target:`의 `DATABASE_URL` 출처(`environment file` 또는 `process environment`), `register:` 줄(`head: entry <번호> <해시>`, 비어 있으면 `register: empty (0 entries)`)을 확인해요.
+  6. `config set --stdin`으로 `HZ_DB_ENGINE=postgres`만 바꿔요(이때 `config set`이 데이터는 옮겨지지 않는다는 경고를 내요). **다른 값은 그대로 둬요.** `HZ_MIGRATION_CODE_PEPPER`, `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 이동 코드, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
+  7. 서비스를 시작하고 확인해요: `/api/v1/health`의 `dbEngine`이 `postgres`이고 `schemaVersion`이 그대로인지, `hz-server verify-register`가 5단계의 보고서와 같은 사슬의 끝을 출력하는지(대장이 비어 있으면 보고서는 `register: empty (0 entries)`이고 `verify-register`는 비어 있다고 알려요), `origin stats`의 건수가 같은지, 운영진이 세 단어로 로그인되는지.
 - **옮긴 뒤**
   - `hz-server backup`(과 `Backup-Hz46.ps1`)은 PostgreSQL에서 거절하니, 예약해 둔 백업을 `pg_dump`로 바꾸고 복원 연습을 다시 해요.
   - 옛 SQLite 파일은 새 데이터베이스를 믿게 될 때까지만 되돌아갈 길이에요(`HZ_DB_ENGINE`을 `embedded`로 되돌려 시작해요).
-  - 되돌리면 바꾼 뒤 PostgreSQL에 쓰인 줄을 잃을 뿐 아니라, 그사이 PostgreSQL에서 지운 편지·편지함, 스케줄러가 지운 만료 기록, 비활성화한 운영진 계정, 삭제한 패스키, 폐기된 운영진 토큰도 다시 살아나요: 운영진 비활성화와 패스키 삭제는 손으로 바로 다시 적용하고(만료된 기록은 스케줄러가 다시 지워요), 되돌린 사실을 운영 기록에 남기며 되돌리기 창은 짧게 두세요.
+  - 되돌리면 바꾼 뒤 PostgreSQL에 쓰인 줄을 잃을 뿐 아니라, 그사이 PostgreSQL에서 지운 편지·편지함, 스케줄러가 지운 만료 기록, 비활성화한 운영진 계정, 바꾼 세 단어, 폐기된 운영진 토큰도 다시 살아나요: 운영진 비활성화와 단어 초기화는 손으로 바로 다시 적용하고(만료된 기록은 스케줄러가 다시 지워요), 되돌린 사실을 운영 기록에 남기며 되돌리기 창은 짧게 두세요.
   - `46hz.db`와 `-wal`, `-shm`, 옛 `46hz-backup-*.db` 사본에는 편지와 봉인값이 그대로 들어 있으니 `backupRetentionDays` 안에 지워요.
 - **출력과 종료 코드**
   - 요약 한 줄, 원본(파일과 `-wal`을 합한 `sizeBytes` / `bytes`)과 대상(`urlSource`: `"environment file"` 또는 `"process environment"`), 제공 대장의 끝, 테이블별 줄 수, 검사 목록(`ok` / `FAIL`), 다음에 할 일을 영어로 출력하고, `--json`이면 객체 하나(`dryRun`, `committed`, `source`, `target`, `tables`, `totalRows`, `register`, `checks`, `nextSteps`)로 내요.

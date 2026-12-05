@@ -17,9 +17,8 @@ path = "src/main.rs"
 default = []
 # Serves the static Next.js export (`apps/web/out`) embedded into the binary.
 embed-web = ["dep:rust-embed"]
-# Exposes `hz_server::testing` (TestApp harness, FakeAi, the software passkey
-# authenticator of `hz_core::passkey::testing`) to integration tests.
-testing = ["hz-storage/testing", "hz-core/testing", "dep:tempfile"]
+# Exposes `hz_server::testing` (TestApp harness, FakeAi) to integration tests.
+testing = ["hz-storage/testing", "dep:tempfile"]
 
 [dependencies]
 hz-core.workspace = true
@@ -58,8 +57,6 @@ tempfile = { workspace = true, optional = true }
 [dev-dependencies]
 # Self dev-dependency so the integration tests in `tests/` see `hz_server::testing`.
 hz-server = { path = ".", features = ["testing"] }
-# The software passkey authenticator for the unit tests of this crate too.
-hz-core = { workspace = true, features = ["testing"] }
 # Tests only (`tests/`): throwaway pure post-quantum representative keys
 # (FIPS 205 SLH-DSA-SHAKE-256s + FIPS 203 ML-KEM-1024), so a test can open what
 # the server sealed. The server binary has no code that opens a seal or touches

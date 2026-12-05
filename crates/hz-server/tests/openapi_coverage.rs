@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use axum::http::Method;
 use hz_core::{AccessLogOutcome, StaffRole};
-use hz_server::testing::{TEST_ORIGIN, TestApp};
+use hz_server::testing::TestApp;
 use hz_storage::StaffAccessLogQuery;
 use serde_json::{Value, json};
 
@@ -171,27 +171,18 @@ fn spec_route_list() -> Vec<Operation> {
         op("GET", "/support-resources"),
         op("GET", "/events/stream"),
         op("GET", "/events/letters/{id}"),
-        // Staff sign in with a passkey (2026-11-21).
-        op("POST", "/admin/login/options"),
+        // Staff sign in with three generated words alone (no login id).
         op("POST", "/admin/login"),
         op("POST", "/admin/logout"),
         op("GET", "/admin/session"),
-        op("POST", "/admin/enroll/options"),
-        op("POST", "/admin/enroll"),
-        // Personal staff accounts (compliance P5) and their passkeys.
+        // Personal staff accounts (compliance P5).
         op("GET", "/admin/account"),
-        op("GET", "/admin/account/passkeys"),
-        op("POST", "/admin/account/passkeys"),
-        op("POST", "/admin/account/passkeys/options"),
-        op("PATCH", "/admin/account/passkeys/{id}"),
-        op("DELETE", "/admin/account/passkeys/{id}"),
+        op("POST", "/admin/account/passphrase"),
         op("GET", "/admin/staff"),
         op("POST", "/admin/staff"),
         op("PATCH", "/admin/staff/{id}"),
         op("POST", "/admin/staff/{id}/reset"),
         op("GET", "/admin/staff/{id}/events"),
-        op("GET", "/admin/staff/{id}/passkeys"),
-        op("DELETE", "/admin/staff/{id}/passkeys/{passkeyId}"),
         op("GET", "/admin/dashboard"),
         op("GET", "/admin/letters"),
         op("GET", "/admin/letters/{id}"),
@@ -263,7 +254,6 @@ fn every_mounted_route_is_documented_and_vice_versa() {
 /// A documented path with its parameters filled in.
 fn concrete_path(path: &str) -> String {
     path.replace("{id}", "probe-id")
-        .replace("{passkeyId}", "probe-passkey")
 }
 
 #[tokio::test]
@@ -305,8 +295,9 @@ fn admin_request_body(method: &str, path: &str) -> Option<Value> {
         ("PUT", "/api/v1/admin/settings") => Some(json!({"brandName": "46Hz"})),
         ("POST", "/api/v1/admin/ai/test-connection") => Some(json!({})),
         ("POST", "/api/v1/admin/compliance-packet") => Some(json!({"targetId": "probe-id"})),
-        ("POST", "/api/v1/admin/enroll/options") => Some(json!({"passphrase": "not their words"})),
-        ("PATCH", "/api/v1/admin/account/passkeys/{id}") => Some(json!({"nickname": "Renamed"})),
+        ("POST", "/api/v1/admin/account/passphrase") => {
+            Some(json!({"currentPassphrase": "not their words"}))
+        }
         ("POST", "/api/v1/admin/staff") => Some(json!({
             "loginId": "coverage.created",
             "displayName": "Coverage Created",
@@ -316,9 +307,7 @@ fn admin_request_body(method: &str, path: &str) -> Option<Value> {
         ("POST", "/api/v1/admin/access-log/reviews") => Some(json!({})),
         ("POST" | "PUT" | "PATCH", _)
             if path != "/api/v1/admin/settings/reset"
-                && path != "/api/v1/admin/staff/{id}/reset"
-                && path != "/api/v1/admin/login/options"
-                && path != "/api/v1/admin/account/passkeys/options" =>
+                && path != "/api/v1/admin/staff/{id}/reset" =>
         {
             Some(json!({}))
         }
@@ -334,9 +323,6 @@ fn counselor_may(path: &str) -> bool {
         || [
             "/api/v1/admin/session",
             "/api/v1/admin/login",
-            "/api/v1/admin/login/options",
-            "/api/v1/admin/enroll",
-            "/api/v1/admin/enroll/options",
             "/api/v1/admin/logout",
         ]
         .contains(&path)
@@ -425,18 +411,16 @@ async fn every_staff_route_sse_and_mcp_writes_an_access_log_row() {
     };
 
     // 1. Login, session and logout with a temporary staff account so the main admin token stays active.
-    let (login_actor, mut key) = app
-        .staff_with_passkey("coverage.actor", StaffRole::Admin)
+    let words = "alpha bravo charlie";
+    let login_actor = app
+        .create_staff("coverage.actor", StaffRole::Admin, words)
         .await;
     let before = list_all().await.total_count;
-    // The options of a sign-in name no account: no row.
-    let challenge = app.login_challenge().await;
-    assert_eq!(list_all().await.total_count, before);
     let login_res = app
         .post("/api/v1/admin/login")
         .ip(&app.next_ip())
         .header("x-hz-client", "maui")
-        .json(&json!({"credential": key.assert(&challenge, TEST_ORIGIN).to_json()}))
+        .json(&json!({"passphrase": words}))
         .send()
         .await;
     login_res.assert_status(200);

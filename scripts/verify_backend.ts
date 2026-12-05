@@ -24,22 +24,21 @@
 //
 // The spawned server runs with HZ_ENV=development, deliveryDelaySeconds = 0 (temporary settings.toml),
 // CN support info enabled, NO AI provider keys (so the deterministic offline safety net is exercised),
-// random secrets, MCP loopback access disabled and the development relying party (id `localhost`, any
-// localhost origin: the run talks to 127.0.0.1 and claims http://localhost:<port> in clientDataJSON).
+// random secrets and MCP loopback access disabled.
 // It trusts the proxy headers of deploy/windows/Caddyfile.example (client address and port, the
 // address and port a request arrived at, plus display-only HTTP/TLS/ECH headers for /diagnosis) and has
 // no seal keys, so origin records are NO_KEY; the run counts them with `hz-server origin stats` and proves
 // that no exact device model, OS or address reaches a staff response or the server log (and that
 // GET /api/v1/diagnosis echoes only to its requester with Cache-Control: no-store without writing any
 // origin record, staff_access_log row or server log entry).
-// Staff sign in with passkeys only, made by a software authenticator (scripts/passkey.ts, node:crypto).
-// The development accounts the server creates at start enroll a passkey with their public enrollment
-// words ("local dev admin", "local dev moderator" and "local dev counselor", never used up in development); the run creates
-// throwaway accounts through the API and the console (`hz-server staff add`) and proves one-time
-// enrollment words and their expiry stamp, usernameless sign-in with user verification, every
-// assertion refusal, adding a passkey with a fresh check, renaming and removing one (never the last),
-// an admin removing another account's passkey and resetting the account, the sessions each change
-// ends, and the acting account in the audit trail. Words, keys, challenges and tokens are never printed.
+// Staff sign in with three generated words alone (no login id).
+// The development accounts the server creates at start carry public words ("local dev admin",
+// "local dev moderator" and "local dev counselor", active in development and disabled in production); the run
+// creates throwaway accounts through the API and the console (`hz-server staff add`) and proves one-time
+// word display and unused-word expiry (`staffEnrollmentDays`), clearing expiry on first sign-in, self-rotation
+// on `/admin/account` (ending other sessions and re-issuing the caller's token without extending expiry),
+// admin resets and role/status changes, the sessions each change ends, and the acting account in the audit
+// trail. Words, keys and tokens are never printed.
 // Requests from authorities (step 7d) need the representative's account: the run marks the development
 // admin with `hz-server staff representative` and writes preservation requests and register entries on
 // spawned servers only (the register is append-only, so it never writes one on a --base-url server).
@@ -72,8 +71,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { SoftPasskey, base64url, fromBase64url } from "./passkey.ts";
-import type { AuthenticationResponseJSON, CeremonyOverrides, RegistrationResponseJSON } from "./passkey.ts";
 
 // biome-ignore lint: response bodies are dynamic JSON
 type Json = any;
@@ -83,26 +80,16 @@ const LOCALES = ["ko_KR", "en_US", "zh_CN"] as const;
 const TOTAL_STEPS = 8;
 
 /**
- * The development staff accounts a development hz-server creates at start, with their public enrollment
- * words: a development server never uses them up and re-arms them at every start (a production start
- * disables and empties the accounts and deletes their passkeys). The words only enroll a passkey; the run
- * signs in with that passkey.
+ * The development staff accounts a development hz-server creates at start, with their public sign-in
+ * words (a production start disables and empties them and refuses them at every request).
  */
 const DEV_ADMIN = { loginId: "admin", words: "local dev admin" } as const;
 const DEV_MODERATOR = { loginId: "moderator", words: "local dev moderator" } as const;
 const DEV_COUNSELOR = { loginId: "counselor", words: "local dev counselor" } as const;
 /** The staff roles (`StaffRole`): a COUNSELOR reaches only its own account and the counselor console. */
 type StaffRoleName = "ADMIN" | "MODERATOR" | "COUNSELOR";
-/** Enrollment words as issued: three lowercase words separated by single spaces. */
-const ENROLLMENT_WORDS = /^[a-z]+ [a-z]+ [a-z]+$/;
-/** The relying party id of a development server (an IP address can never be one). */
-const DEV_RP_ID = "localhost";
-/** The COSE algorithms the server offers, in its order: ES256, EdDSA, RS256. */
-const PASSKEY_ALGORITHMS = [-7, -8, -257];
-/** How long a challenge may be answered (milliseconds; `hz_core::passkey::CHALLENGE_TTL_SECS`). */
-const PASSKEY_TIMEOUT_MS = 300_000;
-/** The keys of one passkey as staff see it: a name and dates, never a key, credential id or device detail. */
-const PASSKEY_DTO_KEYS = ["backedUp", "createdAt", "id", "lastUsedAt", "nickname"];
+/** Sign-in words as issued: three lowercase words separated by single spaces. */
+const SIGNIN_WORDS = /^[a-z]+ [a-z]+ [a-z]+$/;
 /** What `hz-server staff list --json` says of an account (Hz46.Mgr reads it). */
 const STAFF_JSON_KEYS = [
   "createdAt",
@@ -110,9 +97,9 @@ const STAFF_JSON_KEYS = [
   "displayName",
   "enrollmentExpiresAt",
   "enrollmentPending",
+  "hasWords",
   "lastLoginAt",
   "loginId",
-  "passkeys",
   "representative",
   "role",
   "status"
@@ -333,15 +320,12 @@ const ASSERTED_CODES = [
   "INVALID_PASSCODE",
   "INVALID_TRANSITION",
   "LAST_ADMIN",
-  "LAST_PASSKEY",
   "LEASE_REQUIRED",
   "LETTER_MASKED",
   "LOCKED_BY_ANOTHER",
   "LOGIN_ID_TAKEN",
   "MINOR_PEER_REPLY",
   "NOT_FOUND",
-  "PASSKEY_LIMIT_REACHED",
-  "PASSKEY_REFUSED",
   "RATE_LIMITED",
   "RESONANCE_LIMIT_REACHED",
   "SELF_CHANGE_REFUSED",
@@ -368,22 +352,16 @@ cargo build -p hz-server) on a free loopback port with a temporary database, the
   --database-url <url>     run the spawned server on Postgres (an empty, throwaway database)
   --server-bin <path>      hz-server binary (default: target/debug/hz-server[.exe], honors CARGO_TARGET_DIR)
   --base-url <url>         verify an already running development server instead of spawning one
-  --admin-words <w>        with --base-url: enrollment words of a development ADMIN account; the
-                           run enrolls a software passkey with them and signs in with it (default:
-                           env HZ46_VERIFY_ADMIN_WORDS or "${DEV_ADMIN.words}"). A development
-                           server never uses up its development accounts' words; any other
-                           account's words enroll once.
+  --admin-words <w>        with --base-url: three sign-in words of an ADMIN account (default:
+                           env HZ46_VERIFY_ADMIN_WORDS or "${DEV_ADMIN.words}")
   --moderator-words <w>    with --base-url: the same for a MODERATOR account (default: env
                            HZ46_VERIFY_MODERATOR_WORDS or "${DEV_MODERATOR.words}")
   --counselor-words <w>    with --base-url: the same for a COUNSELOR account (default: env
                            HZ46_VERIFY_COUNSELOR_WORDS or "${DEV_COUNSELOR.words}")
                            Prefer the environment variables: command lines are visible to other
-                           processes. The run removes the passkeys it enrolled at the end (an
-                           account's last passkey stays), which signs those accounts out elsewhere.
-  --origin <url>           with --base-url: the origin the software passkey claims in clientDataJSON
-                           (default: the base URL, with 127.0.0.1 or [::1] written as localhost)
-  --with-rate-limit        with --base-url: also prove the admin-login limiter (passkeys no account
-                           knows; locks one fake IP for the window)
+                           processes.
+  --with-rate-limit        with --base-url: also prove the admin-login limiter (unknown words;
+                           locks one fake IP for the window)
   --allow-remote           with --base-url: allow a non-loopback host (the run creates data, staff
                            accounts included: they are disabled at the end, accounts are never deleted)
   --timeout-ms <n>         per-request timeout (default 15000)
@@ -398,12 +376,10 @@ interface Options {
   baseUrl: string | null;
   databaseUrl: string | null;
   serverBin: string | null;
-  /** Enrollment words of the configured ADMIN, MODERATOR and COUNSELOR accounts. */
+  /** Sign-in words of the configured ADMIN, MODERATOR and COUNSELOR accounts. */
   admin: string;
   moderator: string;
   counselor: string;
-  /** The origin the software passkey claims (null: derived from the base URL). */
-  origin: string | null;
   withRateLimit: boolean;
   allowRemote: boolean;
   timeoutMs: number;
@@ -423,7 +399,6 @@ function parseOptions(argv: string[]): Options | null {
       "admin-words": { type: "string" },
       "moderator-words": { type: "string" },
       "counselor-words": { type: "string" },
-      origin: { type: "string" },
       "with-rate-limit": { type: "boolean", default: false },
       "allow-remote": { type: "boolean", default: false },
       "timeout-ms": { type: "string" },
@@ -437,18 +412,10 @@ function parseOptions(argv: string[]): Options | null {
   const timeoutMs = Number(values["timeout-ms"] ?? "15000");
   if (!Number.isFinite(timeoutMs) || timeoutMs < 100) throw new UsageError("--timeout-ms must be a number >= 100");
   if (values["base-url"] && values["database-url"]) throw new UsageError("--database-url only applies to a spawned server");
-  const staffFlags = ["admin-words", "moderator-words", "counselor-words", "origin"] as const;
+  const staffFlags = ["admin-words", "moderator-words", "counselor-words"] as const;
   const given = staffFlags.filter((flag) => values[flag] !== undefined);
   if (!values["base-url"] && given.length > 0) {
     throw new UsageError(`--${given[0]} only applies with --base-url (a spawned server uses its development accounts)`);
-  }
-  let origin: string | null = null;
-  if (values.origin !== undefined) {
-    try {
-      origin = new URL(values.origin).origin;
-    } catch {
-      throw new UsageError("--origin must be a URL such as http://localhost:4646");
-    }
   }
   const env = (name: string): string | undefined => {
     const value = process.env[name];
@@ -461,7 +428,6 @@ function parseOptions(argv: string[]): Options | null {
     admin: values["admin-words"] ?? env("HZ46_VERIFY_ADMIN_WORDS") ?? DEV_ADMIN.words,
     moderator: values["moderator-words"] ?? env("HZ46_VERIFY_MODERATOR_WORDS") ?? DEV_MODERATOR.words,
     counselor: values["counselor-words"] ?? env("HZ46_VERIFY_COUNSELOR_WORDS") ?? DEV_COUNSELOR.words,
-    origin,
     withRateLimit: values["with-rate-limit"] ?? false,
     allowRemote: values["allow-remote"] ?? false,
     timeoutMs,
@@ -511,7 +477,7 @@ function equal(actual: unknown, expected: unknown, label: string): void {
 /** Response text for a failure message, with every credential a response can carry masked. */
 function short(text: string, max = 300): string {
   const redacted = text.replace(
-    /"(staffToken|sessionToken|passphrase|words|migrationCode|challenge|clientDataJSON|attestationObject|authenticatorData|signature|userHandle)"\s*:\s*"[^"]*"/g,
+    /"(staffToken|sessionToken|passphrase|currentPassphrase|words|migrationCode)"\s*:\s*"[^"]*"/g,
     '"$1":"[redacted]"'
   );
   return redacted.length > max ? `${redacted.slice(0, max)}…` : redacted;
@@ -892,9 +858,8 @@ async function startServer(options: Options, overrides: StartServerOverrides = {
     HZ_TLS_GROUP_HEADER: "x-hz-tls-group",
     HZ_MCP_TOKEN: spawned.mcpToken,
     HZ_MCP_ALLOW_LOOPBACK: "false",
-    // Staff: HZ_ENV=development creates the development accounts (DEV_ADMIN, DEV_MODERATOR) at start and
-    // re-arms their words; HZ_WEBAUTHN_RP_ID / HZ_WEBAUTHN_ORIGINS stay unset (relying party `localhost`,
-    // any localhost origin), as on a developer's machine.
+    // Staff: HZ_ENV=development creates the development accounts (DEV_ADMIN, DEV_MODERATOR, DEV_COUNSELOR)
+    // at start with their public three-word passphrases.
     HZ_LOG_FORMAT: "pretty",
     RUST_LOG: "info,sqlx=warn"
   };
@@ -946,7 +911,7 @@ interface CliResult {
 
 /**
  * `hz-server staff <args…>` against the spawned server's database (same binary, environment and folder:
- * what an operator runs next to the server). stdout can carry enrollment words: callers never print it.
+ * what an operator runs next to the server). stdout can carry sign-in words: callers never print it.
  */
 async function runStaffCli(server: Spawned, args: string[]): Promise<CliResult> {
   return await runServerCli(server, ["staff", ...args]);
@@ -1175,25 +1140,7 @@ async function onboard(label: string, body: Json): Promise<User> {
   return user;
 }
 
-// ───────────────────────────── staff passkeys ─────────────────────────────
-
-/**
- * The origin a browser on this machine has for `url`: a loopback address is written `localhost` (an IP address
- * can never be a relying party id; a development hz-server accepts any localhost origin).
- */
-function browserOrigin(url: string): string {
-  const parsed = new URL(url);
-  if (["127.0.0.1", "[::1]", "::1"].includes(parsed.hostname)) parsed.hostname = "localhost";
-  return parsed.origin;
-}
-
-/** The origin the run's passkeys claim on the main server (`--origin`, else derived from the base URL). */
-let passkeyOrigin = "";
-
-/** The origin to claim on `server`: the main server's, or a companion server's own. */
-function originOf(server: string = baseUrl): string {
-  return server === baseUrl && passkeyOrigin ? passkeyOrigin : browserOrigin(server);
-}
+// ───────────────────────────── staff sign-in ─────────────────────────────
 
 /** A response the run needs in order to go on (no PASS line: the check it serves prints its own). */
 function needStatus(res: Res, status: number, label: string): Json {
@@ -1204,64 +1151,27 @@ function needStatus(res: Res, status: number, label: string): Json {
   return res.json;
 }
 
-interface CeremonyOptions {
-  /** The client address of every call of the ceremony (default: one fresh address; the limiter counts per address). */
+interface LoginOptions {
+  /** The client address of the sign-in call (default: one fresh address; the limiter counts per address). */
   ip?: string;
   /** Default NATIVE: `staffToken` in the body. */
   headers?: Record<string, string>;
   baseUrl?: string;
-  /** What the authenticator gets wrong on purpose (passkey.ts). */
-  overrides?: CeremonyOverrides;
-  /** The origin it claims (default: the server's browser origin). */
-  origin?: string;
-  /** Last changes to the credential JSON before it is sent (a tampered signature, for example). */
-  mutate?: (credential: Json) => void;
-  /** A staff token presented with the request. */
+  /** A staff token presented with the request (revoked on success). */
   staff?: string;
 }
 
-/**
- * A passkey sign-in: `POST /admin/login/options` (public, never limited), the authenticator's answer, then
- * `POST /admin/login` (the admin-login limiter counts it), both from one client address.
- */
-async function passkeyLogin(passkey: SoftPasskey, opts: CeremonyOptions = {}): Promise<Res> {
+/** A three-word staff sign-in: `POST /api/v1/admin/login { passphrase }` (no login id). */
+async function wordsLogin(words: string, opts: LoginOptions = {}): Promise<Res> {
   const ip = opts.ip ?? nextIp();
   const server = opts.baseUrl ?? baseUrl;
-  const options = needStatus(await post("/api/v1/admin/login/options", { ip, baseUrl: server }), 200, "sign-in options");
-  const credential: Json = passkey.assert(options, opts.origin ?? originOf(server), opts.overrides);
-  opts.mutate?.(credential);
-  return await post("/api/v1/admin/login", { body: { credential }, ip, headers: opts.headers ?? NATIVE, baseUrl: server, staff: opts.staff });
-}
-
-/**
- * An enrollment: `POST /admin/enroll/options` with the words, the authenticator registers, then
- * `POST /admin/enroll`, both from one client address (each counts against the admin-login limiter). A refused
- * options call is returned as both answers.
- */
-async function enrollPasskey(words: string, passkey: SoftPasskey, opts: CeremonyOptions & { nickname?: string } = {}): Promise<{ options: Res; res: Res }> {
-  const ip = opts.ip ?? nextIp();
-  const server = opts.baseUrl ?? baseUrl;
-  const headers = opts.headers ?? NATIVE;
-  const options = await post("/api/v1/admin/enroll/options", { body: { passphrase: words }, ip, headers, baseUrl: server });
-  if (options.status !== 200) return { options, res: options };
-  const credential: Json = passkey.register(options.json, opts.origin ?? originOf(server), opts.overrides);
-  opts.mutate?.(credential);
-  const body: Json = { passphrase: words, credential };
-  if (opts.nickname !== undefined) body.nickname = opts.nickname;
-  const res = await post("/api/v1/admin/enroll", { body, ip, headers, baseUrl: server, staff: opts.staff });
-  return { options, res };
-}
-
-/** Flips one bit of an assertion's signature. */
-function tamperSignature(credential: Json): void {
-  const signature = fromBase64url(credential.response.signature);
-  signature[signature.length - 1] ^= 0x01;
-  credential.response.signature = base64url(signature);
-}
-
-/** A user handle no account has (32 hex characters as UTF-8, base64url: the server's shape). */
-function foreignUserHandle(): string {
-  return base64url(Buffer.from(randomBytes(16).toString("hex"), "utf8"));
+  return await post("/api/v1/admin/login", {
+    body: { passphrase: words },
+    ip,
+    headers: opts.headers ?? NATIVE,
+    baseUrl: server,
+    staff: opts.staff
+  });
 }
 
 /** The signed-in staff account as login and session responses name it. */
@@ -1272,42 +1182,20 @@ interface StaffAccountRef {
   role: string;
 }
 
-/** Signs an account in with its passkey (native client) and returns its token and account. */
+/** Signs an account in with its three words (native client) and returns its token and account. */
 async function signIn(
   label: string,
-  passkey: SoftPasskey,
+  words: string,
   role: StaffRoleName,
   expectedLoginId?: string,
   server?: string
 ): Promise<{ token: string; account: StaffAccountRef; res: Res }> {
-  return signedIn(`${label} passkey sign-in`, await passkeyLogin(passkey, { baseUrl: server }), role, expectedLoginId);
+  return signedIn(`${label} three-word sign-in`, await wordsLogin(words, { baseUrl: server }), role, expectedLoginId);
 }
 
-/**
- * Enrolls a new software passkey for an account with its enrollment words (native client), signs that first
- * session out again and returns the passkey (the caller signs in with it). `hint` explains a refusal of words
- * given on the command line.
- */
-async function enrollWithWords(
-  label: string,
-  words: string,
-  role: StaffRoleName,
-  opts: { nickname?: string; server?: string; expectedLoginId?: string; hint?: string } = {}
-): Promise<SoftPasskey> {
-  const passkey = SoftPasskey.es256();
-  const { res } = await enrollPasskey(words, passkey, { nickname: opts.nickname, baseUrl: opts.server });
-  if (res.status !== 200 && opts.hint) {
-    throw new CheckError(`${label}: enrollment refused (HTTP ${res.status} ${errorCode(res) ?? ""}): ${opts.hint}`);
-  }
-  const enrolled = signedIn(`${label} enrolls a passkey with its enrollment words`, res, role, opts.expectedLoginId);
-  await post("/api/v1/admin/logout", { staff: enrolled.token, baseUrl: opts.server });
-  return passkey;
-}
-
-/** A staff token on a throwaway server: the development account enrolls a passkey there, then signs in with it. */
+/** A staff token on a throwaway server: the development account signs in directly with its public words. */
 async function devStaffToken(server: Spawned, account: { loginId: string; words: string }, role: StaffRoleName, label: string): Promise<string> {
-  const passkey = await enrollWithWords(label, account.words, role, { server: server.url, expectedLoginId: account.loginId });
-  return (await signIn(label, passkey, role, account.loginId, server.url)).token;
+  return (await signIn(label, account.words, role, account.loginId, server.url)).token;
 }
 
 /** Checks a native sign-in answer (role, `staffToken`, the account) and returns the token and account. */
@@ -1577,16 +1465,10 @@ async function step(id: string, title: string, body: () => Promise<void>): Promi
 interface Context {
   options: Options;
   spawned: Spawned | null;
-  /** Enrollment words of the configured ADMIN, MODERATOR and COUNSELOR accounts (never printed). */
+  /** Sign-in words of the configured ADMIN, MODERATOR and COUNSELOR accounts (never printed). */
   adminWords: string;
   moderatorWords: string;
   counselorWords: string;
-  /** The run's passkeys for those accounts, enrolled on first use (the private keys never leave this process). */
-  adminPasskey: SoftPasskey | null;
-  moderatorPasskey: SoftPasskey | null;
-  counselorPasskey: SoftPasskey | null;
-  /** The nickname of those passkeys (a --base-url run removes them again at the end). */
-  runNickname: string;
   engine: string;
   restoreDelaySeconds: number | null;
   /** Staff tokens (never printed) and the accounts they belong to. */
@@ -1601,10 +1483,7 @@ interface Context {
   offlineAi: boolean;
 }
 
-/**
- * Signs a configured account in with the run's passkey; the first call enrolls that passkey with the account's
- * enrollment words (a development account's words are never used up in development).
- */
+/** Signs a configured staff account in with its three words. */
 async function configuredSignIn(ctx: Context, role: StaffRoleName, label: string): Promise<{ token: string; account: StaffAccountRef; res: Res }> {
   const configured = {
     ADMIN: { dev: DEV_ADMIN, words: ctx.adminWords, flag: "--admin-words / HZ46_VERIFY_ADMIN_WORDS" },
@@ -1612,20 +1491,13 @@ async function configuredSignIn(ctx: Context, role: StaffRoleName, label: string
     COUNSELOR: { dev: DEV_COUNSELOR, words: ctx.counselorWords, flag: "--counselor-words / HZ46_VERIFY_COUNSELOR_WORDS" }
   }[role];
   const expected = ctx.spawned ? configured.dev.loginId : undefined;
-  let passkey = role === "ADMIN" ? ctx.adminPasskey : role === "MODERATOR" ? ctx.moderatorPasskey : ctx.counselorPasskey;
-  if (!passkey) {
-    passkey = await enrollWithWords(label, configured.words, role, {
-      nickname: ctx.runNickname,
-      expectedLoginId: expected,
-      hint: ctx.spawned
-        ? undefined
-        : `${configured.flag} must be the enrollment words of a development ${role} account (a development server never uses those up); any other account's words enroll once and expire`
-    });
-    if (role === "ADMIN") ctx.adminPasskey = passkey;
-    else if (role === "MODERATOR") ctx.moderatorPasskey = passkey;
-    else ctx.counselorPasskey = passkey;
+  const res = await wordsLogin(configured.words);
+  if (res.status !== 200 && !ctx.spawned) {
+    throw new CheckError(
+      `${label}: sign-in refused (HTTP ${res.status} ${errorCode(res) ?? ""}): ${configured.flag} must be the three sign-in words of an active ${role} account`
+    );
   }
-  return await signIn(label, passkey, role, expected);
+  return signedIn(`${label} three-word sign-in`, res, role, expected);
 }
 
 async function verify(ctx: Context): Promise<void> {
@@ -1652,7 +1524,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(health.status, "ok", "health status is ok");
     equal(health.service, "46hz-server", "service identifies a 46Hz server (the indexer relies on it)");
     check(typeof health.version === "string" && health.version.length > 0, "version reported", health);
-    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 18, "schema version >= 18 (receipt-time raw text sealing 46hz-raw-v1)", health);
+    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 19, "schema version >= 19 (three-word staff sign-in)", health);
     check(Number.isInteger(health.uptimeSeconds), "uptimeSeconds is an integer", health);
     if (ctx.spawned) {
       equal(health.dbEngine, ctx.spawned.engine, `database engine is ${ctx.spawned.engine}`);
@@ -1792,30 +1664,7 @@ async function verify(ctx: Context): Promise<void> {
     }
   });
 
-  await step("2", "Staff sessions (passkeys) and the console dashboard", async () => {
-    // The sign-in options: usernameless (no allowCredentials), user verification required, a fresh challenge each time.
-    const optionsRes = await post("/api/v1/admin/login/options", { ip: nextIp() });
-    const options = expectStatus(optionsRes, 200, "POST /admin/login/options (public)");
-    const again = needStatus(await post("/api/v1/admin/login/options", { ip: nextIp() }), 200, "sign-in options again");
-    equal(keysOf(options), ["allowCredentials", "challenge", "rpId", "timeout", "userVerification"], "sign-in options: challenge, timeout, rpId, allowCredentials, userVerification");
-    if (ctx.spawned) {
-      equal(options.rpId, DEV_RP_ID, "a development server's relying party id is localhost");
-    } else {
-      const host = new URL(originOf()).hostname;
-      check(
-        typeof options.rpId === "string" && (host === options.rpId || host.endsWith(`.${options.rpId}`)),
-        `relying party id ${options.rpId} fits the claimed origin ${originOf()} (pass --origin otherwise)`
-      );
-    }
-    equal(
-      [options.allowCredentials, options.userVerification, options.timeout],
-      [[], "required", PASSKEY_TIMEOUT_MS],
-      "no login id: any discoverable passkey, user verification required, 5 minutes to answer"
-    );
-    const challengeBytes = fromBase64url(options.challenge).length;
-    check(challengeBytes >= 32 && options.challenge !== again.challenge, `a fresh ${challengeBytes}-byte challenge per ceremony (not shown)`);
-    equal(optionsRes.headers.get("cache-control"), "no-store", "the sign-in options are Cache-Control: no-store");
-
+  await step("2", "Staff sessions (three-word sign-in) and the console dashboard", async () => {
     const admin = await configuredSignIn(ctx, "ADMIN", "ADMIN");
     check(admin.res.json.capabilities.canManageSettings === true, "ADMIN can manage settings");
     const cookie = setCookie(admin.res, "46hz_admin");
@@ -1831,7 +1680,7 @@ async function verify(ctx: Context): Promise<void> {
     ctx.counselor = counselor.token;
     ctx.counselorAccount = counselor.account;
     info(
-      `signed in as ${admin.account.displayName} (ADMIN), ${moderator.account.displayName} (MODERATOR) and ${counselor.account.displayName} (COUNSELOR) with passkeys`
+      `signed in as ${admin.account.displayName} (ADMIN), ${moderator.account.displayName} (MODERATOR) and ${counselor.account.displayName} (COUNSELOR) with three words`
     );
     // What each role may do: a COUNSELOR answers the counselor pool and moderates nothing; a MODERATOR is not a
     // counselor; an ADMIN may do both.
@@ -1845,31 +1694,27 @@ async function verify(ctx: Context): Promise<void> {
       "COUNSELOR capabilities: the counselor console only (no moderation, users, settings, resources or requests)"
     );
 
-    // One answer for a passkey no account holds; the bodies of retired sign-ins say "this app or page is outdated".
-    expectError(await passkeyLogin(SoftPasskey.es256()), 401, "INVALID_CREDENTIALS", "a passkey no account holds gets 401 INVALID_CREDENTIALS");
+    // One answer for unknown or malformed words; retired sign-in bodies tell outdated apps/pages to update.
+    expectError(await wordsLogin(wrongWords()), 401, "INVALID_CREDENTIALS", "words no account holds get 401 INVALID_CREDENTIALS");
+    expectError(await wordsLogin("not-three"), 401, "INVALID_CREDENTIALS", "malformed words get 401 INVALID_CREDENTIALS");
     expectError(
       await post("/api/v1/admin/login", { body: { passcode: "retired-passcode-body" }, ip: nextIp(), headers: NATIVE }),
       401,
       "INVALID_PASSCODE",
       "a retired {passcode} body (outdated app or page)"
     );
-    const wordsLogin = await post("/api/v1/admin/login", { body: { passphrase: ctx.adminWords }, ip: nextIp(), headers: NATIVE });
-    expectError(wordsLogin, 422, "CLIENT_UPDATE_REQUIRED", "a words sign-in from an app built before passkeys: even the right words sign no one in");
+    const retiredPasskey = await post("/api/v1/admin/login", {
+      body: { credential: { id: "AAAA", type: "public-key" } },
+      ip: nextIp(),
+      headers: NATIVE
+    });
+    expectError(retiredPasskey, 422, "CLIENT_UPDATE_REQUIRED", "a retired {credential} passkey sign-in body from an outdated client");
     const updateTexts = LOCALES.map((id) => readLocales().get(id)?.["error.CLIENT_UPDATE_REQUIRED"]);
-    check(updateTexts.includes(wordsLogin.json?.error?.message), "the refusal carries the localized update text (message)", wordsLogin.json?.error?.message);
-    check(!("staffToken" in (wordsLogin.json ?? {})) && setCookie(wordsLogin, "46hz_admin") === null, "a words sign-in issues no token and no cookie");
-    expectError(
-      await post("/api/v1/admin/login", { body: { passphrase: wrongWords(), code: "123456" }, ip: nextIp(), headers: NATIVE }),
-      422,
-      "CLIENT_UPDATE_REQUIRED",
-      "words with an authenticator code (TOTP is gone)"
-    );
+    check(updateTexts.includes(retiredPasskey.json?.error?.message), "the refusal carries the localized update text (message)", retiredPasskey.json?.error?.message);
+    check(!("staffToken" in (retiredPasskey.json ?? {})) && setCookie(retiredPasskey, "46hz_admin") === null, "a retired credential body issues no token and no cookie");
     const missing = await post("/api/v1/admin/login", { body: {}, ip: nextIp(), headers: NATIVE });
-    expectError(missing, 422, "VALIDATION_FAILED", "a sign-in without a credential");
-    check(fieldCodes(missing).includes("credential/type"), "the refusal names credential/type", fieldCodes(missing));
-    const shapeless = await post("/api/v1/admin/login", { body: { credential: { id: "AAAA", type: "public-key" } }, ip: nextIp(), headers: NATIVE });
-    expectError(shapeless, 422, "VALIDATION_FAILED", "a credential that is not an AuthenticationResponseJSON");
-    check(fieldCodes(shapeless).includes("credential/invalid"), "the refusal names credential/invalid", fieldCodes(shapeless));
+    expectError(missing, 422, "VALIDATION_FAILED", "a sign-in without a passphrase");
+    check(fieldCodes(missing).includes("passphrase/type"), "the refusal names passphrase/type", fieldCodes(missing));
 
     const dashboard = expectStatus(await get("/api/v1/admin/dashboard?tz=UTC", { staff: ctx.moderator }), 200, "MODERATOR dashboard (Bearer)");
     check(!("asnTableUpdatedAt" in dashboard), "the dashboard says nothing about the ASN table (it serves /diagnosis only)", Object.keys(dashboard));
@@ -1892,7 +1737,7 @@ async function verify(ctx: Context): Promise<void> {
     equal([signedOut.role, signedOut.account ?? null], [null, null], "no token: no role, no account");
   });
 
-  await step("2b", "Personal staff accounts: enrollment words, passkeys, resets, refusals", async () => {
+  await step("2b", "Personal staff accounts: three-word sign-in, self-rotation, resets, refusals", async () => {
     await verifyStaffAccounts(ctx);
   });
 
@@ -2911,7 +2756,7 @@ async function verify(ctx: Context): Promise<void> {
     for (const [method, path, body] of counselorRefused) {
       expectError(await http(method, path, { ...cou, body }), 403, "FORBIDDEN", `COUNSELOR: ${method} ${path.split("?")[0]}`);
     }
-    for (const path of ["/api/v1/admin/session", "/api/v1/admin/account", "/api/v1/admin/account/passkeys", "/api/v1/admin/counsel/letters"]) {
+    for (const path of ["/api/v1/admin/session", "/api/v1/admin/account", "/api/v1/admin/counsel/letters"]) {
       expectStatus(await get(path, cou), 200, `COUNSELOR: GET ${path}`);
     }
     const untouched = expectStatus(await get(`/api/v1/letters/${letterId}`, { user: writer }), 200, "writer detail after the COUNSELOR's refused moderation");
@@ -3104,25 +2949,23 @@ async function verify(ctx: Context): Promise<void> {
     check(!/"aiApiKey"\s*:\s*"(?!\*{8}"|")/.test(runtimeText), "MCP never reveals an AI key");
 
     // Admin-login limiter (adminLoginMaxRequests per window per IP, 5 by default; the next attempt is refused even
-    // before the passkey is checked). Passkeys no account holds; the sign-in options are never counted, and
-    // enrollment shares the bucket (it checks words).
+    // before the words are checked). Self-rotation (`POST /admin/account/passphrase`) shares the same bucket.
     if (ctx.spawned || ctx.options.withRateLimit) {
       const ip = nextIp();
       const limit = Number(settings.settings.adminLoginMaxRequests);
       check(Number.isInteger(limit) && limit >= 1 && limit <= 100, `adminLoginMaxRequests ${limit}`);
       if (ctx.spawned) equal(limit, 5, "admin-login limiter: 5 attempts per window");
       for (let i = 1; i <= limit; i += 1) {
-        expectError(await passkeyLogin(SoftPasskey.es256(), { ip }), 401, "INVALID_CREDENTIALS", `sign-in ${i}/${limit} with a passkey no account holds`);
+        expectError(await wordsLogin(wrongWords(), { ip }), 401, "INVALID_CREDENTIALS", `sign-in ${i}/${limit} with unknown words`);
       }
-      const limited = await passkeyLogin(ctx.adminPasskey as SoftPasskey, { ip });
-      expectError(limited, 429, "RATE_LIMITED", `sign-in ${limit + 1} within the window (even with the admin's own passkey)`);
+      const limited = await wordsLogin(ctx.adminWords, { ip });
+      expectError(limited, 429, "RATE_LIMITED", `sign-in ${limit + 1} within the window (even with the admin's own words)`);
       check(Number(limited.headers.get("retry-after")) > 0, "Retry-After header", limited.headers.get("retry-after"));
-      expectStatus(await post("/api/v1/admin/login/options", { ip }), 200, "the sign-in options are never limited (they touch no account)");
       expectError(
-        await post("/api/v1/admin/enroll/options", { body: { passphrase: wrongWords() }, ip, headers: NATIVE }),
+        await post("/api/v1/admin/account/passphrase", { staff: ctx.admin, body: { currentPassphrase: wrongWords() }, ip, headers: NATIVE }),
         429,
         "RATE_LIMITED",
-        "enrollment shares the admin-login bucket (it checks words)"
+        "self-rotation shares the admin-login bucket (it checks current words)"
       );
     } else {
       info("admin-login limiter not exercised (pass --with-rate-limit)");
@@ -4051,61 +3894,10 @@ async function verify(ctx: Context): Promise<void> {
     info(`${created.users.length} anonymous test users remain (no PII; there is no user-delete API)`);
     for (const id of await disableCreatedStaff(ctx)) check(false, `staff account ${id} could not be disabled`);
     info(`${created.staff.length} throwaway staff accounts remain DISABLED (accounts are never deleted)`);
-    if (!ctx.spawned) {
-      const kept = await removeRunPasskeys(ctx);
-      if (kept.length === 0) pass("the passkeys this run enrolled for the configured accounts are removed again");
-      else info(`passkeys of this run kept: ${kept.join(", ")} (an account's last passkey stays; remove it in My account once it has another)`);
-    }
   });
 
   const missing = [...usedCodes].filter((code) => !ASSERTED_CODES.includes(code));
   if (missing.length > 0) throw new StepFailure("[final]", `asserted codes missing from ASSERTED_CODES: ${missing.join(", ")}`);
-}
-
-/**
- * A --base-url run takes its passkeys off the configured accounts again (they carry the run's nickname): the admin
- * removes the MODERATOR's and the COUNSELOR's (skipping the last passkey unless the account still keeps its
- * development enrollment words, so a non-development account is never left without credentials), then its own (the
- * holder may, unless it is the account's last passkey). Each removal ends that account's other sessions; `ctx.admin`
- * becomes the re-issued token. Returns what stayed.
- */
-async function removeRunPasskeys(ctx: Context): Promise<string[]> {
-  const kept: string[] = [];
-  const ours = (items: Json[]): Json[] => items.filter((key) => key.nickname === ctx.runNickname);
-  const others: [StaffRoleName, StaffAccountRef | null, SoftPasskey | null][] = [
-    ["MODERATOR", ctx.moderatorAccount, ctx.moderatorPasskey],
-    ["COUNSELOR", ctx.counselorAccount, ctx.counselorPasskey]
-  ];
-  for (const [role, account, passkey] of others) {
-    if (!account || !passkey) continue;
-    const staffRes = await get("/api/v1/admin/staff", { staff: ctx.admin });
-    const summary = staffRes.status === 200 ? (staffRes.json?.items as Json[] | undefined)?.find((a) => a.id === account.id) : undefined;
-    // Development accounts keep their public enrollment words across enrollments (`enrollmentExpiresAt` stays
-    // non-null after enrolling); any other account's words were spent, so its last passkey must stay.
-    const keepsWords = summary?.enrollmentExpiresAt != null;
-    const path = `/api/v1/admin/staff/${account.id}/passkeys`;
-    const listRes = await get(path, { staff: ctx.admin });
-    const items = (listRes.json?.items ?? []) as Json[];
-    let remaining = items.length;
-    for (const key of ours(items)) {
-      if (remaining <= 1 && !keepsWords) {
-        kept.push(`${role} ${key.id} (LAST_PASSKEY)`);
-        continue;
-      }
-      const res = await http("DELETE", `${path}/${key.id}`, { staff: ctx.admin });
-      if (res.status === 200) remaining -= 1;
-      else kept.push(`${role} ${key.id} (${errorCode(res) ?? res.status})`);
-    }
-  }
-  if (ctx.adminPasskey) {
-    const listRes = await get("/api/v1/admin/account/passkeys", { staff: ctx.admin });
-    for (const key of ours((listRes.json?.items ?? []) as Json[])) {
-      const res = await http("DELETE", `/api/v1/admin/account/passkeys/${key.id}`, { staff: ctx.admin, headers: NATIVE });
-      if (res.status === 200 && typeof res.json?.staffToken === "string") ctx.admin = res.json.staffToken;
-      else kept.push(`ADMIN ${key.id} (${errorCode(res) ?? res.status})`);
-    }
-  }
-  return kept;
 }
 
 /** Disables every staff account the run created (already disabled ones stay as they are); returns the failures. */
@@ -5002,33 +4794,27 @@ async function verifyPrivacyPolicy(ctx: Context): Promise<void> {
 }
 
 /**
- * Step 2b: personal staff accounts end to end over HTTP, with software passkeys. The admin creates accounts
- * (one-time enrollment words that expire after the live `staffEnrollmentDays`); the holder types the words once
- * more to enroll a discoverable passkey with user verification, which signs them in, and the words are used up.
- * Every assertion refusal answers INVALID_CREDENTIALS; adding a passkey needs a session plus a fresh check of an
- * existing passkey in the same ceremony; a holder renames and removes passkeys, never the last one; an admin
- * lists and removes another account's passkeys and resets it (every passkey deleted, new words). Removing a
- * passkey, a reset, a role or status change end the account's sessions; adding one ends none. An admin cannot
- * change their own role or status, reset themselves or remove their own passkey on the staff screen. A spawned
- * server also proves the console bootstrap (`hz-server staff add`) and LAST_ADMIN. Words, keys and tokens stay in
- * variables: nothing here prints them.
+ * Step 2b: personal staff accounts end to end over HTTP, with three generated sign-in words. The admin creates
+ * accounts (three words shown once with unused-word expiry `staffEnrollmentDays`); the holder signs in directly
+ * with those words (no login id), which clears the initial expiry so they stay active. On `/admin/account`, the
+ * holder rotates their own words by confirming their current words (ending other sessions and re-issuing the
+ * caller's token with the same expiry); an admin resets another account (new words, ends all sessions) or changes
+ * its role/status (ends all sessions). An admin cannot disable, demote or reset themselves. A spawned server also
+ * proves the console bootstrap (`hz-server staff add`) and LAST_ADMIN. Words and tokens stay in variables: nothing
+ * here prints them.
  */
 async function verifyStaffAccounts(ctx: Context): Promise<void> {
   const adminAccount = ctx.adminAccount as StaffAccountRef;
   const tag = randomBytes(3).toString("hex");
   const asAdmin = (): ReqOptions => ({ staff: ctx.admin });
   const ownAccount = (opts: ReqOptions): Promise<Res> => get("/api/v1/admin/account", opts);
-  const ownPasskeys = (opts: ReqOptions): Promise<Res> => get("/api/v1/admin/account/passkeys", opts);
-  const remove = (path: string, opts: ReqOptions): Promise<Res> => http("DELETE", path, opts);
   const putSettings = (body: Json): Promise<Res> => http("PUT", "/api/v1/admin/settings", { ...asAdmin(), body });
-  const enrollOptions = (words: string, headers: Record<string, string> = NATIVE): Promise<Res> =>
-    post("/api/v1/admin/enroll/options", { body: { passphrase: words }, ip: nextIp(), headers });
   const summaryOf = async (id: string, label: string): Promise<Json> =>
     (needStatus(await get("/api/v1/admin/staff", asAdmin()), 200, label).items as Json[]).find((a) => a.id === id);
   /** An RFC 3339 time within `slackMs` of `expectedMs`. */
   const near = (iso: unknown, expectedMs: number, slackMs = 120_000): boolean =>
     typeof iso === "string" && Math.abs(Date.parse(iso) - expectedMs) <= slackMs;
-  /** Words and credential ids of this step: none may reach an event trail, a list or the server log. */
+  /** Words issued in this step: none may reach an event trail, a list or the server log. */
   const secrets: string[] = [];
   const carriesNone = (text: string): boolean => secrets.every((value) => value.length > 0 && !text.includes(value));
 
@@ -5039,19 +4825,16 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   check(me && me.role === "ADMIN" && me.status === "ACTIVE", "the signed-in admin is listed as an ACTIVE ADMIN");
   equal(
     keysOf(me),
-    ["createdAt", "displayName", "enrollmentExpiresAt", "enrollmentPending", "id", "lastLoginAt", "loginId", "needsReset", "passkeys", "role", "status"],
-    "an account in the list: role, status, passkey count and enrollment state (no authenticator or lock flag)"
+    ["createdAt", "displayName", "enrollmentExpiresAt", "enrollmentPending", "id", "lastLoginAt", "loginId", "needsReset", "role", "status"],
+    "an account in the list: role, status and sign-in word state (no passkey count, authenticator or lock flag)"
   );
-  check(
-    Number.isInteger(me.passkeys) && me.passkeys >= 1 && me.enrollmentPending === false && me.needsReset === false,
-    `the signed-in admin holds ${me.passkeys} passkey(s) and needs no reset`
-  );
+  check(me.enrollmentPending === false && me.needsReset === false, "the signed-in admin has active words and needs no reset");
   equal([list.limits.loginId.min, list.limits.loginId.max], [3, 32], "form rules: login ids 3..32 characters");
   equal([list.limits.displayName.min, list.limits.displayName.max], [1, 40], "form rules: display names 1..40 characters");
   check(list.limits.password === undefined, "form rules carry no password limits");
   check(
     !/pbkdf2|enc:v1:|passphraseDigest|passphrase_digest|publicKeyCose|public_key_cose|credentialId|credential_id|webauthnUserHandle|signCount|totp/i.test(listRes.text),
-    "the staff list carries no word digest, public key, credential id, user handle, counter or authenticator secret"
+    "the staff list carries no word digest, key material or secret"
   );
   expectError(await get("/api/v1/admin/staff", { staff: ctx.moderator }), 403, "FORBIDDEN", "MODERATOR: staff accounts");
   expectError(
@@ -5062,20 +4845,20 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   );
   expectError(await get("/api/v1/admin/staff"), 401, "UNAUTHENTICATED", "no staff token: staff accounts");
 
-  // The live rules: enrollment words last staffEnrollmentDays (1..30); an account holds at most staffPasskeysMax
-  // passkeys (1..20). The per-account lockout is gone with the guessable credentials.
+  // The live rule: unused sign-in words last staffEnrollmentDays (1..30). Passkey & lockout settings are gone.
   const live = expectStatus(await get("/api/v1/admin/settings", asAdmin()), 200, "ADMIN settings (staff rules)").settings;
   const enrollmentDays = Number(live.staffEnrollmentDays);
-  const passkeysMax = Number(live.staffPasskeysMax);
   check(Number.isInteger(enrollmentDays) && enrollmentDays >= 1 && enrollmentDays <= 30, `staffEnrollmentDays ${enrollmentDays} (1..30)`);
-  check(Number.isInteger(passkeysMax) && passkeysMax >= 1 && passkeysMax <= 20, `staffPasskeysMax ${passkeysMax} (1..20)`);
-  if (ctx.spawned) equal([enrollmentDays, passkeysMax], [7, 10], "factory rules: words last 7 days, at most 10 passkeys per account");
-  check(!("staffLoginMaxFailures" in live) && !("staffLockMinutes" in live), "the per-account lockout settings are gone");
-  const rpId = needStatus(await post("/api/v1/admin/login/options", { ip: nextIp() }), 200, "the relying party id").rpId;
+  if (ctx.spawned) equal(enrollmentDays, 7, "factory rule: unused sign-in words last 7 days");
+  check(
+    !("staffPasskeysMax" in live) && !("staffLoginMaxFailures" in live) && !("staffLockMinutes" in live),
+    "the retired passkey-limit and per-account lockout settings are gone"
+  );
 
-  // ── Account A: enrolled with its words, signs in with its passkey, every refusal, a second (synced) passkey added
-  //    with a fresh check, renamed and removed, the last one kept; then promoted and disabled.
-  const loginA = `verify-pk-${tag}`;
+  // ── Account A: created by admin, signs in with normalized words (clearing initial expiry), coexisting web & native
+  //    sessions, self-rotates words on /admin/account (ends other sessions, re-issues token with same expiry), then
+  //    promoted and disabled.
+  const loginA = `verify-w-${tag}`;
   const createRes = await post("/api/v1/admin/staff", {
     ...asAdmin(),
     body: { loginId: loginA.toUpperCase(), displayName: "Verify moderator", role: "MODERATOR" }
@@ -5083,26 +4866,19 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   const createdA = expectStatus(createRes, 201, "ADMIN creates a MODERATOR account");
   const idA: string = createdA.account.id;
   created.staff.push(idA);
-  equal(createRes.headers.get("cache-control"), "no-store", "the issued enrollment words are Cache-Control: no-store");
+  equal(createRes.headers.get("cache-control"), "no-store", "the issued sign-in words are Cache-Control: no-store");
   equal(
-    [
-      createdA.account.loginId,
-      createdA.account.role,
-      createdA.account.status,
-      createdA.account.passkeys,
-      createdA.account.enrollmentPending,
-      createdA.account.needsReset
-    ],
-    [loginA, "MODERATOR", "ACTIVE", 0, true, false],
-    "the login id is lowercased; the new account is ACTIVE and waits for its first passkey"
+    [createdA.account.loginId, createdA.account.role, createdA.account.status, createdA.account.enrollmentPending, createdA.account.needsReset],
+    [loginA, "MODERATOR", "ACTIVE", true, false],
+    "the login id is lowercased; the new account is ACTIVE and waits for its first sign-in"
   );
   check(
     near(createdA.account.enrollmentExpiresAt, Date.parse(createdA.account.createdAt) + enrollmentDays * DAY_MS, 5_000),
-    `the words expire ${enrollmentDays} day(s) after they were issued (staffEnrollmentDays)`,
+    `the unused words expire ${enrollmentDays} day(s) after they were issued (staffEnrollmentDays)`,
     [createdA.account.createdAt, createdA.account.enrollmentExpiresAt]
   );
   const wordsA: string = createdA.passphrase ?? "";
-  check(ENROLLMENT_WORDS.test(wordsA), "the new account receives three enrollment words once (not shown)");
+  check(SIGNIN_WORDS.test(wordsA), "the new account receives three sign-in words once (not shown)");
   secrets.push(wordsA);
   expectError(
     await post("/api/v1/admin/staff", { ...asAdmin(), body: { loginId: loginA, displayName: "Twin", role: "MODERATOR" } }),
@@ -5118,336 +4894,76 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
     fieldCodes(invalid)
   );
 
-  // Enrollment refusals that touch no account.
-  expectError(await enrollOptions(wrongWords(), WEB), 401, "INVALID_CREDENTIALS", "words no account holds (counted against no account)");
-  const noWords = await post("/api/v1/admin/enroll/options", { body: {}, ip: nextIp(), headers: WEB });
-  expectError(noWords, 422, "VALIDATION_FAILED", "enrollment options without words");
-  check(fieldCodes(noWords).includes("passphrase/type"), "the refusal names passphrase/type", fieldCodes(noWords));
-
-  // The creation options for the words as a person types them (case, hyphens and spaces do not matter).
+  // First sign-in on the web console with typed words (case, hyphens and extra spaces normalized away).
   const [w1, w2, w3] = wordsA.split(" ");
   const typedA = `  ${w1.toUpperCase()}-${w2}   ${w3.toUpperCase()}  `;
-  const ipA = nextIp();
-  const creationRes = await post("/api/v1/admin/enroll/options", { body: { passphrase: typedA }, ip: ipA, headers: WEB });
-  const creation = expectStatus(creationRes, 200, "enrollment options for the typed words (mixed case, hyphens, spaces)");
-  equal(creationRes.headers.get("cache-control"), "no-store", "the creation options are Cache-Control: no-store");
-  equal(creation.rp?.id, rpId, `rp.id is the relying party id of the sign-in (${rpId})`);
-  check(typeof creation.rp?.name === "string" && creation.rp.name.length > 0, `rp.name is the brand name (${creation.rp?.name})`);
+  const webResA = await wordsLogin(typedA, { headers: WEB });
+  const webLoginA = expectStatus(webResA, 200, "account A signs in on the web console with mixed-case/hyphenated words");
+  equal([webLoginA.role, webLoginA.account?.id, webLoginA.account?.loginId], ["MODERATOR", idA, loginA], "web sign-in resolves to account A");
+  check(webLoginA.staffToken == null, "the web console gets no staffToken in the body");
+  const webCookieA = setCookie(webResA, "46hz_admin");
   check(
-    /^[0-9a-f]{32}$/.test(fromBase64url(String(creation.user?.id ?? "")).toString("utf8")),
-    "user.id is the account's random WebAuthn handle (32 hex characters, no personal data)"
+    webCookieA && /HttpOnly/i.test(webCookieA) && /SameSite=Strict/i.test(webCookieA),
+    "web sign-in sets the HttpOnly, SameSite=Strict 46hz_admin cookie"
   );
-  equal([creation.user?.name, creation.user?.displayName], [loginA, "Verify moderator"], "user.name is the login id, user.displayName the display name");
+  let webTokenA = cookieValue(webResA, "46hz_admin") ?? "";
+  const afterFirstSignIn = await summaryOf(idA, "staff list after first sign-in");
   equal(
-    (creation.pubKeyCredParams ?? []).map((p: Json) => [p.type, p.alg]),
-    PASSKEY_ALGORITHMS.map((alg) => ["public-key", alg]),
-    "ES256, EdDSA and RS256 are offered, in that order"
+    [afterFirstSignIn?.enrollmentPending, afterFirstSignIn?.enrollmentExpiresAt, afterFirstSignIn?.needsReset],
+    [false, null, false],
+    "first sign-in clears the unused-word expiry: words stay active"
   );
-  equal(
-    creation.authenticatorSelection,
-    { residentKey: "required", requireResidentKey: true, userVerification: "required" },
-    "a discoverable passkey with user verification"
-  );
-  equal([creation.attestation, creation.excludeCredentials, creation.timeout], ["none", [], PASSKEY_TIMEOUT_MS], "attestation none, nothing to exclude yet, 5 minutes");
-
-  // Registration refusals: neither malformed bodies nor failed ceremonies spend the challenge (only a verified
-  // registration consumes it).
-  const stray = SoftPasskey.es256();
-  const longName = await post("/api/v1/admin/enroll", {
-    body: { passphrase: typedA, credential: stray.register(creation, originOf()), nickname: "n".repeat(41) },
-    ip: ipA,
-    headers: WEB
-  });
-  expectError(longName, 422, "VALIDATION_FAILED", "a passkey nickname over 40 characters");
-  check(fieldCodes(longName).includes("nickname/length_1_40"), "the refusal names nickname/length_1_40", fieldCodes(longName));
-  expectError(
-    await post("/api/v1/admin/enroll", {
-      body: { passphrase: typedA, credential: stray.register(creation, "http://evil.example", { unchecked: true }) },
-      ip: ipA,
-      headers: WEB
-    }),
-    400,
-    "PASSKEY_REFUSED",
-    "a registration made on another origin"
-  );
-  const loginChallenge = needStatus(await post("/api/v1/admin/login/options", { ip: nextIp() }), 200, "a sign-in challenge").challenge;
-  const enrollmentRefusals: [string, (passkey: SoftPasskey) => CeremonyOverrides | undefined][] = [
-    ["a registration without user verification", (p) => ((p.userVerified = false), undefined)],
-    ["a registration without user presence", (p) => ((p.userPresent = false), undefined)],
-    ["a registration for another relying party id", () => ({ rpId: "evil.example" })],
-    ["a registration with the client data of a sign-in (webauthn.get)", () => ({ type: "webauthn.get" })],
-    ["a cross-origin registration", () => ({ crossOrigin: true })],
-    ["a registration answering a sign-in challenge", () => ({ challenge: loginChallenge })]
-  ];
-  for (const [label, prepare] of enrollmentRefusals) {
-    const passkey = SoftPasskey.es256();
-    const { res } = await enrollPasskey(wordsA, passkey, { headers: WEB, overrides: prepare(passkey) });
-    expectError(res, 400, "PASSKEY_REFUSED", label);
-  }
-
-  const secondOptions = needStatus(await enrollOptions(typedA, WEB), 200, "enrollment options asked again for the same account");
-  equal(secondOptions.user?.id, creation.user?.id, "every enrollment of the account names the same user handle");
-
-  // Since the refusals left `creation`'s challenge unspent, `passkeyA` can still finish enrollment with it.
-  const passkeyA = SoftPasskey.es256();
-  const enrollResA = await post("/api/v1/admin/enroll", {
-    body: { passphrase: typedA, credential: passkeyA.register(creation, originOf()), nickname: "  Verify laptop " },
-    ip: nextIp(),
-    headers: WEB
-  });
-  const enrolledA = expectStatus(enrollResA, 200, "the typed words enroll a passkey on the web console after earlier refusals");
-  secrets.push(passkeyA.id);
-  equal([enrolledA.role, enrolledA.account?.id, enrolledA.account?.loginId], ["MODERATOR", idA, loginA], "the enrollment signs the new account in");
-  check(enrolledA.staffToken == null, "the web console gets no staffToken in the body");
-  const enrollCookie = setCookie(enrollResA, "46hz_admin");
-  check(
-    enrollCookie && /HttpOnly/i.test(enrollCookie) && /SameSite=Strict/i.test(enrollCookie),
-    "the enrollment sets the HttpOnly, SameSite=Strict 46hz_admin cookie"
-  );
-  let webTokenA = cookieValue(enrollResA, "46hz_admin") ?? "";
-  if (ctx.spawned) {
-    // A development account keeps its words, so replaying a succeeded registration proves the challenge was spent.
-    const devOpts = needStatus(await enrollOptions(DEV_MODERATOR.words), 200, "dev enrollment options for replay test");
-    const devPasskey = SoftPasskey.es256();
-    const devReplayCred = devPasskey.register(devOpts, originOf());
-    const devFirst = expectStatus(
-      await post("/api/v1/admin/enroll", { body: { passphrase: DEV_MODERATOR.words, credential: devReplayCred }, ip: nextIp(), headers: NATIVE }),
-      200,
-      "a development account enrolls with its reusable words"
-    );
-    secrets.push(devPasskey.id);
-    expectError(
-      await post("/api/v1/admin/enroll", { body: { passphrase: DEV_MODERATOR.words, credential: devReplayCred }, ip: nextIp(), headers: NATIVE }),
-      400,
-      "PASSKEY_REFUSED",
-      "a registration answering an enrollment challenge that was already answered"
-    );
-    await post("/api/v1/admin/logout", { staff: devFirst.staffToken });
-  }
-
-  // The words enroll once.
-  expectError(await enrollOptions(wordsA, WEB), 401, "INVALID_CREDENTIALS", "the words enrolled a passkey once: they are used up");
-  const afterEnroll = await summaryOf(idA, "staff list after the enrollment");
-  equal(
-    [afterEnroll?.passkeys, afterEnroll?.enrollmentPending, afterEnroll?.enrollmentExpiresAt, afterEnroll?.needsReset],
-    [1, false, null, false],
-    "the list: one passkey, no words left, nothing pending"
-  );
-  check(typeof afterEnroll?.lastLoginAt === "string", "the enrollment counts as a sign-in (lastLoginAt)");
-  const ownA = expectStatus(await ownAccount({ staffCookie: webTokenA }), 200, "GET /admin/account with the enrollment cookie");
+  check(typeof afterFirstSignIn?.lastLoginAt === "string", "first sign-in records lastLoginAt");
+  const ownA = expectStatus(await ownAccount({ staffCookie: webTokenA }), 200, "GET /admin/account with the web cookie");
   equal(
     keysOf(ownA),
-    ["account", "createdAt", "lastLoginAt", "passkeys", "sessionExpiresAt", "status"],
-    "my account: the account, status, passkey count and times (no authenticator state)"
+    ["account", "createdAt", "lastLoginAt", "sessionExpiresAt", "status"],
+    "my account: the account, status and timestamps (no passkeys or authenticator state)"
   );
-  equal([ownA.status, ownA.passkeys, ownA.account?.id], ["ACTIVE", 1, idA], "ACTIVE with one passkey");
-  const keysARes = await ownPasskeys({ staffCookie: webTokenA });
-  const keysA = expectStatus(keysARes, 200, "GET /admin/account/passkeys");
-  equal((keysA.items as Json[]).map(keysOf), [PASSKEY_DTO_KEYS], "a passkey shows a name and dates only: no key, credential id, AAGUID or transports");
-  const firstKey = keysA.items[0];
-  equal([firstKey.nickname, firstKey.backedUp], ["Verify laptop", false], "the nickname is trimmed; a device-bound passkey is not backed up");
-  equal(keysA.limits, { nickname: { min: 1, max: 40 }, max: passkeysMax }, `form rules: nicknames 1..40 characters, at most ${passkeysMax} passkeys`);
-  check(carriesNone(keysARes.text), "the passkey list carries no credential id");
+  equal([ownA.status, ownA.account?.id], ["ACTIVE", idA], "ACTIVE own account");
 
-  // Sign-in with the passkey alone (a native client gets staffToken).
-  const nativeA = signedIn("account A signs in with its passkey (native client)", await passkeyLogin(passkeyA), "MODERATOR", loginA);
+  // Native sign-in coexists with the web session.
+  const nativeA = await signIn("account A (native client)", wordsA, "MODERATOR", loginA);
   let nativeTokenA = nativeA.token;
   expectStatus(await ownAccount({ staffCookie: webTokenA }), 200, "the web session lives on beside the native one");
 
-  // Every assertion refusal is the same INVALID_CREDENTIALS, and the passkey still works afterwards.
-  const assertionRefusals: [string, CeremonyOptions][] = [
-    ["an assertion made on another origin", { origin: "http://evil.example", overrides: { unchecked: true } }],
-    ["an assertion for another relying party id", { overrides: { rpId: "evil.example" } }],
-    ["an assertion with the client data of a registration (webauthn.create)", { overrides: { type: "webauthn.create" } }],
-    ["a cross-origin assertion", { overrides: { crossOrigin: true } }],
-    ["an assertion with a tampered signature", { mutate: tamperSignature }],
-    ["an assertion naming another account's user handle", { overrides: { userHandle: foreignUserHandle() } }],
-    ["an assertion answering a challenge the server never issued", { overrides: { challenge: base64url(randomBytes(57)) } }]
-  ];
-  for (const [label, opts] of assertionRefusals) {
-    expectError(await passkeyLogin(passkeyA, opts), 401, "INVALID_CREDENTIALS", label);
-  }
-  passkeyA.userVerified = false;
-  expectError(await passkeyLogin(passkeyA), 401, "INVALID_CREDENTIALS", "an assertion without user verification");
-  passkeyA.userVerified = true;
-  passkeyA.userPresent = false;
-  expectError(await passkeyLogin(passkeyA), 401, "INVALID_CREDENTIALS", "an assertion without user presence");
-  passkeyA.userPresent = true;
-  const enrollChallenge = needStatus(await post("/api/v1/admin/account/passkeys/options", { staff: nativeTokenA }), 200, "an add-passkey challenge").creation.challenge;
+  // Self-rotation on /admin/account: needs session + current three words; ends other sessions and re-issues caller token with same expiry.
+  const rotatePath = "/api/v1/admin/account/passphrase";
+  expectError(await post(rotatePath, { body: { currentPassphrase: wordsA }, ip: nextIp(), headers: NATIVE }), 401, "UNAUTHENTICATED", "self-rotation needs a session");
+  const missingCurrent = await post(rotatePath, { staff: nativeTokenA, body: {}, ip: nextIp(), headers: NATIVE });
+  expectError(missingCurrent, 422, "VALIDATION_FAILED", "self-rotation without currentPassphrase");
+  check(fieldCodes(missingCurrent).includes("currentPassphrase/type"), "the refusal names currentPassphrase/type", fieldCodes(missingCurrent));
   expectError(
-    await passkeyLogin(passkeyA, { overrides: { challenge: enrollChallenge } }),
+    await post(rotatePath, { staff: nativeTokenA, body: { currentPassphrase: wrongWords() }, ip: nextIp(), headers: NATIVE }),
     401,
     "INVALID_CREDENTIALS",
-    "an assertion answering the challenge of another ceremony (adding a passkey)"
+    "self-rotation with wrong current words"
   );
-  // One assertion signs in once: its challenge is spent.
-  const replayIp = nextIp();
-  const replayOptions = needStatus(await post("/api/v1/admin/login/options", { ip: replayIp }), 200, "sign-in options for the replay");
-  const replayed: AuthenticationResponseJSON = passkeyA.assert(replayOptions, originOf());
-  const firstUse = expectStatus(await post("/api/v1/admin/login", { body: { credential: replayed }, ip: replayIp, headers: NATIVE }), 200, "an assertion signs in once");
-  expectError(
-    await post("/api/v1/admin/login", { body: { credential: replayed }, ip: replayIp, headers: NATIVE }),
-    401,
-    "INVALID_CREDENTIALS",
-    "the same assertion a second time (its challenge was answered)"
-  );
-  await post("/api/v1/admin/logout", { staff: firstUse.staffToken });
-  // A counter that does not strictly advance when nonzero (lower, equal, or 0 after nonzero — a cloned authenticator?)
-  // is refused and logged; 0 -> 0 is a synced passkey (below).
-  const counted = passkeyA.signCount;
-  passkeyA.signCount = counted - 2;
-  expectError(await passkeyLogin(passkeyA), 401, "INVALID_CREDENTIALS", "an assertion whose counter is lower than the last one");
-  passkeyA.signCount = counted - 1;
-  expectError(await passkeyLogin(passkeyA), 401, "INVALID_CREDENTIALS", "an assertion whose nonzero counter did not increase");
-  const savedStep = passkeyA.counterStep;
-  passkeyA.counterStep = 0;
-  passkeyA.signCount = 0;
-  expectError(await passkeyLogin(passkeyA), 401, "INVALID_CREDENTIALS", "an assertion reporting 0 after a nonzero counter");
-  passkeyA.counterStep = savedStep;
-  passkeyA.signCount = counted + 1;
-  const again = expectStatus(await passkeyLogin(passkeyA), 200, "the passkey signs in again once its counter moves on");
-  await post("/api/v1/admin/logout", { staff: again.staffToken });
-
-  // Adding a passkey: a session alone is not enough, the same ceremony checks an existing passkey first.
-  const addOptionsPath = "/api/v1/admin/account/passkeys/options";
-  const addPath = "/api/v1/admin/account/passkeys";
-  const asA = (): ReqOptions => ({ staffCookie: webTokenA, headers: WEB, ip: nextIp() });
-  expectError(await post(addOptionsPath, { ip: nextIp() }), 401, "UNAUTHENTICATED", "adding a passkey needs a session");
-  const addOptions = async (label: string): Promise<Json> => needStatus(await post(addOptionsPath, asA()), 200, label);
-  const addRes = await post(addOptionsPath, asA());
-  const add1 = expectStatus(addRes, 200, "options for adding a passkey");
-  equal(addRes.headers.get("cache-control"), "no-store", "the add-passkey options are Cache-Control: no-store");
-  equal(keysOf(add1), ["creation", "stepUp"], "two steps: a fresh check (stepUp), then the new passkey (creation)");
-  check(add1.stepUp?.challenge === add1.creation?.challenge, "both steps answer one challenge (not shown)");
-  equal(
-    [add1.stepUp?.allowCredentials, add1.stepUp?.userVerification, add1.stepUp?.rpId],
-    [[{ type: "public-key", id: passkeyA.id }], "required", rpId],
-    "the fresh check allows the account's own passkeys only, with user verification"
-  );
-  equal(add1.creation?.excludeCredentials, [{ type: "public-key", id: passkeyA.id }], "the new passkey may not be one the account holds");
-  equal(add1.creation?.user?.id, creation.user?.id, "the new passkey names the account's user handle");
-  const emptyAdd = await post(addPath, { ...asA(), body: {} });
-  expectError(emptyAdd, 422, "VALIDATION_FAILED", "adding a passkey with an empty body");
-  check(
-    fieldCodes(emptyAdd).includes("stepUp/type") && fieldCodes(emptyAdd).includes("credential/type"),
-    "the refusal names stepUp/type and credential/type",
-    fieldCodes(emptyAdd)
-  );
-  const passkeyB = SoftPasskey.ed25519().synced();
-  const noStepUp = await post(addPath, { ...asA(), body: { credential: passkeyB.register(add1.creation, originOf()) } });
-  expectError(noStepUp, 422, "VALIDATION_FAILED", "a new passkey without the fresh check");
-  check(fieldCodes(noStepUp).includes("stepUp/type"), "the refusal names stepUp/type", fieldCodes(noStepUp));
-  const addBody = (opts: Json, checker: SoftPasskey, created: SoftPasskey, checkOverrides?: CeremonyOverrides, createOverrides?: CeremonyOverrides): Json => ({
-    stepUp: checker.assert(opts.stepUp, originOf(), checkOverrides),
-    credential: created.register(opts.creation, originOf(), createOverrides) as RegistrationResponseJSON
-  });
-  expectError(
-    await post(addPath, { ...asA(), body: addBody(add1, SoftPasskey.es256(), passkeyB, { unchecked: true }) }),
-    400,
-    "PASSKEY_REFUSED",
-    "a fresh check by a passkey no account holds"
-  );
-  if (ctx.moderatorPasskey) {
-    expectError(
-      await post(addPath, { ...asA(), body: addBody(await addOptions("add options"), ctx.moderatorPasskey, passkeyB, { unchecked: true }) }),
-      400,
-      "PASSKEY_REFUSED",
-      "a fresh check by another account's passkey"
-    );
-  }
-  passkeyA.userVerified = false;
-  const unverified = addBody(await addOptions("add options"), passkeyA, passkeyB);
-  passkeyA.userVerified = true;
-  expectError(await post(addPath, { ...asA(), body: unverified }), 400, "PASSKEY_REFUSED", "a fresh check without user verification");
-  expectError(
-    await post(addPath, { ...asA(), body: addBody(await addOptions("add options"), passkeyA, passkeyA, undefined, { unchecked: true }) }),
-    409,
-    "CONFLICT",
-    "registering a passkey the account already holds"
-  );
-  // The limit is live: with staffPasskeysMax 1 the account cannot start adding a second one.
-  let limitRestored = false;
-  try {
-    expectStatus(await putSettings({ staffPasskeysMax: 1 }), 200, "ADMIN lowers staffPasskeysMax to 1");
-    expectError(await post(addOptionsPath, asA()), 409, "PASSKEY_LIMIT_REACHED", "an account at staffPasskeysMax cannot add another passkey");
-  } finally {
-    limitRestored = (await putSettings({ staffPasskeysMax: passkeysMax }).catch(() => null))?.status === 200;
-  }
-  check(limitRestored, `staffPasskeysMax is back at ${passkeysMax}`);
-  const add2 = await addOptions("add options");
-  const added = addBody(add2, passkeyA, passkeyB);
-  added.nickname = "Verify phone";
-  const addedRes = await post(addPath, { ...asA(), body: added });
-  const addedKey = expectStatus(addedRes, 201, "a synced EdDSA passkey is added after a fresh check with the first one");
-  secrets.push(passkeyB.id);
-  equal(keysOf(addedKey), PASSKEY_DTO_KEYS, "the new passkey: a name and dates only");
-  equal([addedKey.nickname, addedKey.backedUp], ["Verify phone", true], "a synced passkey is shown as backed up");
-  expectError(await post(addPath, { ...asA(), body: added }), 400, "PASSKEY_REFUSED", "the same add request again (its challenge was answered)");
-  expectStatus(await ownAccount({ staffCookie: webTokenA }), 200, "adding a passkey ends no session (web)");
-  expectStatus(await ownAccount({ staff: nativeTokenA }), 200, "adding a passkey ends no session (native)");
-  for (const n of [1, 2]) {
-    const synced = expectStatus(await passkeyLogin(passkeyB), 200, `the synced passkey signs in (${n}/2: its counter stays 0)`);
-    await post("/api/v1/admin/logout", { staff: synced.staffToken });
-  }
-
-  // Renaming: 1..40 characters without control characters, trimmed; only the holder's own passkeys.
-  const keyPath = `/api/v1/admin/account/passkeys/${addedKey.id}`;
-  const renameRefusals: [Json, string][] = [
-    [{}, "nickname/type"],
-    [{ nickname: "   " }, "nickname/length_1_40"],
-    [{ nickname: "x".repeat(41) }, "nickname/length_1_40"],
-    [{ nickname: `bad${String.fromCharCode(7)}name` }, "nickname/control_chars"]
-  ];
-  for (const [body, field] of renameRefusals) {
-    const res = await patch(keyPath, { staffCookie: webTokenA, headers: WEB, body });
-    expectError(res, 422, "VALIDATION_FAILED", `renaming a passkey: ${field}`);
-    check(fieldCodes(res).includes(field), `the refusal names ${field}`, fieldCodes(res));
-  }
-  expectError(
-    await patch(`/api/v1/admin/account/passkeys/verify-missing-${tag}`, { staffCookie: webTokenA, headers: WEB, body: { nickname: "x" } }),
-    404,
-    "NOT_FOUND",
-    "renaming a passkey that does not exist"
-  );
-  if (ctx.moderatorAccount) {
-    const modKeys = needStatus(await get(`/api/v1/admin/staff/${ctx.moderatorAccount.id}/passkeys`, asAdmin()), 200, "the MODERATOR's passkeys");
-    expectError(
-      await patch(`/api/v1/admin/account/passkeys/${modKeys.items[0].id}`, { staffCookie: webTokenA, headers: WEB, body: { nickname: "Mine now" } }),
-      404,
-      "NOT_FOUND",
-      "renaming another account's passkey (not one of the caller's)"
-    );
-  }
-  const renamed = expectStatus(await patch(keyPath, { staffCookie: webTokenA, headers: WEB, body: { nickname: " Verify tablet " } }), 200, "the holder renames a passkey");
-  equal(renamed.nickname, "Verify tablet", "the new nickname, trimmed");
-
-  // Removing: the holder's other sessions end and the caller gets a fresh token with the same expiry; never the last.
-  const removedRes = await remove(keyPath, { staff: nativeTokenA, headers: NATIVE });
-  const removed = expectStatus(removedRes, 200, "the holder removes the synced passkey (native client)");
-  const freshTokenA: string = removed.staffToken ?? "";
-  check(freshTokenA.length > 0 && freshTokenA !== nativeTokenA, "the removal re-issues the caller's token (not shown)");
+  const rotatedRes = await post(rotatePath, { staff: nativeTokenA, body: { currentPassphrase: typedA }, ip: nextIp(), headers: NATIVE });
+  const rotated = expectStatus(rotatedRes, 200, "account A rotates its own sign-in words (native client)");
+  equal(rotatedRes.headers.get("cache-control"), "no-store", "self-rotation response is Cache-Control: no-store");
+  const wordsA2: string = rotated.passphrase ?? "";
+  check(SIGNIN_WORDS.test(wordsA2) && wordsA2 !== wordsA, "self-rotation issues three new sign-in words once (not shown)");
+  secrets.push(wordsA2);
+  const freshTokenA: string = rotated.session?.staffToken ?? "";
+  check(freshTokenA.length > 0 && freshTokenA !== nativeTokenA, "self-rotation re-issues the caller's token (not shown)");
   // A token carries whole seconds: the re-issued one ends in the second the replaced one would have.
   equal(
-    Math.floor(Date.parse(removed.expiresAt) / 1000),
+    Math.floor(Date.parse(rotated.session?.expiresAt) / 1000),
     Math.floor(Date.parse(nativeA.res.json.expiresAt) / 1000),
     "the re-issued token ends when the one it replaces would have"
   );
-  expectError(await ownAccount({ staff: nativeTokenA }), 401, "UNAUTHENTICATED", "the token from before the removal is dead");
-  expectError(await ownAccount({ staffCookie: webTokenA }), 401, "UNAUTHENTICATED", "removing a passkey ends the account's other sessions");
+  expectError(await ownAccount({ staff: nativeTokenA }), 401, "UNAUTHENTICATED", "the token from before self-rotation is dead");
+  expectError(await ownAccount({ staffCookie: webTokenA }), 401, "UNAUTHENTICATED", "self-rotation ends the account's other sessions");
   nativeTokenA = freshTokenA;
   expectStatus(await ownAccount({ staff: nativeTokenA }), 200, "the re-issued token works");
-  expectError(await passkeyLogin(passkeyB), 401, "INVALID_CREDENTIALS", "the removed passkey signs no one in");
-  expectError(await remove(keyPath, { staff: nativeTokenA }), 404, "NOT_FOUND", "removing it a second time");
-  expectError(
-    await remove(`/api/v1/admin/account/passkeys/${firstKey.id}`, { staff: nativeTokenA }),
-    409,
-    "LAST_PASSKEY",
-    "the holder cannot remove their last passkey (an admin resets the account instead)"
-  );
+  expectError(await wordsLogin(wordsA), 401, "INVALID_CREDENTIALS", "the previous words stop working immediately after self-rotation");
+  const afterRotate = await summaryOf(idA, "staff list after self-rotation");
+  equal([afterRotate?.enrollmentPending, afterRotate?.enrollmentExpiresAt, afterRotate?.needsReset], [false, null, false], "rotated words stay active with no expiry");
 
-  // A role change and a disable end every session of the account; the trail names the acting admin.
-  webTokenA = cookieValue(await passkeyLogin(passkeyA, { headers: WEB }), "46hz_admin") ?? "";
-  check(webTokenA.length > 0, "account A signs in on the web console again (cookie only)");
+  // Sign in on web with the new words, then promote and disable: both end every session.
+  webTokenA = cookieValue(await wordsLogin(wordsA2, { headers: WEB }), "46hz_admin") ?? "";
+  check(webTokenA.length > 0, "account A signs in on the web console with the rotated words (cookie only)");
   const promoted = expectStatus(
     await patch(`/api/v1/admin/staff/${idA}`, { ...asAdmin(), body: { role: "ADMIN" } }),
     200,
@@ -5462,7 +4978,7 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
     "ADMIN disables the account"
   );
   equal(disabledA.status, "DISABLED", "status DISABLED");
-  expectError(await passkeyLogin(passkeyA), 401, "INVALID_CREDENTIALS", "a disabled account's passkey signs no one in");
+  expectError(await wordsLogin(wordsA2), 401, "INVALID_CREDENTIALS", "a disabled account's words sign no one in");
   expectError(
     await patch(`/api/v1/admin/staff/${idA}`, { ...asAdmin(), body: { status: "SETUP" } }),
     422,
@@ -5478,151 +4994,106 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   const eventsARes = await get(`/api/v1/admin/staff/${idA}/events`, asAdmin());
   const eventsA = expectStatus(eventsARes, 200, "the account's event trail");
   const actionsA: string[] = eventsA.items.map((e: Json) => e.action);
-  for (const action of ["CREATED", "ENROLLED", "PASSKEY_ADDED", "PASSKEY_RENAMED", "PASSKEY_REMOVED", "ROLE_CHANGED", "DISABLED"]) {
+  for (const action of ["CREATED", "PASSPHRASE_CHANGED", "ROLE_CHANGED", "DISABLED"]) {
     check(actionsA.includes(action), `event ${action}`, actionsA);
   }
   equal(actionsA[0], "DISABLED", "events are newest first");
   const eventA = (action: string): Json => eventsA.items.find((e: Json) => e.action === action);
-  equal([eventA("ENROLLED")?.actorId, eventA("ENROLLED")?.detail], [idA, "Verify laptop"], "ENROLLED names the holder and the passkey's nickname");
-  equal([eventA("PASSKEY_ADDED")?.actorId, eventA("PASSKEY_ADDED")?.detail], [idA, "Verify phone"], "PASSKEY_ADDED names the holder and the new nickname");
-  equal(eventA("PASSKEY_RENAMED")?.detail, "Verify phone->Verify tablet", "PASSKEY_RENAMED says old->new");
-  equal([eventA("PASSKEY_REMOVED")?.actorId, eventA("PASSKEY_REMOVED")?.detail], [idA, "Verify tablet"], "PASSKEY_REMOVED names who removed which passkey");
+  equal(eventA("PASSPHRASE_CHANGED")?.actorId, idA, "PASSPHRASE_CHANGED names the holder who rotated their words");
   equal(
     [eventA("ROLE_CHANGED")?.actorId, eventA("ROLE_CHANGED")?.actorName, eventA("ROLE_CHANGED")?.detail],
     [adminAccount.id, adminAccount.displayName, "MODERATOR->ADMIN"],
     "the role change names the acting admin and MODERATOR->ADMIN"
   );
-  check(
-    !actionsA.some((action) => ["TOTP_ENABLED", "TOTP_DISABLED", "PASSPHRASE_CHANGED", "LOCKED"].includes(action)),
-    "no authenticator, word change or lock event is written any more"
-  );
   check(!/\b198\.1[89]\.\d+\.\d+\b/.test(eventsARes.text), "the event trail carries no client address");
-  check(carriesNone(eventsARes.text), "the event trail carries no enrollment words or credential id");
+  check(carriesNone(eventsARes.text), "the event trail carries no sign-in words");
 
-  // ── Account B: an admin lists and removes its passkey (even the last), resets it (every passkey deleted, new words
-  //    that follow the live staffEnrollmentDays), and a reset of a disabled account enrolls nothing.
+  // ── Account B: admin resets (ends sessions, replaces words, follows live staffEnrollmentDays); resetting a
+  //    disabled account keeps it DISABLED.
   const loginB = `verify-reset-${tag}`;
   const createdB = expectStatus(
     await post("/api/v1/admin/staff", { ...asAdmin(), body: { loginId: loginB, displayName: "Verify reset", role: "MODERATOR" } }),
     201,
-    "ADMIN creates a throwaway account for removals and resets"
+    "ADMIN creates a throwaway account for resets"
   );
   const idB: string = createdB.account.id;
   created.staff.push(idB);
   const wordsB: string = createdB.passphrase ?? "";
-  check(ENROLLMENT_WORDS.test(wordsB), "account B receives three enrollment words once (not shown)");
+  check(SIGNIN_WORDS.test(wordsB), "account B receives three sign-in words once (not shown)");
   secrets.push(wordsB);
-  const passkeyB1 = SoftPasskey.es256();
-  const enrollB = await enrollPasskey(wordsB, passkeyB1);
-  const tokenB = signedIn("account B enrolls a passkey (native client, no nickname)", enrollB.res, "MODERATOR", loginB).token;
-  secrets.push(passkeyB1.id);
-  const keysBRes = await get(`/api/v1/admin/staff/${idB}/passkeys`, asAdmin());
-  const keysB = expectStatus(keysBRes, 200, "ADMIN lists account B's passkeys");
-  equal((keysB.items as Json[]).map(keysOf), [PASSKEY_DTO_KEYS], "another account's passkeys: names and dates only");
-  equal(keysB.limits?.max, passkeysMax, "with the same form rules");
-  const locales = readLocales();
-  const defaultNames = LOCALES.map((id) => String(locales.get(id)?.["admin.passkeyDefaultNickname"] ?? "").replace("{number}", "1"));
-  check(defaultNames.includes(keysB.items[0].nickname), `a passkey enrolled without a name is numbered in the request's language (${keysB.items[0].nickname})`);
-  check(carriesNone(keysBRes.text), "the admin's passkey list carries no credential id");
-  expectError(await get(`/api/v1/admin/staff/${idB}/passkeys`, { staff: ctx.moderator }), 403, "FORBIDDEN", "MODERATOR: another account's passkeys");
-  expectError(await get(`/api/v1/admin/staff/verify-missing-${tag}/passkeys`, asAdmin()), 404, "NOT_FOUND", "the passkeys of an unknown account");
-  expectError(await remove(`/api/v1/admin/staff/${idB}/passkeys/verify-missing-${tag}`, asAdmin()), 404, "NOT_FOUND", "removing a passkey the account does not hold");
-  expectError(
-    await remove(`/api/v1/admin/staff/${idB}/passkeys/${keysB.items[0].id}`, { staff: ctx.moderator }),
-    403,
-    "FORBIDDEN",
-    "MODERATOR: removing another account's passkey"
-  );
-  const removedB = expectStatus(await remove(`/api/v1/admin/staff/${idB}/passkeys/${keysB.items[0].id}`, asAdmin()), 200, "ADMIN removes account B's last passkey");
-  equal(
-    [removedB.id, removedB.status, removedB.passkeys, removedB.enrollmentPending, removedB.needsReset],
-    [idB, "ACTIVE", 0, true, true],
-    "B holds no passkey and no words that work: it needs a reset"
-  );
-  expectError(await ownAccount({ staff: tokenB }), 401, "UNAUTHENTICATED", "removing B's passkey ends B's sessions");
-  expectError(await passkeyLogin(passkeyB1), 401, "INVALID_CREDENTIALS", "the removed passkey signs no one in");
-  expectError(await enrollOptions(wordsB), 401, "INVALID_CREDENTIALS", "B's used-up words cannot enroll again");
+  const tokenB = (await signIn("account B initial sign-in", wordsB, "MODERATOR", loginB)).token;
 
   const resetRes = await post(`/api/v1/admin/staff/${idB}/reset`, asAdmin());
   const resetB = expectStatus(resetRes, 200, "ADMIN resets account B");
-  equal(resetRes.headers.get("cache-control"), "no-store", "the reset enrollment words are Cache-Control: no-store");
+  equal(resetRes.headers.get("cache-control"), "no-store", "the reset words are Cache-Control: no-store");
   equal(
-    [resetB.account?.status, resetB.account?.passkeys, resetB.account?.enrollmentPending, resetB.account?.needsReset],
-    ["ACTIVE", 0, true, false],
-    "a reset issues new words: B may enroll again"
+    [resetB.account?.status, resetB.account?.enrollmentPending, resetB.account?.needsReset],
+    ["ACTIVE", true, false],
+    "a reset issues new words waiting for first sign-in"
   );
-  check(near(resetB.account?.enrollmentExpiresAt, Date.now() + enrollmentDays * DAY_MS), `the new words expire in ${enrollmentDays} day(s)`);
+  check(near(resetB.account?.enrollmentExpiresAt, Date.now() + enrollmentDays * DAY_MS), `the new words expire in ${enrollmentDays} day(s) if unused`);
   const wordsB2: string = resetB.passphrase ?? "";
-  check(ENROLLMENT_WORDS.test(wordsB2) && wordsB2 !== wordsB, "new enrollment words issued once (not shown)");
+  check(SIGNIN_WORDS.test(wordsB2) && wordsB2 !== wordsB, "new sign-in words issued once (not shown)");
   secrets.push(wordsB2);
-  const passkeyB2 = SoftPasskey.ed25519();
-  const enrollB2 = await enrollPasskey(wordsB2, passkeyB2, { nickname: "Verify key" });
-  const tokenB2 = signedIn("account B enrolls again with the reset words (EdDSA)", enrollB2.res, "MODERATOR", loginB).token;
-  secrets.push(passkeyB2.id);
-  equal(enrollB2.options.json?.user?.id, enrollB.options.json?.user?.id, "a reset keeps the user handle (a new passkey replaces the old one on a device)");
-  const b2 = expectStatus(await passkeyLogin(passkeyB2), 200, "the EdDSA passkey signs in");
-  await post("/api/v1/admin/logout", { staff: b2.staffToken });
+  expectError(await ownAccount({ staff: tokenB }), 401, "UNAUTHENTICATED", "a reset ends the account's sessions");
+  expectError(await wordsLogin(wordsB), 401, "INVALID_CREDENTIALS", "earlier words are gone after a reset");
+  const tokenB2 = (await signIn("account B signs in with reset words", wordsB2, "MODERATOR", loginB)).token;
 
-  // The words' lifetime is live: a reset under staffEnrollmentDays 1 issues words that last one day.
+  // Unused-word lifetime is live: a reset under staffEnrollmentDays 1 issues words that last one day until used.
   let wordsB3 = "";
   let daysRestored = false;
   try {
     expectStatus(await putSettings({ staffEnrollmentDays: 1 }), 200, "ADMIN shortens staffEnrollmentDays to 1");
-    const reset2 = expectStatus(await post(`/api/v1/admin/staff/${idB}/reset`, asAdmin()), 200, "ADMIN resets account B while it holds a passkey");
-    check(near(reset2.account?.enrollmentExpiresAt, Date.now() + DAY_MS), "words issued now expire in 1 day (the live setting)");
-    equal(reset2.account?.passkeys, 0, "the reset deleted every passkey of the account");
+    const reset2 = expectStatus(await post(`/api/v1/admin/staff/${idB}/reset`, asAdmin()), 200, "ADMIN resets account B under 1-day lifetime");
+    check(near(reset2.account?.enrollmentExpiresAt, Date.now() + DAY_MS), "unused words issued now expire in 1 day (the live setting)");
     wordsB3 = reset2.passphrase ?? "";
     secrets.push(wordsB3);
   } finally {
     daysRestored = (await putSettings({ staffEnrollmentDays: enrollmentDays }).catch(() => null))?.status === 200;
   }
   check(daysRestored, `staffEnrollmentDays is back at ${enrollmentDays}`);
-  expectError(await ownAccount({ staff: tokenB2 }), 401, "UNAUTHENTICATED", "a reset ends the account's sessions");
-  expectError(await passkeyLogin(passkeyB2), 401, "INVALID_CREDENTIALS", "a passkey deleted by a reset signs no one in");
-  expectError(await enrollOptions(wordsB2), 401, "INVALID_CREDENTIALS", "earlier words are gone after a reset");
-  expectStatus(await enrollOptions(wordsB3), 200, "the newest words open an enrollment");
+  expectError(await ownAccount({ staff: tokenB2 }), 401, "UNAUTHENTICATED", "the second reset ends active sessions");
+  expectError(await wordsLogin(wordsB2), 401, "INVALID_CREDENTIALS", "previous reset words are gone");
+  const b3 = await signIn("account B signs in with the newest reset words", wordsB3, "MODERATOR", loginB);
+  await post("/api/v1/admin/logout", { staff: b3.token });
 
   expectStatus(await patch(`/api/v1/admin/staff/${idB}`, { ...asAdmin(), body: { status: "DISABLED" } }), 200, "ADMIN disables account B");
   const disabledReset = expectStatus(await post(`/api/v1/admin/staff/${idB}/reset`, asAdmin()), 200, "resetting a disabled account");
   equal(disabledReset.account?.status, "DISABLED", "a reset keeps DISABLED status");
   secrets.push(disabledReset.passphrase ?? "");
-  expectError(await enrollOptions(disabledReset.passphrase ?? ""), 401, "INVALID_CREDENTIALS", "the words of a disabled account enroll nothing until it is enabled");
+  expectError(await wordsLogin(disabledReset.passphrase ?? ""), 401, "INVALID_CREDENTIALS", "the words of a disabled account sign no one in until enabled");
   const eventsBRes = await get(`/api/v1/admin/staff/${idB}/events`, asAdmin());
   const eventsB = expectStatus(eventsBRes, 200, "account B's event trail");
   const eventB = (action: string): Json => eventsB.items.find((e: Json) => e.action === action);
-  for (const action of ["CREATED", "ENROLLED", "PASSKEY_REMOVED", "RESET", "DISABLED"]) {
+  for (const action of ["CREATED", "RESET", "DISABLED"]) {
     check(eventB(action), `event ${action}`, eventsB.items.map((e: Json) => e.action));
   }
-  equal([eventB("PASSKEY_REMOVED")?.actorId, eventB("PASSKEY_REMOVED")?.actorName], [adminAccount.id, adminAccount.displayName], "PASSKEY_REMOVED names the acting admin");
   equal([eventB("RESET")?.actorId, eventB("RESET")?.actorName], [adminAccount.id, adminAccount.displayName], "RESET names the acting admin");
-  check(carriesNone(eventsBRes.text), "the event trail carries no enrollment words or credential id");
+  check(carriesNone(eventsBRes.text), "the event trail carries no sign-in words");
 
-  // ── Account D: a COUNSELOR made on the console enrolls like any account and reaches its own account and the
-  //    counselor console only; a role change away from COUNSELOR ends its sessions and closes the console.
+  // ── Account D: a COUNSELOR signs in with its three words and reaches its own account and the counselor console
+  //    only; a role change away from COUNSELOR ends its sessions and closes the console.
   const loginD = `verify-counsel-${tag}`;
   const createdDRes = await post("/api/v1/admin/staff", { ...asAdmin(), body: { loginId: loginD, displayName: "Verify counselor", role: "COUNSELOR" } });
   const createdD = expectStatus(createdDRes, 201, "ADMIN creates a COUNSELOR account");
   const idD: string = createdD.account.id;
   created.staff.push(idD);
   equal(
-    [createdD.account.role, createdD.account.status, createdD.account.passkeys, createdD.account.enrollmentPending],
-    ["COUNSELOR", "ACTIVE", 0, true],
-    "the new COUNSELOR account is ACTIVE and waits for its first passkey"
+    [createdD.account.role, createdD.account.status, createdD.account.enrollmentPending],
+    ["COUNSELOR", "ACTIVE", true],
+    "the new COUNSELOR account is ACTIVE and waits for its first sign-in"
   );
   const wordsD: string = createdD.passphrase ?? "";
-  check(ENROLLMENT_WORDS.test(wordsD), "the COUNSELOR receives three enrollment words once (not shown)");
+  check(SIGNIN_WORDS.test(wordsD), "the COUNSELOR receives three sign-in words once (not shown)");
   secrets.push(wordsD);
   equal((await summaryOf(idD, "the staff list with the COUNSELOR"))?.role, "COUNSELOR", "the staff list shows the COUNSELOR role");
-  const passkeyD = SoftPasskey.es256();
-  const enrollD = await enrollPasskey(wordsD, passkeyD, { headers: WEB });
-  const enrolledD = expectStatus(enrollD.res, 200, "the COUNSELOR enrolls a passkey (web console)");
+  const counselorWeb = expectStatus(await wordsLogin(wordsD, { headers: WEB }), 200, "the COUNSELOR signs in on the web console");
   equal(
-    [enrolledD.role, enrolledD.account?.id, enrolledD.capabilities?.canCounsel, enrolledD.capabilities?.canModerateContent],
+    [counselorWeb.role, counselorWeb.account?.id, counselorWeb.capabilities?.canCounsel, counselorWeb.capabilities?.canModerateContent],
     ["COUNSELOR", idD, true, false],
-    "the enrollment signs the COUNSELOR in: it may counsel, never moderate"
+    "web sign-in gives the COUNSELOR canCounsel only, never canModerateContent"
   );
-  secrets.push(passkeyD.id);
-  const tokenD = signedIn("account D signs in with its passkey (native client)", await passkeyLogin(passkeyD), "COUNSELOR", loginD).token;
+  const tokenD = (await signIn("account D (native client)", wordsD, "COUNSELOR", loginD)).token;
   expectStatus(await get("/api/v1/admin/counsel/letters", { staff: tokenD }), 200, "the new COUNSELOR reads the counselor queue");
   expectError(await get("/api/v1/admin/letters", { staff: tokenD }), 403, "FORBIDDEN", "the new COUNSELOR: the moderation queue");
   expectError(await get("/api/v1/admin/staff", { staff: tokenD }), 403, "FORBIDDEN", "the new COUNSELOR: staff accounts");
@@ -5633,7 +5104,7 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   );
   equal(movedD.role, "MODERATOR", "role MODERATOR");
   expectError(await ownAccount({ staff: tokenD }), 401, "UNAUTHENTICATED", "a role change ends the COUNSELOR's session");
-  const asModeratorD = signedIn("account D signs in again (now a MODERATOR)", await passkeyLogin(passkeyD), "MODERATOR", loginD).token;
+  const asModeratorD = (await signIn("account D signs in again (now a MODERATOR)", wordsD, "MODERATOR", loginD)).token;
   expectError(await get("/api/v1/admin/counsel/letters", { staff: asModeratorD }), 403, "FORBIDDEN", "as a MODERATOR, account D no longer reaches the counselor console");
   expectStatus(await patch(`/api/v1/admin/staff/${idD}`, { ...asAdmin(), body: { status: "DISABLED" } }), 200, "ADMIN disables account D");
   const eventsDRes = await get(`/api/v1/admin/staff/${idD}/events`, asAdmin());
@@ -5643,28 +5114,19 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
     "COUNSELOR->MODERATOR",
     "the role change says COUNSELOR->MODERATOR"
   );
-  check(carriesNone(eventsDRes.text), "the event trail carries no enrollment words or credential id");
+  check(carriesNone(eventsDRes.text), "the event trail carries no sign-in words");
 
-  // An admin cannot change their own role or status, reset themselves or remove their own passkey here (their
-  // passkeys are managed in My account).
+  // An admin cannot change their own role or status or reset themselves (self-rotation lives in My account).
   const self = `/api/v1/admin/staff/${adminAccount.id}`;
   expectError(await patch(self, { ...asAdmin(), body: { status: "DISABLED" } }), 409, "SELF_CHANGE_REFUSED", "an admin cannot disable their own account");
   expectError(await patch(self, { ...asAdmin(), body: { role: "MODERATOR" } }), 409, "SELF_CHANGE_REFUSED", "an admin cannot demote themselves");
   expectError(await post(`${self}/reset`, asAdmin()), 409, "SELF_CHANGE_REFUSED", "an admin cannot reset their own account");
-  const mine = needStatus(await ownPasskeys(asAdmin()), 200, "the admin's own passkeys");
-  expectError(
-    await remove(`${self}/passkeys/${mine.items[0].id}`, asAdmin()),
-    409,
-    "SELF_CHANGE_REFUSED",
-    "an admin removes their own passkeys in My account, not on the staff screen"
-  );
   const still = expectStatus(await get("/api/v1/admin/session", asAdmin()), 200, "admin session after the refusals");
   equal(still.role, "ADMIN", "the refused changes left the admin signed in");
 
   if (ctx.spawned) {
     const serverLog = readFileSync(ctx.spawned.logPath, "utf8");
-    check(serverLog.includes("a passkey's signature counter did not advance"), "the server log records the counter that did not advance (warn)");
-    check(carriesNone(serverLog), "the server log carries no enrollment words and no credential id");
+    check(carriesNone(serverLog), "the server log carries no sign-in words");
     await verifyConsoleAndLastAdmin(ctx, ctx.spawned, tag);
   } else {
     info("the console bootstrap (hz-server staff add) and LAST_ADMIN need a spawned server: skipped");
@@ -5693,20 +5155,20 @@ async function verifyConsoleAndLastAdmin(ctx: Context, server: Spawned, tag: str
   const cliLogin = `verify-cli-${tag}`;
   const added = await runStaffCli(server, ["add", cliLogin, "--role", "admin", "--name", "Verify console admin"]);
   check(added.code === 0, "hz-server staff add creates an ADMIN account from the server console", added.stderr.trim());
-  const wordsLine = added.stdout.split(/\r?\n/).find((line) => line.startsWith(`enrollment words for ${cliLogin} (ADMIN): `)) ?? "";
+  const wordsLine = added.stdout.split(/\r?\n/).find((line) => line.startsWith(`sign-in words for ${cliLogin} (ADMIN): `)) ?? "";
   const wordsC = wordsLine.split("): ")[1]?.trim() ?? "";
-  check(ENROLLMENT_WORDS.test(wordsC), "staff add prints the one-time enrollment words once (not shown here)");
-  check(!added.stderr.includes(wordsC), "staff add never prints enrollment words to stderr");
+  check(SIGNIN_WORDS.test(wordsC), "staff add prints the three sign-in words once (not shown here)");
+  check(!added.stderr.includes(wordsC), "staff add never prints sign-in words to stderr");
   check(
-    added.stdout.includes("/admin") && /passkey/.test(added.stdout) && /until \d{4}-\d{2}-\d{2}/.test(added.stdout),
-    "staff add says what the words are for: one passkey at /admin, until a date"
+    added.stdout.includes("/admin") && /before \d{4}-\d{2}-\d{2}/.test(added.stdout),
+    "staff add says what the words are for: sign in at /admin before a date"
   );
-  const waiting = await staffJson(server, cliLogin, "before the enrollment");
-  equal(keysOf(waiting.account), STAFF_JSON_KEYS, "staff list --json: passkeys and enrollment state (no authenticator, lock or words flag)");
+  const waiting = await staffJson(server, cliLogin, "before first sign-in");
+  equal(keysOf(waiting.account), STAFF_JSON_KEYS, "staff list --json: hasWords and unused-word state (no passkeys, authenticator or lock flag)");
   equal(
-    [waiting.account?.role, waiting.account?.status, waiting.account?.passkeys, waiting.account?.enrollmentPending, waiting.account?.devSeeded],
-    ["ADMIN", "ACTIVE", 0, true, false],
-    "the console account waits for its first passkey"
+    [waiting.account?.role, waiting.account?.status, waiting.account?.hasWords, waiting.account?.enrollmentPending, waiting.account?.devSeeded],
+    ["ADMIN", "ACTIVE", true, true, false],
+    "the console account waits for its first sign-in"
   );
   check(Date.parse(String(waiting.account?.enrollmentExpiresAt)) > Date.now(), "its words still work (enrollmentExpiresAt in the future): the manager counts it as an admin who can sign in");
   check(!waiting.stdout.includes(wordsC), "staff list --json never prints the words");
@@ -5714,19 +5176,18 @@ async function verifyConsoleAndLastAdmin(ctx: Context, server: Spawned, tag: str
   const pendingRow = pendingTable.stdout.split(/\r?\n/).find((line) => line.trim().split(/\s+/)[0] === cliLogin) ?? "";
   check(
     pendingTable.code === 0 && /until \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/.test(pendingRow),
-    "hz-server staff list prints pending enrollment deadline as `until <RFC 3339>`",
+    "hz-server staff list prints pending first-sign-in deadline as `until <RFC 3339>`",
     pendingTable.stderr.trim() || pendingRow
   );
-  const passkeyC = await enrollWithWords("console ADMIN", wordsC, "ADMIN", { expectedLoginId: cliLogin });
-  const loginC = await signIn("console ADMIN", passkeyC, "ADMIN", cliLogin);
+  const loginC = await signIn("console ADMIN", wordsC, "ADMIN", cliLogin);
   const idC = loginC.account.id;
   const tokenC = loginC.token;
   created.staff.push(idC);
-  const enrolledC = await staffJson(server, cliLogin, "after the enrollment");
+  const signedInC = await staffJson(server, cliLogin, "after first sign-in");
   equal(
-    [enrolledC.account?.passkeys, enrolledC.account?.enrollmentPending, enrolledC.account?.enrollmentExpiresAt],
-    [1, false, null],
-    "staff list --json: one passkey, the words used up"
+    [signedInC.account?.hasWords, signedInC.account?.enrollmentPending, signedInC.account?.enrollmentExpiresAt],
+    [true, false, null],
+    "staff list --json: active words, initial expiry cleared"
   );
   const eventsC = expectStatus(await get(`/api/v1/admin/staff/${idC}/events`, { staff: ctx.admin }), 200, "the console account's event trail");
   const createdEvent = eventsC.items.find((e: Json) => e.action === "CREATED");
@@ -5738,26 +5199,25 @@ async function verifyConsoleAndLastAdmin(ctx: Context, server: Spawned, tag: str
       listed.stdout.includes(cliLogin) &&
       !listed.stdout.includes(wordsC) &&
       !/pbkdf2|enc:v1:/.test(listed.stdout) &&
-      /\bpasskeys\b/.test(header) &&
-      /\benrollment words\b/.test(header) &&
-      !/\botp\b|\blocked\b/.test(header),
-    "hz-server staff list shows passkeys and enrollment words per account and no secret",
+      /\bsign-in words\b/.test(header) &&
+      !/\bpasskeys\b|\botp\b|\blocked\b/.test(header),
+    "hz-server staff list shows sign-in words state per account and no secret",
     listed.stderr.trim() || header
   );
 
-  // `staff add --role counselor`: a COUNSELOR made from the console waits for its first passkey like any account.
+  // `staff add --role counselor`: a COUNSELOR made from the console waits for its first sign-in like any account.
   const cliCounselor = `verify-cli-counsel-${tag}`;
   const addedCounselor = await runStaffCli(server, ["add", cliCounselor, "--role", "counselor", "--name", "Verify console counselor"]);
   check(
-    addedCounselor.code === 0 && addedCounselor.stdout.split(/\r?\n/).some((line) => line.startsWith(`enrollment words for ${cliCounselor} (COUNSELOR): `)),
+    addedCounselor.code === 0 && addedCounselor.stdout.split(/\r?\n/).some((line) => line.startsWith(`sign-in words for ${cliCounselor} (COUNSELOR): `)),
     "hz-server staff add --role counselor creates a COUNSELOR account and prints its words once (not shown here)",
     addedCounselor.stderr.trim() || addedCounselor.code
   );
   const consoleCounselor = await staffJson(server, cliCounselor, "the console COUNSELOR");
   equal(
-    [consoleCounselor.account?.role, consoleCounselor.account?.status, consoleCounselor.account?.passkeys, consoleCounselor.account?.enrollmentPending],
-    ["COUNSELOR", "ACTIVE", 0, true],
-    "staff list --json: the console COUNSELOR waits for its first passkey"
+    [consoleCounselor.account?.role, consoleCounselor.account?.status, consoleCounselor.account?.hasWords, consoleCounselor.account?.enrollmentPending],
+    ["COUNSELOR", "ACTIVE", true, true],
+    "staff list --json: the console COUNSELOR waits for its first sign-in"
   );
   const unknownRole = await runStaffCli(server, ["add", `verify-cli-x-${tag}`, "--role", "auditor"]);
   check(
@@ -5790,7 +5250,7 @@ async function verifyConsoleAndLastAdmin(ctx: Context, server: Spawned, tag: str
       "the console admin enables the development admin again"
     );
     expectError(await get("/api/v1/admin/account", { staff: ctx.admin }), 401, "UNAUTHENTICATED", "the disable ended the development admin's session");
-    ctx.admin = (await signIn("ADMIN (again)", ctx.adminPasskey as SoftPasskey, "ADMIN", DEV_ADMIN.loginId)).token;
+    ctx.admin = (await signIn("ADMIN (again)", DEV_ADMIN.words, "ADMIN", DEV_ADMIN.loginId)).token;
     expectStatus(
       await patch(`/api/v1/admin/staff/${idC}`, { staff: ctx.admin, body: { status: "DISABLED" } }),
       200,
@@ -5946,7 +5406,7 @@ async function verifyRequests(ctx: Context, refs: RequestRefs): Promise<void> {
   const again = await runStaffCli(server, ["representative", adminAccount.loginId]);
   check(again.code === 0 && again.stdout.includes("nothing changed"), "marking the same account again changes nothing", again.stderr.trim() || again.code);
   const listed = await runStaffCli(server, ["list"]);
-  // Fixed-width columns: login id, role, status, passkeys, enrollment words ("until <RFC 3339>", "expired" or
+  // Fixed-width columns: login id, role, status, sign-in words ("active", "until <RFC 3339>", "expired" or
   // "-"), representative, last login; the representative column starts where its header does.
   const listLines = listed.stdout.split(/\r?\n/).filter((line) => line.trim().length > 0);
   const headerAt = listLines.findIndex((line) => line.startsWith("login id"));
@@ -7018,10 +6478,6 @@ async function main(argv: string[]): Promise<number> {
     adminWords: options.admin,
     moderatorWords: options.moderator,
     counselorWords: options.counselor,
-    adminPasskey: null,
-    moderatorPasskey: null,
-    counselorPasskey: null,
-    runNickname: `verify run ${randomBytes(3).toString("hex")}`,
     engine: "unknown",
     restoreDelaySeconds: null,
     admin: "",
@@ -7043,8 +6499,7 @@ async function main(argv: string[]): Promise<number> {
         throw new UsageError(`refusing to create test data on ${host}; pass --allow-remote for a non-loopback development server`);
       }
       baseUrl = options.baseUrl;
-      passkeyOrigin = options.origin ?? browserOrigin(baseUrl);
-      log(`Verifying the running server at ${baseUrl} (passkeys claim the origin ${passkeyOrigin})`);
+      log(`Verifying the running server at ${baseUrl}`);
     } else {
       log(`Starting hz-server (${options.databaseUrl ? "postgres" : "embedded"} engine, no AI keys)…`);
       spawned = await startServer(options);
@@ -7054,8 +6509,7 @@ async function main(argv: string[]): Promise<number> {
       ctx.counselorWords = DEV_COUNSELOR.words;
       ctx.offlineAi = true;
       baseUrl = spawned.url;
-      passkeyOrigin = browserOrigin(baseUrl);
-      log(`hz-server is listening on ${baseUrl} (passkeys claim the origin ${passkeyOrigin})`);
+      log(`hz-server is listening on ${baseUrl}`);
     }
     await verify(ctx);
     ok = true;
@@ -7083,10 +6537,6 @@ async function main(argv: string[]): Promise<number> {
       // A failed run against an existing server: its throwaway staff accounts must not stay usable.
       const failed = await disableCreatedStaff(ctx).catch(() => created.staff);
       log(failed.length === 0 ? `disabled the run's ${created.staff.length} staff accounts` : `could not disable staff accounts ${failed.join(", ")}`);
-    }
-    if (!ok && !spawned && ctx.admin) {
-      const kept = await removeRunPasskeys(ctx).catch(() => ["(not checked)"]);
-      if (kept.length > 0) log(`passkeys of this run kept on the configured accounts: ${kept.join(", ")}`);
     }
     if (spawned) await stopServer(spawned, options.keepTemp || !ok);
   }

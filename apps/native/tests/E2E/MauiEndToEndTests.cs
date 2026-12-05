@@ -151,7 +151,7 @@ internal sealed class E2EDevice : IDisposable
 
     private PrivacyPolicyLink? _privacy;
 
-    /// <summary>The live server's staff console, opened through <see cref="Browser"/> (staff sign in there with a passkey).</summary>
+    /// <summary>The live server's staff console, opened through <see cref="Browser"/> (staff sign in there with their three words).</summary>
     public StaffConsoleLink StaffConsole => _staffConsole ??= new StaffConsoleLink(Active, Browser);
 
     private StaffConsoleLink? _staffConsole;
@@ -227,7 +227,8 @@ public sealed class MauiEndToEndTests
 
     /// <summary>
     /// Signed directory → pick → onboard (Bearer, X-Hz-Client: maui) → write / preview / confirm → staff approval (the
-    /// app opens the staff console in the browser; the run approves through the staff API with a software passkey) → a
+    /// app opens the staff console in the browser; the run approves through the staff API with the development
+    /// moderator's three words) → a
     /// second device claims, coaches and submits → approval → the author's live stream receives reply.delivered → keep
     /// the reply in the vault → the next launch reconnects straight to the saved server without contacting the indexer.
     /// </summary>
@@ -324,8 +325,8 @@ public sealed class MauiEndToEndTests
         Assert.Contains(author.ApiRequests, r => r.Path == "/api/v1/letters/preview" && r.AuthScheme == "Bearer");
 
         // 5. Staff review: the letter waits as SENSITIVE/HIGH (no AI on the test server) → approve. The app has no staff
-        //    sign-in: its Settings entry hands this server's console to the browser, where staff sign in with a passkey.
-        //    The run stands in for the browser with a software passkey enrolled for the development moderator.
+        //    sign-in: its Settings entry hands this server's console to the browser, where staff sign in with their
+        //    three words. The run stands in for the browser with the development moderator's words.
         Assert.Equal(origin.Combine("/admin"), author.StaffConsole.PageUri);
         Assert.True(await author.StaffConsole.OpenAsync());
         Assert.Equal(origin.Combine("/admin"), author.Browser.Opened[^1]);

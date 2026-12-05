@@ -741,9 +741,9 @@ pub struct SettingsAudit {
 
 // ───────────────────────── personal staff accounts ─────────────────────────
 
-/// A personal staff account (`staff_accounts`). Staff sign in only with a
-/// passkey ([`StaffPasskey`]); the three enrollment words enroll the first
-/// one. `Debug` redacts the words' digest (only its presence is shown).
+/// A personal staff account (`staff_accounts`). Staff sign in with a
+/// generated three-word passphrase; only its keyed PBKDF2 digest is stored.
+/// `Debug` redacts the digest (only its presence is shown).
 #[derive(Clone, PartialEq, Eq)]
 pub struct StaffAccount {
     pub id: String,
@@ -753,30 +753,24 @@ pub struct StaffAccount {
     pub display_name: String,
     pub role: StaffRole,
     pub status: StaffAccountStatus,
-    /// `hz_core::staff::passphrase_digest` of the three enrollment words
-    /// (hex), unique: the enrollment looks the account up by it. `None` once
-    /// the words enrolled the first passkey (a development account keeps
-    /// its public words), or for a development account a production start
-    /// emptied.
+    /// `hz_core::staff::passphrase_digest` of the three words (hex), unique:
+    /// sign-in looks the account up by it. `None` when no words are stored
+    /// (for example a development account a production start emptied, or an
+    /// account upgraded from passkeys before a reset).
     pub passphrase_digest: Option<String>,
     /// The PBKDF2 iteration count the digest was computed with.
     pub passphrase_iterations: Option<i64>,
-    /// When the enrollment words stop enrolling (`staffEnrollmentDays` after
-    /// they were issued); `None` without words.
+    /// When newly issued or reset words expire if never used to sign in
+    /// (`staffEnrollmentDays` after they were issued); `None` once used to
+    /// sign in, rotated by the holder, for a development account, or when no
+    /// words are stored.
     pub enrollment_expires_at: Option<DateTime<Utc>>,
-    /// The account's WebAuthn user handle: random, unique, kept across
-    /// resets. `user.id` of the passkey options is the UTF-8 bytes of this
-    /// text ([`Self::webauthn_user_id`]).
-    pub webauthn_user_handle: String,
-    /// How many passkeys the account holds.
-    pub passkeys: i64,
     /// Bumped by every change that must end the account's live sessions
-    /// (a passkey removed, a reset, a role or status change).
+    /// (a passphrase rotation, a reset, a role or status change).
     pub credential_version: i64,
     /// Created automatically by a development server and still holding its
-    /// public enrollment words (cleared by a reset). Its words are never
-    /// used up, so every development run can enroll a passkey with them; a
-    /// production start disables it and erases its words and passkeys.
+    /// public words (cleared by a reset or own rotation). A production start
+    /// disables it and erases its words.
     pub dev_seeded: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -810,31 +804,29 @@ impl StaffAccount {
         self.status == StaffAccountStatus::Active
     }
 
-    /// Whether enrollment words are stored (they may have expired).
+    /// Whether three-word passphrase digest is stored (it may have expired if
+    /// never used).
     pub fn has_passphrase(&self) -> bool {
         self.passphrase_digest.is_some()
     }
 
-    /// Whether the stored enrollment words still enroll a passkey at `now`.
-    pub fn enrollment_open(&self, now: DateTime<Utc>) -> bool {
-        self.has_passphrase() && self.enrollment_expires_at.is_some_and(|until| until > now)
+    /// Whether the stored initial or reset words have expired without a first
+    /// sign-in at `now`.
+    pub fn words_expired(&self, now: DateTime<Utc>) -> bool {
+        self.has_passphrase() && self.enrollment_expires_at.is_some_and(|until| until <= now)
     }
 
-    /// Waiting for its first passkey (whether or not its words still work).
+    /// Newly issued or reset words that have not signed in yet.
     pub fn enrollment_pending(&self) -> bool {
-        self.passkeys == 0
+        self.has_passphrase() && self.enrollment_expires_at.is_some()
     }
 
-    /// Whether the account can sign in or enroll at `now`: it holds a
-    /// passkey, or enrollment words that have not expired. Without either,
-    /// an admin or the server console resets it first.
+    /// Whether the account holds valid words at `now`: stored words with
+    /// either no expiry (already used to sign in, rotated by the holder, or a
+    /// development account) or an expiry after `now`. Without this, an admin
+    /// or the server console resets the account first.
     pub fn has_credential(&self, now: DateTime<Utc>) -> bool {
-        self.passkeys > 0 || self.enrollment_open(now)
-    }
-
-    /// `user.id` of the passkey options: the user handle's UTF-8 bytes.
-    pub fn webauthn_user_id(&self) -> &[u8] {
-        self.webauthn_user_handle.as_bytes()
+        self.has_passphrase() && !self.words_expired(now)
     }
 
     /// This account as the actor of an audited action.
@@ -857,7 +849,6 @@ impl std::fmt::Debug for StaffAccount {
             )
             .field("passphrase_iterations", &self.passphrase_iterations)
             .field("enrollment_expires_at", &self.enrollment_expires_at)
-            .field("passkeys", &self.passkeys)
             .field("credential_version", &self.credential_version)
             .field("dev_seeded", &self.dev_seeded)
             .field("is_representative", &self.is_representative)
@@ -865,7 +856,7 @@ impl std::fmt::Debug for StaffAccount {
     }
 }
 
-/// Enrollment words as stored: their digest
+/// Three-word passphrase as stored: its digest
 /// (`hz_core::staff::passphrase_digest`) and the iteration count it was
 /// computed with. The words themselves never reach storage. `Debug`
 /// redacts the digest.
@@ -884,9 +875,9 @@ impl std::fmt::Debug for StaffPassphrase {
     }
 }
 
-/// A new account: ACTIVE at once, waiting for its first passkey, which its
-/// enrollment words enroll until `enrollment_expires_at`. Storage gives it
-/// a new WebAuthn user handle.
+/// A new account: ACTIVE at once, holding its initial three words (expiring
+/// at `enrollment_expires_at` unless used to sign in, or `None` for a
+/// development account).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewStaffAccount {
     /// Already normalized.
@@ -894,14 +885,15 @@ pub struct NewStaffAccount {
     pub display_name: String,
     pub role: StaffRole,
     pub passphrase: StaffPassphrase,
-    /// `now` + `staffEnrollmentDays`.
-    pub enrollment_expires_at: DateTime<Utc>,
+    /// `Some(now + staffEnrollmentDays)` for normal accounts; `None` for
+    /// development accounts.
+    pub enrollment_expires_at: Option<DateTime<Utc>>,
     pub dev_seeded: bool,
 }
 
 /// `PATCH /admin/staff/{id}`: `None` keeps a field. Enabling an account that
-/// has neither a passkey nor enrollment words that still work is refused
-/// (`Validation`, `status` / `needs_reset`).
+/// holds no working three-word passphrase is refused (`Validation`,
+/// `status` / `needs_reset`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StaffAccountUpdate {
     pub display_name: Option<String>,
@@ -909,124 +901,18 @@ pub struct StaffAccountUpdate {
     pub status: Option<StaffAccountStatus>,
 }
 
-/// One passkey of a staff account (`staff_passkeys`): the public half of a
-/// WebAuthn credential and what the server checks against. No device
-/// detail (no AAGUID, no transports) and no client address.
-#[derive(Clone, PartialEq, Eq)]
-pub struct StaffPasskey {
-    pub id: String,
-    pub account_id: String,
-    /// The WebAuthn credential id (unique across accounts).
-    pub credential_id: Vec<u8>,
-    /// The COSE_Key exactly as the authenticator wrote it (a public key).
-    pub public_key_cose: Vec<u8>,
-    /// COSE algorithm (`hz_core::passkey::SUPPORTED_ALGORITHMS`).
-    pub alg: i64,
-    /// The highest signature counter seen (0 for synced passkeys).
-    pub sign_count: u32,
-    pub backup_eligible: bool,
-    pub backup_state: bool,
-    /// The holder's name for it, normalized by
-    /// `hz_core::staff::normalize_passkey_nickname`.
-    pub nickname: String,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
-}
-
-impl StaffPasskey {
-    /// This passkey as an assertion is verified against, for `account` (the
-    /// passkey's own account: its user handle).
-    pub fn stored_credential<'a>(
-        &'a self,
-        account: &'a StaffAccount,
-    ) -> hz_core::passkey::StoredCredential<'a> {
-        hz_core::passkey::StoredCredential {
-            credential_id: &self.credential_id,
-            public_key_cose: &self.public_key_cose,
-            alg: self.alg,
-            sign_count: self.sign_count,
-            backup_eligible: self.backup_eligible,
-            user_handle: account.webauthn_user_id(),
-        }
-    }
-}
-
-// Written by hand: the key bytes are long and say nothing in a log.
-impl std::fmt::Debug for StaffPasskey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("StaffPasskey")
-            .field("id", &self.id)
-            .field("account_id", &self.account_id)
-            .field("credential_id_len", &self.credential_id.len())
-            .field("alg", &self.alg)
-            .field("sign_count", &self.sign_count)
-            .field("backup_eligible", &self.backup_eligible)
-            .field("backup_state", &self.backup_state)
-            .field("nickname", &self.nickname)
-            .finish_non_exhaustive()
-    }
-}
-
-/// A passkey to store, from a verified registration.
-#[derive(Clone, PartialEq, Eq)]
-pub struct NewStaffPasskey {
-    pub credential_id: Vec<u8>,
-    pub public_key_cose: Vec<u8>,
-    pub alg: i64,
-    pub sign_count: u32,
-    pub backup_eligible: bool,
-    pub backup_state: bool,
-    /// Already normalized (`hz_core::staff::normalize_passkey_nickname`).
-    pub nickname: String,
-}
-
-impl NewStaffPasskey {
-    /// The passkey `registration` verified, under `nickname`.
-    pub fn from_registration(
-        registration: hz_core::passkey::VerifiedRegistration,
-        nickname: String,
-    ) -> Self {
-        Self {
-            credential_id: registration.credential_id,
-            public_key_cose: registration.public_key_cose,
-            alg: registration.alg,
-            sign_count: registration.sign_count,
-            backup_eligible: registration.backup_eligible,
-            backup_state: registration.backup_state,
-            nickname,
-        }
-    }
-}
-
-impl std::fmt::Debug for NewStaffPasskey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("NewStaffPasskey")
-            .field("credential_id_len", &self.credential_id.len())
-            .field("alg", &self.alg)
-            .field("sign_count", &self.sign_count)
-            .field("nickname", &self.nickname)
-            .finish_non_exhaustive()
-    }
-}
-
-/// What a verified assertion writes back on its passkey: the counter it
-/// reported (`hz_core::passkey::VerifiedAssertion`) and its backup state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StaffPasskeyUse {
-    pub passkey_id: String,
-    pub sign_count: u32,
-    pub backup_state: bool,
-}
-
-/// A verified passkey sign-in, re-checked inside its write: the account
-/// version the sign-in read and the passkey it used.
+/// A verified three-word sign-in, re-checked inside its write: the account
+/// version the sign-in read, plus an optional upgraded digest when the
+/// configured PBKDF2 iteration count changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaffLoginSuccess {
     /// `credential_version` of the account row the sign-in read: the
-    /// success is refused when the row has moved on (a passkey removed, a
-    /// reset, a role or status change in between).
+    /// success is refused when the row has moved on (a rotation, a reset, or
+    /// a role or status change in between).
     pub credential_version: i64,
-    pub passkey: StaffPasskeyUse,
+    /// Upgraded digest computed at the current PBKDF2 iteration count when
+    /// the stored digest used an older count.
+    pub upgraded_passphrase: Option<StaffPassphrase>,
 }
 
 /// One `staff_account_events` row: no secret and no client address.
@@ -3149,10 +3035,10 @@ pub trait StorageEngine: Send + Sync + 'static {
 
     // ── personal staff accounts (never deleted; every change writes a
     //    `staff_account_events` row in the same transaction). Staff sign in
-    //    only with a passkey; enrollment words enroll the first one.
-    /// Inserts an ACTIVE account with its enrollment words (digest, valid
-    /// until `new.enrollment_expires_at`), a new WebAuthn user handle and
-    /// `CREATED`. `actor` `None` is the server console. A taken login id is
+    //    with a three-word passphrase (only its keyed digest is stored).
+    /// Inserts an ACTIVE account with its initial three words (digest, valid
+    /// until `new.enrollment_expires_at` if set) and `CREATED`. `actor` `None`
+    /// is the server console. A taken login id is
     /// [`StorageError::LoginIdTaken`](crate::StorageError::LoginIdTaken), a
     /// digest another account holds is
     /// [`StorageError::PassphraseTaken`](crate::StorageError::PassphraseTaken)
@@ -3169,15 +3055,15 @@ pub trait StorageEngine: Send + Sync + 'static {
         &self,
         login_id: &str,
     ) -> StorageResult<Option<StaffAccount>>;
-    /// The account that holds these enrollment words (their digest): the
-    /// enrollment lookup. The caller checks that it is ACTIVE and its words
-    /// still enroll ([`StaffAccount::enrollment_open`]).
+    /// The account that holds these three words (their digest): the sign-in
+    /// lookup. The caller checks that it is ACTIVE and its words have not
+    /// expired ([`StaffAccount::has_credential`]).
     async fn find_staff_account_by_passphrase(
         &self,
         digest: &str,
     ) -> StorageResult<Option<StaffAccount>>;
-    /// The distinct iteration counts of the stored enrollment digests,
-    /// ascending (an enrollment that matches nothing at the configured count
+    /// The distinct iteration counts of the stored passphrase digests,
+    /// ascending (a sign-in that matches nothing at the configured count
     /// tries the others).
     async fn list_staff_passphrase_iterations(&self) -> StorageResult<Vec<i64>>;
     /// Every account, by login id.
@@ -3194,9 +3080,8 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// `SelfChangeRefused`, a change that would leave no ACTIVE ADMIN is
     /// `LastAdmin` (the ACTIVE ADMIN rows are locked first, so two admins
     /// demoting each other at once cannot both succeed), and enabling an
-    /// account that holds no passkey and no enrollment words that still
-    /// work at `now` is `Validation` (`status` / `needs_reset`: a reset
-    /// issues words).
+    /// account that holds no working three-word passphrase at `now` is
+    /// `Validation` (`status` / `needs_reset`: a reset issues words).
     async fn update_staff_account(
         &self,
         account_id: &str,
@@ -3204,17 +3089,15 @@ pub trait StorageEngine: Send + Sync + 'static {
         actor: Option<&StaffActor>,
         now: DateTime<Utc>,
     ) -> StorageResult<StaffAccount>;
-    /// An admin or the server console resets the account: every passkey is
-    /// deleted, new enrollment words (valid until `enrollment_expires_at`)
-    /// are stored, `credential_version` is bumped (its sessions end) and
-    /// `RESET` is written; the account stops being a development account
-    /// (`dev_seeded` false). The WebAuthn user handle is kept, so the passkey
-    /// enrolled next replaces the stale one on the holder's device. The
-    /// status is kept, so a DISABLED account stays DISABLED until it is
-    /// enabled. An actor resetting themselves is `SelfChangeRefused` and an
-    /// actor resetting the last ACTIVE ADMIN is `LastAdmin`; the server
+    /// An admin or the server console resets the account: new three words
+    /// (valid until `enrollment_expires_at` unless used to sign in) are
+    /// stored, `credential_version` is bumped (its sessions end) and `RESET`
+    /// is written; the account stops being a development account (`dev_seeded`
+    /// false). The status is kept, so a DISABLED account stays DISABLED until
+    /// it is enabled. An actor resetting themselves is `SelfChangeRefused` and
+    /// an actor resetting the last ACTIVE ADMIN is `LastAdmin`; the server
     /// console (`actor` `None`) may reset the last ACTIVE ADMIN (it is the
-    /// recovery path for lost passkeys). A digest another account holds is
+    /// recovery path for lost words). A digest another account holds is
     /// `PassphraseTaken`.
     async fn reset_staff_account(
         &self,
@@ -3224,16 +3107,34 @@ pub trait StorageEngine: Send + Sync + 'static {
         actor: Option<&StaffActor>,
         now: DateTime<Utc>,
     ) -> StorageResult<StaffAccount>;
-    /// A verified passkey sign-in of an ACTIVE account: `last_login_at`,
-    /// and on the passkey its counter (the highest seen), backup state and
-    /// `last_used_at`. The decision is re-checked inside the write: returns
-    /// `false`, changing nothing, when the account is no longer ACTIVE, no
-    /// longer has `success.credential_version` (a passkey removed, a reset,
-    /// a role or status change since the sign-in read it), the passkey is
-    /// gone or not the account's, or its counter fails
-    /// [`hz_core::passkey::sign_count_accepted`] (0 only while the stored
-    /// counter is 0, otherwise strictly greater; a parallel sign-in raced
-    /// this one, or a clone).
+    /// A signed-in holder replaces their own three-word passphrase after
+    /// proving their current words (`current_digest`, checked inside the write
+    /// transaction). Only while the account is ACTIVE
+    /// ([`StorageError::InvalidCredentials`](crate::StorageError::InvalidCredentials)
+    /// when missing, disabled, or `current_digest` does not match), with
+    /// unexpired words
+    /// ([`StorageError::EnrollmentExpired`](crate::StorageError::EnrollmentExpired)),
+    /// and still at `expected_version` (`Conflict`). Stores `next` with no
+    /// expiry (`enrollment_expires_at = None`, `dev_seeded = false`), bumps
+    /// `credential_version` (ending every other session of the account) and
+    /// writes `PASSPHRASE_CHANGED`. A digest another account holds (or equal
+    /// to `current_digest`) is
+    /// [`StorageError::PassphraseTaken`](crate::StorageError::PassphraseTaken).
+    async fn rotate_own_staff_passphrase(
+        &self,
+        account_id: &str,
+        expected_version: i64,
+        current_digest: &str,
+        next: StaffPassphrase,
+        now: DateTime<Utc>,
+    ) -> StorageResult<StaffAccount>;
+    /// A verified three-word sign-in of an ACTIVE account: records
+    /// `last_login_at`, clears `enrollment_expires_at` so initial or reset
+    /// words stay active permanently, and upgrades `passphrase_digest` /
+    /// `passphrase_iterations` when `success.upgraded_passphrase` is set.
+    /// Returns `false`, changing nothing, when the account is no longer
+    /// ACTIVE, its words are missing or expired, or its `credential_version`
+    /// moved on since the sign-in read it.
     async fn record_staff_login_success(
         &self,
         account_id: &str,
@@ -3241,7 +3142,7 @@ pub trait StorageEngine: Send + Sync + 'static {
         now: DateTime<Utc>,
     ) -> StorageResult<bool>;
     /// Development start: stores the digest of a development account's
-    /// public words again, valid until `enrollment_expires_at` (the staff
+    /// public words again with `enrollment_expires_at = None` (the staff
     /// key of a development process without `HZ_SESSION_SECRET` changes at
     /// every start). Only a row that is still `dev_seeded` is touched, and
     /// never onto a digest another account holds; no event, no version
@@ -3250,95 +3151,18 @@ pub trait StorageEngine: Send + Sync + 'static {
         &self,
         account_id: &str,
         passphrase: StaffPassphrase,
-        enrollment_expires_at: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> StorageResult<bool>;
     /// Production start: disables every ACTIVE development account
-    /// (`DEV_ACCOUNT_DISABLED`) and returns them. The public words and every
-    /// passkey of every development account are erased and its
-    /// `credential_version` bumped, also when it was disabled earlier, so
-    /// enabling one later is refused until it is reset. An account that was
-    /// reset is no longer a development account and is left alone.
+    /// (`DEV_ACCOUNT_DISABLED`) and returns them. The public words of every
+    /// development account are erased and its `credential_version` bumped,
+    /// also when it was disabled earlier, so enabling one later is refused
+    /// until it is reset. An account that was reset is no longer a
+    /// development account and is left alone.
     async fn disable_dev_staff_accounts(
         &self,
         now: DateTime<Utc>,
     ) -> StorageResult<Vec<StaffAccount>>;
-    /// The passkey with this credential id and its account: the sign-in
-    /// lookup (the caller checks that the account is ACTIVE).
-    async fn find_staff_passkey(
-        &self,
-        credential_id: &[u8],
-    ) -> StorageResult<Option<(StaffPasskey, StaffAccount)>>;
-    /// The account's passkeys, oldest first.
-    async fn list_staff_passkeys(&self, account_id: &str) -> StorageResult<Vec<StaffPasskey>>;
-    /// The enrollment words enroll the account's first passkey, in one
-    /// transaction: the account must be ACTIVE and still hold `words_digest`
-    /// ([`StorageError::EnrollmentRefused`](crate::StorageError::EnrollmentRefused)
-    /// otherwise), unexpired at `now`
-    /// ([`StorageError::EnrollmentExpired`](crate::StorageError::EnrollmentExpired)),
-    /// below `max_passkeys`
-    /// ([`StorageError::PasskeyLimitReached`](crate::StorageError::PasskeyLimitReached)),
-    /// and the credential id must be new
-    /// ([`StorageError::PasskeyTaken`](crate::StorageError::PasskeyTaken)).
-    /// The words are used up (a development account keeps its public
-    /// words), `ENROLLED` is written (detail: the nickname) and it counts
-    /// as a sign-in (`last_login_at`, no version change). Of two parallel
-    /// enrollments with the same words exactly one succeeds.
-    async fn enroll_staff_passkey(
-        &self,
-        account_id: &str,
-        words_digest: &str,
-        passkey: NewStaffPasskey,
-        max_passkeys: u32,
-        now: DateTime<Utc>,
-    ) -> StorageResult<(StaffAccount, StaffPasskey)>;
-    /// A signed-in holder adds another passkey after a fresh check of an
-    /// existing one in the same ceremony (`step_up`, written back like a
-    /// sign-in). Only while the account is ACTIVE (`NotFound` otherwise) and
-    /// still has `expected_version` (`Conflict`); the step-up passkey must
-    /// be the account's and pass the counter rule
-    /// ([`StorageError::PasskeyRefused`](crate::StorageError::PasskeyRefused)),
-    /// the account must hold fewer than `max_passkeys` (`PasskeyLimitReached`)
-    /// and the credential id must be new (`PasskeyTaken`). `PASSKEY_ADDED`
-    /// (detail: the nickname); no session ends.
-    async fn add_staff_passkey(
-        &self,
-        account_id: &str,
-        expected_version: i64,
-        step_up: StaffPasskeyUse,
-        passkey: NewStaffPasskey,
-        max_passkeys: u32,
-        now: DateTime<Utc>,
-    ) -> StorageResult<(StaffAccount, StaffPasskey)>;
-    /// Renames one of the account's passkeys (`NotFound` when it is not the
-    /// account's); `PASSKEY_RENAMED` with `<old>-><new>`. The same name is
-    /// no change and writes nothing.
-    async fn rename_staff_passkey(
-        &self,
-        account_id: &str,
-        passkey_id: &str,
-        nickname: &str,
-        actor: Option<&StaffActor>,
-        now: DateTime<Utc>,
-    ) -> StorageResult<StaffPasskey>;
-    /// Removes one of the account's passkeys (`NotFound` when it is not the
-    /// account's), bumps `credential_version` (every session of the account
-    /// ends; the caller re-issues the remover's own) and writes
-    /// `PASSKEY_REMOVED` (detail: the nickname). When `expected_version` is
-    /// `Some(v)`, returns [`StorageError::Conflict`](crate::StorageError::Conflict)
-    /// without changing anything if the locked account's `credential_version`
-    /// differs from `v`. The holder (`actor` is the account) may do so only
-    /// while ACTIVE and never with the last one
-    /// ([`StorageError::LastPasskey`](crate::StorageError::LastPasskey));
-    /// an admin or the server console may remove any, the last one too.
-    async fn remove_staff_passkey(
-        &self,
-        account_id: &str,
-        passkey_id: &str,
-        expected_version: Option<i64>,
-        actor: Option<&StaffActor>,
-        now: DateTime<Utc>,
-    ) -> StorageResult<StaffAccount>;
 
     // ── Schumann delayed-delivery dispatch (Daemon 1)
     /// Atomically marks up to `limit` APPROVED letters with `available_at <= now`

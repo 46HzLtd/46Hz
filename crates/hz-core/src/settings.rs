@@ -126,7 +126,6 @@ pub const NUMBER_BOUNDS: &[(&str, Bounds)] = &[
     ("adminLoginMaxRequests", Bounds::new(1, 100)),
     ("adminLoginWindowSeconds", Bounds::new(10, 3600)),
     ("staffEnrollmentDays", Bounds::new(1, 30)),
-    ("staffPasskeysMax", Bounds::new(1, 20)),
     ("writeLetterMaxRequests", Bounds::new(1, 100)),
     ("writeLetterWindowSeconds", Bounds::new(10, 3600)),
     ("coachReplyMaxRequests", Bounds::new(1, 100)),
@@ -211,14 +210,12 @@ pub struct EditableSystemSettings {
     pub delivery_delay_seconds: u32,
     pub admin_login_max_requests: u32,
     pub admin_login_window_seconds: u32,
-    /// Days the enrollment words of a new or reset staff account stay valid
-    /// (they enroll the first passkey once, then they are gone). Expired
-    /// words enroll nothing: an admin or the server console resets the
-    /// account for new ones. Applies to words issued from then on.
+    /// Days newly issued unused sign-in words of a created or reset staff
+    /// account stay valid before they expire (once used to sign in, the words
+    /// keep working until rotated or reset). Expired unused words sign nobody
+    /// in: an admin or the server console resets the account for new ones.
+    /// Applies to words issued from then on.
     pub staff_enrollment_days: u32,
-    /// Passkeys one staff account may hold (`409 PASSKEY_LIMIT_REACHED`
-    /// beyond). Lowering it removes none.
-    pub staff_passkeys_max: u32,
     pub write_letter_max_requests: u32,
     pub write_letter_window_seconds: u32,
     pub coach_reply_max_requests: u32,
@@ -345,7 +342,6 @@ impl EditableSystemSettings {
             admin_login_max_requests: 5,
             admin_login_window_seconds: 300,
             staff_enrollment_days: 7,
-            staff_passkeys_max: 10,
             write_letter_max_requests: 10,
             write_letter_window_seconds: 60,
             coach_reply_max_requests: 10,
@@ -725,16 +721,19 @@ pub struct SecuritySection {
     pub coach_reply: RateLimitSection,
 }
 
-/// `[staff]`: personal staff accounts (enrollment words and passkeys).
+/// `[staff]`: personal staff accounts (three-word sign-in).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StaffSection {
     pub enrollment_days: Option<u32>,
-    pub passkeys_max: Option<u32>,
-    /// Retired with the per-account lockout (staff sign in with passkeys,
-    /// storage migration 0014): still accepted so an operator's older
-    /// `settings.toml` keeps loading, and never applied (see
-    /// [`SettingsFile::retired_keys`]).
+    /// Retired with WebAuthn passkeys (storage migration 0019): still accepted
+    /// so an operator's older `settings.toml` keeps loading, and never applied
+    /// (see [`SettingsFile::retired_keys`]).
+    #[serde(skip_serializing)]
+    pub passkeys_max: Option<serde::de::IgnoredAny>,
+    /// Retired with the per-account lockout (storage migration 0014): still
+    /// accepted so an operator's older `settings.toml` keeps loading, and
+    /// never applied (see [`SettingsFile::retired_keys`]).
     #[serde(skip_serializing)]
     pub login_max_failures: Option<serde::de::IgnoredAny>,
     /// Retired with `login_max_failures`.
@@ -829,6 +828,9 @@ impl SettingsFile {
         if self.compliance.max_recent_ips.is_some() {
             keys.push("compliance.max_recent_ips");
         }
+        if self.staff.passkeys_max.is_some() {
+            keys.push("staff.passkeys_max");
+        }
         if self.staff.login_max_failures.is_some() {
             keys.push("staff.login_max_failures");
         }
@@ -886,7 +888,6 @@ impl SettingsFile {
             self.security.admin_login.window_seconds
         );
         set!(s.staff_enrollment_days, self.staff.enrollment_days);
-        set!(s.staff_passkeys_max, self.staff.passkeys_max);
         set!(
             s.write_letter_max_requests,
             self.security.write_letter.max_requests
@@ -1116,53 +1117,40 @@ mod tests {
     }
 
     #[test]
-    fn staff_enrollment_and_passkey_cap_are_bounded_live_settings() {
+    fn staff_enrollment_days_is_a_bounded_live_setting() {
         let s = EditableSystemSettings::factory();
-        assert_eq!((s.staff_enrollment_days, s.staff_passkeys_max), (7, 10));
+        assert_eq!(s.staff_enrollment_days, 7);
         let mut bad = s.clone();
         bad.staff_enrollment_days = 31;
-        bad.staff_passkeys_max = 0;
         let Err(SettingsError::Invalid(errors)) = bad.validate() else {
             panic!("expected errors")
         };
         assert_eq!(
             errors,
-            vec![
-                FieldError::new("staffEnrollmentDays", "range_1_30"),
-                FieldError::new("staffPasskeysMax", "range_1_20"),
-            ]
+            vec![FieldError::new("staffEnrollmentDays", "range_1_30")]
         );
         let patched = s
-            .merged_with(&serde_json::json!({"staffEnrollmentDays": 1, "staffPasskeysMax": 20}))
+            .merged_with(&serde_json::json!({"staffEnrollmentDays": 1}))
             .unwrap();
-        assert_eq!(
-            (patched.staff_enrollment_days, patched.staff_passkeys_max),
-            (1, 20)
-        );
+        assert_eq!(patched.staff_enrollment_days, 1);
         patched.validate().unwrap();
         let wire = serde_json::to_value(&patched).unwrap();
         assert_eq!(wire["staffEnrollmentDays"], 1);
-        assert_eq!(wire["staffPasskeysMax"], 20);
-        // An override written before the settings existed keeps the factory values.
+        // An override written before the setting existed keeps the factory value.
         let older = s
             .merged_with(&serde_json::json!({"leaseDurationMinutes": 20}))
             .unwrap();
-        assert_eq!(
-            (older.staff_enrollment_days, older.staff_passkeys_max),
-            (7, 10)
-        );
-        let file = SettingsFile::parse("[staff]\nenrollment_days = 3\npasskeys_max = 4\n").unwrap();
+        assert_eq!(older.staff_enrollment_days, 7);
+        let file = SettingsFile::parse("[staff]\nenrollment_days = 3\n").unwrap();
         let from_file = file.apply_to(&s);
-        assert_eq!(
-            (
-                from_file.staff_enrollment_days,
-                from_file.staff_passkeys_max
-            ),
-            (3, 4)
-        );
-        // The retired lockout and setup-code settings are gone from the wire,
-        // and the setup-code lifetime is not even a retired key.
-        for gone in ["staffLoginMaxFailures", "staffLockMinutes"] {
+        assert_eq!(from_file.staff_enrollment_days, 3);
+        // The retired lockout, passkey-cap and setup-code settings are gone
+        // from the wire, and the setup-code lifetime is not even a retired key.
+        for gone in [
+            "staffLoginMaxFailures",
+            "staffLockMinutes",
+            "staffPasskeysMax",
+        ] {
             assert!(wire.get(gone).is_none(), "{gone}");
             assert!(
                 s.merged_with(&serde_json::json!({ gone: 10 })).is_err(),
@@ -1427,24 +1415,29 @@ mod tests {
 
     #[test]
     fn retired_staff_lockout_keys_still_load_and_are_ignored() {
-        // An operator's settings.toml from before staff passkeys.
+        // An operator's settings.toml from before three-word sign-in.
         let file = SettingsFile::parse(
-            "[staff]\nlogin_max_failures = 10\nlock_minutes = 15\nenrollment_days = 5\n",
+            "[staff]\npasskeys_max = 3\nlogin_max_failures = 10\nlock_minutes = 15\nenrollment_days = 5\n",
         )
         .unwrap();
         assert_eq!(
             file.retired_keys(),
-            ["staff.login_max_failures", "staff.lock_minutes"]
+            [
+                "staff.passkeys_max",
+                "staff.login_max_failures",
+                "staff.lock_minutes"
+            ]
         );
         let s = file.apply_to(&EditableSystemSettings::factory());
         assert_eq!(s.staff_enrollment_days, 5);
         s.validate().unwrap();
         // They are never written back.
         let written = toml::to_string(&file).unwrap();
+        assert!(!written.contains("passkeys_max"), "{written}");
         assert!(!written.contains("login_max_failures"), "{written}");
         assert!(!written.contains("lock_minutes"), "{written}");
         assert!(
-            SettingsFile::parse("[staff]\npasskeys_max = 3\n")
+            SettingsFile::parse("[staff]\nenrollment_days = 5\n")
                 .unwrap()
                 .retired_keys()
                 .is_empty()
@@ -1473,7 +1466,6 @@ mod tests {
         assert_eq!(s.sse_max_streams_per_ip, 128);
         assert_eq!(s.comment_max_per_user, 20);
         assert_eq!(s.staff_enrollment_days, 7);
-        assert_eq!(s.staff_passkeys_max, 10);
         assert!(
             SettingsFile::parse(&std::fs::read_to_string(&path).unwrap())
                 .unwrap()

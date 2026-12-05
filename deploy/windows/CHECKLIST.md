@@ -42,7 +42,6 @@ Windows Server 한 대에서 같은 PC의 Caddy 뒤에 `hz-server` 서비스를 
   Test-Path C:\46Hz\hz-server.exe
   ```
 - [ ] `hz-server.env.example`을 `hz-server.env`로 복사해 채웠어요. `HZ_ENV=production`이고, 비밀 값은 파일 머리말의 `New-Secret`으로 만들었어요.
-- [ ] 운영진 패스키의 신뢰 당사자를 적었어요: `HZ_WEBAUTHN_RP_ID`는 Caddyfile의 사이트 이름(예: `letters.example.com`), `HZ_WEBAUTHN_ORIGINS`는 그 `https://` 주소예요. 운영 모드는 둘 중 하나라도 없거나, `https`가 아니거나, `localhost`면 시작을 거부해요. 모든 패스키가 이 ID에 묶이니 나중에 바꾸면 모든 계정을 초기화해야 해요.
 - [ ] 페퍼(`HZ_MIGRATION_CODE_PEPPER`)와 `HZ_SESSION_SECRET`의 사본을 서버 밖 오프라인에 보관해요. 메신저나 메일에 남기지 않아요.
 - [ ] 운영(`HZ_ENV=production`)이면 설치 **전에** 6절의 첫 두 단계(서버 서명 열쇠 만들기, 대표의 공개 열쇠 두기)를 먼저 했어요. 설치가 열쇠를 읽어 확인하고, 열쇠가 없거나 만료됐거나 고전(재설정 전) 열쇠면 설치를 거절해요.
 - [ ] 서비스를 설치하고 시작했어요.
@@ -65,7 +64,7 @@ Windows Server 한 대에서 같은 PC의 Caddy 뒤에 `hz-server` 서비스를 
 1. [ ] 새 zip을 임시 폴더에 풀어요(위의 `Expand-Archive`처럼). 새 판의 `CHECKLIST.md`와 릴리스 노트를 먼저 읽어요.
 2. [ ] 지금 백업해요: `C:\46Hz\Backup-Hz46.ps1 -OutDir D:\46hz-backups`(종료 코드 0을 확인해요).
 3. [ ] 서비스를 멈춰요: `C:\46Hz\hz-server.exe service stop`(인덱서도 쓰면 `C:\46Hz\hz-indexer.exe service stop`). 서버 관리 앱은 닫아요.
-4. [ ] 새 폴더에서 프로그램과 스크립트만 `C:\46Hz`로 복사해요: `*.exe`, `*.ps1`, `Hz46.Mgr.cmd`, `mgr\` 폴더, `CHECKLIST.md`, `*.example`, `*.example.toml`, 라이선스 파일, `SHA256SUMS`. `mgr\`는 옛 폴더를 먼저 지우고(`Remove-Item -Recurse C:\46Hz\mgr`) 새로 복사해요. 덮어쓰기만 하면 옛 런타임 파일이 남아요. **`hz-server.env`, `settings.toml`, `data\`, `keys\`, `logs\`, 인덱서 설정은 덮어쓰지 않아요.** 새 `settings.toml`에 바뀐 것이 있으면 릴리스 노트를 보고 손으로 옮겨요. 새 판이 요구하거나 더하는 환경 변수(예: `HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`, 연결 진단용 `HZ_HTTP_PROTO_HEADER=x-hz-http-proto`, `HZ_TLS_VERSION_HEADER=x-hz-tls-version`, `HZ_TLS_CIPHER_HEADER=x-hz-tls-cipher`, `HZ_TLS_ECH_HEADER=x-hz-tls-ech`, 키 교환 방식용 `HZ_TLS_GROUP_HEADER=x-hz-tls-group`)도 이때 **새 `hz-server.exe`**(`.\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin` 또는 `Hz46.Mgr` Settings; 옛 바이너리는 새 변수를 몰라서 거절해요)로 넣고, `.\hz-server.exe config check --env-file C:\46Hz\hz-server.env`로 확인해요. `C:\Caddy\Caddyfile`의 사이트 블록에도 새 줄(`Caddyfile.example` 참고: ECH는 Caddy 2.10 이상, 키 교환 방식은 `hz_tls_info` 한 줄과 `header_up X-Hz-Tls-Group {hz.tls.group}`이고 46Hz용 caddy.exe가 있어야 해요, 4절)을 손으로 더한 뒤 `Restart-Service caddy`로 다시 시작해요.
+4. [ ] 새 폴더에서 프로그램과 스크립트만 `C:\46Hz`로 복사해요: `*.exe`, `*.ps1`, `Hz46.Mgr.cmd`, `mgr\` 폴더, `CHECKLIST.md`, `*.example`, `*.example.toml`, 라이선스 파일, `SHA256SUMS`. `mgr\`는 옛 폴더를 먼저 지우고(`Remove-Item -Recurse C:\46Hz\mgr`) 새로 복사해요. 덮어쓰기만 하면 옛 런타임 파일이 남아요. **`hz-server.env`, `settings.toml`, `data\`, `keys\`, `logs\`, 인덱서 설정은 덮어쓰지 않아요.** 새 `settings.toml`에 바뀐 것이 있으면 릴리스 노트를 보고 손으로 옮겨요. 새 판이 요구하거나 더하는 환경 변수(예: 연결 진단용 `HZ_HTTP_PROTO_HEADER=x-hz-http-proto`, `HZ_TLS_VERSION_HEADER=x-hz-tls-version`, `HZ_TLS_CIPHER_HEADER=x-hz-tls-cipher`, `HZ_TLS_ECH_HEADER=x-hz-tls-ech`, 키 교환 방식용 `HZ_TLS_GROUP_HEADER=x-hz-tls-group`)도 이때 **새 `hz-server.exe`**(`.\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin` 또는 `Hz46.Mgr` Settings; 옛 바이너리는 새 변수를 몰라서 거절해요)로 넣고, `.\hz-server.exe config check --env-file C:\46Hz\hz-server.env`로 확인해요. `C:\Caddy\Caddyfile`의 사이트 블록에도 새 줄(`Caddyfile.example` 참고: ECH는 Caddy 2.10 이상, 키 교환 방식은 `hz_tls_info` 한 줄과 `header_up X-Hz-Tls-Group {hz.tls.group}`이고 46Hz용 caddy.exe가 있어야 해요, 4절)을 손으로 더한 뒤 `Restart-Service caddy`로 다시 시작해요.
    - 새 판에서 없어진 변수는 새 바이너리가 모르는 변수라서 `config set`이 거절해요. 프로그램을 바꾸기 **전에 옛** `hz-server.exe`의 `config set --stdin`에 `{"<변수>": null}`을 넣어 지워요(남아 있어도 서버는 시작하고 `UNKNOWN_VARIABLE` 경고만 남겨요).
    - 새 판의 zip에 없는 프로그램은 지워요.
    - 마이그레이션이 기록을 지우는 판은 시작하기 전에 `.\hz-server.exe migrate --dry-run --env-file C:\46Hz\hz-server.env`로 무엇을 지우고 무엇이 남는지 먼저 봐요. 데이터베이스를 읽기만 하고, 마이그레이션을 막는 대장 줄이 있으면 알려 줘요.
@@ -153,7 +152,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
 
 ## 5. 시각 동기화
 
-- [ ] 시각이 맞아요. 출처 기록, 제공 대장, 스태프 접속 기록의 시각은 증거가 되고, 패스키 챌린지(5분)와 등록 단어의 만료도 시각을 따라요.
+- [ ] 시각이 맞아요. 출처 기록, 제공 대장, 스태프 접속 기록의 시각은 증거가 되고, 처음 발급한 세 단어의 만료도 시각을 따라요.
   ```powershell
   w32tm /config /manualpeerlist:"time.windows.com,0x8" /syncfromflags:manual /update
   Restart-Service w32time
@@ -192,39 +191,37 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
 
 ## 7. 첫 관리자와 대표 계정
 
-- [ ] 첫 관리자를 만들었어요. 등록 단어 세 개는 이때 한 번만 보여요. 본인에게 직접(종이 등으로) 건네고 메신저에 남기지 않아요. 단어는 패스키 하나를 한 번 등록하는 데만 쓰이고, `[staff] enrollment_days`(기본 7일) 안에 쓰지 않으면 무효가 돼요.
+- [ ] 첫 관리자를 만들었어요. 로그인 단어 세 개는 이때 한 번만 보여요. 본인에게 직접(종이 등으로) 건네고 메신저에 남기지 않아요. 새로 발급한 세 단어는 `[staff] enrollment_days`(기본 7일) 안에 한 번 로그인해야 활성화되고, 한 번 로그인한 뒤에는 만료 없이 계속 쓰여요.
   ```powershell
   .\hz-server.exe staff add <아이디> --role admin --name "<표시 이름>" --env-file C:\46Hz\hz-server.env
   ```
   - 앱에서: "Staff"(또는 "First-run setup"의 첫 관리자 단계)에서 만들어요. 세 단어는 대화상자에 한 번만 나오고 복사할 수 없어요. 저장되지도 않아요.
-- [ ] 단어를 받은 사람이 **자기 기기에서** `https://<HZ_WEBAUTHN_RP_ID>/admin`(예: `https://letters.example.com/admin`)을 열고 패스키 만들기를 골라 단어를 입력해 패스키를 등록했어요. 서버 PC의 `http://127.0.0.1:4646/admin`이나 관리 앱이 여는 이 PC 주소에서는 패스키를 만들 수 없어요(IP 주소는 신뢰 당사자가 될 수 없어요). 등록하면 단어는 바로 지워지고, 그 뒤로는 패스키로만 로그인해요.
-- [ ] ADMIN은 패스키를 **두 개 이상** 등록했어요. 로그인한 뒤 `/admin/account`에서 예비 기기(다른 휴대전화, 보안 키 등)의 패스키를 더해요. 더할 때는 기존 패스키로 한 번 더 확인해요. 패스키를 모두 잃으면 다른 ADMIN이 `/admin/staff`에서, 또는 서버 콘솔에서 `staff reset`으로 초기화(모든 패스키 삭제와 새 등록 단어)해야만 다시 들어갈 수 있어요.
+- [ ] 단어를 받은 사람이 `https://<도메인>/admin`(예: `https://letters.example.com/admin`)을 열고 아이디 없이 **세 단어만** 입력해 로그인했어요. 처음 로그인하면 만료 기한이 해제되고, 그 뒤에도 같은 세 단어로 로그인해요.
+- [ ] 로그인한 뒤 `/admin/account`에서 본인이 원할 때 세 단어를 새 세 단어로 직접 바꿀 수 있어요(바꾸면 다른 기기의 세션이 모두 끝나요). 단어를 잊어버리면 다른 ADMIN이 `/admin/staff`에서, 또는 서버 콘솔에서 `staff reset`으로 새 세 단어를 발급해 줘야 해요.
 - [ ] 수사기관 요청을 다룰 대표 계정을 표시했어요(ADMIN 하나만).
   ```powershell
   .\hz-server.exe staff representative <아이디> --env-file C:\46Hz\hz-server.env
   ```
-- [ ] 상담가(COUNSELOR) 계정을 하나 이상 만들었어요. 스스로 14~17세라고 고른 사람은 일반 답장함을 쓰지 못하고, 그 사람의 편지는 상담가 대기열(`/admin/counsel`)로만 가서 상담가(또는 ADMIN)만 답장해요. 상담가가 없으면 그 편지들은 답장 없이 기다려요. 상담가는 가려진(마스킹된) 편지 내용만 읽고, 검토 화면·사용자·설정 같은 다른 관리 화면은 열 수 없어요. 등록 단어와 패스키 등록은 첫 관리자와 같아요.
+- [ ] 상담가(COUNSELOR) 계정을 하나 이상 만들었어요. 스스로 14~17세라고 고른 사람은 일반 답장함을 쓰지 못하고, 그 사람의 편지는 상담가 대기열(`/admin/counsel`)로만 가서 상담가(또는 ADMIN)만 답장해요. 상담가가 없으면 그 편지들은 답장 없이 기다려요. 상담가는 가려진(마스킹된) 편지 내용만 읽고, 검토 화면·사용자·설정 같은 다른 관리 화면은 열 수 없어요. 세 단어 발급과 로그인은 첫 관리자와 같아요.
   ```powershell
   .\hz-server.exe staff add <아이디> --role counselor --name "<표시 이름>" --env-file C:\46Hz\hz-server.env
   ```
   - 관리자 화면 `/admin/staff`에서도 역할을 상담가로 골라 만들 수 있어요. 대시보드에서 활동 중인 상담가 수와 답장을 기다리는 14~17세 편지 수를 확인해요. 나이대는 처음 시작할 때 고른 뒤로는 바꿀 수 없어요.
 - [ ] 검토를 맡은 운영진이 관리자 화면 머리(또는 `/admin/account`)의 위기 알림 스위치를 켜고 브라우저의 알림 허용 요청을 받아들였어요. 위기(`HIGH`)나 위협(`BLOCKED`)으로 걸린 편지와 답장이 들어오면 알림이 떠요. 알림에는 글 내용이 없고, 누르면 그 편지나 답장의 검토 화면이 열려요. 관리자 탭이 열려 있을 때만(뒤에 있어도) 오고, 서버는 메일이나 푸시를 보내지 않아요. 운영체제의 방해 금지·집중 모드가 알림을 가릴 수 있으니 한 번 확인해 둬요. 상담가도 같은 스위치를 켜면 14~17세 편지가 들어올 때 알림을 받아요.
-- [ ] 개발용 계정(`admin`, `moderator`, `counselor`)은 운영 서버가 시작할 때 꺼지고, 단어와 패스키가 지워져요. `.\hz-server.exe staff list --env-file C:\46Hz\hz-server.env`로 확인해요(`passkeys` 칸과 `enrollment words` 칸).
+- [ ] 개발용 계정(`admin`, `moderator`, `counselor`)은 운영 서버가 시작할 때 꺼지고 단어가 지워져요. `.\hz-server.exe staff list --env-file C:\46Hz\hz-server.env`로 확인해요(`words` 칸).
 
 ## 8. `HZ_SESSION_SECRET` 교체
 
-바꾸는 것은 값이 새어 나갔거나 그렇다고 의심될 때만이에요. 바꾸면 모든 스태프가 로그아웃되고, **아직 쓰지 않은 등록 단어만** 무효가 돼요. 등록한 패스키는 공개 열쇠라서 그대로 쓸 수 있으니 모든 계정을 초기화하지 않아요(초기화하면 패스키까지 지워져요).
+바꾸는 것은 값이 새어 나갔거나 그렇다고 의심될 때만이에요. 바꾸면 모든 스태프가 로그아웃되고, **모든 운영진 계정의 세 단어 다이제스트도 무효**가 돼요. 새 값을 적용한 뒤에는 모든 운영진 계정에 `staff reset`으로 새 단어를 발급해야 해요.
 
 1. [ ] 새 값을 만들고(`New-Secret 48`) 오프라인 사본을 바꿔요.
 2. [ ] `hz-server.env`의 값을 바꾸고 `.\hz-server.exe service restart`.
-3. [ ] 모두 패스키로 다시 로그인해요. `staff list`에서 아직 등록 대기(`passkeys`가 0이고 단어가 남은)인 계정만 새 단어를 발급해 직접 건네요.
+3. [ ] 활성 운영진 계정마다 새 단어를 발급해 본인에게 직접 건네요.
    ```powershell
    .\hz-server.exe staff reset <아이디> --env-file C:\46Hz\hz-server.env
    ```
 
-앱에서는 "Settings"의 `HZ_SESSION_SECRET` 칸에서 새 값을 만들고(값은 화면에 나오지 않아요, 바꾸기 전에 경고가 떠요), 다시 시작한 뒤 "Staff"에서 등록 대기 중인 계정에만 단어를 다시 발급해요. 오프라인 사본이 필요하면 1번처럼 직접 만든 값을 넣어요.
-
-`HZ_WEBAUTHN_RP_ID`는 도메인을 옮길 때만 바꿔요. 바꾸면 모든 패스키를 쓸 수 없게 되니 모든 계정을 `staff reset`으로 초기화하고 새 도메인에서 다시 등록해요.
+앱에서는 "Settings"의 `HZ_SESSION_SECRET` 칸에서 새 값을 만들고(값은 화면에 나오지 않아요, 바꾸기 전에 경고가 떠요), 다시 시작한 뒤 "Staff"에서 활성 계정마다 단어를 다시 발급해요. 오프라인 사본이 필요하면 1번처럼 직접 만든 값을 넣어요.
 
 페퍼(`HZ_MIGRATION_CODE_PEPPER`)는 바꾸지 않아요. 바꾸면 모든 이용자의 `46HZ-` 이동 코드가 무효가 돼요.
 
@@ -315,11 +312,11 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
 1. [ ] 지금 백업하고(`C:\46Hz\Backup-Hz46.ps1 -OutDir D:\46hz-backups`, 종료 코드 0), `C:\46Hz\hz-server.exe verify-register --env-file C:\46Hz\hz-server.env`가 출력한 `head:` 줄을 적어 둬요(대장이 비어 있으면 비어 있다고만 나와요).
 2. [ ] 미리 봐요: `C:\46Hz\hz-server.exe transfer --dry-run --env-file C:\46Hz\hz-server.env`. 아무것도 쓰지 않고 서비스가 도는 중에도 돼요. 첫 줄이 `dry run: every check passed; nothing was written`이어야 하고, `source:`의 크기(`bytes`)는 `46hz.db`와 `-wal`을 합한 값, `target:`은 주소를 비추지 않고 `DATABASE_URL from the environment file`을 보여 줘요. `FAIL` 줄이 있으면 그 줄에 적힌 대로 고친 뒤 다시 해요.
 3. [ ] 서비스를 멈춰요: `C:\46Hz\hz-server.exe service stop`. 서버 관리 앱은 닫아요(앱의 확인이 내장 데이터베이스를 열어 그사이 쓰기가 일어나면 `SOURCE_UNCHANGED`에서 막혀요). 이때부터 다시 시작할 때까지 이용자는 서비스를 쓸 수 없어요.
-4. [ ] 옮겨요: `C:\46Hz\hz-server.exe transfer --env-file C:\46Hz\hz-server.env`. 서버가 응답하는 동안에는 거절해요. 첫 줄이 `transferred <줄 수> rows in 24 tables to PostgreSQL: verified and committed`인지, `register:` 줄의 `head: entry <번호> <해시>`가 1단계에서 적은 것과 같은지 봐요(대장이 비어 있었다면 `register: empty (0 entries)`라고 나와요). 종료 코드 1이면 보통 검사 거절이나 커밋 전 오류라 아무것도 커밋하지 않은 것이니, 출력의 `FAIL` 줄이나 오류를 고친 뒤 다시 실행해요(`HZ_DB_ENGINE`은 아직 `embedded`라서, 그동안 `service start`로 내장 데이터베이스를 다시 열어 두어도 돼요). **단**, 표준 오류에 `the commit of the copy failed ... it is not known whether the copy was committed`라고 나오면 `COMMIT` 자체가 오류로 끝나 커밋 여부를 알 수 없는 경우예요: 다시 시도하기 전에 PostgreSQL 데이터베이스를 먼저 확인하고, 줄이 들어 있으면(편지를 포함한 전체 사본이 들어간 상태) 데이터베이스를 지우고 다시 만든 뒤 실행해요.
-5. [ ] 엔진만 바꿔요: `'{"HZ_DB_ENGINE": "postgres"}' | C:\46Hz\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin`(또는 서버 관리 앱을 다시 열어 "Settings"에서 바꿔요). 이때 `config set`이 이 전환만으로는 내장 데이터베이스가 옮겨지지 않는다는 경고를 내는 것은 정상이에요. **다른 값은 건드리지 않아요.** 페퍼(`HZ_MIGRATION_CODE_PEPPER`), `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, `HZ_WEBAUTHN_RP_ID`, 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 이동 코드, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
+4. [ ] 옮겨요: `C:\46Hz\hz-server.exe transfer --env-file C:\46Hz\hz-server.env`. 서버가 응답하는 동안에는 거절해요. 첫 줄이 `transferred <줄 수> rows in 23 tables to PostgreSQL: verified and committed`인지, `register:` 줄의 `head: entry <번호> <해시>`가 1단계에서 적은 것과 같은지 봐요(대장이 비어 있었다면 `register: empty (0 entries)`라고 나와요). 종료 코드 1이면 보통 검사 거절이나 커밋 전 오류라 아무것도 커밋하지 않은 것이니, 출력의 `FAIL` 줄이나 오류를 고친 뒤 다시 실행해요(`HZ_DB_ENGINE`은 아직 `embedded`라서, 그동안 `service start`로 내장 데이터베이스를 다시 열어 두어도 돼요). **단**, 표준 오류에 `the commit of the copy failed ... it is not known whether the copy was committed`라고 나오면 `COMMIT` 자체가 오류로 끝나 커밋 여부를 알 수 없는 경우예요: 다시 시도하기 전에 PostgreSQL 데이터베이스를 먼저 확인하고, 줄이 들어 있으면(편지를 포함한 전체 사본이 들어간 상태) 데이터베이스를 지우고 다시 만든 뒤 실행해요.
+5. [ ] 엔진만 바꿔요: `'{"HZ_DB_ENGINE": "postgres"}' | C:\46Hz\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin`(또는 서버 관리 앱을 다시 열어 "Settings"에서 바꿔요). 이때 `config set`이 이 전환만으로는 내장 데이터베이스가 옮겨지지 않는다는 경고를 내는 것은 정상이에요. **다른 값은 건드리지 않아요.** 페퍼(`HZ_MIGRATION_CODE_PEPPER`), `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 이동 코드, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
 6. [ ] 시작해요: `C:\46Hz\hz-server.exe service start`.
-7. [ ] 확인해요: `Invoke-RestMethod http://127.0.0.1:4646/api/v1/health`의 `dbEngine`이 `postgres`이고 `schemaVersion`이 그대로인지, `verify-register`의 `head:` 줄이 1단계와 같은지(대장이 비어 있으면 비어 있다고 나와요), `origin stats`의 건수가 옮기기 전과 같은지, 관리자 화면에 패스키로 들어가지는지, 관리 앱 "Overview"의 경고가 비어 있는지.
-8. [ ] 문제가 있으면 되돌려요: 서비스를 멈추고 `HZ_DB_ENGINE`을 `embedded`로 되돌린 뒤 시작해요. `data\46hz.db`는 옮기기 전 그대로예요. 바꾼 뒤 PostgreSQL에 쓰인 편지와 기록은 잃고, 그사이 PostgreSQL에서 지운 편지·편지함, 스케줄러가 보관 기한 만료로 지운 기록, 비활성화한 운영진 계정, 삭제한 패스키, 폐기된 운영진 토큰은 옛 파일에서 다시 살아나요: 운영진 비활성화와 패스키 삭제는 손으로 바로 다시 적용하고(기한이 지난 기록은 스케줄러가 다시 지워요), 되돌린 사실을 운영 기록에 남기며 되돌리기 창은 짧게 유지해요.
+7. [ ] 확인해요: `Invoke-RestMethod http://127.0.0.1:4646/api/v1/health`의 `dbEngine`이 `postgres`이고 `schemaVersion`이 그대로인지, `verify-register`의 `head:` 줄이 1단계와 같은지(대장이 비어 있으면 비어 있다고 나와요), `origin stats`의 건수가 옮기기 전과 같은지, 관리자 화면에 세 단어로 들어가지는지, 관리 앱 "Overview"의 경고가 비어 있는지.
+8. [ ] 문제가 있으면 되돌려요: 서비스를 멈추고 `HZ_DB_ENGINE`을 `embedded`로 되돌린 뒤 시작해요. `data\46hz.db`는 옮기기 전 그대로예요. 바꾼 뒤 PostgreSQL에 쓰인 편지와 기록은 잃고, 그사이 PostgreSQL에서 지운 편지·편지함, 스케줄러가 보관 기한 만료로 지운 기록, 비활성화한 운영진 계정, 바꾼 세 단어, 폐기된 운영진 토큰은 옛 파일에서 다시 살아나요: 운영진 비활성화와 단어 초기화는 손으로 바로 다시 적용하고(기한이 지난 기록은 스케줄러가 다시 지워요), 되돌린 사실을 운영 기록에 남기며 되돌리기 창은 짧게 유지해요.
 
 옮긴 뒤에 해요.
 
@@ -375,7 +372,7 @@ ASN 표는 `/diagnosis`("내 연결 진단")에서 방문자에게 자기 연결
 
 | 주기 | 할 일 |
 | :--- | :--- |
-| 매일 | 백업 예약 작업(자동), 서버 관리 앱 "Overview"의 경고(운영 검사, 봉인 실패·주소 없음, 시계, 디스크, 패스키나 유효한 등록 단어를 가진 ACTIVE ADMIN 없음) |
+| 매일 | 백업 예약 작업(자동), 서버 관리 앱 "Overview"의 경고(운영 검사, 봉인 실패·주소 없음, 시계, 디스크, 로그인할 수 있는 ACTIVE ADMIN 없음) |
 | 매주 | 백업 작업 결과(`LastTaskResult` 0), 가장 새 사본을 서버 밖으로, "Configuration history"에서 모르는 설정 변경이 없는지 |
 | 매달 | Windows 업데이트와 재시작, Caddy 판 확인(업그레이드 뒤에는 `https://<도메인>/diagnosis`에서 HTTP·TLS·키 교환·ECH·도착 주소 확인), HTTP/3를 켰다면 주소 감시 작업과 검사 작업의 결과(`LastTaskResult`)와 `C:\Caddy\bind-watch.log`, ASN 작업 결과(쓴다면), 복원 연습, `verify-register`, `origin stats`(봉인 실패, 열쇠 만료일), 스태프 접속 기록 점검 표시(`/admin/access-log`) |
 | 반기 | `.\hz-server.exe compliance report --half <연도>-H1` 또는 `H2`, 그때 `verify-register`가 출력한 대장 사슬의 끝(줄 번호와 해시)을 집계와 함께 서버 밖 오프라인에 보관(대장의 유일한 바깥 기준점), 열쇠 PC 앱의 "연습"으로 두 USB 사본의 복원 확인(대표) |

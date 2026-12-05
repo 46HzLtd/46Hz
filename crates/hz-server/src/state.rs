@@ -20,7 +20,6 @@ use crate::auth::StaffTokens;
 use crate::config::ServerConfig;
 use crate::cookies::{CookieNames, is_https};
 use crate::origin::OriginSeal;
-use crate::passkey::Passkeys;
 use crate::rate_limit::RateLimiter;
 use crate::secrets::PendingTextCipher;
 use crate::settings_store::SettingsStore;
@@ -39,13 +38,9 @@ pub struct AppState {
     pub rate_limiter: Arc<RateLimiter>,
     /// Staff tokens: signer (`HZ_SESSION_SECRET`) and the logout revocation set.
     pub staff_tokens: Arc<StaffTokens>,
-    /// The staff key (enrollment word digests at the configured cost,
+    /// The staff key (passphrase digests at the configured cost,
     /// derived from `HZ_SESSION_SECRET`).
     pub staff_crypto: Arc<StaffCrypto>,
-    /// The passkey relying party (`HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`),
-    /// the challenge key (derived from `HZ_SESSION_SECRET`) and the
-    /// challenges already answered.
-    pub passkeys: Arc<Passkeys>,
     /// Peppered migration-code digests (`HZ_MIGRATION_CODE_PEPPER`).
     pub code_hasher: MigrationCodeHasher,
     pub config: Arc<ServerConfig>,

@@ -7,7 +7,7 @@ namespace Hz46.Mgr.Core.Cli;
 /// The machine-readable commands of <c>hz-server</c> (crates/hz-server/src/main.rs: <c>manage</c>, <c>service</c>,
 /// <c>seal</c>, <c>origin</c>, <c>config</c>, <c>staff</c>, <c>backup</c>), each run with <c>--json</c>. Every rule
 /// stays in hz-server: this class only builds argument lists and reads the documents. Secrets go to standard input,
-/// never into an argument; enrollment words come back only in the <see cref="StaffWordsReport"/> of the call that issued them.
+/// never into an argument; sign-in words come back only in the <see cref="StaffWordsReport"/> of the call that issued them.
 /// </summary>
 public sealed class HzServerCli
 {
@@ -236,7 +236,7 @@ public sealed class HzServerCli
         return RunAsync<StaffListReport>(args, CommandTimeout, null, ct);
     }
 
-    /// <summary><c>staff add &lt;loginId&gt; --role admin|moderator|counselor [--name] [--env-file] --json</c>: the enrollment words, once.</summary>
+    /// <summary><c>staff add &lt;loginId&gt; --role admin|moderator|counselor [--name] [--env-file] --json</c>: the sign-in words, once.</summary>
     public Task<CliResult<StaffWordsReport>> StaffAddAsync(string loginId, StaffRole role, string? displayName, string? envFile,
         CancellationToken ct = default)
     {
@@ -259,7 +259,7 @@ public sealed class HzServerCli
         return RunAsync<StaffWordsReport>(args, CommandTimeout, null, ct);
     }
 
-    /// <summary><c>staff reset &lt;loginId&gt; [--env-file] --json</c>: new enrollment words, once; every passkey of the account is removed and its sessions end.</summary>
+    /// <summary><c>staff reset &lt;loginId&gt; [--env-file] --json</c>: new sign-in words, once; the account's old words stop working and its sessions end.</summary>
     public Task<CliResult<StaffWordsReport>> StaffResetAsync(string loginId, string? envFile, CancellationToken ct = default) =>
         RunAsync<StaffWordsReport>(StaffArgs("reset", loginId, envFile), CommandTimeout, null, ct);
 

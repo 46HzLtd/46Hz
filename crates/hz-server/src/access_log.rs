@@ -1,18 +1,17 @@
 //! Fail-closed recording of every staff console, staff SSE and MCP access (P6).
 //!
 //! - Admin REST routes (`/api/v1/admin/*`): [`middleware`] resolves the caller's
-//!   staff identity (or captures the signed-in account from `POST /admin/login`
-//!   and `POST /admin/enroll`),
+//!   staff identity (or captures the signed-in account from `POST /admin/login`),
 //!   lets handlers enrich target metadata via [`TrackedAccess`], runs the handler,
 //!   and persists a `staff_access_log` row before returning the response. If the
 //!   log write fails, the response is replaced with `500 INTERNAL` (dropping any
 //!   body or cookies), except a success marked [`CommittedRecord`] (a provision:
 //!   committed, recorded in the disclosure register, and carrying the only copy
 //!   of its bundle), which still leaves. Unauthenticated probes and public
-//!   `login`/`enroll` (and their options)/`logout`/`session` calls without a staff
-//!   account write nothing (a refused passkey names no trusted account); MODERATOR or COUNSELOR 403s on ADMIN routes
-//!   (and a COUNSELOR's on moderation routes, a MODERATOR's on the counselor
-//!   console) write `DENIED`. User routes never run this middleware.
+//!   `login`/`logout`/`session` calls without a staff account write nothing (a
+//!   refused set of words names no trusted account); MODERATOR or COUNSELOR 403s
+//!   on ADMIN routes (and a COUNSELOR's on moderation routes, a MODERATOR's on
+//!   the counselor console) write `DENIED`. User routes never run this middleware.
 //! - Staff SSE streams (`/api/v1/events/stream`, `/api/v1/events/letters/{id}`):
 //!   [`record_entry`] writes the entry before returning the SSE stream (user
 //!   streams never touch `staff_access_log`).
@@ -215,18 +214,12 @@ fn infer_target(
         ),
         "/api/v1/admin/staff/{id}"
         | "/api/v1/admin/staff/{id}/reset"
-        | "/api/v1/admin/staff/{id}/events"
-        | "/api/v1/admin/staff/{id}/passkeys"
-        | "/api/v1/admin/staff/{id}/passkeys/{passkeyId}" => (
+        | "/api/v1/admin/staff/{id}/events" => (
             Some("STAFF_ACCOUNT".to_owned()),
             segment_after(uri_path, "/api/v1/admin/staff/"),
             None,
         ),
-        "/api/v1/admin/account/passkeys/{id}" => (
-            Some("STAFF_PASSKEY".to_owned()),
-            segment_after(uri_path, "/api/v1/admin/account/passkeys/"),
-            None,
-        ),
+        "/api/v1/admin/account/passphrase" => (Some("STAFF_ACCOUNT".to_owned()), None, None),
         "/api/v1/admin/users/{id}/suspend" | "/api/v1/admin/users/{id}/unsuspend" => {
             let id = segment_after(uri_path, "/api/v1/admin/users/");
             (Some("USER".to_owned()), id.clone(), id)

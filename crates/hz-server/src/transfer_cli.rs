@@ -316,7 +316,7 @@ fn next_steps(report: &TransferReport) -> Vec<String> {
         None => "`hz-server verify-register` must print the head this report prints.".to_owned(),
     };
     vec![
-        "Set HZ_DB_ENGINE=postgres with `hz-server config set --stdin` (DATABASE_URL is already there). Change nothing else: HZ_MIGRATION_CODE_PEPPER, HZ_SESSION_SECRET, HZ_SETTINGS_ENCRYPTION_KEY, HZ_WEBAUTHN_RP_ID and the seal keys must stay as they are, or migration codes, staff sign-ins and stored settings stop working.".to_owned(),
+        "Set HZ_DB_ENGINE=postgres with `hz-server config set --stdin` (DATABASE_URL is already there). Change nothing else: HZ_MIGRATION_CODE_PEPPER, HZ_SESSION_SECRET, HZ_SETTINGS_ENCRYPTION_KEY and the seal keys must stay as they are, or migration codes, staff sign-in words and stored settings stop working.".to_owned(),
         format!("Start the service. {verify}"),
         "`hz-server backup` refuses on PostgreSQL: replace the scheduled backup with `pg_dump` and redo the restore drill.".to_owned(),
         "The SQLite file is the rollback only until you trust the new database: rows written to PostgreSQL after the switch are lost on a rollback, and what was deleted or revoked there since the switch comes back. Delete 46hz.db, its -wal and -shm files and old 46hz-backup-*.db files within the backup retention period (they hold letters and sealed records).".to_owned(),
@@ -988,7 +988,6 @@ mod tests {
             "HZ_MIGRATION_CODE_PEPPER",
             "HZ_SESSION_SECRET",
             "HZ_SETTINGS_ENCRYPTION_KEY",
-            "HZ_WEBAUTHN_RP_ID",
             "seal keys",
         ] {
             assert!(steps[0].contains(name), "{name}");
@@ -1424,7 +1423,7 @@ mod tests {
             "Start the service. The disclosure register is empty: `hz-server verify-register` must say so too."
         );
         assert_eq!(json["checks"][0]["code"], "SERVER_STOPPED");
-        assert_eq!(json["tables"].as_array().unwrap().len(), 24);
+        assert_eq!(json["tables"].as_array().unwrap().len(), 23);
         assert_eq!(json["nextSteps"].as_array().unwrap().len(), 4);
 
         // The transfer, with the server stopped.

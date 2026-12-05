@@ -8,9 +8,8 @@
 //! | `HZ_BIND` | listen address | `127.0.0.1:4646` |
 //! | `HZ_ENV` | `development` \| `production` | `development` |
 //! | `HZ_SERVER_ID` | id reported by `/health` for the indexer (`[a-z0-9-]{1,64}`) | — |
-//! | `HZ_SESSION_SECRET` | HMAC key for staff tokens, and the secret the staff key (which keys the digests of the staff enrollment words) and the passkey challenge key are derived from (≥ 32 bytes, raw or base64); rotating it signs every staff member out and makes unused enrollment words useless (an account still waiting to enroll then needs `hz-server staff reset`); passkeys keep working | required in production; ephemeral in development (warning) |
-//! | `HZ_WEBAUTHN_RP_ID` | the passkey relying party id: the domain staff open the console at (e.g. `zetin.46hz.kr`); changing it makes every registered passkey useless | required in production (a domain with a dot, not localhost); `localhost` in development |
-//! | `HZ_WEBAUTHN_ORIGINS` | comma list of the origins passkey ceremonies may come from (`https://zetin.46hz.kr`), each on the relying party id or a name below it | required in production (https only, no localhost); any `localhost` origin in development |
+//! | `HZ_SESSION_SECRET` | HMAC key for staff tokens, and the secret the staff key (which keys the digests of every staff three-word passphrase) is derived from (≥ 32 bytes, raw or base64); rotating it signs every staff member out and invalidates every stored passphrase digest (each account then needs `hz-server staff reset <loginId>`) | required in production; ephemeral in development (warning) |
+//! | `HZ_WEBAUTHN_RP_ID` / `HZ_WEBAUTHN_ORIGINS` | retired and ignored (a warning asks to delete them): staff sign in with their three-word passphrase only | — |
 //! | `HZ_MIGRATION_CODE_PEPPER` | HMAC pepper for migration-code digests (≥ 32 bytes) | required in production; dev file otherwise |
 //! | `HZ_SETTINGS_ENCRYPTION_KEY` | AES-256-GCM key for `aiApiKey` at rest (32 bytes, base64) | — (key kept in memory only) |
 //! | `HZ_PENDING_TEXT_KEY` | AES-256-GCM key for `pending_text` while local PII masking is temporarily unavailable (32 bytes, base64) | required in production when `HZ_AI_PII_ENABLED=true`; ephemeral in development (warning) |
@@ -37,8 +36,7 @@
 //! | `HZ_SEAL_PUBLIC_KEYS` | one or two armored pure post-quantum v4 public key files of the representative made by `hz-unseal` on the key PC (FIPS 205 `SLH-DSA-SHAKE-256s` + FIPS 203 `ML-KEM-1024`; classical and OpenPGP keys are refused), `;`-separated | required with `HZ_SEAL_SIGNING_KEY` |
 //! | storage | see [`hz_storage::config`] (`HZ_DB_ENGINE`, `HZ_DATABASE_PATH`, `DATABASE_URL`, …) | embedded |
 //!
-//! Production hardening: `HZ_SESSION_SECRET`, the pepper, the origin seal keys and the passkey
-//! relying party (`HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`: https only, no localhost) are
+//! Production hardening: `HZ_SESSION_SECRET`, the pepper and the origin seal keys are
 //! mandatory, short secrets are refused, `HZ_ENV` typos are refused (they would silently enable the
 //! development staff accounts),
 //! loopback MCP defaults to off, and weak-but-legal choices are reported as
@@ -51,7 +49,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use hz_ai::LocalPiiConfig;
-use hz_core::passkey::{RelyingParty, RpConfigError};
 use hz_storage::StorageConfig;
 
 use crate::client_ip::{ClientIpPolicy, IpNet};
@@ -72,6 +69,8 @@ pub const DEVELOPMENT_PASSPHRASE_ITERATIONS: u32 =
 pub const TEST_PASSPHRASE_ITERATIONS: u32 = 1_000;
 /// The retired shared staff passcode variables (ignored, warned about).
 pub const RETIRED_PASSCODE_VARS: [&str; 2] = ["ADMIN_PASSCODE", "MODERATOR_PASSCODE"];
+/// The retired WebAuthn passkey variables (ignored, warned about).
+pub const RETIRED_WEBAUTHN_VARS: [&str; 2] = ["HZ_WEBAUTHN_RP_ID", "HZ_WEBAUTHN_ORIGINS"];
 /// SSE heartbeat cadence (contract §5).
 pub const SSE_HEARTBEAT: Duration = Duration::from_secs(15);
 /// Concurrent event streams one credential (device session or staff token)
@@ -177,14 +176,16 @@ impl fmt::Debug for Secret {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigWarning {
     /// `HZ_SESSION_SECRET` unset (development only): staff are logged out on
-    /// restart, and unused enrollment words do not survive it (the
-    /// development accounts' words are stored again at every start);
-    /// passkeys do.
+    /// restart, and every non-dev staff account's three-word passphrase stops
+    /// working then (the development accounts' words are stored again at every
+    /// start).
     EphemeralSessionSecret,
     /// `HZ_SESSION_SECRET` shorter than [`MIN_SECRET_LEN`] (development only).
     ShortSessionSecret,
     /// `ADMIN_PASSCODE` / `MODERATOR_PASSCODE` are still set: retired and ignored.
     RetiredStaffPasscode,
+    /// `HZ_WEBAUTHN_RP_ID` / `HZ_WEBAUTHN_ORIGINS` are still set: retired and ignored.
+    RetiredWebAuthn,
     /// `HZ_COOKIE_SECURE` off in production.
     InsecureCookiesInProduction,
     /// `HZ_MCP_ALLOW_LOOPBACK=true` in production.
@@ -214,10 +215,11 @@ pub enum ConfigWarning {
 
 impl ConfigWarning {
     /// Every warning (for tests and documentation).
-    pub const ALL: [ConfigWarning; 12] = [
+    pub const ALL: [ConfigWarning; 13] = [
         ConfigWarning::EphemeralSessionSecret,
         ConfigWarning::ShortSessionSecret,
         ConfigWarning::RetiredStaffPasscode,
+        ConfigWarning::RetiredWebAuthn,
         ConfigWarning::InsecureCookiesInProduction,
         ConfigWarning::McpLoopbackInProduction,
         ConfigWarning::NoSettingsEncryptionKey,
@@ -235,6 +237,7 @@ impl ConfigWarning {
             ConfigWarning::EphemeralSessionSecret => "EPHEMERAL_SESSION_SECRET",
             ConfigWarning::ShortSessionSecret => "SHORT_SESSION_SECRET",
             ConfigWarning::RetiredStaffPasscode => "RETIRED_STAFF_PASSCODE",
+            ConfigWarning::RetiredWebAuthn => "RETIRED_WEBAUTHN",
             ConfigWarning::InsecureCookiesInProduction => "INSECURE_COOKIES_IN_PRODUCTION",
             ConfigWarning::McpLoopbackInProduction => "MCP_LOOPBACK_IN_PRODUCTION",
             ConfigWarning::NoSettingsEncryptionKey => "NO_SETTINGS_ENCRYPTION_KEY",
@@ -254,6 +257,7 @@ impl ConfigWarning {
                 "HZ_SESSION_SECRET"
             }
             ConfigWarning::RetiredStaffPasscode => "ADMIN_PASSCODE",
+            ConfigWarning::RetiredWebAuthn => "HZ_WEBAUTHN_RP_ID",
             ConfigWarning::InsecureCookiesInProduction => "HZ_COOKIE_SECURE",
             ConfigWarning::McpLoopbackInProduction => "HZ_MCP_ALLOW_LOOPBACK",
             ConfigWarning::NoSettingsEncryptionKey => "HZ_SETTINGS_ENCRYPTION_KEY",
@@ -270,13 +274,16 @@ impl ConfigWarning {
     pub const fn message(self) -> &'static str {
         match self {
             ConfigWarning::EphemeralSessionSecret => {
-                "HZ_SESSION_SECRET is not set: an ephemeral key is used, so staff sessions end on restart and unused enrollment words of every staff account but the development ones stop working then; passkeys keep working (refused in production)"
+                "HZ_SESSION_SECRET is not set: an ephemeral key is used, so staff sessions end on restart and three-word passphrases of every staff account but the development ones stop working then (refused in production)"
             }
             ConfigWarning::ShortSessionSecret => {
                 "HZ_SESSION_SECRET is shorter than 32 bytes (refused in production)"
             }
             ConfigWarning::RetiredStaffPasscode => {
                 "ADMIN_PASSCODE / MODERATOR_PASSCODE are retired and ignored: staff log in with personal accounts (hz-server staff add)"
+            }
+            ConfigWarning::RetiredWebAuthn => {
+                "HZ_WEBAUTHN_RP_ID / HZ_WEBAUTHN_ORIGINS are retired and ignored: staff sign in with their three-word passphrase only (delete them from the environment file)"
             }
             ConfigWarning::InsecureCookiesInProduction => {
                 "HZ_COOKIE_SECURE is off in production: cookies are Secure only on https requests"
@@ -360,10 +367,6 @@ pub struct ServerConfig {
     pub seal_public_keys: Vec<PathBuf>,
     /// `HZ_ASN_DATA_PATH`: offline iptoasn 5-column TSV path (`data/ip2asn-combined.tsv` by default).
     pub asn_data_path: PathBuf,
-    /// The passkey relying party (`HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`):
-    /// required in production; a development server uses `localhost` with
-    /// any localhost origin.
-    pub webauthn: RelyingParty,
     /// Stage 1 local PII masking (`HZ_AI_PII_*`); loopback-only in production.
     pub local_pii: LocalPiiConfig,
     pub warnings: Vec<ConfigWarning>,
@@ -403,10 +406,9 @@ impl ServerConfig {
 
         let session_secret = value("HZ_SESSION_SECRET").map(|v| Secret::new(decode_secret(&v)));
         match &session_secret {
-            // Staff tokens, the key of the enrollment word digests and the
-            // passkey challenge key derive from it: an ephemeral key would
-            // sign everyone out and void unused enrollment words on each
-            // restart.
+            // Staff tokens and the key of the staff passphrase digests derive
+            // from it: an ephemeral key would sign everyone out and make
+            // stored passphrases unmatchable on each restart.
             None if production => {
                 return Err(ConfigError::new(
                     "HZ_SESSION_SECRET",
@@ -660,11 +662,15 @@ impl ServerConfig {
             value("HZ_ASN_DATA_PATH").unwrap_or_else(|| DEFAULT_ASN_DATA_PATH.to_owned()),
         );
 
-        // The shared passcodes are retired: personal accounts replaced them.
-        // A leftover variable (even an empty one) is ignored and reported, so
-        // the operator deletes the secret from the environment file.
+        // The shared passcodes and WebAuthn passkeys are retired: personal
+        // accounts with three-word passphrases replaced them. A leftover
+        // variable (even an empty one) is ignored and reported, so the
+        // operator deletes it from the environment file.
         if RETIRED_PASSCODE_VARS.iter().any(|key| get(key).is_some()) {
             warnings.push(ConfigWarning::RetiredStaffPasscode);
+        }
+        if RETIRED_WEBAUTHN_VARS.iter().any(|key| get(key).is_some()) {
+            warnings.push(ConfigWarning::RetiredWebAuthn);
         }
         let staff_passphrase_iterations = NonZeroU32::new(if production {
             PRODUCTION_PASSPHRASE_ITERATIONS
@@ -707,15 +713,6 @@ impl ServerConfig {
             }
             (false, false) => warnings.push(ConfigWarning::NoSealKeys),
         }
-
-        // The passkey relying party: every passkey is bound to its id, so it
-        // is a deployment setting, never a live one.
-        let webauthn = RelyingParty::from_env(
-            value("HZ_WEBAUTHN_RP_ID").as_deref(),
-            value("HZ_WEBAUTHN_ORIGINS").as_deref(),
-            production,
-        )
-        .map_err(webauthn_error)?;
 
         let storage = StorageConfig::from_lookup(&get).map_err(|e| match e {
             hz_storage::StorageError::Validation { field, .. } if field == "DATABASE_URL" => {
@@ -800,7 +797,6 @@ impl ServerConfig {
             seal_signing_key,
             seal_public_keys,
             asn_data_path,
-            webauthn,
             local_pii,
             warnings,
         })
@@ -823,44 +819,6 @@ impl ServerConfig {
             NonZeroU32::new(TEST_PASSPHRASE_ITERATIONS).expect("non-zero");
         config.warnings.clear();
         config
-    }
-}
-
-/// The variable and the operator reason of a refused relying party (the
-/// value itself is not repeated: the check output is recorded).
-fn webauthn_error(error: RpConfigError) -> ConfigError {
-    const RP_ID: &str = "HZ_WEBAUTHN_RP_ID";
-    const ORIGINS: &str = "HZ_WEBAUTHN_ORIGINS";
-    match error {
-        RpConfigError::MissingRpId => ConfigError::new(
-            RP_ID,
-            "required in production: the domain staff open the console at (e.g. zetin.46hz.kr)",
-        ),
-        RpConfigError::MissingOrigins => ConfigError::new(
-            ORIGINS,
-            "required in production, or with a relying party id other than localhost: the comma-separated origins of the staff console (e.g. https://zetin.46hz.kr)",
-        ),
-        RpConfigError::InvalidRpId(_) => ConfigError::new(
-            RP_ID,
-            "expected a domain name without scheme, port or path (not an IP address; production needs a name with a dot)",
-        ),
-        RpConfigError::LocalhostRpId => {
-            ConfigError::new(RP_ID, "localhost is refused in production")
-        }
-        RpConfigError::InvalidOrigin(_) => ConfigError::new(
-            ORIGINS,
-            "expected comma-separated scheme://host[:port] origins (no path)",
-        ),
-        RpConfigError::InsecureOrigin(_) => {
-            ConfigError::new(ORIGINS, "every origin must use https in production")
-        }
-        RpConfigError::LocalhostOrigin(_) => {
-            ConfigError::new(ORIGINS, "localhost origins are refused in production")
-        }
-        RpConfigError::ForeignOrigin(..) => ConfigError::new(
-            ORIGINS,
-            "every origin must be on HZ_WEBAUTHN_RP_ID itself or a name below it",
-        ),
     }
 }
 
@@ -956,9 +914,6 @@ mod tests {
     /// Seal key paths (only parsed here; the files are read at start-up).
     const SIGNER: (&str, &str) = ("HZ_SEAL_SIGNING_KEY", r"keys\seal-signer.asc");
     const RECIPIENTS: (&str, &str) = ("HZ_SEAL_PUBLIC_KEYS", r"keys\representative.asc");
-    /// The passkey relying party a production server needs.
-    const RP_ID: (&str, &str) = ("HZ_WEBAUTHN_RP_ID", "zetin.46hz.kr");
-    const RP_ORIGINS: (&str, &str) = ("HZ_WEBAUTHN_ORIGINS", "https://zetin.46hz.kr");
     const SECRET: (&str, &str) = (
         "HZ_SESSION_SECRET",
         "0123456789abcdef0123456789abcdef-secret",
@@ -1016,8 +971,6 @@ mod tests {
             SECRET,
             SIGNER,
             RECIPIENTS,
-            RP_ID,
-            RP_ORIGINS,
         ]))
         .unwrap();
         assert!(!production.warnings.contains(&ConfigWarning::NoSealKeys));
@@ -1071,14 +1024,12 @@ mod tests {
 
     #[test]
     fn production_requires_a_session_secret_a_pepper_and_long_secrets() {
-        // Staff tokens, enrollment word digests and passkey challenges depend on it.
+        // Staff tokens and three-word passphrase digests depend on it.
         let err = ServerConfig::from_lookup(lookup(&[
             ("HZ_ENV", "production"),
             ("HZ_MIGRATION_CODE_PEPPER", PEPPER),
             SIGNER,
             RECIPIENTS,
-            RP_ID,
-            RP_ORIGINS,
         ]))
         .unwrap_err();
         assert_eq!(err.key, "HZ_SESSION_SECRET");
@@ -1125,8 +1076,6 @@ mod tests {
             SECRET,
             SIGNER,
             RECIPIENTS,
-            RP_ID,
-            RP_ORIGINS,
         ]))
         .unwrap();
         assert!(c.env.is_production());
@@ -1150,8 +1099,6 @@ mod tests {
             ("HZ_COOKIE_SECURE", "true"),
             SIGNER,
             RECIPIENTS,
-            RP_ID,
-            RP_ORIGINS,
         ]))
         .unwrap();
         assert!(
@@ -1162,96 +1109,35 @@ mod tests {
     }
 
     #[test]
-    fn the_passkey_relying_party_is_required_in_production_and_https_only() {
-        // Development: localhost with any localhost origin.
-        let dev = ServerConfig::from_lookup(lookup(&[])).unwrap();
-        assert_eq!(dev.webauthn, RelyingParty::development());
-        assert!(dev.webauthn.allows_origin("http://localhost:3000"));
-        assert!(dev.webauthn.allows_origin("http://localhost"));
-        assert!(!dev.webauthn.allows_origin("http://127.0.0.1:4646"));
-        assert_eq!(
-            ServerConfig::for_tests(StorageConfig::embedded("x.db")).webauthn,
-            RelyingParty::development(),
-            "tests run their ceremonies at http://localhost"
-        );
-
-        let production = |extra: &[(&'static str, &'static str)]| {
-            let mut pairs = vec![
+    fn retired_webauthn_vars_are_ignored_with_a_warning() {
+        for (key, value) in [
+            ("HZ_WEBAUTHN_RP_ID", "zetin.46hz.kr"),
+            ("HZ_WEBAUTHN_ORIGINS", "https://zetin.46hz.kr"),
+            ("HZ_WEBAUTHN_RP_ID", ""),
+        ] {
+            let production = ServerConfig::from_lookup(lookup(&[
                 ("HZ_ENV", "production"),
                 ("HZ_MIGRATION_CODE_PEPPER", PEPPER),
                 SECRET,
                 SIGNER,
                 RECIPIENTS,
-            ];
-            pairs.extend_from_slice(extra);
-            ServerConfig::from_lookup(lookup(&pairs))
-        };
-        assert_eq!(production(&[]).unwrap_err().key, "HZ_WEBAUTHN_RP_ID");
-        assert_eq!(production(&[RP_ID]).unwrap_err().key, "HZ_WEBAUTHN_ORIGINS");
-        let ok = production(&[
-            ("HZ_WEBAUTHN_RP_ID", " Zetin.46hz.kr "),
-            (
-                "HZ_WEBAUTHN_ORIGINS",
-                "https://zetin.46hz.kr, https://www.zetin.46hz.kr:8443",
-            ),
-        ])
-        .unwrap();
-        assert_eq!(ok.webauthn.rp_id(), "zetin.46hz.kr");
-        assert!(ok.webauthn.allows_origin("https://zetin.46hz.kr"));
-        assert!(ok.webauthn.allows_origin("https://www.zetin.46hz.kr:8443"));
-        assert!(!ok.webauthn.allows_origin("http://zetin.46hz.kr"));
-        for (pairs, key, reason) in [
-            (
-                [("HZ_WEBAUTHN_RP_ID", "localhost"), RP_ORIGINS],
-                "HZ_WEBAUTHN_RP_ID",
-                "localhost",
-            ),
-            (
-                [("HZ_WEBAUTHN_RP_ID", "203.0.113.5"), RP_ORIGINS],
-                "HZ_WEBAUTHN_RP_ID",
-                "domain",
-            ),
-            (
-                [("HZ_WEBAUTHN_RP_ID", "https://zetin.46hz.kr"), RP_ORIGINS],
-                "HZ_WEBAUTHN_RP_ID",
-                "domain",
-            ),
-            (
-                [RP_ID, ("HZ_WEBAUTHN_ORIGINS", "http://zetin.46hz.kr")],
-                "HZ_WEBAUTHN_ORIGINS",
-                "https",
-            ),
-            (
-                [RP_ID, ("HZ_WEBAUTHN_ORIGINS", "https://evil.example")],
-                "HZ_WEBAUTHN_ORIGINS",
-                "below",
-            ),
-            (
-                [
-                    RP_ID,
-                    ("HZ_WEBAUTHN_ORIGINS", "https://zetin.46hz.kr/admin"),
-                ],
-                "HZ_WEBAUTHN_ORIGINS",
-                "origins",
-            ),
-        ] {
-            let err = production(&pairs).unwrap_err();
-            assert_eq!(err.key, key, "{pairs:?}");
-            assert!(err.reason.contains(reason), "{pairs:?}: {}", err.reason);
-            assert!(!err.to_string().contains("evil.example"), "{err}");
+                (key, value),
+            ]))
+            .unwrap();
+            assert!(
+                production
+                    .warnings
+                    .contains(&ConfigWarning::RetiredWebAuthn),
+                "{key}={value:?}"
+            );
+            let dev = ServerConfig::from_lookup(lookup(&[(key, value)])).unwrap();
+            assert!(dev.warnings.contains(&ConfigWarning::RetiredWebAuthn));
         }
-
-        // Development accepts another id with its own origins (http too).
-        let named = ServerConfig::from_lookup(lookup(&[
-            ("HZ_WEBAUTHN_RP_ID", "staging.46hz.kr"),
-            ("HZ_WEBAUTHN_ORIGINS", "http://staging.46hz.kr:3000"),
-        ]))
-        .unwrap();
-        assert!(named.webauthn.allows_origin("http://staging.46hz.kr:3000"));
-        let no_origins =
-            ServerConfig::from_lookup(lookup(&[("HZ_WEBAUTHN_RP_ID", "staging.46hz.kr")]))
-                .unwrap_err();
-        assert_eq!(no_origins.key, "HZ_WEBAUTHN_ORIGINS");
+        assert!(
+            ConfigWarning::RetiredWebAuthn
+                .message()
+                .contains("three-word passphrase")
+        );
     }
 
     #[test]
@@ -1266,8 +1152,6 @@ mod tests {
                 ("ADMIN_PASSCODE", value),
                 SIGNER,
                 RECIPIENTS,
-                RP_ID,
-                RP_ORIGINS,
             ]))
             .unwrap();
             assert!(
@@ -1391,8 +1275,6 @@ mod tests {
                 SECRET,
                 SIGNER,
                 RECIPIENTS,
-                RP_ID,
-                RP_ORIGINS,
             ];
             pairs.extend_from_slice(extra);
             ServerConfig::from_lookup(lookup(&pairs))
@@ -1591,8 +1473,6 @@ mod tests {
                 SECRET,
                 SIGNER,
                 RECIPIENTS,
-                RP_ID,
-                RP_ORIGINS,
             ];
             pairs.extend_from_slice(extra);
             ServerConfig::from_lookup(lookup(&pairs))
@@ -1666,8 +1546,6 @@ mod tests {
             SECRET,
             SIGNER,
             RECIPIENTS,
-            RP_ID,
-            RP_ORIGINS,
         ];
         let plain = ServerConfig::from_lookup(lookup(&base)).unwrap();
         let mut pairs = base.to_vec();
@@ -1773,8 +1651,6 @@ mod tests {
             ("HZ_MIGRATION_CODE_PEPPER", PEPPER),
             SIGNER,
             RECIPIENTS,
-            RP_ID,
-            RP_ORIGINS,
             ("HZ_AI_PII_ENABLED", "true"),
             ("HZ_AI_PII_BASE_URL", "http://192.0.2.10:9931"),
         ]))
@@ -1788,8 +1664,6 @@ mod tests {
             ("HZ_MIGRATION_CODE_PEPPER", PEPPER),
             SIGNER,
             RECIPIENTS,
-            RP_ID,
-            RP_ORIGINS,
             ("HZ_AI_PII_ENABLED", "true"),
             ("HZ_AI_PII_REQUIRED", "true"),
             ("HZ_AI_PII_BASE_URL", "http://127.0.0.1:9931"),
@@ -1825,8 +1699,6 @@ mod tests {
             ("HZ_MIGRATION_CODE_PEPPER", PEPPER),
             SIGNER,
             RECIPIENTS,
-            RP_ID,
-            RP_ORIGINS,
             ("HZ_AI_PII_ENABLED", "true"),
             ("HZ_AI_PII_BASE_URL", "http://127.0.0.1:9931"),
         ]))
@@ -1855,8 +1727,6 @@ mod tests {
             ("HZ_MIGRATION_CODE_PEPPER", PEPPER),
             SIGNER,
             RECIPIENTS,
-            RP_ID,
-            RP_ORIGINS,
         ]))
         .unwrap();
         assert!(prod_disabled.pending_text_key.is_none());

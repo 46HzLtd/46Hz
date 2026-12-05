@@ -1152,15 +1152,8 @@ fn consequences(
     }
     if changed.iter().any(|c| c == "HZ_SESSION_SECRET") && had("HZ_SESSION_SECRET") {
         warnings.push(
-            "HZ_SESSION_SECRET changed: after the restart every staff member is signed out (passkeys keep working) and enrollment words not used yet stop working; issue new ones with `hz-server staff reset <loginId>` for each account still waiting to enroll".to_owned(),
+            "HZ_SESSION_SECRET changed: after the restart every staff member is signed out and every staff account's three-word passphrase stops working; issue new words with `hz-server staff reset <loginId>` for each account".to_owned(),
         );
-    }
-    for key in ["HZ_WEBAUTHN_RP_ID", "HZ_WEBAUTHN_ORIGINS"] {
-        if changed.iter().any(|c| c == key) && had(key) {
-            warnings.push(format!(
-                "{key} changed: passkeys registered for another relying party id or origin stop working after the restart; if the relying party id changed, reset every staff account with `hz-server staff reset <loginId>` so each enrolls a new passkey"
-            ));
-        }
     }
     if changed.iter().any(|c| c == "HZ_MIGRATION_CODE_PEPPER") && had("HZ_MIGRATION_CODE_PEPPER") {
         warnings.push(
@@ -1875,7 +1868,7 @@ mod tests {
 
         // The proposed values fix it (seal keys are still missing files).
         let mut input = format!(
-            r#"{{"HZ_SESSION_SECRET": "{SECRET}", "HZ_MIGRATION_CODE_PEPPER": "{PEPPER}", "HZ_SEAL_SIGNING_KEY": "keys/s.asc", "HZ_SEAL_PUBLIC_KEYS": "keys/r.asc", "HZ_WEBAUTHN_RP_ID": "zetin.46hz.kr", "HZ_WEBAUTHN_ORIGINS": "https://zetin.46hz.kr"}}"#
+            r#"{{"HZ_SESSION_SECRET": "{SECRET}", "HZ_MIGRATION_CODE_PEPPER": "{PEPPER}", "HZ_SEAL_SIGNING_KEY": "keys/s.asc", "HZ_SEAL_PUBLIC_KEYS": "keys/r.asc"}}"#
         )
         .into_bytes();
         let mut reader: &[u8] = &input;
@@ -1887,23 +1880,8 @@ mod tests {
                 "HZ_SEAL_PUBLIC_KEYS",
                 "HZ_SEAL_SIGNING_KEY",
                 "HZ_SESSION_SECRET",
-                "HZ_WEBAUTHN_ORIGINS",
-                "HZ_WEBAUTHN_RP_ID"
             ]
         );
-        // Without the relying party a production check names it.
-        let mut without_rp = format!(
-            r#"{{"HZ_SESSION_SECRET": "{SECRET}", "HZ_MIGRATION_CODE_PEPPER": "{PEPPER}", "HZ_SEAL_SIGNING_KEY": "keys/s.asc", "HZ_SEAL_PUBLIC_KEYS": "keys/r.asc"}}"#
-        )
-        .into_bytes();
-        let mut reader: &[u8] = &without_rp;
-        let refused = check(&env, Some(&mut reader)).unwrap();
-        assert_eq!(
-            refused.errors[0].variable.as_deref(),
-            Some("HZ_WEBAUTHN_RP_ID"),
-            "{refused:?}"
-        );
-        without_rp.clear();
         assert!(
             proposed
                 .errors
@@ -1996,24 +1974,16 @@ mod tests {
     }
 
     #[test]
-    fn changing_the_relying_party_or_the_secret_says_what_stops_working() {
-        let before = vec![
-            ("HZ_WEBAUTHN_RP_ID".to_owned(), "zetin.46hz.kr".to_owned()),
-            ("HZ_SESSION_SECRET".to_owned(), SECRET.to_owned()),
-        ];
-        let rp = consequences(&["HZ_WEBAUTHN_RP_ID".to_owned()], &before, &before);
-        assert_eq!(rp.len(), 1);
-        assert!(
-            rp[0].contains("passkeys") && rp[0].contains("staff reset"),
-            "{rp:?}"
-        );
+    fn changing_the_session_secret_says_what_stops_working() {
+        let before = vec![("HZ_SESSION_SECRET".to_owned(), SECRET.to_owned())];
         let secret = consequences(&["HZ_SESSION_SECRET".to_owned()], &before, &before);
+        assert_eq!(secret.len(), 1);
         assert!(
-            secret[0].contains("passkeys keep working") && secret[0].contains("staff reset"),
+            secret[0].contains("three-word passphrase") && secret[0].contains("staff reset"),
             "{secret:?}"
         );
         assert!(
-            consequences(&["HZ_WEBAUTHN_ORIGINS".to_owned()], &before, &before).is_empty(),
+            consequences(&["HZ_SESSION_SECRET".to_owned()], &[], &before).is_empty(),
             "a first value invalidates nothing"
         );
     }

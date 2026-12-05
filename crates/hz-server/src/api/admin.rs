@@ -66,16 +66,24 @@ impl StaffCapabilities {
     }
 }
 
-/// `POST /admin/login`: a passkey assertion answering the challenge of
-/// `POST /admin/login/options`; nothing else says who is signing in (the
-/// passkey names its account). A body of the retired words sign-in
-/// (`passphrase`, `code`) is answered `422 CLIENT_UPDATE_REQUIRED`, one of
-/// the older passcode sign-in (`passcode` alone) `401 INVALID_PASSCODE`, so
-/// outdated apps and pages can say they are out of date.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// `POST /admin/login`: the account's three-word passphrase (no login id).
+/// A body of the retired passkey sign-in (`credential`) is answered
+/// `422 CLIENT_UPDATE_REQUIRED`, one of the older passcode sign-in
+/// (`passcode` alone) `401 INVALID_PASSCODE`, so outdated apps and pages can
+/// say they are out of date.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminLoginRequest {
-    pub credential: crate::api::passkey::PasskeyAssertion,
+    /// Three words separated by spaces.
+    pub passphrase: String,
+}
+
+impl std::fmt::Debug for AdminLoginRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdminLoginRequest")
+            .field("passphrase", &Redacted)
+            .finish()
+    }
 }
 
 /// The signed-in staff account (no secret).
@@ -110,9 +118,9 @@ impl StaffSessionAccount {
     }
 }
 
-/// `POST /admin/login`, `POST /admin/enroll` and every call that re-issues
-/// the caller's token (removing one of their own passkeys): also sets the
-/// `46hz_admin` cookie (HttpOnly, SameSite=Strict).
+/// `POST /admin/login` and calls that re-issue the caller's token (rotating
+/// their own three-word passphrase): also sets the `46hz_admin` cookie
+/// (HttpOnly, SameSite=Strict).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminLoginResponse {
@@ -165,9 +173,6 @@ pub struct AdminSessionResponse {
 pub struct StaffOwnAccountResponse {
     pub account: StaffSessionAccount,
     pub status: StaffAccountStatus,
-    /// How many passkeys the account holds (listed by
-    /// `GET /admin/account/passkeys`).
-    pub passkeys: i64,
     #[schema(required = true, format = DateTime)]
     pub last_login_at: Option<String>,
     #[schema(format = DateTime)]
@@ -175,6 +180,45 @@ pub struct StaffOwnAccountResponse {
     /// When the caller's current staff session ends.
     #[schema(format = DateTime)]
     pub session_expires_at: String,
+}
+
+/// `POST /admin/account/passphrase`: confirms the caller's current three words
+/// before issuing three new ones.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RotateStaffPassphraseRequest {
+    /// The caller's current three-word passphrase.
+    pub current_passphrase: String,
+}
+
+impl std::fmt::Debug for RotateStaffPassphraseRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RotateStaffPassphraseRequest")
+            .field("current_passphrase", &Redacted)
+            .finish()
+    }
+}
+
+/// `POST /admin/account/passphrase` (`Cache-Control: no-store`): the caller's
+/// new three-word passphrase, shown this once, and their fresh session (other
+/// sessions of the account ended; this one keeps the expiry of the token it
+/// replaces).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RotateStaffPassphraseResponse {
+    /// Three lowercase words joined by single spaces. The server keeps only a
+    /// digest: they cannot be shown again.
+    pub passphrase: String,
+    pub session: AdminLoginResponse,
+}
+
+impl std::fmt::Debug for RotateStaffPassphraseResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RotateStaffPassphraseResponse")
+            .field("passphrase", &Redacted)
+            .field("session", &self.session)
+            .finish()
+    }
 }
 
 /// One staff account as an admin sees it (no secret).
@@ -188,19 +232,17 @@ pub struct StaffAccountSummary {
     pub display_name: String,
     pub role: StaffRole,
     pub status: StaffAccountStatus,
-    /// How many passkeys the account holds.
-    pub passkeys: i64,
-    /// No passkey yet: the holder still has to enroll one with the
-    /// enrollment words (`enrollmentExpiresAt` says until when they work).
+    /// Newly issued or reset words have not signed in yet
+    /// (`enrollmentExpiresAt` says until when they work if unused).
     pub enrollment_pending: bool,
-    /// When the account's unused enrollment words stop working; `null` when
-    /// it holds none (used up, or emptied by a production start).
+    /// When unused initial or reset words stop working; `null` once used to
+    /// sign in, rotated by the holder, for a development account, or when no
+    /// words are stored.
     #[schema(required = true, format = DateTime)]
     pub enrollment_expires_at: Option<String>,
-    /// The account can neither sign in nor enroll: no passkey and no
-    /// enrollment words that still work (expired, or a development account
-    /// a production start emptied). It cannot be enabled until a reset
-    /// issues new words.
+    /// The account has no working three-word passphrase (expired without first
+    /// sign-in, emptied by a production start, or awaiting a reset). It cannot
+    /// be enabled until a reset issues new words.
     pub needs_reset: bool,
     #[schema(required = true, format = DateTime)]
     pub last_login_at: Option<String>,
@@ -219,7 +261,6 @@ impl StaffAccountSummary {
             display_name: account.display_name.clone(),
             role: account.role,
             status: account.status,
-            passkeys: account.passkeys,
             enrollment_pending: account.enrollment_pending(),
             enrollment_expires_at: account
                 .has_passphrase()
@@ -278,15 +319,16 @@ pub struct CreateStaffRequest {
 pub struct UpdateStaffRequest {
     pub display_name: Option<String>,
     pub role: Option<StaffRole>,
-    /// `ACTIVE` or `DISABLED`. Enabling an account that can neither sign in
-    /// nor enroll (`needsReset`) is refused: reset it first.
+    /// `ACTIVE` or `DISABLED`. Enabling an account that has no working
+    /// three-word passphrase (`needsReset`) is refused: reset it first.
     pub status: Option<StaffAccountStatus>,
 }
 
 /// `POST /admin/staff` (201) and `POST /admin/staff/{id}/reset`
-/// (`Cache-Control: no-store`): the account and its enrollment words, shown
-/// this once. The holder enrolls their first passkey with them before
-/// `account.enrollmentExpiresAt`; they work once.
+/// (`Cache-Control: no-store`): the account and its three-word passphrase,
+/// shown this once. The holder signs in with them before
+/// `account.enrollmentExpiresAt`; once used to sign in, they stay valid
+/// until rotated or reset.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StaffPassphraseResponse {
@@ -1572,17 +1614,11 @@ mod tests {
     #[test]
     fn credential_dtos_never_debug_print_their_secrets() {
         let request: AdminLoginRequest = serde_json::from_value(serde_json::json!({
-            "credential": {
-                "id": "credential-id-marker",
-                "rawId": "credential-id-marker",
-                "type": "public-key",
-                "response": {
-                    "clientDataJSON": "client-data-marker",
-                    "authenticatorData": "auth-data-marker",
-                    "signature": "signature-marker",
-                    "userHandle": "user-handle-marker",
-                },
-            }
+            "passphrase": "login words marker",
+        }))
+        .unwrap();
+        let rotate_req: RotateStaffPassphraseRequest = serde_json::from_value(serde_json::json!({
+            "currentPassphrase": "current words marker",
         }))
         .unwrap();
         let account = StaffSessionAccount {
@@ -1598,6 +1634,10 @@ mod tests {
             capabilities: StaffCapabilities::for_role(Some(StaffRole::Admin)),
             account: Some(account.clone()),
         };
+        let rotated = RotateStaffPassphraseResponse {
+            passphrase: "rotated words marker".into(),
+            session: response.clone(),
+        };
         let issued = StaffPassphraseResponse {
             account: StaffAccountSummary {
                 id: "acct-2".into(),
@@ -1605,7 +1645,6 @@ mod tests {
                 display_name: "Sol".into(),
                 role: StaffRole::Moderator,
                 status: StaffAccountStatus::Active,
-                passkeys: 0,
                 enrollment_pending: true,
                 enrollment_expires_at: Some("2026-11-10T12:00:00.000Z".into()),
                 needs_reset: false,
@@ -1621,13 +1660,12 @@ mod tests {
             ..AiTestConnectionRequest::default()
         };
         let printed = format!(
-            "{request:?} {response:?} {issued:?} {probe:?} {request:#?} {issued:#?} {probe:#?}"
+            "{request:?} {rotate_req:?} {response:?} {rotated:?} {issued:?} {probe:?} {request:#?} {rotate_req:#?} {rotated:#?} {issued:#?} {probe:#?}"
         );
         for secret in [
-            "credential-id-marker",
-            "client-data-marker",
-            "signature-marker",
-            "user-handle-marker",
+            "login words marker",
+            "current words marker",
+            "rotated words marker",
             "staff-token-marker",
             "issued words marker",
             "api-key-marker",
@@ -1643,20 +1681,29 @@ mod tests {
         assert_eq!(json["account"]["loginId"], "mira");
         assert!(json["account"].get("totpEnabled").is_none());
         assert_eq!(
-            serde_json::to_value(&request).unwrap()["credential"]["response"]["signature"],
-            "signature-marker"
+            serde_json::to_value(&request).unwrap()["passphrase"],
+            "login words marker"
+        );
+        assert_eq!(
+            serde_json::to_value(&rotate_req).unwrap()["currentPassphrase"],
+            "current words marker"
+        );
+        let rotated_json = serde_json::to_value(&rotated).unwrap();
+        assert_eq!(rotated_json["passphrase"], "rotated words marker");
+        assert_eq!(
+            rotated_json["session"]["staffToken"],
+            "ADMIN.staff-token-marker"
         );
         let issued_json = serde_json::to_value(&issued).unwrap();
         assert_eq!(issued_json["passphrase"], "issued words marker");
         assert_eq!(issued_json["account"]["needsReset"], false);
         assert_eq!(issued_json["account"]["enrollmentPending"], true);
-        assert_eq!(issued_json["account"]["passkeys"], 0);
         assert_eq!(
             issued_json["account"]["enrollmentExpiresAt"],
             "2026-11-10T12:00:00.000Z"
         );
         assert_eq!(issued_json["account"]["status"], "ACTIVE");
-        for retired in ["totpEnabled", "locked"] {
+        for retired in ["totpEnabled", "locked", "passkeys"] {
             assert!(issued_json["account"].get(retired).is_none(), "{retired}");
         }
     }

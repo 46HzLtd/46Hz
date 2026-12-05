@@ -141,8 +141,8 @@ pub enum Revocation {
     User(String),
     /// One staff token (`POST /admin/logout`): its SHA-256.
     Staff(TokenDigest),
-    /// Every token of a staff account (disabled, reset, role change, a
-    /// removed passkey): its id.
+    /// Every token of a staff account (disabled, reset, role change, or
+    /// rotated sign-in words): its id.
     StaffAccount(String),
 }
 
@@ -247,8 +247,8 @@ impl StaffGuard {
 
 /// Ends a stream when the credential that opened it ends: a user stream on
 /// logout / "log out everywhere" / suspension, a staff stream on logout of
-/// its token, on a change of its account (disable, reset, role, a removed
-/// passkey) or when its 12-hour token expires. Revocations are pushed
+/// its token, on a change of its account (disable, reset, role, rotated
+/// sign-in words) or when its 12-hour token expires. Revocations are pushed
 /// through [`Revocations`]; every heartbeat re-checks the user session or
 /// the staff account in the database. Also carries the stream's
 /// [`StreamSlot`].
@@ -777,7 +777,7 @@ mod tests {
                     digest: format!("digest-of-{login_id}"),
                     iterations: 1_000,
                 },
-                enrollment_expires_at: now + chrono::Duration::days(7),
+                enrollment_expires_at: Some(now + chrono::Duration::days(7)),
                 dev_seeded,
             };
             accounts.push(storage.create_staff_account(new, None, now).await.unwrap());

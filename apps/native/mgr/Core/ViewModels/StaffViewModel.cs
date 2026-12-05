@@ -23,13 +23,13 @@ public sealed class StaffRoleChoice
     public override string ToString() => Label;
 }
 
-/// <summary>One staff account on the Staff page, with its actions. It never holds enrollment words.</summary>
+/// <summary>One staff account on the Staff page, with its actions. It never holds sign-in words.</summary>
 public sealed partial class StaffAccountItem : ObservableObject
 {
     private readonly IMgrText _text;
     private readonly DateTimeOffset _now;
 
-    /// <param name="now">When the list was read (whether enrollment words still work).</param>
+    /// <param name="now">When the list was read (whether unused sign-in words still work).</param>
     public StaffAccountItem(StaffAccount account, IMgrText text, DateTimeOffset now, Func<StaffAccountItem, Task> reset,
         Func<StaffAccountItem, Task> disable, Func<StaffAccountItem, Task> enable)
     {
@@ -70,32 +70,35 @@ public sealed partial class StaffAccountItem : ObservableObject
     public string RoleAndStatusText => RoleText + " · " + StatusText;
 
     /// <summary>
-    /// How it signs in (its passkeys, enrollment words waiting for the first passkey, or neither: new words needed), the
-    /// representative and a development account. An older hz-server's document says nothing about passkeys, so neither
-    /// does the card.
+    /// How it signs in (active words, newly issued words waiting for first sign-in, expired words, or no words), the
+    /// representative and a development account. When the server document omits <c>hasWords</c>, no sign-in state is
+    /// added.
     /// </summary>
     public string DetailsText
     {
         get
         {
             var details = new List<string>();
-            if (Account.Passkeys is { } passkeys)
+            if (Account.HasWords is { } hasWords)
             {
-                if (passkeys > 0)
+                if (!hasWords)
                 {
-                    details.Add(passkeys == 1 ? _text.Get(TextKeys.StaffPasskeyOne) : _text.Format(TextKeys.StaffPasskeys, passkeys));
+                    details.Add(_text.Get(TextKeys.StaffNeedsReset));
                 }
-                else if (Account.HasWordsAt(_now))
+                else if (Account.EnrollmentExpiresAt is { Length: > 0 } until)
                 {
-                    details.Add(_text.Format(TextKeys.StaffEnrollmentPending, DisplayText.LocalTime(Account.EnrollmentExpiresAt)));
-                }
-                else if (Account.EnrollmentExpiresAt is { Length: > 0 } expired)
-                {
-                    details.Add(_text.Format(TextKeys.StaffEnrollmentExpired, DisplayText.LocalTime(expired)));
+                    if (Account.EnrollmentExpiry is not { } expiry || expiry > _now)
+                    {
+                        details.Add(_text.Format(TextKeys.StaffEnrollmentPending, DisplayText.LocalTime(until)));
+                    }
+                    else
+                    {
+                        details.Add(_text.Format(TextKeys.StaffEnrollmentExpired, DisplayText.LocalTime(until)));
+                    }
                 }
                 else
                 {
-                    details.Add(_text.Get(TextKeys.StaffNeedsReset));
+                    details.Add(_text.Get(TextKeys.StaffWordsActive));
                 }
             }
             if (Account.Representative)
@@ -144,13 +147,14 @@ public sealed partial class StaffAccountItem : ObservableObject
 }
 
 /// <summary>
-/// The Staff page: the staff accounts (<c>staff list</c>) and how each signs in (its passkeys, or enrollment words
-/// waiting for the first passkey), a new account (<c>staff add</c>), new enrollment words (<c>staff reset</c>: every
-/// passkey of the account is removed and its sessions end) and disable / enable. Staff sign in to the web console with a
-/// passkey; the words only enroll the first one, once, before they expire. They come back only in the answer of the
-/// command that issued them and are shown once in a dialog; the page keeps them nowhere. The words are keyed with the
-/// server's <c>HZ_SESSION_SECRET</c>, so every command runs with the environment file. When the running server is
-/// another version than the programs here, the page waits for a restart instead of touching that server's database.
+/// The Staff page: the staff accounts (<c>staff list</c>) and each account's three-word sign-in state, a new account
+/// (<c>staff add</c>), new sign-in words (<c>staff reset</c>: the old words stop working and every session ends) and
+/// disable / enable. Staff sign in to the web console with three generated words alone (no login id); unused words
+/// expire until their first sign-in, and after that stay active until rotated on <c>/admin/account</c> or reset. They
+/// come back only in the answer of the command that issued them and are shown once in a dialog; the page keeps them
+/// nowhere. The words are keyed with the server's <c>HZ_SESSION_SECRET</c>, so every command runs with the environment
+/// file. When the running server is another version than the programs here, the page waits for a restart instead of
+/// touching that server's database.
 /// </summary>
 public sealed partial class StaffViewModel : PageViewModelBase
 {
@@ -304,7 +308,7 @@ public sealed partial class StaffViewModel : PageViewModelBase
 
     // ───────────────────────────── add ─────────────────────────────
 
-    /// <summary><c>staff add</c>; the new account's three enrollment words are shown once.</summary>
+    /// <summary><c>staff add</c>; the new account's three sign-in words are shown once.</summary>
     [RelayCommand]
     private async Task AddAsync()
     {
@@ -345,8 +349,8 @@ public sealed partial class StaffViewModel : PageViewModelBase
 
     // ───────────────────────────── per account ─────────────────────────────
 
-    /// <summary><c>staff reset</c> after a confirmation: the account's passkeys and old words stop working and its
-    /// sessions end; the new enrollment words are shown once.</summary>
+    /// <summary><c>staff reset</c> after a confirmation: the account's old words stop working and its
+    /// sessions end; the new sign-in words are shown once.</summary>
     public async Task ResetAsync(StaffAccountItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -401,7 +405,7 @@ public sealed partial class StaffViewModel : PageViewModelBase
         await ChangeAsync(item, TextKeys.BusyDisabling, TextKeys.StaffDisabledTitle, () => _server.StaffDisableAsync(item.LoginId, envFile));
     }
 
-    /// <summary><c>staff enable</c> (an account with no passkey and no enrollment words that still work needs new words
+    /// <summary><c>staff enable</c> (an account with no working sign-in words needs new words
     /// first: hz-server says so).</summary>
     public async Task EnableAsync(StaffAccountItem item)
     {

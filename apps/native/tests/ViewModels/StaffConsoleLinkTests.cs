@@ -46,7 +46,7 @@ public sealed class StaffConsoleLinkTests
         Assert.True(link.IsAvailable);
         Assert.True(await link.OpenAsync());
 
-        // Each server has its own console (and its own passkeys, bound to its relying party): the link moves with it.
+        // Each server has its own console and its own staff accounts: the link moves with it.
         active.Connect(Server("https://busan.46hz.kr"));
         Assert.Equal(new Uri("https://busan.46hz.kr/admin"), link.PageUri);
         Assert.True(await link.OpenAsync());

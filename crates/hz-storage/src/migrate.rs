@@ -114,6 +114,11 @@ const SQLITE_MIGRATIONS: &[Migration] = &[
         name: "raw_text_sealing",
         sql: include_str!("../migrations/sqlite/0018_raw_text_sealing.sql"),
     },
+    Migration {
+        version: 19,
+        name: "staff_passphrases",
+        sql: include_str!("../migrations/sqlite/0019_staff_passphrases.sql"),
+    },
 ];
 
 const POSTGRES_MIGRATIONS: &[Migration] = &[
@@ -206,6 +211,11 @@ const POSTGRES_MIGRATIONS: &[Migration] = &[
         version: 18,
         name: "raw_text_sealing",
         sql: include_str!("../migrations/postgres/0018_raw_text_sealing.sql"),
+    },
+    Migration {
+        version: 19,
+        name: "staff_passphrases",
+        sql: include_str!("../migrations/postgres/0019_staff_passphrases.sql"),
     },
 ];
 
@@ -598,6 +608,10 @@ mod tests {
             18,
             "47140eff5f3985855349311d032acf5ed70e9de06558d997c273c3b7e4495301",
         ),
+        (
+            19,
+            "10fcf705cbd1deed6683be200542c957e217009c50de315e25732dc209ee5bfd",
+        ),
     ];
     const FROZEN_POSTGRES: &[(i64, &str)] = &[
         (
@@ -672,6 +686,10 @@ mod tests {
             18,
             "1040a6ef65a1c537a745f294953a958f783eb151e3d96ac972d02953d6a27311",
         ),
+        (
+            19,
+            "f0221f0c60baae4437e83b19a9ba707b9679d4e8e0b1e364f242e3e7e2d4a66c",
+        ),
     ];
 
     #[test]
@@ -728,6 +746,25 @@ mod tests {
         assert!(
             update < drop,
             "postgres 0015 must empty origin_records.asn / asn_name before DROP COLUMN asn"
+        );
+    }
+
+    #[test]
+    fn postgres_0019_empties_the_user_handle_before_dropping_it() {
+        let migration = POSTGRES_MIGRATIONS
+            .iter()
+            .find(|m| m.version == 19)
+            .expect("postgres migration 0019");
+        let sql = normalized(migration.sql);
+        let update = sql
+            .find("UPDATE staff_accounts SET webauthn_user_handle = NULL")
+            .expect("0019 empties webauthn_user_handle");
+        let drop = sql
+            .find("DROP COLUMN webauthn_user_handle")
+            .expect("0019 drops webauthn_user_handle");
+        assert!(
+            update < drop,
+            "postgres 0019 must empty staff_accounts.webauthn_user_handle before DROP COLUMN"
         );
     }
 

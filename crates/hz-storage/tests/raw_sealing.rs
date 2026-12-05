@@ -68,7 +68,7 @@ async fn representative(s: &SqlStorage) -> hz_storage::RegisterActor {
                     digest: sha256_hex(new_id()),
                     iterations: 1_000,
                 },
-                enrollment_expires_at: mins(60),
+                enrollment_expires_at: Some(mins(60)),
                 dev_seeded: false,
             },
             None,
@@ -373,7 +373,7 @@ async fn seal_existing_methods_and_vacuum_work_on_both_engines(s: SqlStorage) {
                     digest: sha256_hex(new_id()),
                     iterations: 1_000,
                 },
-                enrollment_expires_at: mins(60),
+                enrollment_expires_at: Some(mins(60)),
                 dev_seeded: false,
             },
             None,
@@ -548,7 +548,7 @@ async fn upgrade_to_v18_keeps_existing_rows_and_adds_raw_sealing(s: SqlStorage) 
         .unwrap();
     testing::drop_v18_columns(&s).await;
 
-    assert_eq!(s.run_migrations().await.unwrap(), 18);
+    assert_eq!(s.run_migrations().await.unwrap(), 19);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 

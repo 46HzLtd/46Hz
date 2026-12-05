@@ -190,16 +190,6 @@
                         FontFamily="{StaticResource MgrCodeFontFamily}"
                         IsSpellCheckEnabled="False"
                         Text="{x:Bind ViewModel.ServerId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBox
-                        x:Uid="SetupWebAuthnRpIdBox"
-                        FontFamily="{StaticResource MgrCodeFontFamily}"
-                        IsSpellCheckEnabled="False"
-                        Text="{x:Bind ViewModel.WebAuthnRpId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBox
-                        x:Uid="SetupWebAuthnOriginsBox"
-                        FontFamily="{StaticResource MgrCodeFontFamily}"
-                        IsSpellCheckEnabled="False"
-                        Text="{x:Bind ViewModel.WebAuthnOrigins, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <ToggleSwitch
                         x:Uid="SetupCookieSwitch"
                         MinHeight="{StaticResource MgrTouchTargetMin}"

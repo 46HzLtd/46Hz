@@ -40,7 +40,7 @@ internal sealed class SetupWorld : IDisposable
 
     public ReswText Text { get; } = new();
 
-    /// <summary>2026-11-03 10:00 UTC (whether enrollment words still work).</summary>
+    /// <summary>2026-11-03 10:00 UTC (whether unused sign-in words still work).</summary>
     public ManualTimeProvider Time { get; } = new();
 
     public HzServerCli Server { get; }
@@ -220,39 +220,7 @@ public sealed class SetupViewModelTests
     }
 
     [Fact]
-    public async Task Step_three_proposes_https_origin_from_rp_id_unless_edited_manually()
-    {
-        using var world = new SetupWorld(createEnvFile: true);
-        await world.ViewModel.OnAppearingAsync();
-        var vm = world.ViewModel;
-
-        Assert.Equal(string.Empty, vm.WebAuthnRpId);
-        Assert.Equal(string.Empty, vm.WebAuthnOrigins);
-
-        // No dot yet: nothing is proposed.
-        vm.WebAuthnRpId = "zetin";
-        Assert.Equal(string.Empty, vm.WebAuthnOrigins);
-
-        vm.WebAuthnRpId = "zetin.46hz.kr";
-        Assert.Equal("https://zetin.46hz.kr", vm.WebAuthnOrigins);
-
-        // Updating the RP id updates an auto-proposed origin.
-        vm.WebAuthnRpId = " alt.46hz.kr ";
-        Assert.Equal("https://alt.46hz.kr", vm.WebAuthnOrigins);
-
-        // Once the operator edits Origins manually, changing RP id does not overwrite it.
-        vm.WebAuthnOrigins = "https://alt.46hz.kr, https://extra.46hz.kr";
-        vm.WebAuthnRpId = "other.46hz.kr";
-        Assert.Equal("https://alt.46hz.kr, https://extra.46hz.kr", vm.WebAuthnOrigins);
-
-        // Clearing Origins allows proposing again on the next RP id change.
-        vm.WebAuthnOrigins = string.Empty;
-        vm.WebAuthnRpId = "third.46hz.kr";
-        Assert.Equal("https://third.46hz.kr", vm.WebAuthnOrigins);
-    }
-
-    [Fact]
-    public async Task Step_three_saves_webauthn_rp_id_and_origins_for_a_valid_production_check()
+    public async Task Step_three_saves_bind_and_cookie_for_a_valid_production_check()
     {
         using var world = new SetupWorld(createEnvFile: true);
         world.ShowValues(new Dictionary<string, string?>
@@ -264,7 +232,7 @@ public sealed class SetupViewModelTests
             ["HZ_SEAL_SIGNING_KEY"] = Path.Combine(world.Install.KeysFolder, "seal-signing.asc"),
             ["HZ_SEAL_PUBLIC_KEYS"] = Path.Combine(world.Install.KeysFolder, "rep.asc"),
         });
-        world.Runner.OnJson(["config", "check"], PageDocs.Check(world.Install.EnvFile, valid: false, errorVariable: "HZ_WEBAUTHN_RP_ID"), exitCode: 1);
+        world.Runner.OnJson(["config", "check"], PageDocs.Check(world.Install.EnvFile, valid: false, errorVariable: "HZ_BIND"), exitCode: 1);
         await world.ViewModel.OnAppearingAsync();
         Assert.False(world.ViewModel.ConfigValid);
         Assert.False(world.ViewModel.Steps[(int)SetupStep.Address].IsDone);
@@ -274,40 +242,35 @@ public sealed class SetupViewModelTests
             world.ShowValues(new Dictionary<string, string?>
             {
                 ["HZ_ENV"] = "production",
-                ["HZ_BIND"] = "127.0.0.1:4646",
+                ["HZ_BIND"] = "127.0.0.1:4600",
                 ["HZ_COOKIE_SECURE"] = "true",
-                ["HZ_WEBAUTHN_RP_ID"] = "zetin.46hz.kr",
-                ["HZ_WEBAUTHN_ORIGINS"] = "https://zetin.46hz.kr",
                 ["HZ_SESSION_SECRET"] = "set",
                 ["HZ_MIGRATION_CODE_PEPPER"] = "set",
                 ["HZ_SEAL_SIGNING_KEY"] = Path.Combine(world.Install.KeysFolder, "seal-signing.asc"),
                 ["HZ_SEAL_PUBLIC_KEYS"] = Path.Combine(world.Install.KeysFolder, "rep.asc"),
             });
             return FakeProcessRunner.Ok(PageDocs.Write(world.Install.EnvFile,
-                ["HZ_WEBAUTHN_RP_ID", "HZ_WEBAUTHN_ORIGINS", "HZ_COOKIE_SECURE"], valid: true));
+                ["HZ_BIND", "HZ_COOKIE_SECURE"], valid: true));
         });
 
-        world.ViewModel.WebAuthnRpId = "zetin.46hz.kr";
-        Assert.Equal("https://zetin.46hz.kr", world.ViewModel.WebAuthnOrigins);
+        world.ViewModel.BindAddress = "127.0.0.1:4600";
         world.ViewModel.CookieSecure = true;
         await world.ViewModel.SaveAddressCommand.ExecuteAsync(null);
 
         var set = world.Runner.RunsOf("config", "set").Single();
-        Assert.Equal("zetin.46hz.kr", SetupWorld.StdinValue(set, "HZ_WEBAUTHN_RP_ID"));
-        Assert.Equal("https://zetin.46hz.kr", SetupWorld.StdinValue(set, "HZ_WEBAUTHN_ORIGINS"));
+        Assert.Equal("127.0.0.1:4600", SetupWorld.StdinValue(set, "HZ_BIND"));
         Assert.Equal("true", SetupWorld.StdinValue(set, "HZ_COOKIE_SECURE"));
         Assert.True(world.ViewModel.ConfigValid);
         Assert.True(world.ViewModel.Steps[(int)SetupStep.Address].IsDone);
         Assert.Equal("The configuration passes the production checks.", world.ViewModel.AddressStateText);
-        Assert.Equal("zetin.46hz.kr", world.ViewModel.WebAuthnRpId);
-        Assert.Equal("https://zetin.46hz.kr", world.ViewModel.WebAuthnOrigins);
+        Assert.Equal("127.0.0.1:4600", world.ViewModel.BindAddress);
     }
 
     [Fact]
     public async Task Step_four_installs_without_json_after_confirmation_then_starts()
     {
         using var world = new SetupWorld(createEnvFile: true);
-        world.ShowValues(new Dictionary<string, string?> { ["HZ_ENV"] = "production", ["HZ_WEBAUTHN_ORIGINS"] = "https://zetin.46hz.kr" });
+        world.ShowValues(new Dictionary<string, string?> { ["HZ_ENV"] = "production" });
         await world.ViewModel.OnAppearingAsync();
         Assert.True(world.ViewModel.CanInstallService);
         Assert.False(world.ViewModel.CanStartService);
@@ -351,7 +314,7 @@ public sealed class SetupViewModelTests
             world.Runner.RunsOf("service", "start").Single().Arguments);
         Assert.True(world.ViewModel.ServiceRunning);
         Assert.True(world.ViewModel.Steps[(int)SetupStep.Service].IsDone);
-        Assert.Equal("https://zetin.46hz.kr/admin", world.ViewModel.ConsoleUrl);
+        Assert.Equal("http://localhost:8787/admin", world.ViewModel.ConsoleUrl);
     }
 
     [Fact]
@@ -375,13 +338,13 @@ public sealed class SetupViewModelTests
         const string Words = "abacus river stone";
         world.Runner.On(["staff", "add"], _ =>
         {
-            // Just made: no passkey yet, its words enroll the first one for a week.
-            world.Runner.OnJson(["staff", "list"], Docs.StaffListWith(("lead", "ADMIN", "ACTIVE", 0, "2026-11-10T10:00:00.000Z")));
+            // Just made: unused words valid for a week until first sign-in.
+            world.Runner.OnJson(["staff", "list"], Docs.StaffListWith(("lead", "ADMIN", "ACTIVE", true, "2026-11-10T10:00:00.000Z")));
             return FakeProcessRunner.Ok(PageDocs.Words("lead", "ADMIN", Words));
         });
         await world.ViewModel.OnAppearingAsync();
         Assert.False(world.ViewModel.HasAdmin);
-        Assert.Equal("No admin can sign in or enroll a passkey yet.", world.ViewModel.AdminStateText);
+        Assert.Equal("No admin can sign in yet.", world.ViewModel.AdminStateText);
         Assert.False(world.ViewModel.CanCreateAdmin);
 
         world.ViewModel.AdminLoginId = "lead";
@@ -392,13 +355,13 @@ public sealed class SetupViewModelTests
         Assert.Equal(["staff", "add", "lead", "--role", "admin", "--name", "Lead Kim", "--env-file", world.Install.EnvFile, "--json"],
             world.Runner.RunsOf("staff", "add").Single().Arguments);
         var shown = Assert.Single(world.Dialogs.ShownOnce);
-        Assert.Equal("Enrollment words for lead", shown.Title);
+        Assert.Equal("Sign-in words for lead", shown.Title);
         Assert.Equal(Words, shown.Value);
         Assert.All(world.ViewModel.Notices, n => Assert.DoesNotContain("abacus", n.AccessibleText, StringComparison.Ordinal));
         Assert.DoesNotContain("abacus", world.ViewModel.AdminStateText, StringComparison.Ordinal);
         Assert.Equal(string.Empty, world.ViewModel.AdminLoginId);
         Assert.True(world.ViewModel.HasAdmin);
-        Assert.Equal("Admins who can sign in or enroll a passkey: lead.", world.ViewModel.AdminStateText);
+        Assert.Equal("Admins who can sign in: lead.", world.ViewModel.AdminStateText);
         Assert.True(world.ViewModel.Steps[(int)SetupStep.Admin].IsDone);
     }
 
@@ -445,10 +408,10 @@ public sealed class SetupViewModelTests
     }
 
     [Fact]
-    public async Task Finish_opens_the_configured_web_console_and_the_overview()
+    public async Task Finish_opens_the_local_web_console_and_the_overview()
     {
         using var world = new SetupWorld(createEnvFile: true);
-        world.ShowValues(new Dictionary<string, string?> { ["HZ_ENV"] = "production", ["HZ_WEBAUTHN_ORIGINS"] = "https://zetin.46hz.kr" });
+        world.ShowValues(new Dictionary<string, string?> { ["HZ_ENV"] = "production" });
         world.Runner.OnJson(["manage", "status"], Docs.ManageStatus(envFile: world.Install.EnvFile));
         await world.ViewModel.OnAppearingAsync();
 
@@ -456,29 +419,8 @@ public sealed class SetupViewModelTests
         world.ViewModel.OpenConsoleCommand.Execute(null);
         world.ViewModel.OpenOverviewCommand.Execute(null);
 
-        Assert.Equal(["https://zetin.46hz.kr/admin"], world.Shell.Urls);
+        Assert.Equal(["http://localhost:8787/admin"], world.Shell.Urls);
         Assert.Equal([MgrPages.Overview], world.Navigator.Pages);
-        Assert.Equal("Open the web console at https://zetin.46hz.kr/admin.", world.ViewModel.FinishText);
-    }
-
-    [Fact]
-    public async Task Finish_never_offers_loopback_in_production_and_rewrites_it_to_localhost_in_development()
-    {
-        using var prod = new SetupWorld(createEnvFile: true);
-        prod.ShowValues(new Dictionary<string, string?> { ["HZ_ENV"] = "production" });
-        prod.Runner.OnJson(["manage", "status"], Docs.ManageStatus(envFile: prod.Install.EnvFile));
-        await prod.ViewModel.OnAppearingAsync();
-
-        Assert.Null(prod.ViewModel.ConsoleUrl);
-        Assert.False(prod.ViewModel.CanOpenConsole);
-
-        using var dev = new SetupWorld(createEnvFile: true);
-        dev.ShowValues(new Dictionary<string, string?> { ["HZ_ENV"] = "development" });
-        dev.Runner.OnJson(["manage", "status"], Docs.ManageStatus(envFile: dev.Install.EnvFile, environment: "development"));
-        await dev.ViewModel.OnAppearingAsync();
-
-        Assert.Equal("http://localhost:8787/admin", dev.ViewModel.ConsoleUrl);
-        Assert.True(dev.ViewModel.CanOpenConsole);
-        Assert.Equal("Open the web console at http://localhost:8787/admin.", dev.ViewModel.FinishText);
+        Assert.Equal("Open the web console at http://localhost:8787/admin.", world.ViewModel.FinishText);
     }
 }

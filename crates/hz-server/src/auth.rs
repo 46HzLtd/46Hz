@@ -14,8 +14,8 @@
 //! (`46hz_admin` over plain http). Every
 //! request checks the account behind the token ([`staff_account_for`]): it
 //! must still be ACTIVE with the same role and credential version, so a
-//! disable, a reset, a role change or a removed passkey ends its sessions at
-//! once, and in production it must not be a development account.
+//! disable, a reset, a role change or rotated sign-in words ends its sessions
+//! at once, and in production it must not be a development account.
 //! `POST /admin/logout` revokes the presented token in [`StaffTokens`].
 //! ADMIN ⊇ MODERATOR.
 //!
@@ -591,12 +591,11 @@ pub fn staff_token(
 }
 
 /// The live account behind `claims`, when it is still ACTIVE with the same
-/// role and credential version. A disable, a reset, a role change or a
-/// removed passkey bumps the version and so ends every token issued before
-/// it (adding a passkey does not). With `production`, a development account
-/// is never accepted ([`crate::staff::may_sign_in`]): its enrollment words
-/// are public, whoever created the row. Shared by the extractors, the staff
-/// event streams and MCP.
+/// role and credential version. A disable, a reset, a role change or rotated
+/// sign-in words bumps the version and so ends every token issued before it.
+/// With `production`, a development account is never accepted
+/// ([`crate::staff::may_sign_in`]): its words are public, whoever created the
+/// row. Shared by the extractors, the staff event streams and MCP.
 pub async fn staff_account_for(
     storage: &dyn StorageEngine,
     claims: &StaffClaims,

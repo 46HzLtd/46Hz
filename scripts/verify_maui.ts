@@ -11,9 +11,9 @@
 //   2. hz-server stopped, HZ46_E2E_PHASE=offline — the saved server is down: fallback to the directory with the
 //      saved server first, and the letter read back from the vault offline.
 // The apps sign no staff in (staff use the web console, which the settings screen opens in the browser). The tests
-// approve through the staff API as the development moderator account the server creates at start: they enroll a
-// software passkey with its public enrollment words, handed to them as HZ46_E2E_MODERATOR_PASSPHRASE. This script
-// checks first that those words enroll a passkey that signs in (scripts/passkey.ts, origin http://localhost:<port>).
+// approve through the staff API as the development moderator account the server creates at start: they sign in
+// directly with its public three words, handed to them as HZ46_E2E_MODERATOR_PASSPHRASE. This script checks first
+// that those words sign in via POST /api/v1/admin/login.
 // The MAUI app has no Windows head (Android, plus iOS / Mac Catalyst on macOS); the Windows client's launch check is
 // scripts/verify_winui.ts. Everything started
 // here is stopped; exit code ≠ 0 on any failure. Zero dependencies (Node ≥ 24 runs this file directly).
@@ -27,7 +27,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
-import { SoftPasskey } from "./passkey.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const EXE = process.platform === "win32" ? ".exe" : "";
@@ -35,15 +34,14 @@ const SERVER_ID = "e2e-seoul-1";
 const DOWN_SERVER_ID = "e2e-down-1";
 const KEY_ID = "e2e-key";
 /**
- * The development moderator account a development hz-server creates at start, with its public enrollment words (a
- * development server never uses them up; a production start disables and empties the account). The E2E approves
- * letters and replies as this account, with a passkey it enrolls with these words.
+ * The development moderator account a development hz-server creates at start, with its public sign-in words (a
+ * development server never expires them; a production start disables and empties the account). The E2E approves
+ * letters and replies as this account.
  */
 const DEV_MODERATOR = { loginId: "moderator", words: "local dev moderator" } as const;
 /**
- * Staff passkey ceremonies per client address per window on this server (`[security.admin_login]`): every call
- * comes from 127.0.0.1, and the preflight (enrollment options, enrollment, sign-in) and the tests' own enrollment
- * would otherwise meet the factory limit of five.
+ * Staff sign-ins per client address per window on this server (`[security.admin_login]`): every call comes from
+ * 127.0.0.1, and the preflight plus the tests' own sign-ins would otherwise meet the factory limit of five.
  */
 const ADMIN_LOGIN_MAX_REQUESTS = 30;
 
@@ -169,8 +167,6 @@ interface StaffAnswer {
     staffToken?: string;
     account?: { loginId?: string };
     error?: { code?: string };
-    // biome-ignore lint: WebAuthn options are passed through to the software passkey
-    [key: string]: any;
   } | null;
 }
 
@@ -183,33 +179,18 @@ async function postStaff(serverUrl: string, path: string, body: unknown, staff?:
 }
 
 /**
- * Before the E2E runs, the development moderator's enrollment words enroll a software passkey and that passkey signs
- * in (a clear failure instead of approvals that never get a staff token). The page origin is the server's with
- * 127.0.0.1 written as localhost: an IP address is never a relying party id, and a development server accepts any
- * localhost origin. Both tokens are signed out again; the passkey stays on the throwaway server.
+ * Before the E2E runs, verify that the development moderator's three words sign in directly (a clear failure instead
+ * of approvals that never get a staff token). The preflight token is signed out right after.
  */
-async function checkModeratorPasskey(serverUrl: string): Promise<void> {
-  const origin = serverUrl.replace("://127.0.0.1", "://localhost");
-  const passkey = SoftPasskey.es256();
-  const options = await postStaff(serverUrl, "/api/v1/admin/enroll/options", { passphrase: DEV_MODERATOR.words });
-  if (options.status !== 200) {
+async function checkModeratorSignIn(serverUrl: string): Promise<void> {
+  const login = await postStaff(serverUrl, "/api/v1/admin/login", { passphrase: DEV_MODERATOR.words });
+  if (login.status !== 200 || login.json?.role !== "MODERATOR" || typeof login.json.staffToken !== "string") {
     throw new CheckError(
-      `the development moderator's enrollment words open no enrollment (HTTP ${options.status} ${options.json?.error?.code ?? ""}): is the server a development build with staff passkeys?`
+      `the development moderator's sign-in words did not sign in (HTTP ${login.status} ${login.json?.error?.code ?? ""})`
     );
   }
-  const enrolled = await postStaff(serverUrl, "/api/v1/admin/enroll", { passphrase: DEV_MODERATOR.words, credential: passkey.register(options.json as never, origin) });
-  if (enrolled.status !== 200 || enrolled.json?.role !== "MODERATOR" || typeof enrolled.json.staffToken !== "string") {
-    throw new CheckError(`the development moderator cannot enroll a passkey (HTTP ${enrolled.status} ${enrolled.json?.error?.code ?? ""})`);
-  }
-  await postStaff(serverUrl, "/api/v1/admin/logout", {}, enrolled.json.staffToken).catch(() => undefined);
-  const loginOptions = await postStaff(serverUrl, "/api/v1/admin/login/options", {});
-  const login = loginOptions.status === 200 ? await postStaff(serverUrl, "/api/v1/admin/login", { credential: passkey.assert(loginOptions.json as never, origin) }) : loginOptions;
-  if (login.status !== 200 || login.json?.role !== "MODERATOR" || typeof login.json.staffToken !== "string") {
-    throw new CheckError(`the development moderator's passkey does not sign in (HTTP ${login.status} ${login.json?.error?.code ?? ""})`);
-  }
-  // The preflight token is not needed: sign it out again so it does not outlive the check.
   await postStaff(serverUrl, "/api/v1/admin/logout", {}, login.json.staffToken).catch(() => undefined);
-  log(`development moderator account "${login.json.account?.loginId ?? DEV_MODERATOR.loginId}" enrolls a passkey and signs in with it (origin ${origin})`);
+  log(`development moderator account "${login.json.account?.loginId ?? DEV_MODERATOR.loginId}" signs in with its words`);
 }
 
 /** Runs the E2E tests for one phase and returns the number of passed tests. */
@@ -277,8 +258,7 @@ async function main(): Promise<void> {
       HZ_SETTINGS_ENCRYPTION_KEY: secret(32),
       HZ_MCP_TOKEN: randomBytes(32).toString("base64url"),
       HZ_MCP_ALLOW_LOOPBACK: "false",
-      // Staff: the development accounts the server creates at start (DEV_MODERATOR below); no HZ_WEBAUTHN_* (the
-      // development relying party: id localhost, any localhost origin).
+      // Staff: the development accounts the server creates at start (DEV_MODERATOR below).
       HZ_DB_ENGINE: "embedded",
       HZ_DATABASE_PATH: join(serverDir, "data", "46hz.db"),
       RUST_LOG: "warn"
@@ -288,7 +268,7 @@ async function main(): Promise<void> {
       return res.status === 200 && ((await res.json()) as { status?: string }).status === "ok";
     });
     log(`hz-server ${SERVER_ID} on ${serverUrl}`);
-    await checkModeratorPasskey(serverUrl);
+    await checkModeratorSignIn(serverUrl);
 
     // hz-indexer with a fresh signing key
     const indexerDir = join(dir, "indexer");
@@ -356,7 +336,7 @@ async function main(): Promise<void> {
       HZ46_E2E_INDEXER: indexerUrl,
       HZ46_E2E_INDEXER_URL: indexerUrl,
       HZ46_E2E_INDEXER_KEY: pinnedKey,
-      // The enrollment words the tests' software passkey enrolls with (apps/native/tests/E2E/E2EStaff.cs).
+      // The sign-in words the tests use on POST /api/v1/admin/login (apps/native/tests/E2E/E2EStaff.cs).
       HZ46_E2E_MODERATOR_PASSPHRASE: DEV_MODERATOR.words,
       HZ46_E2E_STATE_DIR: join(dir, "device")
     };

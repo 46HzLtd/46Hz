@@ -12,7 +12,7 @@
 
 ```bash
 cp .env.example .env
-# .env에서 HZ_ENV=production과 POSTGRES_PASSWORD, HZ_MIGRATION_CODE_PEPPER, HZ_SESSION_SECRET, HZ_WEBAUTHN_*, HZ_SEAL_* 값을 채워요
+# .env에서 HZ_ENV=production과 POSTGRES_PASSWORD, HZ_MIGRATION_CODE_PEPPER, HZ_SESSION_SECRET, HZ_SEAL_* 값을 채워요
 mkdir -p config/seal
 docker compose up -d --build
 docker compose exec hz-server hz-server staff add <아이디> --role admin --name "<표시 이름>"
@@ -45,7 +45,7 @@ docker compose exec postgres rm /tmp/46hz.dump
 - Compose는 `HZ_DB_ENGINE=postgres`로 고정이라 `--from`이 꼭 있어야 해요.
 - 이 명령은 자기 컨테이너 안에서만 서버가 도는지 확인하니, 옛 컨테이너는 직접 멈춰야 해요.
 - `hz-server` 서비스가 한 번이라도 그 데이터베이스로 시작했다면 서버가 넣은 줄 때문에 더 이상 비어 있지 않아서 거절해요.
-- `.env`의 페퍼, 세션 비밀, 설정 암호화 열쇠, `HZ_WEBAUTHN_*`, 봉인 열쇠는 옛 컨테이너와 같은 값을 써요.
+- `.env`의 페퍼, 세션 비밀, 설정 암호화 열쇠, 봉인 열쇠는 옛 컨테이너와 같은 값을 써요.
 - 하는 일과 옮긴 뒤 확인은 [PostgreSQL로 옮기기](maintenance.md)에 있어요.
 
 ```bash

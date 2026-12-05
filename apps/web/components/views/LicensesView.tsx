@@ -49,7 +49,7 @@ export const LIBRARIES: ReadonlyArray<{ name: string; version: string; license: 
     descKey: "license.libRustEmbedDesc",
     url: "https://github.com/pyrossh/rust-embed"
   },
-  // The pure post-quantum v4 origin seal (hz-seal) the privacy policy describes rests on the first three; staff enrollment words come from the fourth.
+  // The pure post-quantum v4 origin seal (hz-seal) the privacy policy describes rests on the first three; staff sign-in words come from the fourth.
   {
     name: "RustCrypto ML-KEM (ml-kem)",
     version: "0.3.4",

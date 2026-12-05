@@ -84,14 +84,12 @@ const SECURITY_FIELDS: NumberField[] = [
   { name: "claimWindowSeconds", labelKey: "admin.settingsClaimWindowLabel" },
   { name: "claimMaxPerClient", labelKey: "admin.settingsClaimMaxPerClientLabel", descKey: "admin.settingsClaimMaxPerClientDesc" },
   { name: "sseMaxStreamsPerIp", labelKey: "admin.settingsSseMaxStreamsPerIpLabel", descKey: "admin.settingsSseMaxStreamsPerIpDesc" },
-  // Staff passkeys: how long new enrollment words work, and how many passkeys one account may hold. The relying party
-  // id and origins are environment settings (HZ_WEBAUTHN_*), never edited here: changing them orphans every passkey.
+  // Staff sign-in: how long newly issued or reset three-word passphrases remain valid until first sign-in.
   {
     name: "staffEnrollmentDays",
     labelKey: "admin.settingsStaffEnrollmentDaysLabel",
     descKey: "admin.settingsStaffEnrollmentDaysDesc"
   },
-  { name: "staffPasskeysMax", labelKey: "admin.settingsStaffPasskeysMaxLabel", descKey: "admin.settingsStaffPasskeysMaxDesc" },
   {
     name: "originRetentionMonths",
     labelKey: "admin.settingsOriginRetentionMonthsLabel",
@@ -301,7 +299,7 @@ export function settingsPreview(draft: SystemSettings): string {
         "coachReplyWindowSeconds"
       ]
     ],
-    ["staff", ["staffEnrollmentDays", "staffPasskeysMax"]],
+    ["staff", ["staffEnrollmentDays"]],
     [
       "compliance",
       [

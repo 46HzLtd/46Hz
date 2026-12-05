@@ -181,7 +181,7 @@ describe("package_windows", () => {
     const order = steps.map((step) => section.indexOf(step));
     assert.ok(order.every((at) => at !== -1), `every step is in the section: ${order.join(", ")}`);
     assert.deepEqual(order, [...order].sort((a, b) => a - b), "dry run, stop, transfer, switch the engine, start");
-    for (const kept of ["HZ_MIGRATION_CODE_PEPPER", "HZ_SESSION_SECRET", "HZ_SETTINGS_ENCRYPTION_KEY", "HZ_WEBAUTHN_RP_ID"]) {
+    for (const kept of ["HZ_MIGRATION_CODE_PEPPER", "HZ_SESSION_SECRET", "HZ_SETTINGS_ENCRYPTION_KEY"]) {
       assert.ok(section.includes(kept), `the section says ${kept} stays as it is`);
     }
     assert.ok(section.includes("pg_dump") && section.includes("Backup-Hz46.ps1"), "the nightly backup is replaced");

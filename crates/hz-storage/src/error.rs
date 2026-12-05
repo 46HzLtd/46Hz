@@ -41,29 +41,12 @@ pub enum StorageError {
     /// client unless every try collides).
     #[error("the staff passphrase digest is taken")]
     PassphraseTaken,
-    /// The enrollment words are not (or no longer) those of an ACTIVE
-    /// account: used up, replaced by a reset, or the account was disabled
-    /// meanwhile (`401 INVALID_CREDENTIALS`, the same answer as unknown
-    /// words).
-    #[error("the enrollment words do not enroll this account")]
-    EnrollmentRefused,
-    /// The enrollment words were right but expired (`401 ENROLLMENT_EXPIRED`).
+    /// The staff passphrase does not match an ACTIVE account (`401 INVALID_CREDENTIALS`).
+    #[error("invalid staff credentials")]
+    InvalidCredentials,
+    /// The unused initial or reset words have expired (`401 ENROLLMENT_EXPIRED`).
     #[error("the enrollment words have expired")]
     EnrollmentExpired,
-    /// A passkey with this credential id is already stored (`409 CONFLICT`).
-    #[error("the passkey credential id is taken")]
-    PasskeyTaken,
-    /// The account already holds `staffPasskeysMax` passkeys
-    /// (`409 PASSKEY_LIMIT_REACHED`).
-    #[error("the account holds the most passkeys allowed")]
-    PasskeyLimitReached,
-    /// The holder tried to remove their own last passkey (`409 LAST_PASSKEY`).
-    #[error("the last passkey of an account cannot be removed by its holder")]
-    LastPasskey,
-    /// The passkey of a fresh check is gone, not the account's, or its
-    /// counter went back since the check (`400 PASSKEY_REFUSED`).
-    #[error("the passkey check no longer holds")]
-    PasskeyRefused,
     /// The change would leave no ACTIVE ADMIN account (`409 LAST_ADMIN`).
     #[error("the last active admin cannot be demoted, disabled or reset")]
     LastAdmin,
@@ -96,12 +79,8 @@ impl StorageError {
             StorageError::FeedbackExists => ErrorCode::FeedbackExists,
             StorageError::LoginIdTaken => ErrorCode::LoginIdTaken,
             StorageError::PassphraseTaken => ErrorCode::Conflict,
-            StorageError::EnrollmentRefused => ErrorCode::InvalidCredentials,
+            StorageError::InvalidCredentials => ErrorCode::InvalidCredentials,
             StorageError::EnrollmentExpired => ErrorCode::EnrollmentExpired,
-            StorageError::PasskeyTaken => ErrorCode::Conflict,
-            StorageError::PasskeyLimitReached => ErrorCode::PasskeyLimitReached,
-            StorageError::LastPasskey => ErrorCode::LastPasskey,
-            StorageError::PasskeyRefused => ErrorCode::PasskeyRefused,
             StorageError::LastAdmin => ErrorCode::LastAdmin,
             StorageError::SelfChangeRefused => ErrorCode::SelfChangeRefused,
             StorageError::Conflict(_) => ErrorCode::Conflict,

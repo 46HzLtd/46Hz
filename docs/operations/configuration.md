@@ -14,13 +14,9 @@
 
 `HZ_ENV=production`에서는 아래 값이 누락되거나 기준보다 짧으면 시작을 거부해요. 운영 모드로 시작하면 개발용 운영진 계정을 비활성화해요.
 
-- `HZ_SESSION_SECRET`: 32바이트 이상 무작위 비밀 값(운영진 토큰과 패스키 챌린지 서명, 등록 단어 PBKDF2 다이제스트 키).
-  - 바꾸면 모든 운영진 세션과 아직 쓰지 않은 등록 단어만 무효가 되고, 등록한 패스키는 공개 열쇠라서 그대로 쓸 수 있어요.
-  - 단어를 쓰지 못한 계정만 `hz-server staff reset <아이디>`로 다시 발급하면 돼요.
-- `HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`: 운영진 패스키의 신뢰 당사자.
-  - RP ID는 운영진이 콘솔을 여는 도메인이에요(예: `letters.example.com`, 점이 있는 도메인, `localhost`나 IP 주소는 안 돼요).
-  - 출처는 그 도메인이나 하위 도메인의 `https://` 주소를 쉼표로 이어 써요(예: `https://letters.example.com`).
-  - 모든 패스키가 RP ID에 묶이므로 나중에 바꾸면 모든 계정을 초기화해야 해요.
+- `HZ_SESSION_SECRET`: 32바이트 이상 무작위 비밀 값(운영진 세션 토큰 서명 및 세 단어 PBKDF2 다이제스트 키).
+  - 바꾸면 모든 운영진 세션과 저장된 모든 운영진 세 단어 다이제스트가 무효가 돼요.
+  - 교체한 뒤에는 활성 운영진 계정마다 `hz-server staff reset <아이디>`로 새 세 단어를 발급해야 해요.
 - `HZ_MIGRATION_CODE_PEPPER`: 32바이트 이상 무작위 값(`46HZ-XXXX-XXXX` 이전 코드 HMAC-SHA256 다이제스트 키).
   - DB에 저장하지 않으며 바꾸면 기존 이전 코드가 모두 무효가 돼요.
 - `HZ_SEAL_SIGNING_KEY`, `HZ_SEAL_PUBLIC_KEYS`: 출처 봉인 열쇠 파일 경로(공개 열쇠 1~2개는 `;`로 구분).
@@ -69,7 +65,7 @@
 
 ## 없어진 변수
 
-- `ADMIN_PASSCODE`, `MODERATOR_PASSCODE`는 쓰지 않아요. 남아 있으면 경고만 남기고 무시하니 환경 파일에서 지워 주세요.
+- `ADMIN_PASSCODE`, `MODERATOR_PASSCODE`, `HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`는 쓰지 않아요. 남아 있으면 경고만 남기고 무시하니 환경 파일에서 지워 주세요.
 - `HZ_MCP_ALLOW_LOCAL`은 `HZ_MCP_ALLOW_LOOPBACK`의 옛 이름이에요. 새 이름이 없을 때만 읽으니 이름을 바꿔 주세요.
 - 판을 올리며 없어진 변수는 서버를 멈추지 않고 `UNKNOWN_VARIABLE` 경고만 남겨요. 새 `hz-server`의 `config set`은 모르는 변수를 받지 않으니, 프로그램을 바꾸기 전에 옛 `hz-server`의 `config set --stdin`(`{"<변수>": null}`)으로 지워요.
 
