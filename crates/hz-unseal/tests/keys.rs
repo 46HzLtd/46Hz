@@ -251,7 +251,12 @@ fn key_info_export_practice_and_backup_work_and_detect_damage() {
     assert_eq!(val["ok"], true, "{val}");
     assert_eq!(
         val["result"]["formats"],
-        serde_json::json!(["46hz-origin-v4", "46hz-copy-v3", "46hz-text-v3"])
+        serde_json::json!([
+            "46hz-origin-v4",
+            "46hz-copy-v4",
+            "46hz-text-v3",
+            "46hz-raw-v1"
+        ])
     );
     assert_eq!(val["result"]["transferCopy"], "CHECKED");
     assert_eq!(

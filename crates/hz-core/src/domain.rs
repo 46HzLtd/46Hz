@@ -342,6 +342,27 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// Whether a letter, reply or comment carries its sealed original raw text
+    /// (`46hz-raw-v1`): `SEALED`, `NO_KEY` (no seal keys configured; development
+    /// only), or `FAILED` (sealing failed; the submission was still accepted).
+    RawSealState {
+        Sealed => "SEALED",
+        NoKey => "NO_KEY",
+        Failed => "FAILED",
+    }
+}
+
+wire_enum! {
+    /// Masking status of a stored letter, reply or comment: `FULL` (masked and
+    /// readable in the visible columns) or `PENDING` (rule-masked copy encrypted
+    /// in `pending_text` while waiting for the local PII model).
+    MaskState {
+        Full => "FULL",
+        Pending => "PENDING",
+    }
+}
+
+wire_enum! {
     /// Retention tier of an origin record: ordinary records expire after
     /// `originRetentionMonths`; troubling ones are kept for
     /// `troublingRetentionMonths` from `troubling_since` (and a deleted troubling

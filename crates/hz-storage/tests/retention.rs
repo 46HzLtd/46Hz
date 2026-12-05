@@ -41,6 +41,7 @@ async fn draft(
 ) -> hz_core::Letter {
     s.create_draft(
         NewDraft {
+            letter_id: None,
             author_id: author_id.to_owned(),
             raw_text: raw_text.to_owned(),
             processed_text: format!("processed: {raw_text}"),
@@ -50,6 +51,9 @@ async fn draft(
             risk_level: RiskLevel::Normal,
             language: "ko_KR".into(),
             max_replies: 7,
+            raw_seal: hz_storage::RawSealData::default(),
+            mask_state: hz_core::MaskState::Full,
+            pending_text: None,
         },
         now,
     )
@@ -93,6 +97,9 @@ async fn draft_confirmation_escalation_rules(s: SqlStorage) {
                 processed_text: format!("confirmed-{risk:?}"),
                 risk_level: risk,
                 origin: testing::origin_input(&author.id, ts),
+                edit_sealed: None,
+                mask_state: None,
+                pending_text: None,
             },
             ts,
         )
@@ -339,6 +346,9 @@ async fn suspension_escalates_all_remaining_origins_without_demotion(s: SqlStora
                 content: "comment body".into(),
                 max_per_user: 10,
                 origin: testing::origin_input(&target.id, mins(2)),
+                raw_seal: hz_storage::RawSealData::default(),
+                mask_state: hz_core::MaskState::Full,
+                pending_text: None,
             },
             mins(2),
         )
@@ -504,6 +514,9 @@ async fn letter_retention_info_checks_letter_replies_and_comments(s: SqlStorage)
                 content: "comment".into(),
                 max_per_user: 5,
                 origin: testing::origin_input(&responder.id, mins(3)),
+                raw_seal: hz_storage::RawSealData::default(),
+                mask_state: hz_core::MaskState::Full,
+                pending_text: None,
             },
             mins(3),
         )
@@ -546,6 +559,9 @@ async fn delete_troubling_letter_seals_copy_and_leaves_no_plaintext(s: SqlStorag
             processed_text: processed_secret.into(),
             risk_level: RiskLevel::Normal,
             origin: testing::origin_input(&author.id, t_confirm),
+            edit_sealed: None,
+            mask_state: None,
+            pending_text: None,
         },
         t_confirm,
     )
@@ -618,6 +634,7 @@ async fn delete_troubling_letter_seals_copy_and_leaves_no_plaintext(s: SqlStorag
                     seal_signer: Some("SIGNER-FP".into()),
                     seal_recipients: vec!["RECIP-FP-1".into()],
                     content_sha256: sha,
+                    raw_sealed: input.raw_sealed,
                 }))
             })),
         )
@@ -679,6 +696,9 @@ async fn delete_letter_triggered_by_troubling_reply_or_comment(s: SqlStorage) {
             processed_text: "subsec-troubling-proc".into(),
             risk_level: RiskLevel::High,
             origin: testing::origin_input(&author.id, subsec),
+            edit_sealed: None,
+            mask_state: None,
+            pending_text: None,
         },
         subsec,
     )
@@ -698,6 +718,7 @@ async fn delete_letter_triggered_by_troubling_reply_or_comment(s: SqlStorage) {
                     seal_signer: None,
                     seal_recipients: vec![],
                     content_sha256: sha256_hex(input.raw_text.as_bytes()),
+                    raw_sealed: input.raw_sealed,
                 }))
             })),
         )
@@ -725,6 +746,9 @@ async fn delete_letter_triggered_by_troubling_reply_or_comment(s: SqlStorage) {
             content: "comment".into(),
             max_per_user: 5,
             origin: testing::origin_input(&commenter.id, mins(2)),
+            raw_seal: hz_storage::RawSealData::default(),
+            mask_state: hz_core::MaskState::Full,
+            pending_text: None,
         },
         mins(2),
     )
@@ -752,6 +776,7 @@ async fn delete_letter_triggered_by_troubling_reply_or_comment(s: SqlStorage) {
                     seal_signer: None,
                     seal_recipients: vec![],
                     content_sha256: sha256_hex(input.raw_text.as_bytes()),
+                    raw_sealed: input.raw_sealed,
                 }))
             })),
         )
@@ -823,6 +848,9 @@ async fn delete_ordinary_letter_does_not_seal_and_fail_open_never_blocks(s: SqlS
             processed_text: "FAIL-OPEN-PROCESSED-7744".into(),
             risk_level: RiskLevel::Blocked,
             origin: testing::origin_input(&author.id, t0()),
+            edit_sealed: None,
+            mask_state: None,
+            pending_text: None,
         },
         t0(),
     )
@@ -884,6 +912,7 @@ async fn tiered_purges_respect_tier_and_strict_boundaries(s: SqlStorage) {
                     seal_signer: None,
                     seal_recipients: vec![],
                     content_sha256: sha256_hex(input.raw_text.as_bytes()),
+                    raw_sealed: input.raw_sealed,
                 }))
             })),
         )

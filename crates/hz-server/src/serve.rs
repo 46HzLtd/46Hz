@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use chrono::Utc;
 use futures::future::BoxFuture;
-use hz_ai::{AiEnv, LlmMiddleware};
+use hz_ai::{AiEnv, LlmMiddleware, LocalPiiClient};
 use hz_core::ai::AiMiddleware;
 use hz_core::crypto::TokenSigner;
 use hz_core::events::EventBus;
@@ -76,6 +76,8 @@ pub enum ServeError {
     Io(#[from] std::io::Error),
     #[error("origin seal: {0}")]
     Seal(#[from] hz_seal::SealError),
+    #[error("local PII client: {0}")]
+    LocalPii(String),
 }
 
 /// Builds the AI middleware from the live settings handle.
@@ -174,6 +176,8 @@ pub struct StateOptions {
     pub web: Option<Arc<dyn AssetSource>>,
     /// Seal keys to use instead of loading `HZ_SEAL_*` (tests).
     pub seal: Option<Arc<OriginSeal>>,
+    /// Local Stage 1 PII masking client override (tests).
+    pub local_pii: Option<Arc<LocalPiiClient>>,
 }
 
 impl Default for StateOptions {
@@ -182,6 +186,7 @@ impl Default for StateOptions {
             clock: Arc::new(SystemClock),
             web: embedded_assets(),
             seal: None,
+            local_pii: None,
         }
     }
 }
@@ -333,6 +338,37 @@ pub async fn build_state(
         Some(seal) => Some(seal),
         None => load_seal(&config)?,
     };
+    let local_pii = match options.local_pii {
+        Some(client) => Some(client),
+        None if config.local_pii.enabled => {
+            let client = LocalPiiClient::new(config.local_pii.clone())
+                .map_err(|e| ServeError::LocalPii(e.to_string()))?;
+            tracing::info!(
+                model = %config.local_pii.model,
+                required = config.local_pii.required,
+                has_api_key = config.local_pii.has_api_key(),
+                "local Stage 1 PII masker configured"
+            );
+            Some(Arc::new(client))
+        }
+        None => None,
+    };
+    if config.env.is_production() {
+        match storage.count_unsealed_raw().await {
+            Ok(counts) if counts.total() > 0 => {
+                tracing::warn!(
+                    letters = counts.letters,
+                    replies = counts.replies,
+                    comments = counts.comments,
+                    "existing rows are not yet sealed to 46hz-raw-v1; run `hz-server seal-existing` to seal and mask them"
+                );
+            }
+            Ok(_) => {}
+            Err(err) => {
+                tracing::warn!(error = %err, "could not count unsealed raw text rows at startup");
+            }
+        }
+    }
     let asn = if config.asn_data_path.as_os_str().is_empty() {
         Arc::new(AsnTable::empty())
     } else {
@@ -359,6 +395,7 @@ pub async fn build_state(
         stream_slots: Arc::new(StreamSlots::default()),
         web: options.web,
         seal,
+        local_pii,
         asn,
     })
 }

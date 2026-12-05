@@ -11,17 +11,22 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
-use hz_ai::offline::{anonymize_reply_offline, screen_reply_risk_level};
+use hz_ai::offline::screen_reply_risk_level;
+use hz_ai::pii_local::MaskKind;
 use hz_core::ai::{CoachReplyInput, RiskClassificationInput};
 use hz_core::events::{HzEvent, ModerationAlert};
 use hz_core::moderation::action;
 use hz_core::routing::reply_routing;
-use hz_core::{ErrorCode, MatchStatus, ModerationTargetType, OriginTargetType, RiskLevel, new_id};
+use hz_core::{
+    ErrorCode, MaskState, MatchStatus, ModerationTargetType, OriginTargetType, RiskLevel, new_id,
+};
 use hz_storage::SubmitReply;
 use utoipa::OpenApi;
+use zeroize::Zeroize;
 
 use crate::client_ip::ClientIp;
 use crate::origin::{self, OriginTarget};
+use crate::pii;
 
 use crate::api::common::ErrorBody;
 use crate::api::replies::{
@@ -99,21 +104,35 @@ pub async fn coach(
         admin,
         &settings.default_locale,
     );
-    // A reply goes to the AI only after it is masked (AGENTS.md): the draft is
-    // masked offline like the delivered text before it leaves for the provider
-    // (possibly abroad), so a phone number, email, name or address the replier
-    // typed never reaches it. The coached text comes back masked; `rawText`
-    // stays the draft as typed (it only goes back to its own writer).
-    let masked_draft = anonymize_reply_offline(&reply_text, &context.language).text;
-    let result = state
-        .ai
-        .coach_reply(CoachReplyInput {
-            letter_text: context.processed_text.clone(),
-            reply_text: masked_draft,
-            desired_reply_type: context.desired_reply_type,
-            language: locale,
-        })
-        .await;
+    // A reply goes to the AI only after Stage 1 local masking (AGENTS.md):
+    // personal details are masked before anything leaves for an external
+    // provider while crisis hotline numbers stay intact. If local masking
+    // fails or is required-but-off, external AI is skipped cleanly. `rawText`
+    // is unsaved and returned only to the writer's own composer.
+    let masked = pii::mask_text(
+        state.local_pii.as_deref(),
+        state.config.local_pii.required,
+        &reply_text,
+        &context.language,
+        MaskKind::Reply,
+    )
+    .await;
+    let result = if masked.external_ai_allowed {
+        let mut coached = state
+            .ai
+            .coach_reply(CoachReplyInput {
+                letter_text: context.processed_text.clone(),
+                reply_text: masked.text,
+                desired_reply_type: context.desired_reply_type,
+                language: locale,
+            })
+            .await;
+        coached.coached_text =
+            pii::scrub_ai_output(&coached.coached_text, &context.language, MaskKind::Reply);
+        coached
+    } else {
+        pii::offline_coach_fallback(masked.text)
+    };
     Ok(Json(CoachResponse {
         letter_id: context.letter_id,
         raw_text: reply_text,
@@ -163,7 +182,8 @@ pub async fn submit(
     let raw_text = f.string_len("rawText", limits::REPLY_MIN, limits::REPLY_MAX);
     let coached_text = f.string_len("coachedText", limits::REPLY_MIN, limits::REPLY_MAX);
     f.finish()?;
-    let (Some(letter_id), Some(raw_text), Some(coached_text)) = (letter_id, raw_text, coached_text)
+    let (Some(letter_id), Some(mut raw_text), Some(mut coached_text)) =
+        (letter_id, raw_text, coached_text)
     else {
         return Err(ApiError::field("*", "type"));
     };
@@ -180,35 +200,84 @@ pub async fn submit(
     }
     let language = context.language;
 
-    // The offline screen always runs, on what the writer wrote and on what
-    // will be delivered; a named hotline or support service is not a signal.
-    let offline = [
+    // 1. Offline crisis screen on unmasked original texts (hotlines preserved).
+    let raw_offline = [
         screen_reply_risk_level(&raw_text),
         screen_reply_risk_level(&coached_text),
     ]
     .into_iter()
     .flatten()
     .reduce(RiskLevel::max);
-    // The delivered text is masked like a passage comment (a crisis hotline
-    // number it names is kept); the raw text stays as written for the
-    // moderator, like a letter's. Masked first, so the AI provider (possibly
-    // abroad) is sent the masked text only.
-    let coached_text = anonymize_reply_offline(&coached_text, &language).text;
-    // AI off or failing: SENSITIVE (the fail-safe), never NORMAL.
-    let classified = state
-        .ai
-        .classify_reply_risk(RiskClassificationInput {
-            text: coached_text.clone(),
-            language: language.clone(),
-        })
-        .await;
-    let risk_level = offline.map_or(classified.level, |level| level.max(classified.level));
 
     let now = state.now();
-    // The reply id is made here so the sealed origin can name it; sealed
-    // before the write transaction (see `letters::confirm`). The content hash
-    // is over the stored (masked) delivered text.
+    // 2. Seal BOTH unmasked texts into one `46hz-raw-v1` envelope before masking.
     let reply_id = new_id();
+    let raw_seal = origin::seal_raw_text(
+        state.seal.as_deref(),
+        OriginTargetType::Reply,
+        &reply_id,
+        &raw_text,
+        Some(&coached_text),
+        None,
+        now,
+    );
+
+    // 3–4. Stage 1 local PII masking on BOTH texts (crisis hotlines kept).
+    let masked_raw = pii::mask_text(
+        state.local_pii.as_deref(),
+        state.config.local_pii.required,
+        &raw_text,
+        &language,
+        MaskKind::Reply,
+    )
+    .await;
+    let masked_coached = pii::mask_text(
+        state.local_pii.as_deref(),
+        state.config.local_pii.required,
+        &coached_text,
+        &language,
+        MaskKind::Reply,
+    )
+    .await;
+    // 8. Wipe unmasked texts from memory.
+    raw_text.zeroize();
+    coached_text.zeroize();
+
+    let masked_offline = [
+        screen_reply_risk_level(&masked_raw.text),
+        screen_reply_risk_level(&masked_coached.text),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(RiskLevel::max);
+
+    // 6. External AI classification only on masked coached text (0 calls when gated).
+    let classified_level = if masked_raw.external_ai_allowed && masked_coached.external_ai_allowed {
+        state
+            .ai
+            .classify_reply_risk(RiskClassificationInput {
+                text: masked_coached.text.clone(),
+                language: language.clone(),
+            })
+            .await
+            .level
+    } else {
+        RiskLevel::Sensitive
+    };
+
+    // 7. Take the highest risk across raw screen, masked screen, local hints and AI.
+    let mut risk_level = classified_level
+        .max(masked_raw.risk_hint.minimum_risk_level())
+        .max(masked_coached.risk_hint.minimum_risk_level());
+    if let Some(level) = raw_offline {
+        risk_level = risk_level.max(level);
+    }
+    if let Some(level) = masked_offline {
+        risk_level = risk_level.max(level);
+    }
+
+    // Sealed before the write transaction (see `letters::confirm`). The content
+    // hash is over the stored (masked) delivered text.
     let origin = origin::collect(
         state.seal.as_deref(),
         &client,
@@ -218,7 +287,7 @@ pub async fn submit(
             id: &reply_id,
             user_id: ctx.user_id(),
             client: origin::submission_client(ctx.session.client, &headers),
-            text: &coached_text,
+            text: &masked_coached.text,
         },
         now,
     );
@@ -229,10 +298,13 @@ pub async fn submit(
                 reply_id,
                 letter_id,
                 responder_id: ctx.user.id.clone(),
-                raw_text,
-                coached_text,
+                raw_text: masked_raw.text,
+                coached_text: masked_coached.text,
                 risk_level,
                 origin,
+                raw_seal,
+                mask_state: MaskState::Full,
+                pending_text: None,
             },
             now,
             lease_minutes,

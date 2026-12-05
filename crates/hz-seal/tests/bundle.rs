@@ -16,8 +16,8 @@ use hz_core::crypto::sha256_hex;
 use hz_core::{DisclosureGround, DisclosureItemKind, OriginTargetType};
 use hz_seal::{
     CopyComment, CopyReply, OriginKind, SealError, SealKeys, SealSigner, SealedCopy, SealedOrigin,
-    SealedText, SignerKey, check_bundle, check_bundle_item, disclosure_documents, opened_file_name,
-    sealed_file_name, sealed_recipients,
+    SealedRaw, SealedText, SignerKey, check_bundle, check_bundle_item, check_bundle_item_raw,
+    disclosure_documents, opened_file_name, sealed_file_name, sealed_recipients,
 };
 
 fn at() -> DateTime<Utc> {
@@ -59,6 +59,16 @@ fn fixture() -> Fixture {
     )
     .unwrap();
     let sealed_text = keys.seal_text(&text, &signer).unwrap();
+    let raw = SealedRaw::new(
+        OriginKind::Letter,
+        origin.binding.target_id.clone(),
+        at(),
+        "unmasked original draft of the named letter",
+        None,
+        None,
+    )
+    .unwrap();
+    let sealed_raw = keys.seal_raw(&raw, &signer).unwrap();
 
     let items = vec![
         BundleItemEntry {
@@ -71,6 +81,8 @@ fn fixture() -> Fixture {
             content_sha256: origin.binding.body_sha256.clone(),
             reason: None,
             sealed_sha256: sha256_hex(sealed_origin.as_bytes()),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         },
         BundleItemEntry {
             item_id: "item-text".into(),
@@ -82,6 +94,8 @@ fn fixture() -> Fixture {
             content_sha256: sha256_hex("the text of the named letter"),
             reason: None,
             sealed_sha256: sha256_hex(sealed_text.as_bytes()),
+            raw_sealed_sha256: Some(sha256_hex(sealed_raw.as_bytes())),
+            edit_sealed_sha256: None,
         },
         BundleItemEntry {
             item_id: "item-copy".into(),
@@ -93,6 +107,8 @@ fn fixture() -> Fixture {
             content_sha256: copy.binding.content_sha256.clone(),
             reason: Some(copy.binding.troubling_reason.clone()),
             sealed_sha256: sha256_hex(sealed_copy.as_bytes()),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         },
     ];
     let manifest = BundleManifest {
@@ -114,14 +130,20 @@ fn fixture() -> Fixture {
         BundleSealedItem {
             item_id: "item-origin".into(),
             sealed: sealed_origin,
+            raw_sealed: None,
+            edit_sealed: None,
         },
         BundleSealedItem {
             item_id: "item-text".into(),
             sealed: sealed_text,
+            raw_sealed: Some(sealed_raw),
+            edit_sealed: None,
         },
         BundleSealedItem {
             item_id: "item-copy".into(),
             sealed: sealed_copy,
+            raw_sealed: None,
+            edit_sealed: None,
         },
     ];
     let bundle = DisclosureBundle::build(&manifest, sealed, |bytes| {
@@ -166,7 +188,11 @@ fn every_opened_item_is_checked_against_the_signed_manifest() {
         assert!(recipients[0].is_post_quantum(), "{}", entry.item_id);
 
         let (json, inner) = decrypt_item(&f, &entry.item_id);
-        let item = check_bundle_item(entry, &inner, &f.signer_key).unwrap();
+        let mut item = check_bundle_item(entry, &inner, &f.signer_key).unwrap();
+        if let Some(raw_sealed) = f.bundle.raw_sealed(&entry.item_id) {
+            let raw_inner = decrypt_inner(raw_sealed, &f.secret).unwrap();
+            item.raw = Some(check_bundle_item_raw(entry, &raw_inner, &f.signer_key).unwrap());
+        }
         assert_eq!(item.item_id, entry.item_id);
         assert_eq!(*item.json, json);
         assert_eq!(item.opened_sha256, sha256_hex(&json));
@@ -340,11 +366,15 @@ fn a_changed_unsigned_or_foreign_bundle_is_refused() {
         let mut sealed = vec![BundleSealedItem {
             item_id: bad.to_owned(),
             sealed: f.bundle.sealed("item-origin").unwrap().to_owned(),
+            raw_sealed: None,
+            edit_sealed: None,
         }];
         for id in ["item-text", "item-copy"] {
             sealed.push(BundleSealedItem {
                 item_id: id.to_owned(),
                 sealed: f.bundle.sealed(id).unwrap().to_owned(),
+                raw_sealed: f.bundle.raw_sealed(id).map(str::to_owned),
+                edit_sealed: f.bundle.edit_sealed(id).map(str::to_owned),
             });
         }
         let bundle = DisclosureBundle::build(&manifest, sealed, |bytes| {

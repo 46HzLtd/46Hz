@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use axum::http::{HeaderMap, Uri};
 use chrono::{DateTime, Utc};
+use hz_ai::LocalPiiClient;
 use hz_core::EditableSystemSettings;
 use hz_core::ai::AiMiddleware;
 use hz_core::crypto::MigrationCodeHasher;
@@ -61,6 +62,8 @@ pub struct AppState {
     /// The origin seal keys (`HZ_SEAL_SIGNING_KEY`, `HZ_SEAL_PUBLIC_KEYS`);
     /// `None` only in development, where origins are stored as `NO_KEY`.
     pub seal: Option<Arc<OriginSeal>>,
+    /// Stage 1 local PII masking client (`HZ_AI_PII_*`); `None` when disabled.
+    pub local_pii: Option<Arc<LocalPiiClient>>,
     /// Offline IP-to-ASN lookup table (`HZ_ASN_DATA_PATH`).
     pub asn: Arc<AsnTable>,
 }

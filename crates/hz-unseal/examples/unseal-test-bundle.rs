@@ -22,7 +22,7 @@ use hz_core::compliance::{
 };
 use hz_core::crypto::sha256_hex;
 use hz_core::{DisclosureGround, DisclosureItemKind, OriginTargetType};
-use hz_seal::{OriginKind, SealKeys, SealSigner, SealedCopy, SealedOrigin, SealedText};
+use hz_seal::{OriginKind, SealKeys, SealSigner, SealedCopy, SealedOrigin, SealedRaw, SealedText};
 
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut file = OpenOptions::new()
@@ -57,6 +57,16 @@ fn run(public: &Path, out: &Path) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     let sealed_text = keys.seal_text(&text, &signer).map_err(|e| e.to_string())?;
+    let raw = SealedRaw::new(
+        OriginKind::Letter,
+        origin.binding.target_id.clone(),
+        now,
+        "46Hz test unmasked raw letter text (documentation only)",
+        None,
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let sealed_raw = keys.seal_raw(&raw, &signer).map_err(|e| e.to_string())?;
 
     let items = vec![
         BundleItemEntry {
@@ -69,6 +79,8 @@ fn run(public: &Path, out: &Path) -> Result<(), String> {
             content_sha256: origin.binding.body_sha256.clone(),
             reason: None,
             sealed_sha256: sha256_hex(sealed_origin.as_bytes()),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         },
         BundleItemEntry {
             item_id: "item-text".into(),
@@ -80,6 +92,8 @@ fn run(public: &Path, out: &Path) -> Result<(), String> {
             content_sha256: sha256_hex(text_body),
             reason: None,
             sealed_sha256: sha256_hex(sealed_text.as_bytes()),
+            raw_sealed_sha256: Some(sha256_hex(sealed_raw.as_bytes())),
+            edit_sealed_sha256: None,
         },
         BundleItemEntry {
             item_id: "item-copy".into(),
@@ -91,6 +105,8 @@ fn run(public: &Path, out: &Path) -> Result<(), String> {
             content_sha256: copy.binding.content_sha256.clone(),
             reason: Some(copy.binding.troubling_reason.clone()),
             sealed_sha256: sha256_hex(sealed_copy.as_bytes()),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         },
     ];
     let manifest = BundleManifest {
@@ -112,14 +128,20 @@ fn run(public: &Path, out: &Path) -> Result<(), String> {
         BundleSealedItem {
             item_id: "item-origin".into(),
             sealed: sealed_origin,
+            raw_sealed: None,
+            edit_sealed: None,
         },
         BundleSealedItem {
             item_id: "item-text".into(),
             sealed: sealed_text,
+            raw_sealed: Some(sealed_raw),
+            edit_sealed: None,
         },
         BundleSealedItem {
             item_id: "item-copy".into(),
             sealed: sealed_copy,
+            raw_sealed: None,
+            edit_sealed: None,
         },
     ];
     let bundle = DisclosureBundle::build(&manifest, sealed, |bytes| {

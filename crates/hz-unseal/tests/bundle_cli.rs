@@ -18,8 +18,9 @@ use hz_core::compliance::{
 use hz_core::crypto::sha256_hex;
 use hz_core::{DisclosureGround, DisclosureItemKind, OriginTargetType};
 use hz_seal::{
-    CopyComment, CopyReply, OriginKind, SealKeys, SealedCopy, SealedOrigin, SealedText,
-    opened_file_name, sealed_file_name, sealed_recipients,
+    CopyComment, CopyReply, OriginKind, SealKeys, SealedCopy, SealedOrigin, SealedRaw, SealedText,
+    opened_file_name, raw_opened_file_name, raw_sealed_file_name, sealed_file_name,
+    sealed_recipients,
 };
 
 fn at() -> DateTime<Utc> {
@@ -84,6 +85,20 @@ fn fixture(public: &str, to: [To; 3], wrong_record: bool) -> Fixture {
         keys.seal_copy(&copy, &signer).unwrap(),
         other_keys.seal_copy(&copy, &signer).unwrap(),
     );
+    let raw = SealedRaw::new(
+        OriginKind::Letter,
+        origin.binding.target_id.clone(),
+        at(),
+        "unmasked original text of the named letter",
+        None,
+        None,
+    )
+    .unwrap();
+    let sealed_raw = pick(
+        to[1],
+        keys.seal_raw(&raw, &signer).unwrap(),
+        other_keys.seal_raw(&raw, &signer).unwrap(),
+    );
 
     let items = vec![
         BundleItemEntry {
@@ -100,6 +115,8 @@ fn fixture(public: &str, to: [To; 3], wrong_record: bool) -> Fixture {
             content_sha256: origin.binding.body_sha256.clone(),
             reason: None,
             sealed_sha256: sha256_hex(sealed_origin.as_bytes()),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         },
         BundleItemEntry {
             item_id: "item-text".into(),
@@ -111,6 +128,8 @@ fn fixture(public: &str, to: [To; 3], wrong_record: bool) -> Fixture {
             content_sha256: sha256_hex("the text of the named letter"),
             reason: None,
             sealed_sha256: sha256_hex(sealed_text.as_bytes()),
+            raw_sealed_sha256: Some(sha256_hex(sealed_raw.as_bytes())),
+            edit_sealed_sha256: None,
         },
         BundleItemEntry {
             item_id: "item-copy".into(),
@@ -122,6 +141,8 @@ fn fixture(public: &str, to: [To; 3], wrong_record: bool) -> Fixture {
             content_sha256: copy.binding.content_sha256.clone(),
             reason: Some(copy.binding.troubling_reason.clone()),
             sealed_sha256: sha256_hex(sealed_copy.as_bytes()),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         },
     ];
     let manifest = BundleManifest {
@@ -143,14 +164,20 @@ fn fixture(public: &str, to: [To; 3], wrong_record: bool) -> Fixture {
         BundleSealedItem {
             item_id: "item-origin".into(),
             sealed: sealed_origin,
+            raw_sealed: None,
+            edit_sealed: None,
         },
         BundleSealedItem {
             item_id: "item-text".into(),
             sealed: sealed_text,
+            raw_sealed: Some(sealed_raw),
+            edit_sealed: None,
         },
         BundleSealedItem {
             item_id: "item-copy".into(),
             sealed: sealed_copy,
+            raw_sealed: None,
+            edit_sealed: None,
         },
     ];
     let bundle = DisclosureBundle::build(&manifest, sealed, |bytes| {
@@ -249,6 +276,7 @@ fn bundle_info_and_open_bundle_handle_all_outcomes() {
         "192.0.2.46",
         "sample device",
         "the text of the named letter",
+        "unmasked original text of the named letter",
     ] {
         assert!(!text.contains(sealed), "{sealed} leaked");
     }
@@ -258,6 +286,14 @@ fn bundle_info_and_open_bundle_handle_all_outcomes() {
         )
         .unwrap(),
         SealedOrigin::sample(at())
+    );
+    let opened_raw = SealedRaw::from_json(
+        &std::fs::read(dir.path().join("documents/002-item-text.raw.opened.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        opened_raw.text,
+        "unmasked original text of the named letter"
     );
     assert_eq!(
         json_of(&open_bundle("good.json", "documents", b"", false))["error"]["code"],
@@ -361,7 +397,7 @@ fn the_openssl_fallback_bundle_unpack_and_check_round_trip() {
         "{text}"
     );
 
-    // Decrypt each item to NNN-<id>.inner.json and verify with check --bundle --opened.
+    // Decrypt each item (and attached 46hz-raw-v1) to NNN-<id>.inner.json and verify with check --bundle --opened.
     let opened = dir.path().join("sealed");
     for (position, item_id) in [(1, "item-origin"), (2, "item-text"), (3, "item-copy")] {
         let sealed =
@@ -369,6 +405,10 @@ fn the_openssl_fallback_bundle_unpack_and_check_round_trip() {
         let inner = decrypt_inner(&sealed, &secret).unwrap();
         std::fs::write(opened.join(opened_file_name(position, item_id)), inner).unwrap();
     }
+    let raw_sealed =
+        std::fs::read_to_string(opened.join(raw_sealed_file_name(2, "item-text"))).unwrap();
+    let raw_inner = decrypt_inner(&raw_sealed, &secret).unwrap();
+    std::fs::write(opened.join(raw_opened_file_name(2, "item-text")), raw_inner).unwrap();
 
     let output = unseal(
         dir.path(),
@@ -400,6 +440,11 @@ fn the_openssl_fallback_bundle_unpack_and_check_round_trip() {
     assert!(
         dir.path()
             .join("documents/001-item-origin.opened.json")
+            .is_file()
+    );
+    assert!(
+        dir.path()
+            .join("documents/002-item-text.raw.opened.json")
             .is_file()
     );
     assert!(dir.path().join("documents/provision.txt").is_file());

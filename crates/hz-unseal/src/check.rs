@@ -7,8 +7,8 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use hz_seal::{
-    Opened, OriginBinding, SealError, SealKeys, SealedCopyBinding, SignerKey, verify_unwrapped,
-    verify_unwrapped_copy,
+    Opened, OriginBinding, SealError, SealKeys, SealedCopyBinding, SealedRawBinding, SignerKey,
+    verify_unwrapped, verify_unwrapped_copy, verify_unwrapped_raw,
 };
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
@@ -207,6 +207,94 @@ pub fn verify_expected(
             result.insert("recordId".into(), json!(copy.binding.item_id));
             result.insert("boundAt".into(), json!(copy.binding.troubling_since));
             result.insert("format".into(), json!(copy.format));
+            result.insert(
+                "signerFingerprint".into(),
+                json!(verified.signer_fingerprint),
+            );
+            result.insert("signedAt".into(), json!(verified.signed_at.map(rfc3339)));
+            result.insert("bindingChecked".into(), json!(binding.is_some()));
+            result.insert("textChecked".into(), json!(body.is_some()));
+            Ok(Verified {
+                json: verified.json,
+                lines,
+                result,
+            })
+        }
+        ExpectKind::Raw(expected_kind) => {
+            let verified = verify_unwrapped_raw(opened, signer).map_err(unverified)?;
+            let raw = &verified.raw;
+            if raw.binding.kind != *expected_kind || raw.binding.target_id != *target {
+                return Err(mismatch(
+                    format!(
+                        "MISMATCH: the raw text was sealed for {} {}, not for {} {target} named in the request; do not hand it over",
+                        raw.binding.kind.as_str(),
+                        raw.binding.target_id,
+                        expected_kind.as_str(),
+                    ),
+                    source,
+                ));
+            }
+            if let Some(path) = binding {
+                let expected: SealedRawBinding = serde_json::from_slice(&read_binding(path)?)
+                    .map_err(|e| e.to_string())
+                    .and_then(|b: SealedRawBinding| {
+                        b.validate().map(|()| b).map_err(|e| e.to_string())
+                    })
+                    .map_err(|err| not_binding(path, "not a raw binding", err))?;
+                let differ = raw.binding.differences(&expected);
+                if !differ.is_empty() {
+                    return Err(mismatch(
+                        format!(
+                            "MISMATCH in {}: this sealed raw text does not belong to that binding; do not hand it over",
+                            differ.join(", ")
+                        ),
+                        path,
+                    ));
+                }
+            }
+            if let Some(path) = body
+                && body_sha256(path)? != raw.binding.content_sha256
+            {
+                return Err(mismatch(
+                    format!(
+                        "MISMATCH: {} is not the original text this record was sealed for (contentSha256 differs); do not hand it over",
+                        path.display()
+                    ),
+                    path,
+                ));
+            }
+            let mut lines = vec![
+                format!(
+                    "match: the sealed raw text was sealed for {} {} (sealed {})",
+                    raw.binding.kind.as_str(),
+                    raw.binding.target_id,
+                    raw.binding.sealed_at,
+                ),
+                format!("format {}", raw.format),
+                format!(
+                    "signed by the server key {} at {}",
+                    verified.signer_fingerprint,
+                    signed_text(verified.signed_at),
+                ),
+            ];
+            if binding.is_some() {
+                lines.push("the binding matches".to_owned());
+            }
+            if body.is_some() {
+                lines.push("the text matches the record's contentSha256".to_owned());
+            }
+            let mut result = Map::new();
+            result.insert("kind".into(), json!("raw"));
+            result.insert(
+                "target".into(),
+                json!({
+                    "kind": raw.binding.kind.as_str(),
+                    "id": raw.binding.target_id,
+                }),
+            );
+            result.insert("recordId".into(), json!(raw.binding.target_id));
+            result.insert("boundAt".into(), json!(raw.binding.sealed_at));
+            result.insert("format".into(), json!(raw.format));
             result.insert(
                 "signerFingerprint".into(),
                 json!(verified.signer_fingerprint),

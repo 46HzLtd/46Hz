@@ -41,6 +41,7 @@ async fn with_stamp_column(s: &SqlStorage) {
         .await
         .unwrap();
     hz_storage::testing::add_v16_columns(s).await;
+    hz_storage::testing::add_v18_columns(s).await;
 }
 
 async fn without_stamp_column(s: &SqlStorage) {
@@ -48,6 +49,7 @@ async fn without_stamp_column(s: &SqlStorage) {
         .execute(s.pool())
         .await
         .unwrap();
+    hz_storage::testing::drop_v18_columns(s).await;
     hz_storage::testing::drop_v16_columns(s).await;
 }
 
@@ -375,6 +377,16 @@ async fn migration_moves_legacy_session_hashes(s: SqlStorage) {
     // Undo 0016: letters have no pool and users no kind yet (the CHECKs go
     // with the columns; the counselor role and the rebuilt staff accounts go
     // with their tables below, and running 0016 again rebuilds
+    // Undo 0018: no raw-sealing columns or pending indexes yet.
+    sqlx::raw_sql(
+        "DROP INDEX letters_mask_state_pending_idx; \
+         DROP INDEX replies_mask_state_pending_idx; \
+         DROP INDEX letter_comments_mask_state_pending_idx",
+    )
+    .execute(s.pool())
+    .await
+    .unwrap();
+    hz_storage::testing::drop_v18_columns(&s).await;
     // `moderation_events` once more).
     sqlx::raw_sql(
         "DROP INDEX letters_pool_status_created_at_idx; ALTER TABLE letters DROP COLUMN pool; \
@@ -455,7 +467,7 @@ async fn migration_moves_legacy_session_hashes(s: SqlStorage) {
         .unwrap();
     assert_eq!(s.schema_version().await.unwrap(), 1);
 
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     for (table, column) in hz_storage::testing::text_columns(&s).await.unwrap() {
         for value in hz_storage::testing::text_values(&s, &table, &column)
             .await
@@ -555,7 +567,7 @@ async fn upgrade_to_v5_keeps_sessions_and_origins(s: SqlStorage) {
     .await
     .unwrap();
     without_stamp_column(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     let (found, session) = s
         .resolve_session(&maui, mins(2))
         .await
@@ -604,6 +616,9 @@ async fn upgrade_to_v5_keeps_sessions_and_origins(s: SqlStorage) {
                     os_family: Some(hz_core::OsFamily::Windows),
                     ..hz_storage::testing::origin_input(&user.id, mins(5))
                 },
+                edit_sealed: None,
+                mask_state: None,
+                pending_text: None,
             },
             mins(5),
         )
@@ -805,7 +820,7 @@ async fn upgrade_to_v7_keeps_origin_records(s: SqlStorage) {
 
     // 0017 deletes the pre-reset sealed record (no preservation request
     // covers it); the schema then matches this build.
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     assert!(s.verify_data_contract().await.unwrap().ok);
     let sealed = s
         .list_origin_records(
@@ -1005,7 +1020,7 @@ async fn upgrade_to_v8_keeps_data_and_adds_staff_access_log(s: SqlStorage) {
     .await;
 
     without_stamp_column(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     assert!(s.verify_data_contract().await.unwrap().ok);
     assert_eq!(
         s.get_letter(&letter.id).await.unwrap().unwrap().id,
@@ -1060,7 +1075,7 @@ async fn upgrade_to_v9_keeps_data_and_adds_sealed_items(s: SqlStorage) {
     .await;
 
     without_stamp_column(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     assert!(s.verify_data_contract().await.unwrap().ok);
     assert_eq!(
         s.get_letter(&ordinary.id).await.unwrap().unwrap().id,
@@ -1115,6 +1130,7 @@ async fn upgrade_to_v9_keeps_data_and_adds_sealed_items(s: SqlStorage) {
                     seal_signer: Some("SIGNER-V9".into()),
                     seal_recipients: vec!["RECIP-V9".into()],
                     content_sha256: sha,
+                    raw_sealed: input.raw_sealed,
                 }))
             })),
         )
@@ -1201,7 +1217,7 @@ async fn upgrade_to_v10_keeps_users_and_adds_consent(s: SqlStorage) {
     );
 
     without_stamp_column(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     assert!(s.verify_data_contract().await.unwrap().ok);
 
     let (found, session) = s

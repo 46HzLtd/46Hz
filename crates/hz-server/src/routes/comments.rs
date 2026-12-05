@@ -22,11 +22,13 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, post};
 use axum::{Json, Router};
-use hz_ai::offline::{anonymize_offline, screen_risk_level};
+use hz_ai::offline::screen_risk_level;
+use hz_ai::pii_local::{LocalRiskHint, MaskKind};
 use hz_core::lease::ClaimError;
-use hz_core::{ErrorCode, OriginTargetType, RiskLevel, new_id};
+use hz_core::{ErrorCode, MaskState, OriginTargetType, RiskLevel, new_id};
 use hz_storage::{NewComment, StorageError};
 use utoipa::OpenApi;
+use zeroize::Zeroize;
 
 use crate::api::common::ErrorBody;
 use crate::api::letters::CommentView;
@@ -38,6 +40,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiPath, Fields, JsonBody};
 use crate::locale::resolve_request_locale;
 use crate::origin::{self, OriginTarget};
+use crate::pii;
 use crate::rate_limit::{RateRule, keys};
 use crate::routes::pool::minor_refusal;
 use crate::state::AppState;
@@ -80,19 +83,20 @@ pub async fn create_comment(
         &state.settings(),
     )?;
     let mut f = Fields::new(&body);
-    let selected_text = f
+    let mut selected_text = f
         .opt_string_len("selectedText", 0, limits::SELECTED_TEXT_MAX)
         .unwrap_or_default();
     let content = f.string_len("content", 1, limits::COMMENT_MAX);
     f.finish()?;
-    let Some(content) = content else {
+    let Some(mut content) = content else {
         return Err(ApiError::field("content", "type"));
     };
     // The offline safety net (module docs): screen the text as written, then
-    // mask what is stored. The screen only escalates; nothing it misses is a
-    // clearance, but there is no queue to hold a comment in. The quoted passage
-    // is free text other viewers read too, so it is screened as well (a real
-    // passage rarely trips it: comments only open on NORMAL letters).
+    // locally mask and seal what is stored. The screen only escalates; nothing
+    // it misses is a clearance, but there is no queue to hold a comment in.
+    // The quoted passage is free text other viewers read too, so it is
+    // screened as well (a real passage rarely trips it: comments only open on
+    // NORMAL letters).
     let screened = match (
         screen_risk_level(&content),
         screen_risk_level(&selected_text),
@@ -101,22 +105,69 @@ pub async fn create_comment(
         (a, b) => a.or(b),
     };
     match screened {
-        Some(RiskLevel::Blocked) => return Err(ApiError::new(ErrorCode::CommentBlocked)),
-        Some(RiskLevel::High) => return Err(ApiError::new(ErrorCode::CommentCrisisSignal)),
+        Some(RiskLevel::Blocked) => {
+            content.zeroize();
+            selected_text.zeroize();
+            return Err(ApiError::new(ErrorCode::CommentBlocked));
+        }
+        Some(RiskLevel::High) => {
+            content.zeroize();
+            selected_text.zeroize();
+            return Err(ApiError::new(ErrorCode::CommentCrisisSignal));
+        }
         _ => {}
     }
     let locale = resolve_request_locale(None, &headers, false, &state.settings().default_locale);
-    let content = anonymize_offline(&content, &locale).text;
-    let selected_text = if selected_text.is_empty() {
-        selected_text
+    let masked_content = pii::mask_text(
+        state.local_pii.as_deref(),
+        state.config.local_pii.required,
+        &content,
+        &locale,
+        MaskKind::Comment,
+    )
+    .await;
+    let masked_selected = if selected_text.is_empty() {
+        None
     } else {
-        anonymize_offline(&selected_text, &locale).text
+        Some(
+            pii::mask_text(
+                state.local_pii.as_deref(),
+                state.config.local_pii.required,
+                &selected_text,
+                &locale,
+                MaskKind::Comment,
+            )
+            .await,
+        )
     };
+    if masked_content.risk_hint != LocalRiskHint::None
+        || masked_selected
+            .as_ref()
+            .is_some_and(|m| m.risk_hint != LocalRiskHint::None)
+    {
+        content.zeroize();
+        selected_text.zeroize();
+        return Err(ApiError::new(ErrorCode::CommentCrisisSignal));
+    }
     let now = state.now();
-    // The comment id is made here so the sealed origin can name it; sealed
-    // before the write transaction (see `letters::confirm`). A comment the
-    // storage then refuses leaves no record: both are one transaction.
+    // The comment id is made here so the sealed raw text and origin can name it;
+    // sealed before the write transaction (see `letters::confirm`). A comment
+    // the storage then refuses leaves no record: both are one transaction.
     let comment_id = new_id();
+    let raw_seal = origin::seal_raw_text(
+        state.seal.as_deref(),
+        OriginTargetType::Comment,
+        &comment_id,
+        &content,
+        None,
+        (!selected_text.is_empty()).then_some(selected_text.as_str()),
+        now,
+    );
+    content.zeroize();
+    selected_text.zeroize();
+
+    let content = masked_content.text;
+    let selected_text = masked_selected.map(|m| m.text).unwrap_or_default();
     let origin = origin::collect(
         state.seal.as_deref(),
         &client,
@@ -141,6 +192,9 @@ pub async fn create_comment(
                 content,
                 max_per_user: state.settings().comment_max_per_user,
                 origin,
+                raw_seal,
+                mask_state: MaskState::Full,
+                pending_text: None,
             },
             now,
         )

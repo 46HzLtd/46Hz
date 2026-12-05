@@ -12,9 +12,9 @@ use hz_core::compliance::{
 use hz_core::crypto::sha256_hex;
 use hz_core::{DisclosureGround, DisclosureItemKind, OriginTargetType};
 use hz_seal::{
-    ORIGIN_FORMAT, OriginKind, SEALED_COPY_FORMAT, SEALED_TEXT_FORMAT, SealError, SealKeys,
-    SealSigner, SealedCopy, SealedOrigin, SealedText, SignerKey, check_bundle,
-    disclosure_documents,
+    ORIGIN_FORMAT, OriginKind, SEALED_COPY_FORMAT, SEALED_RAW_FORMAT, SEALED_TEXT_FORMAT,
+    SealError, SealKeys, SealSigner, SealedCopy, SealedOrigin, SealedRaw, SealedText, SignerKey,
+    check_bundle, disclosure_documents,
 };
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::json;
@@ -41,8 +41,8 @@ pub fn run_self_test_report() -> Result<Report, Failure> {
     let formats = practice::FORMATS;
     Ok(Report::new(
         format!(
-            "selftest: ok (made a throwaway passphrase-protected pure post-quantum v4 key [SLH-DSA-SHAKE-256s + ML-KEM-1024]; sealed with ML-DSA-87, opened in memory and verified {}, {} and {} and a bundle of the three; made and reopened its OpenSSL 3.5+ emergency copy; refused a wrong passphrase, legacy OpenPGP keys and earlier formats)",
-            formats[0], formats[1], formats[2],
+            "selftest: ok (made a throwaway passphrase-protected pure post-quantum v4 key [SLH-DSA-SHAKE-256s + ML-KEM-1024]; sealed with ML-DSA-87, opened in memory and verified {} and a bundle of them; made and reopened its OpenSSL 3.5+ emergency copy; refused a wrong passphrase, legacy OpenPGP keys and earlier formats)",
+            formats.join(", "),
         ),
         json!({ "formats": formats, "bundle": true, "transferCopy": true }),
     ))
@@ -125,6 +125,7 @@ fn run_self_test() -> Result<(), String> {
         (ORIGIN_FORMAT, record.format.clone()),
         (SEALED_COPY_FORMAT, SealedCopy::sample(Utc::now()).format),
         (SEALED_TEXT_FORMAT, SealedText::sample(Utc::now()).format),
+        (SEALED_RAW_FORMAT, SealedRaw::sample(Utc::now()).format),
     ] {
         if format != written {
             return Err(format!("the sample of {format} is written as {written}"));
@@ -151,6 +152,16 @@ fn sample_bundle(keys: &SealKeys, signer: &SealSigner) -> Result<Vec<u8>, String
     )
     .map_err(|e| e.to_string())?;
     let sealed_text = keys.seal_text(&text, signer).map_err(|e| e.to_string())?;
+    let raw = SealedRaw::new(
+        OriginKind::Letter,
+        origin.binding.target_id.clone(),
+        now,
+        "46Hz selftest original raw letter text",
+        None,
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let sealed_raw = keys.seal_raw(&raw, signer).map_err(|e| e.to_string())?;
     let items = vec![
         BundleItemEntry {
             item_id: "item-origin".into(),
@@ -162,6 +173,8 @@ fn sample_bundle(keys: &SealKeys, signer: &SealSigner) -> Result<Vec<u8>, String
             content_sha256: origin.binding.body_sha256.clone(),
             reason: None,
             sealed_sha256: sha256_hex(sealed_origin.as_bytes()),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         },
         BundleItemEntry {
             item_id: "item-text".into(),
@@ -173,6 +186,8 @@ fn sample_bundle(keys: &SealKeys, signer: &SealSigner) -> Result<Vec<u8>, String
             content_sha256: sha256_hex(body),
             reason: None,
             sealed_sha256: sha256_hex(sealed_text.as_bytes()),
+            raw_sealed_sha256: Some(sha256_hex(sealed_raw.as_bytes())),
+            edit_sealed_sha256: None,
         },
         BundleItemEntry {
             item_id: "item-copy".into(),
@@ -184,6 +199,8 @@ fn sample_bundle(keys: &SealKeys, signer: &SealSigner) -> Result<Vec<u8>, String
             content_sha256: copy.binding.content_sha256.clone(),
             reason: Some(copy.binding.troubling_reason.clone()),
             sealed_sha256: sha256_hex(sealed_copy.as_bytes()),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         },
     ];
     let manifest = BundleManifest {
@@ -205,14 +222,20 @@ fn sample_bundle(keys: &SealKeys, signer: &SealSigner) -> Result<Vec<u8>, String
         BundleSealedItem {
             item_id: "item-origin".into(),
             sealed: sealed_origin,
+            raw_sealed: None,
+            edit_sealed: None,
         },
         BundleSealedItem {
             item_id: "item-text".into(),
             sealed: sealed_text,
+            raw_sealed: Some(sealed_raw),
+            edit_sealed: None,
         },
         BundleSealedItem {
             item_id: "item-copy".into(),
             sealed: sealed_copy,
+            raw_sealed: None,
+            edit_sealed: None,
         },
     ];
     let bundle = DisclosureBundle::build(&manifest, sealed, |bytes| {

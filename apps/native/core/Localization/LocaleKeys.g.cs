@@ -859,7 +859,7 @@ public static class LocaleKeys
     /// <summary>승격 시각</summary>
     public const string AdminOriginTroublingSince = "admin.originTroublingSince";
 
-    /// <summary>원문 편지:</summary>
+    /// <summary>가린 원문 편지:</summary>
     public const string AdminOriginalLetterPrefix = "admin.originalLetterPrefix";
 
     /// <summary>다음</summary>
@@ -1003,10 +1003,10 @@ public static class LocaleKeys
     /// <summary>로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.</summary>
     public const string AdminRateLimited = "admin.rateLimited";
 
-    /// <summary>응답자 원문 (Raw Reply)</summary>
+    /// <summary>응답자 가린 원문</summary>
     public const string AdminRawReplySection = "admin.rawReplySection";
 
-    /// <summary>작성 원문 (Raw Text)</summary>
+    /// <summary>작성 가린 원문</summary>
     public const string AdminRawTextSection = "admin.rawTextSection";
 
     /// <summary>검토 사유 (감사 로그 기록)</summary>
@@ -3415,7 +3415,7 @@ public static class LocaleKeys
     /// <summary>선호하는 답장 변경</summary>
     public const string LetterChangeDesiredReplyType = "letter.changeDesiredReplyType";
 
-    /// <summary>원문 복사</summary>
+    /// <summary>가린 원문 복사</summary>
     public const string LetterCopyRaw = "letter.copyRaw";
 
     /// <summary>상담가가 답장해요</summary>

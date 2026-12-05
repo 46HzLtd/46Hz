@@ -1296,6 +1296,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "wiremock",
+ "zeroize",
 ]
 
 [[package]]

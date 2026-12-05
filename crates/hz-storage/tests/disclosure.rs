@@ -177,6 +177,7 @@ fn capturing_seal(seen: &Arc<Mutex<Vec<SealedCopyInput>>>) -> SealCopyFn {
             seal_signer: Some(SIGNER.to_owned()),
             seal_recipients: vec![RECIPIENT.to_owned()],
             content_sha256: sha256_hex(input.raw_text.as_bytes()),
+            raw_sealed: input.raw_sealed.clone(),
         };
         seen.lock().unwrap().push(input);
         Ok(Some(payload))
@@ -192,6 +193,9 @@ fn comment_input(letter_id: &str, author_id: &str, minute: i64) -> NewComment {
         content: "이 문장이 오래 남아요.".into(),
         max_per_user: 10,
         origin: testing::origin_input(author_id, mins(minute)),
+        raw_seal: hz_storage::RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     }
 }
 
@@ -1613,6 +1617,7 @@ async fn upgrade_to_v11_keeps_staff_events_and_sealed_copies(s: SqlStorage) {
     // Up to 16 only: 0017 (the seal reset) deletes every sealed copy that no
     // preservation request covers.
     assert_eq!(testing::migrate_until(&s, 16).await.unwrap(), 16);
+    testing::add_v18_columns(&s).await;
 
     let account = s.get_staff_account("staff-1").await.unwrap().unwrap();
     assert!(!account.is_representative);
@@ -1655,7 +1660,8 @@ async fn upgrade_to_v11_keeps_staff_events_and_sealed_copies(s: SqlStorage) {
         vec![HoldItem::new(HoldTargetType::SealedCopy, "item-1")],
     )
     .await;
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    testing::drop_v18_columns(&s).await;
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     assert!(s.verify_data_contract().await.unwrap().ok);
     assert_eq!(s.list_sealed_items(0).await.unwrap().len(), 1);
     assert_eq!(s.purge_sealed_items(far_future()).await.unwrap(), 0);
@@ -1693,6 +1699,7 @@ mod upgrade_to_v11_keeps_staff_events_and_sealed_copies {
 /// narrows the register's kinds with every entry, index and trigger kept.
 async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
     assert_eq!(s.schema_version().await.unwrap(), 16);
+    testing::add_v18_columns(&s).await;
     let rep = representative(&s).await;
     let author = user(&s).await;
     let held_letter = approved(&s, &author.id).await;
@@ -1769,13 +1776,19 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
     // The dry run counts with the migration's own predicates and writes
     // nothing.
     let plan = s.migration_plan().await.unwrap();
-    assert_eq!((plan.schema_version, plan.latest_version), (16, 17));
+    assert_eq!((plan.schema_version, plan.latest_version), (16, 18));
     assert_eq!(
         plan.pending,
-        [hz_storage::migrate::PendingMigration {
-            version: 17,
-            name: "seal_reset".into()
-        }]
+        [
+            hz_storage::migrate::PendingMigration {
+                version: 17,
+                name: "seal_reset".into()
+            },
+            hz_storage::migrate::PendingMigration {
+                version: 18,
+                name: "raw_text_sealing".into()
+            }
+        ]
     );
     assert!(plan.refusal.is_none() && plan.would_succeed(), "{plan:?}");
     let reset = plan.seal_reset.clone().expect("0017 is pending");
@@ -1799,7 +1812,8 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
     assert_eq!(count(&s, sealed).await, 2);
     assert_eq!(s.list_sealed_items(0).await.unwrap().len(), 2);
 
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    testing::drop_v18_columns(&s).await;
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     assert!(s.verify_data_contract().await.unwrap().ok);
 
     // Unheld seals are gone; the held ones and the unsealed record stay.
@@ -1896,9 +1910,11 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
 /// it, the migration refuses and rolls back, and the database stays at 16.
 async fn upgrade_to_v17_refuses_a_retired_register_kind(s: SqlStorage) {
     assert_eq!(s.schema_version().await.unwrap(), 16);
+    testing::add_v18_columns(&s).await;
     let author = user(&s).await;
     let letter = approved(&s, &author.id).await;
     seal_origin(&s, OriginTargetType::Letter, &letter.id, "ORIGIN").await;
+    testing::drop_v18_columns(&s).await;
     sqlx::query(
         "INSERT INTO disclosure_register (seq, id, kind, created_at, payload, prev_hash, entry_hash) \
          VALUES (1, 'manifest-1', 'MANIFEST', 0, '{\"month\":\"2026-11\"}', $1, $2)",

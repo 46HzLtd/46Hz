@@ -766,6 +766,7 @@ async fn troubling_retention_purge_honours_live_retention(s: SqlStorage) {
                         seal_signer: Some("sig".to_owned()),
                         seal_recipients: vec!["rec".to_owned()],
                         content_sha256: hz_core::crypto::sha256_hex(&input.raw_text),
+                        raw_sealed: input.raw_sealed,
                     }))
                 })),
             )

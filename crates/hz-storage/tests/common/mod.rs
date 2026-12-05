@@ -102,6 +102,9 @@ pub fn reply_input(letter_id: &str, responder_id: &str) -> SubmitReply {
         coached_text: "그 마음이 얼마나 무거웠을지 느껴졌어요. 오늘 하루도 정말 잘 버텨주셨어요.".into(),
         risk_level: hz_core::RiskLevel::Normal,
         origin: testing::origin_input(responder_id, t0()),
+        raw_seal: hz_storage::RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     }
 }
 

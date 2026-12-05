@@ -615,8 +615,9 @@ async fn admin_reply_list_and_compliance_show_the_risk(s: SqlStorage) {
 /// every other origin column survives.
 async fn upgrade_to_v15_adds_reply_risk_and_drops_asn(s: SqlStorage) {
     assert_eq!(s.schema_version().await.unwrap(), 14);
-    // This build also writes the letter pool and the user kind (schema 16).
+    // This build also writes the letter pool, user kind (schema 16), and raw seal columns (schema 18).
     testing::add_v16_columns(&s).await;
+    testing::add_v18_columns(&s).await;
     let author = user(&s).await;
     let responder = user(&s).await;
     let letter = testing::create_submitted_letter(&s, &author.id, RiskLevel::High, t0()).await;
@@ -653,8 +654,9 @@ async fn upgrade_to_v15_adds_reply_risk_and_drops_asn(s: SqlStorage) {
     assert!(origins_before.iter().all(|records| records.len() == 1));
     assert_eq!(origins_before[0][0].tier, OriginTier::Troubling);
 
+    testing::drop_v18_columns(&s).await;
     testing::drop_v16_columns(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     assert!(s.verify_data_contract().await.unwrap().ok);
 
     // The clear network columns are gone on both engines.

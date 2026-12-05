@@ -82,10 +82,11 @@ async fn letters_are_scrubbed_and_held_for_review_without_an_ai_key() {
             processed.starts_with("I have been feeling lonely at work lately"),
             "text outside the redactions is kept: {processed}"
         );
-        assert_eq!(
-            draft["rawText"],
-            letter_text(),
-            "the author keeps their own text"
+        let raw = draft["rawText"].as_str().unwrap();
+        assert_scrubbed(raw);
+        assert!(
+            raw.contains("[phone removed]") && raw.contains("[email removed]"),
+            "stored rawText is masked too: {raw}"
         );
         let flagged: Vec<&str> = analysis["anonymization"]["flaggedTerms"]
             .as_array()

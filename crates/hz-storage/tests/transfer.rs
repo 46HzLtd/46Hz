@@ -114,6 +114,7 @@ fn sealing() -> SealCopyFn {
             seal_signer: Some(SIGNER.to_owned()),
             seal_recipients: vec![RECIPIENT.to_owned()],
             content_sha256: sha256_hex(input.raw_text.as_bytes()),
+            raw_sealed: input.raw_sealed,
         }))
     })
 }
@@ -220,6 +221,9 @@ async fn fill(s: &SqlStorage) -> Filled {
             content: "이 문장이 오래 남아요. 🌙".into(),
             max_per_user: 10,
             origin: testing::origin_input(&responder.id, mins(6)),
+            raw_seal: hz_storage::RawSealData::default(),
+            mask_state: hz_core::MaskState::Full,
+            pending_text: None,
         },
         mins(6),
     )
@@ -301,6 +305,7 @@ async fn fill(s: &SqlStorage) -> Filled {
                 text: "편지를 보내줘서 고마워요. 천천히 이야기해 줘도 괜찮아요.".into(),
                 actor: counselor.actor(),
                 origin: testing::origin_input(&counselor_user, mins(12)),
+                raw_seal: hz_storage::RawSealData::default(),
             },
             mins(12),
             60,

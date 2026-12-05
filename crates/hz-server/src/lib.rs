@@ -17,8 +17,10 @@
 //! | [`passkey`] | staff passkeys: the relying party, one-time stateless challenges, the WebAuthn JSON and options, the checks every ceremony shares |
 //! | [`client_ip`] / [`rate_limit`] | client IP policy (and the address a request arrived at) and the sliding-window limiter |
 //! | [`connection`] | display-only HTTP/TLS/ECH connection metadata from trusted proxy headers for `/diagnosis` |
-//! | [`origin`] | sealed network origins of letters, replies and comments |
+//! | [`origin`] | sealed network origins and receipt-time sealed raw texts (`46hz-raw-v1`) |
 //! | [`origin_cli`] | `hz-server origin stats`: counts of the stored origin records and the seal keys, for the operator |
+//! | [`pii`] | Stage 1 local PII masking helper and external AI gate |
+//! | [`seal_existing_cli`] | `hz-server seal-existing`: seals and masks pre-existing unsealed rows and reclaims dead tuples |
 //! | [`compliance_cli`] | `hz-server verify-register` (the hash chain of the disclosure register) and `hz-server compliance report` (the half-yearly counts) |
 //! | [`migrate_cli`] | `hz-server migrate` and its read-only `--dry-run` (the pending migrations and what the seal reset of schema 17 would delete) |
 //! | [`backup_cli`] | `hz-server backup`: a consistent, private, checked copy of the embedded database next to a running server |
@@ -65,8 +67,10 @@ pub mod openapi;
 pub mod origin;
 pub mod origin_cli;
 pub mod passkey;
+pub mod pii;
 pub mod rate_limit;
 pub mod routes;
+pub mod seal_existing_cli;
 pub mod secrets;
 pub mod security;
 pub mod serve;

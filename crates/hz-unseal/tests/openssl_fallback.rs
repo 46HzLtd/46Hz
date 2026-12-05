@@ -35,7 +35,10 @@ use hz_seal::format::{
     decode_b64, decode_b64_exact, decode_single_armor, derive_wrap_key, kem_fingerprint,
     key_binding_statement, record_signature_input, root_fingerprint,
 };
-use hz_seal::{OriginKind, SealKeys, SealedCopy, SealedOrigin, SealedText, opened_file_name};
+use hz_seal::{
+    OriginKind, SealKeys, SealedCopy, SealedOrigin, SealedRaw, SealedText, opened_file_name,
+    raw_opened_file_name,
+};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 
 use common::{arg, generate_cli, json_of, signer, stdout, unseal};
@@ -184,6 +187,16 @@ fn openssl_3_5_decapsulates_and_verifies_all_three_pure_pqc_algorithms() {
     )
     .unwrap();
     let sealed_text = keys.seal_text(&text, &server).unwrap();
+    let raw = SealedRaw::new(
+        OriginKind::Letter,
+        origin.binding.target_id.clone(),
+        now,
+        "46Hz OpenSSL 3.5+ fallback unmasked original letter",
+        None,
+        None,
+    )
+    .unwrap();
+    let sealed_raw = keys.seal_raw(&raw, &server).unwrap();
 
     let items = vec![
         BundleItemEntry {
@@ -196,6 +209,8 @@ fn openssl_3_5_decapsulates_and_verifies_all_three_pure_pqc_algorithms() {
             content_sha256: origin.binding.body_sha256.clone(),
             reason: None,
             sealed_sha256: sha256_hex(sealed_origin.as_bytes()),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         },
         BundleItemEntry {
             item_id: "item-text".into(),
@@ -207,6 +222,8 @@ fn openssl_3_5_decapsulates_and_verifies_all_three_pure_pqc_algorithms() {
             content_sha256: sha256_hex(body),
             reason: None,
             sealed_sha256: sha256_hex(sealed_text.as_bytes()),
+            raw_sealed_sha256: Some(sha256_hex(sealed_raw.as_bytes())),
+            edit_sealed_sha256: None,
         },
         BundleItemEntry {
             item_id: "item-copy".into(),
@@ -218,6 +235,8 @@ fn openssl_3_5_decapsulates_and_verifies_all_three_pure_pqc_algorithms() {
             content_sha256: copy.binding.content_sha256.clone(),
             reason: Some(copy.binding.troubling_reason.clone()),
             sealed_sha256: sha256_hex(sealed_copy.as_bytes()),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         },
     ];
     let manifest = BundleManifest {
@@ -241,14 +260,20 @@ fn openssl_3_5_decapsulates_and_verifies_all_three_pure_pqc_algorithms() {
             BundleSealedItem {
                 item_id: "item-origin".into(),
                 sealed: sealed_origin,
+                raw_sealed: None,
+                edit_sealed: None,
             },
             BundleSealedItem {
                 item_id: "item-text".into(),
                 sealed: sealed_text,
+                raw_sealed: Some(sealed_raw),
+                edit_sealed: None,
             },
             BundleSealedItem {
                 item_id: "item-copy".into(),
                 sealed: sealed_copy,
+                raw_sealed: None,
+                edit_sealed: None,
             },
         ],
         |bytes| {
@@ -300,14 +325,36 @@ fn openssl_3_5_decapsulates_and_verifies_all_three_pure_pqc_algorithms() {
     );
     assert!(!bad.status.success(), "wrong passphrase must fail OpenSSL");
 
-    // 4. OpenSSL decapsulates each item, unwraps CEK + decrypts, and verifies ML-DSA-87!
-    for (position, item_id) in [(1, "item-origin"), (2, "item-text"), (3, "item-copy")] {
-        let meta_path = items_dir.join(format!("{position:03}-{item_id}.meta.json"));
+    // 4. OpenSSL decapsulates each item (and attached 46hz-raw-v1), unwraps CEK + decrypts, and verifies ML-DSA-87!
+    let targets = [
+        (
+            "001-item-origin.meta.json".to_owned(),
+            "001-item-origin".to_owned(),
+            opened_file_name(1, "item-origin"),
+        ),
+        (
+            "002-item-text.meta.json".to_owned(),
+            "002-item-text".to_owned(),
+            opened_file_name(2, "item-text"),
+        ),
+        (
+            "002-item-text.raw.meta.json".to_owned(),
+            "002-item-text.raw".to_owned(),
+            raw_opened_file_name(2, "item-text"),
+        ),
+        (
+            "003-item-copy.meta.json".to_owned(),
+            "003-item-copy".to_owned(),
+            opened_file_name(3, "item-copy"),
+        ),
+    ];
+    for (meta_file, stem, out_inner) in targets {
+        let meta_path = items_dir.join(&meta_file);
         let meta: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
         let rec = &meta["recipients"][0];
         let ct_path = items_dir.join(rec["kemCtFile"].as_str().unwrap());
-        let ss_path = items_dir.join(format!("{position:03}-{item_id}.ss.bin"));
+        let ss_path = items_dir.join(format!("{stem}.ss.bin"));
 
         let decap = run_openssl(
             &exe,
@@ -326,7 +373,7 @@ fn openssl_3_5_decapsulates_and_verifies_all_three_pure_pqc_algorithms() {
         );
         assert!(
             decap.status.success(),
-            "OpenSSL ML-KEM-1024 decap failed for {item_id}: {}",
+            "OpenSSL ML-KEM-1024 decap failed for {stem}: {}",
             String::from_utf8_lossy(&decap.stderr)
         );
         let ss = std::fs::read(&ss_path).unwrap();
@@ -367,8 +414,8 @@ fn openssl_3_5_decapsulates_and_verifies_all_three_pure_pqc_algorithms() {
         let payload_bytes = decode_b64(&signed_doc.payload_base64, "p").unwrap();
         let sig_bytes = decode_b64(&signed_doc.signature_base64, "s").unwrap();
         let msg_bytes = record_signature_input(&signed_doc.signed_at, &payload_bytes);
-        let msg_path = dir.path().join(format!("{item_id}.msg"));
-        let sig_path = dir.path().join(format!("{item_id}.sig"));
+        let msg_path = dir.path().join(format!("{stem}.msg"));
+        let sig_path = dir.path().join(format!("{stem}.sig"));
         std::fs::write(&msg_path, &msg_bytes).unwrap();
         std::fs::write(&sig_path, &sig_bytes).unwrap();
         let dsa_verify = run_openssl(
@@ -388,12 +435,12 @@ fn openssl_3_5_decapsulates_and_verifies_all_three_pure_pqc_algorithms() {
         );
         assert!(
             dsa_verify.status.success(),
-            "OpenSSL ML-DSA-87 verify failed for {item_id}: {}{}",
+            "OpenSSL ML-DSA-87 verify failed for {stem}: {}{}",
             String::from_utf8_lossy(&dsa_verify.stdout),
             String::from_utf8_lossy(&dsa_verify.stderr),
         );
 
-        std::fs::write(items_dir.join(opened_file_name(position, item_id)), inner).unwrap();
+        std::fs::write(items_dir.join(out_inner), inner).unwrap();
     }
 
     // 5. `hz-unseal check --bundle --opened` verifies all OpenSSL-decrypted items!

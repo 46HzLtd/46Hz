@@ -16,6 +16,7 @@ use super::disclosure::{attach_copy_to_holds, held_comments, held_replies, lette
 use super::origins::{
     escalate_origin_to_troubling_tx, insert_origin, recipients_text, whole_seconds,
 };
+use super::raw_seal::validate_raw_seal;
 use super::sessions::hold_sessions_steady;
 use super::{
     Audit, AuditActor, COMMENT_COLS, Conn, Dialect, LETTER_COLS, RowExt, SqlStorage,
@@ -565,14 +566,23 @@ async fn create_draft_tx(
     draft: &NewDraft,
     now: DateTime<Utc>,
 ) -> StorageResult<Letter> {
-    let id = new_id();
+    validate_raw_seal(&draft.raw_seal)?;
+    let id = match draft.letter_id.as_deref() {
+        Some("") => return Err(StorageError::validation("letterId", "required")),
+        Some(id) => id.to_owned(),
+        None => new_id(),
+    };
     let emotion_json = tags_json(&draft.emotion_tags);
     let situation_json = tags_json(&draft.situation_tags);
     let pool = author_pool(conn, &draft.author_id).await?;
+    let raw_recipients = recipients_text(&draft.raw_seal.recipients);
     sqlx::query(
         "INSERT INTO letters (id, author_id, raw_text, processed_text, emotion_tags, situation_tags, \
          desired_reply_type, risk_level, language, status, max_replies, pool, available_at, dispatched_at, \
-         created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'DRAFT', $10, $12, $11, NULL, $11, $11)",
+         created_at, updated_at, raw_sealed, raw_seal_state, raw_seal_signer, raw_seal_recipients, \
+         mask_state, pending_text) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'DRAFT', $10, $12, $11, NULL, $11, $11, \
+                 $13, $14, $15, $16, $17, $18)",
     )
     .bind(id.as_str())
     .bind(draft.author_id.as_str())
@@ -586,6 +596,12 @@ async fn create_draft_tx(
     .bind(i64::from(draft.max_replies))
     .bind(ms(now))
     .bind(pool.as_str())
+    .bind(draft.raw_seal.sealed.as_deref())
+    .bind(draft.raw_seal.state.as_str())
+    .bind(draft.raw_seal.signer.as_deref())
+    .bind(raw_recipients.as_deref())
+    .bind(draft.mask_state.as_str())
+    .bind(draft.pending_text.as_deref())
     .execute(&mut *conn)
     .await?;
     Ok(Letter {
@@ -648,15 +664,41 @@ async fn confirm_draft_tx(
     // The pool follows the author's age band as stored now (it cannot
     // change after onboarding; read again in this transaction anyway).
     let pool = author_pool(conn, &letter.author_id).await?;
-    sqlx::query("UPDATE letters SET processed_text = $1, risk_level = $2, status = $3, pool = $4, updated_at = $5 WHERE id = $6")
-        .bind(input.processed_text.as_str())
-        .bind(risk.as_str())
-        .bind(routing.submit_status.as_str())
-        .bind(pool.as_str())
-        .bind(ms(now))
-        .bind(letter.id.as_str())
-        .execute(&mut *conn)
-        .await?;
+    match input.mask_state {
+        Some(mask_state) => {
+            sqlx::query(
+                "UPDATE letters SET processed_text = $1, risk_level = $2, status = $3, pool = $4, \
+                 updated_at = $5, edit_sealed = COALESCE($6, edit_sealed), mask_state = $7, \
+                 pending_text = $8 WHERE id = $9",
+            )
+            .bind(input.processed_text.as_str())
+            .bind(risk.as_str())
+            .bind(routing.submit_status.as_str())
+            .bind(pool.as_str())
+            .bind(ms(now))
+            .bind(input.edit_sealed.as_deref())
+            .bind(mask_state.as_str())
+            .bind(input.pending_text.as_deref())
+            .bind(letter.id.as_str())
+            .execute(&mut *conn)
+            .await?;
+        }
+        None => {
+            sqlx::query(
+                "UPDATE letters SET processed_text = $1, risk_level = $2, status = $3, pool = $4, \
+                 updated_at = $5, edit_sealed = COALESCE($6, edit_sealed) WHERE id = $7",
+            )
+            .bind(input.processed_text.as_str())
+            .bind(risk.as_str())
+            .bind(routing.submit_status.as_str())
+            .bind(pool.as_str())
+            .bind(ms(now))
+            .bind(input.edit_sealed.as_deref())
+            .bind(letter.id.as_str())
+            .execute(&mut *conn)
+            .await?;
+        }
+    }
     let (act, why) = if routing.show_support_resources {
         (action::SAFETY_ROUTED, reason::LETTER_SAFETY_ROUTED)
     } else {
@@ -845,8 +887,8 @@ pub(super) async fn seal_and_store_copy(
     sqlx::query(
         "INSERT INTO sealed_items \
          (id, target_type, letter_id, user_id, troubling_since, troubling_reason, \
-          sealed, seal_signer, seal_recipients, content_sha256, created_at, hold_only) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+          sealed, seal_signer, seal_recipients, content_sha256, created_at, hold_only, raw_sealed) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(item_id.as_str())
     .bind(SealedCopyTargetType::Letter.as_str())
@@ -860,6 +902,7 @@ pub(super) async fn seal_and_store_copy(
     .bind(payload.content_sha256.as_str())
     .bind(ms(now))
     .bind(hold_only)
+    .bind(payload.raw_sealed.as_deref())
     .execute(&mut *conn)
     .await?;
     attach_copy_to_holds(conn, hold_ids, &item_id).await?;
@@ -1019,6 +1062,18 @@ async fn delete_letter_tx(
                 true,
             ),
         };
+        let (letter_raw_sealed, letter_edit_sealed) = if keep_letter_text {
+            let seal_row = sqlx::query("SELECT raw_sealed, edit_sealed FROM letters WHERE id = $1")
+                .bind(letter_id)
+                .fetch_optional(&mut *conn)
+                .await?;
+            match seal_row {
+                Some(row) => (row.opt_text("raw_sealed")?, row.opt_text("edit_sealed")?),
+                None => (None, None),
+            }
+        } else {
+            (None, None)
+        };
         let item_id = new_id();
         let input = SealedCopyInput {
             item_id: item_id.clone(),
@@ -1037,6 +1092,8 @@ async fn delete_letter_tx(
             report_reasons,
             replies,
             comments,
+            raw_sealed: letter_raw_sealed,
+            edit_sealed: letter_edit_sealed,
         };
         let stored = seal_and_store_copy(
             conn,

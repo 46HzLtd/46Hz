@@ -16,8 +16,8 @@ use std::time::Duration;
 use chrono::{DateTime, TimeZone, Utc};
 use hz_core::crypto::{generate_session_token, hash_session_token, sha256_hex};
 use hz_core::{
-    AgeRange, Letter, LetterStatus, OsFamily, ReplyType, RiskLevel, SealState, StaffActor,
-    StaffRole, User, new_id,
+    AgeRange, Letter, LetterStatus, MaskState, OsFamily, ReplyType, RiskLevel, SealState,
+    StaffActor, StaffRole, User, new_id,
 };
 use sqlx::{AnyConnection, Connection};
 use tokio::sync::OnceCell;
@@ -27,7 +27,8 @@ use crate::config::{
     install_drivers, open,
 };
 use crate::engine::{
-    ConfirmDraft, ModerateLetter, NewDraft, NewOriginRecord, NewUser, SessionClient, StorageEngine,
+    ConfirmDraft, ModerateLetter, NewDraft, NewOriginRecord, NewUser, RawSealData, SessionClient,
+    StorageEngine,
 };
 use crate::error::StorageResult;
 use crate::sql::{Dialect, RowExt, SqlStorage};
@@ -402,6 +403,78 @@ pub async fn drop_v16_columns(storage: &SqlStorage) {
         .expect("drop the schema-16 setup columns");
 }
 
+/// The schema-18 columns this build writes on every letter, reply, comment and
+/// sealed copy (`raw_sealed`, `raw_seal_*`, `edit_sealed`, `mask_state`,
+/// `pending_text`). An upgrade test that writes its rows through the storage
+/// API on a database an older release left adds them for setup writes and
+/// drops them again ([`drop_v18_columns`]) before the migration runner starts.
+pub async fn add_v18_columns(storage: &SqlStorage) {
+    sqlx::raw_sql(
+        "ALTER TABLE letters ADD COLUMN raw_sealed TEXT; \
+         ALTER TABLE letters ADD COLUMN raw_seal_state TEXT NOT NULL DEFAULT 'NO_KEY'; \
+         ALTER TABLE letters ADD COLUMN raw_seal_signer TEXT; \
+         ALTER TABLE letters ADD COLUMN raw_seal_recipients TEXT; \
+         ALTER TABLE letters ADD COLUMN edit_sealed TEXT; \
+         ALTER TABLE letters ADD COLUMN mask_state TEXT NOT NULL DEFAULT 'FULL'; \
+         ALTER TABLE letters ADD COLUMN pending_text TEXT; \
+         ALTER TABLE replies ADD COLUMN raw_sealed TEXT; \
+         ALTER TABLE replies ADD COLUMN raw_seal_state TEXT NOT NULL DEFAULT 'NO_KEY'; \
+         ALTER TABLE replies ADD COLUMN raw_seal_signer TEXT; \
+         ALTER TABLE replies ADD COLUMN raw_seal_recipients TEXT; \
+         ALTER TABLE replies ADD COLUMN mask_state TEXT NOT NULL DEFAULT 'FULL'; \
+         ALTER TABLE replies ADD COLUMN pending_text TEXT; \
+         ALTER TABLE letter_comments ADD COLUMN raw_sealed TEXT; \
+         ALTER TABLE letter_comments ADD COLUMN raw_seal_state TEXT NOT NULL DEFAULT 'NO_KEY'; \
+         ALTER TABLE letter_comments ADD COLUMN raw_seal_signer TEXT; \
+         ALTER TABLE letter_comments ADD COLUMN raw_seal_recipients TEXT; \
+         ALTER TABLE letter_comments ADD COLUMN mask_state TEXT NOT NULL DEFAULT 'FULL'; \
+         ALTER TABLE letter_comments ADD COLUMN pending_text TEXT",
+    )
+    .execute(storage.pool())
+    .await
+    .expect("add the schema-18 columns for setup writes");
+    if storage.schema_version().await.unwrap_or(0) >= 9 {
+        sqlx::raw_sql("ALTER TABLE sealed_items ADD COLUMN raw_sealed TEXT")
+            .execute(storage.pool())
+            .await
+            .expect("add sealed_items.raw_sealed for setup writes");
+    }
+}
+
+/// Undoes [`add_v18_columns`].
+pub async fn drop_v18_columns(storage: &SqlStorage) {
+    sqlx::raw_sql(
+        "ALTER TABLE letters DROP COLUMN raw_sealed; \
+         ALTER TABLE letters DROP COLUMN raw_seal_state; \
+         ALTER TABLE letters DROP COLUMN raw_seal_signer; \
+         ALTER TABLE letters DROP COLUMN raw_seal_recipients; \
+         ALTER TABLE letters DROP COLUMN edit_sealed; \
+         ALTER TABLE letters DROP COLUMN mask_state; \
+         ALTER TABLE letters DROP COLUMN pending_text; \
+         ALTER TABLE replies DROP COLUMN raw_sealed; \
+         ALTER TABLE replies DROP COLUMN raw_seal_state; \
+         ALTER TABLE replies DROP COLUMN raw_seal_signer; \
+         ALTER TABLE replies DROP COLUMN raw_seal_recipients; \
+         ALTER TABLE replies DROP COLUMN mask_state; \
+         ALTER TABLE replies DROP COLUMN pending_text; \
+         ALTER TABLE letter_comments DROP COLUMN raw_sealed; \
+         ALTER TABLE letter_comments DROP COLUMN raw_seal_state; \
+         ALTER TABLE letter_comments DROP COLUMN raw_seal_signer; \
+         ALTER TABLE letter_comments DROP COLUMN raw_seal_recipients; \
+         ALTER TABLE letter_comments DROP COLUMN mask_state; \
+         ALTER TABLE letter_comments DROP COLUMN pending_text",
+    )
+    .execute(storage.pool())
+    .await
+    .expect("drop the schema-18 setup columns");
+    if storage.schema_version().await.unwrap_or(0) >= 9 {
+        sqlx::raw_sql("ALTER TABLE sealed_items DROP COLUMN raw_sealed")
+            .execute(storage.pool())
+            .await
+            .expect("drop sealed_items.raw_sealed setup column");
+    }
+}
+
 /// The state a database upgraded from schema 15 leaves for someone who said
 /// they are 14 to 17 (migration 0016's backfill, for one user): the age band
 /// is `UNDER_18`, their letters are in the counselor pool and the open leases
@@ -456,6 +529,7 @@ pub async fn create_user(storage: &SqlStorage, now: DateTime<Utc>) -> User {
 
 pub fn draft_input(author_id: &str, risk_level: RiskLevel) -> NewDraft {
     NewDraft {
+        letter_id: None,
         author_id: author_id.to_owned(),
         raw_text: "오늘은 마음이 조금 무겁고 누군가 제 이야기를 조용히 들어주었으면 좋겠어요. 긴 하루였어요.".into(),
         processed_text: "오늘은 마음이 조금 무겁고 누군가 제 이야기를 조용히 들어주었으면 좋겠어요.".into(),
@@ -465,6 +539,9 @@ pub fn draft_input(author_id: &str, risk_level: RiskLevel) -> NewDraft {
         risk_level,
         language: "ko_KR".into(),
         max_replies: 7,
+        raw_seal: RawSealData::default(),
+        mask_state: MaskState::Full,
+        pending_text: None,
     }
 }
 
@@ -504,6 +581,9 @@ pub async fn create_submitted_letter(
                 processed_text: draft.processed_text,
                 risk_level,
                 origin: origin_input(author_id, now),
+                edit_sealed: None,
+                mask_state: None,
+                pending_text: None,
             },
             now,
         )

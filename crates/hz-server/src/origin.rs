@@ -33,14 +33,14 @@ use std::time::SystemTime;
 
 use axum::http::{HeaderMap, header};
 use chrono::{DateTime, Utc};
-use hz_core::{OriginTargetType, SealState, new_id};
+use hz_core::{OriginTargetType, RawSealState, SealState, new_id};
 use hz_seal::{
     CopyComment, CopyReply, CopyReportReason, OriginBinding, OriginKind, OriginSecret, SealError,
-    SealKeys, SealSigner, SealedCopy, SealedOrigin, SealedText, ServerEndpoint,
+    SealKeys, SealSigner, SealedCopy, SealedOrigin, SealedRaw, SealedText, ServerEndpoint,
 };
 use hz_storage::{
-    BuildBundleFn, BundleDraft, NewOriginRecord, SealCopyFn, SealedCopyInput, SealedCopyPayload,
-    SealedTextValue, SessionClient,
+    BuildBundleFn, BundleDraft, NewOriginRecord, RawSealData, SealCopyFn, SealedCopyInput,
+    SealedCopyPayload, SealedTextValue, SessionClient,
 };
 use ring::digest::{SHA256, digest};
 
@@ -123,7 +123,7 @@ impl OriginSeal {
         self.keys.seal(record, &self.signer)
     }
 
-    /// Seals a troubling deleted-letter backup copy (`46hz-copy-v3`) with the
+    /// Seals a troubling deleted-letter backup copy (`46hz-copy-v4`) with the
     /// server's signing key and the representative's recipient public key(s).
     pub fn seal_copy(&self, copy: &SealedCopy) -> Result<String, SealError> {
         self.keys.seal_copy(copy, &self.signer)
@@ -134,6 +134,13 @@ impl OriginSeal {
     /// encrypted to the representative's key(s).
     pub fn seal_text(&self, text: &SealedText) -> Result<String, SealError> {
         self.keys.seal_text(text, &self.signer)
+    }
+
+    /// Seals the unmasked original text of a letter, reply or passage comment
+    /// at submission time (`46hz-raw-v1`): signed by the server and encrypted
+    /// to the representative's pure post-quantum key(s). Opens nothing.
+    pub fn seal_raw(&self, raw: &SealedRaw) -> Result<String, SealError> {
+        self.keys.seal_raw(raw, &self.signer)
     }
 
     /// A detached signature of the server signing key over `data` (the clear
@@ -208,6 +215,7 @@ fn seal_copy_input(seal: &OriginSeal, input: SealedCopyInput) -> Result<SealedCo
                 reply.coached_text,
                 reply.created_at,
             )
+            .map(|r| r.with_raw_sealed(reply.raw_sealed))
             .map_err(|_| ())?,
         );
     }
@@ -220,9 +228,11 @@ fn seal_copy_input(seal: &OriginSeal, input: SealedCopyInput) -> Result<SealedCo
                 comment.content,
                 comment.created_at,
             )
+            .map(|c| c.with_raw_sealed(comment.raw_sealed))
             .map_err(|_| ())?,
         );
     }
+    let raw_sealed_col = input.raw_sealed.clone();
     let copy = SealedCopy::new(
         input.item_id,
         input.letter_id,
@@ -233,6 +243,7 @@ fn seal_copy_input(seal: &OriginSeal, input: SealedCopyInput) -> Result<SealedCo
         report_reasons,
     )
     .and_then(|copy| copy.with_thread(replies, comments))
+    .and_then(|copy| copy.with_raw_seals(input.raw_sealed, input.edit_sealed))
     .map_err(|_| ())?;
     let content_sha256 = copy.binding.content_sha256.clone();
     let sealed = seal.seal_copy(&copy).map_err(|_| ())?;
@@ -241,6 +252,7 @@ fn seal_copy_input(seal: &OriginSeal, input: SealedCopyInput) -> Result<SealedCo
         seal_signer: Some(seal.signer_fingerprint().to_owned()),
         seal_recipients: seal.recipient_fingerprints(),
         content_sha256,
+        raw_sealed: raw_sealed_col,
     })
 }
 
@@ -438,6 +450,55 @@ pub fn collect(
         }
     }
     record
+}
+
+/// Seals the unmasked original text of a letter, reply or passage comment at
+/// receipt time (`46hz-raw-v1`). Never fails a submission: without keys it
+/// returns `NO_KEY`, and on a seal error it logs a zero-PII warning and
+/// returns `FAILED`.
+pub fn seal_raw_text(
+    seal: Option<&OriginSeal>,
+    kind: OriginTargetType,
+    target_id: &str,
+    text: &str,
+    processed_text: Option<&str>,
+    selected_text: Option<&str>,
+    now: DateTime<Utc>,
+) -> RawSealData {
+    let Some(seal) = seal else {
+        return RawSealData::default();
+    };
+    let sealed_at = whole_seconds(now);
+    let sealed = SealedRaw::new(
+        origin_kind(kind),
+        target_id,
+        sealed_at,
+        text,
+        processed_text.map(str::to_owned),
+        selected_text.map(str::to_owned),
+    )
+    .and_then(|raw| seal.seal_raw(&raw));
+    match sealed {
+        Ok(armored) => RawSealData {
+            state: RawSealState::Sealed,
+            sealed: Some(armored),
+            signer: Some(seal.signer_fingerprint().to_owned()),
+            recipients: seal.recipient_fingerprints(),
+        },
+        Err(_) => {
+            // Never log user text or error strings derived from it.
+            tracing::warn!(
+                kind = kind.as_str(),
+                "raw text seal failed; stored as FAILED"
+            );
+            RawSealData {
+                state: RawSealState::Failed,
+                sealed: None,
+                signer: None,
+                recipients: Vec::new(),
+            }
+        }
+    }
 }
 
 /// A signing key written by [`write_signing_key`].

@@ -1758,7 +1758,7 @@ async fn upgrade_to_v6_keeps_moderation_events(s: SqlStorage) {
     .execute(s.pool())
     .await
     .unwrap();
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     let events = s
         .list_moderation_events(ModerationLogQuery {
             target_type: Some(ModerationTargetType::User),
@@ -1876,7 +1876,7 @@ async fn upgrade_to_v14_drops_totp_and_keeps_history(s: SqlStorage) {
     );
 
     let before = Utc::now();
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     let after = Utc::now();
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);

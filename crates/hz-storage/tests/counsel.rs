@@ -96,6 +96,7 @@ fn counselor_input(
             .into(),
         actor: account.actor(),
         origin: testing::origin_input(counselor_user_id, now),
+        raw_seal: hz_storage::RawSealData::default(),
     }
 }
 
@@ -140,6 +141,9 @@ fn comment_input(letter_id: &str, author_id: &str) -> NewComment {
         content: "이 문장이 오래 남아요.".into(),
         max_per_user: 20,
         origin: testing::origin_input(author_id, t0()),
+        raw_seal: hz_storage::RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     }
 }
 
@@ -1000,7 +1004,7 @@ async fn upgrade_to_v16_keeps_passkeys_and_moves_minors_letters(s: SqlStorage) {
     let passkeys_before = s.list_staff_passkeys("staff-1").await.unwrap();
     assert_eq!(passkeys_before.len(), 1);
 
-    assert_eq!(s.run_migrations().await.unwrap(), 17);
+    assert_eq!(s.run_migrations().await.unwrap(), 18);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 

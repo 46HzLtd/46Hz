@@ -22,21 +22,23 @@ use hz_scheduler::{Clock, ManualClock, Scheduler};
 use hz_storage::testing;
 use hz_storage::{
     AdminLetterDetail, AdminLetterPage, AdminLetterQuery, AdminReplyDetail, AdminReplyPage,
-    AdminReplyQuery, AdminUserRow, BuildBundleFn, ComplianceCandidate, ConfirmDraft,
-    CounselLetterDetail, CounselLetterRow, CounselQuery, DashboardMetrics, DataContractReport,
-    DeleteLetterOutcome, DisclosureCase, DisclosureCaseDetail, DisclosureExport, DisclosureReport,
-    DynStorage, EngineKind, ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome,
-    LetterDetail, LetterDispatch, LetterPreview, ModerateLetter, ModerateReply, ModerationLogQuery,
-    NewComment, NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog,
-    NewStaffAccessLogReview, NewStaffAccount, NewStaffPasskey, NewUser, OriginRecord, OriginStats,
-    OverrideLetterRisk, PoolLetter, PreferencesPatch, PreservationHold, ReceivedReply,
-    RegisterActor, RegisterEntry, RegisterVerification, ReplyContext, ReplyDispatch, ReportRow,
-    SealCopyFactory, SealCopyFn, SealedItemRecord, SentReply, SessionClient, SettingsAudit,
-    SqlStorage, StaffAccessLogEntry, StaffAccessLogPage, StaffAccessLogQuery, StaffAccessLogReview,
+    AdminReplyQuery, AdminUserRow, ApplySealedRawComment, ApplySealedRawLetter,
+    ApplySealedRawReply, BuildBundleFn, ComplianceCandidate, ConfirmDraft, CounselLetterDetail,
+    CounselLetterRow, CounselQuery, DashboardMetrics, DataContractReport, DeleteLetterOutcome,
+    DisclosureCase, DisclosureCaseDetail, DisclosureExport, DisclosureReport, DynStorage,
+    EngineKind, ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome, LetterDetail,
+    LetterDispatch, LetterPreview, ModerateLetter, ModerateReply, ModerationLogQuery, NewComment,
+    NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog, NewStaffAccessLogReview,
+    NewStaffAccount, NewStaffPasskey, NewUser, OriginRecord, OriginStats, OverrideLetterRisk,
+    PoolLetter, PreferencesPatch, PreservationHold, RawSealData, ReceivedReply, RegisterActor,
+    RegisterEntry, RegisterVerification, ReplyContext, ReplyDispatch, ReportRow, SealCopyFactory,
+    SealCopyFn, SealedItemRecord, SentReply, SessionClient, SettingsAudit, SqlStorage,
+    StaffAccessLogEntry, StaffAccessLogPage, StaffAccessLogQuery, StaffAccessLogReview,
     StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffLoginSuccess, StaffPasskey,
     StaffPasskeyUse, StaffPassphrase, StaffTokenRevocation, StorageEngine, StorageError,
     StorageResult, SubmitCounselorReply, SubmitFeedback, SubmitReply, SubmittedCounselorReply,
-    SupportResourceInput, SupportResourceOrder, UserActivityCounts, UserDisclosure, UserRecords,
+    SupportResourceInput, SupportResourceOrder, UnsealedRawComment, UnsealedRawCounts,
+    UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords,
     UserSession,
 };
 use tokio::sync::broadcast;
@@ -155,6 +157,9 @@ pub fn reply_input(letter_id: &str, responder_id: &str) -> SubmitReply {
         coached_text: "그 마음이 얼마나 무거웠을지 느껴졌어요. 오늘 하루도 정말 잘 버텨주셨어요.".into(),
         risk_level: hz_core::RiskLevel::Normal,
         origin: testing::origin_input(responder_id, t0()),
+        raw_seal: RawSealData::default(),
+        mask_state: hz_core::MaskState::Full,
+        pending_text: None,
     }
 }
 
@@ -1383,5 +1388,32 @@ impl StorageEngine for TestStorage {
         self.inner()
             .delete_comment_with_seal(comment_id, user_id, now, seal_copy)
             .await
+    }
+    async fn count_unsealed_raw(&self) -> StorageResult<UnsealedRawCounts> {
+        self.inner().count_unsealed_raw().await
+    }
+    async fn list_unsealed_raw_letters(&self, limit: u32) -> StorageResult<Vec<UnsealedRawLetter>> {
+        self.inner().list_unsealed_raw_letters(limit).await
+    }
+    async fn list_unsealed_raw_replies(&self, limit: u32) -> StorageResult<Vec<UnsealedRawReply>> {
+        self.inner().list_unsealed_raw_replies(limit).await
+    }
+    async fn list_unsealed_raw_comments(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<UnsealedRawComment>> {
+        self.inner().list_unsealed_raw_comments(limit).await
+    }
+    async fn apply_sealed_raw_letter(&self, update: ApplySealedRawLetter) -> StorageResult<bool> {
+        self.inner().apply_sealed_raw_letter(update).await
+    }
+    async fn apply_sealed_raw_reply(&self, update: ApplySealedRawReply) -> StorageResult<bool> {
+        self.inner().apply_sealed_raw_reply(update).await
+    }
+    async fn apply_sealed_raw_comment(&self, update: ApplySealedRawComment) -> StorageResult<bool> {
+        self.inner().apply_sealed_raw_comment(update).await
+    }
+    async fn vacuum_raw_tables(&self) -> StorageResult<()> {
+        self.inner().vacuum_raw_tables().await
     }
 }

@@ -33,7 +33,7 @@ use crate::format::{
     first_armor_label, kem_fingerprint, key_binding_statement, key_revocation_statement,
     root_fingerprint, wrap_cek_aad,
 };
-use crate::{SealError, SealSigner, SealedCopy, SealedOrigin, SealedText};
+use crate::{SealError, SealSigner, SealedCopy, SealedOrigin, SealedRaw, SealedText};
 
 /// The seal takes one or two keys (the representative's, and optionally a
 /// second key of the representative's own).
@@ -193,6 +193,11 @@ impl SealKeys {
     /// Signs a [`SealedText`] (`46hz-text-v3`) with `signer` and seals it.
     pub fn seal_text(&self, text: &SealedText, signer: &SealSigner) -> Result<String, SealError> {
         self.seal_plaintext(text.to_json()?, signer)
+    }
+
+    /// Signs a [`SealedRaw`] (`46hz-raw-v1`) with `signer` and seals it.
+    pub fn seal_raw(&self, raw: &SealedRaw, signer: &SealSigner) -> Result<String, SealError> {
+        self.seal_plaintext(raw.to_json()?, signer)
     }
 
     fn seal_plaintext(&self, plaintext: Vec<u8>, signer: &SealSigner) -> Result<String, SealError> {

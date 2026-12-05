@@ -1506,7 +1506,7 @@ function checkBundle(label: string, answer: Json, seal: Json, ground: string): C
     throw new CheckError(`${label}: the bundle or its manifest is not JSON`);
   }
   equal(keysOf(file), ["format", "items", "manifest", "manifestSignature"], `${label}: the file carries its format, the manifest, its signature and the sealed values only`);
-  equal([file.format, manifest.format], ["46hz-bundle-v1", "46hz-bundle-v1"], `${label}: format 46hz-bundle-v1`);
+  equal([file.format, manifest.format], ["46hz-bundle-v2", "46hz-bundle-v2"], `${label}: format 46hz-bundle-v2`);
   check(
     typeof file.manifestSignature === "string" && file.manifestSignature.trimStart().startsWith("-----BEGIN 46HZ SERVER SIGNATURE V4-----"),
     `${label}: the server signed the manifest (a detached ML-DSA-87 v4 signature)`
@@ -1652,7 +1652,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(health.status, "ok", "health status is ok");
     equal(health.service, "46hz-server", "service identifies a 46Hz server (the indexer relies on it)");
     check(typeof health.version === "string" && health.version.length > 0, "version reported", health);
-    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 17, "schema version >= 17 (the origin-seal reset: post-quantum seals only, no monthly disc)", health);
+    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 18, "schema version >= 18 (receipt-time raw text sealing 46hz-raw-v1)", health);
     check(Number.isInteger(health.uptimeSeconds), "uptimeSeconds is an integer", health);
     if (ctx.spawned) {
       equal(health.dbEngine, ctx.spawned.engine, `database engine is ${ctx.spawned.engine}`);
@@ -4283,8 +4283,8 @@ async function verifyReplyScreening(ctx: Context, opts: { sseTimeout: number }):
   check(fieldCodes(badRisk).includes("risk/enum"), "the refusal names risk/enum", fieldCodes(badRisk));
   const hotlineDetail = expectStatus(await get(`/api/v1/admin/replies/${hotlineId}`, { staff: ctx.moderator }), 200, "admin detail of the hotline reply");
   check(
-    hotlineDetail.rawText === hotlineText && !hotlineDetail.coachedText.includes(HOTLINE_REPLY_EMAIL) && hotlineDetail.riskLevel === hotlineRisk,
-    "staff read the raw text as written, the masked delivered text and the screen's risk"
+    !hotlineDetail.rawText.includes(HOTLINE_REPLY_EMAIL) && !hotlineDetail.coachedText.includes(HOTLINE_REPLY_EMAIL) && hotlineDetail.riskLevel === hotlineRisk,
+    "staff read the masked original and delivered text (never the email address) and the screen's risk"
   );
   const highDetail = expectStatus(await get(`/api/v1/admin/replies/${highId}`, { staff: ctx.moderator }), 200, "admin detail of the crisis reply");
   equal([highDetail.status, highDetail.riskLevel], [high.json.reply.status, highRisk], "the detail shows the crisis reply's status and risk");
@@ -6280,7 +6280,7 @@ async function verifyRequests(ctx: Context, refs: RequestRefs): Promise<void> {
     [plan.latestVersion, plan.latestVersion, [], null, null, true],
     "migrate --dry-run: the database is at this build's schema, nothing pending"
   );
-  check(plan.latestVersion >= 17, "this build carries the seal reset (schema 17)", plan.latestVersion);
+  check(plan.latestVersion >= 18, "this build carries raw text sealing (schema 18)", plan.latestVersion);
 
   // Counts for the half-yearly report, on the screen and at the console.
   const reportPath = `${REQUESTS_PATH}/report`;
@@ -6888,7 +6888,8 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
         check(
           ["provision", "request", "receipt"].every((key) => typeof files[key] === "string" && existsSync(join(outDir, String(files[key])))) &&
             Array.isArray(files.records) &&
-            files.records.length === items.length,
+            files.records.length >= items.length &&
+            (files.records as unknown[]).every((name) => typeof name === "string" && existsSync(join(outDir, name))),
           `${label}: the verified records and the three documents are written`,
           files
         );

@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use chrono::Utc;
 use hz_seal::format::{ARMOR_PUBLIC_KEY, decode_single_armor, kem_fingerprint};
 use hz_seal::{
-    ORIGIN_FORMAT, PublicKeyDoc, SEALED_COPY_FORMAT, SEALED_TEXT_FORMAT, SealKeys, SealSigner,
-    SealedCopy, SealedOrigin, SealedText, SignerKey, verify_unwrapped, verify_unwrapped_copy,
-    verify_unwrapped_text,
+    ORIGIN_FORMAT, PublicKeyDoc, SEALED_COPY_FORMAT, SEALED_RAW_FORMAT, SEALED_TEXT_FORMAT,
+    SealKeys, SealSigner, SealedCopy, SealedOrigin, SealedRaw, SealedText, SignerKey,
+    verify_unwrapped, verify_unwrapped_copy, verify_unwrapped_raw, verify_unwrapped_text,
 };
 use ml_kem::{Decapsulate, DecapsulationKey, Encapsulate, MlKem1024};
 use pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey};
@@ -26,7 +26,12 @@ use crate::secret::{
 };
 
 /// The formats the drill seals and opens.
-pub const FORMATS: [&str; 3] = [ORIGIN_FORMAT, SEALED_COPY_FORMAT, SEALED_TEXT_FORMAT];
+pub const FORMATS: [&str; 4] = [
+    ORIGIN_FORMAT,
+    SEALED_COPY_FORMAT,
+    SEALED_TEXT_FORMAT,
+    SEALED_RAW_FORMAT,
+];
 
 fn drill_failed(what: &str, err: impl std::fmt::Display) -> Failure {
     Failure::new(code::SELFTEST, format!("the drill failed: {what}: {err}"))
@@ -83,6 +88,18 @@ pub fn drill(
         .map_err(|e| drill_failed(SEALED_TEXT_FORMAT, e))?;
     if opened.text != text {
         return Err(drill_failed(SEALED_TEXT_FORMAT, "the opened text differs"));
+    }
+
+    let raw = SealedRaw::sample(now);
+    let sealed = keys
+        .seal_raw(&raw, &signer)
+        .map_err(|e| drill_failed(SEALED_RAW_FORMAT, e))?;
+    open::inspect(&sealed, &loaded.key_ids)?;
+    let inner = open::decrypt(&sealed, unlocked)?;
+    let opened = verify_unwrapped_raw(&inner, &signer_key)
+        .map_err(|e| drill_failed(SEALED_RAW_FORMAT, e))?;
+    if opened.raw != raw {
+        return Err(drill_failed(SEALED_RAW_FORMAT, "the opened raw differs"));
     }
     Ok(FORMATS.to_vec())
 }
@@ -210,11 +227,9 @@ pub fn run_practice(secret_path: &Path, passphrase_stdin: bool) -> Result<Report
     drop(pass);
     Ok(Report::new(
         format!(
-            "practice: ok\n  key {} opened sealed samples of {}, {} and {} in memory\n  the OpenSSL emergency copy {} holds the same ML-KEM-1024 key",
+            "practice: ok\n  key {} opened sealed samples of {} in memory\n  the OpenSSL emergency copy {} holds the same ML-KEM-1024 key",
             loaded.fingerprint(),
-            formats[0],
-            formats[1],
-            formats[2],
+            formats.join(", "),
             transfer.display(),
         ),
         practice_json(&loaded, &formats),
@@ -376,8 +391,8 @@ pub fn run_backup(
         ));
     }
     text.push_str(&format!(
-        "\n  the copy passed the drill: opened {}, {} and {} in memory; its OpenSSL emergency copy holds the same ML-KEM-1024 key",
-        formats[0], formats[1], formats[2]
+        "\n  the copy passed the drill: opened {} in memory; its OpenSSL emergency copy holds the same ML-KEM-1024 key",
+        formats.join(", ")
     ));
     Ok(Report::new(
         text,

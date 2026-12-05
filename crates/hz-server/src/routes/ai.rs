@@ -11,8 +11,10 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::routing::post;
 use axum::{Json, Router};
-use hz_core::ai::{AnonymizationInput, WritingSparksInput};
+use hz_ai::pii_local::MaskKind;
+use hz_core::ai::{AiMode, WritingSparksInput};
 use utoipa::OpenApi;
+use zeroize::Zeroize;
 
 use crate::api::ai::{
     AnonymizeRequest, AnonymizeResponse, WritingSparksRequest, WritingSparksResponse,
@@ -22,6 +24,7 @@ use crate::auth::{AuthUser, MaybeStaff};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Fields, JsonBody};
 use crate::locale::resolve_request_locale;
+use crate::pii;
 use crate::rate_limit::{RateRule, keys};
 use crate::routes::letters::{is_admin, opt_language};
 use crate::state::AppState;
@@ -68,10 +71,10 @@ pub async fn writing_sparks(
     )?;
     let admin = is_admin(staff.as_ref());
     let mut f = Fields::new(&body);
-    let mood = f
+    let mut mood = f
         .opt_string_len("mood", 0, SPARK_MOOD_MAX)
         .filter(|m| !m.is_empty());
-    let seed_text = f
+    let mut seed_text = f
         .opt_string_len("seedText", 0, SPARK_SEED_MAX)
         .filter(|s| !s.is_empty());
     let language = opt_language(&mut f, admin);
@@ -82,11 +85,49 @@ pub async fn writing_sparks(
         admin,
         &settings.default_locale,
     );
+    let mut external_allowed = !(state.config.local_pii.required && state.local_pii.is_none());
+    let masked_mood = if let Some(mut raw) = mood.take() {
+        let out = pii::mask_text(
+            state.local_pii.as_deref(),
+            state.config.local_pii.required,
+            &raw,
+            &locale,
+            MaskKind::Letter,
+        )
+        .await;
+        raw.zeroize();
+        external_allowed &= out.external_ai_allowed;
+        Some(out.text)
+    } else {
+        None
+    };
+    let masked_seed = if let Some(mut raw) = seed_text.take() {
+        let out = pii::mask_text(
+            state.local_pii.as_deref(),
+            state.config.local_pii.required,
+            &raw,
+            &locale,
+            MaskKind::Letter,
+        )
+        .await;
+        raw.zeroize();
+        external_allowed &= out.external_ai_allowed;
+        Some(out.text)
+    } else {
+        None
+    };
+    if !external_allowed {
+        return Ok(Json(WritingSparksResponse {
+            sparks: Vec::new(),
+            suggested_emotion_tags: Vec::new(),
+            ai_mode: AiMode::OfflineFallback,
+        }));
+    }
     let result = state
         .ai
         .generate_writing_sparks(WritingSparksInput {
-            mood,
-            seed_text,
+            mood: masked_mood,
+            seed_text: masked_seed,
             language: locale,
         })
         .await;
@@ -130,7 +171,7 @@ pub async fn anonymize(
     let text = f.string_len("text", 1, ANONYMIZE_MAX);
     let language = opt_language(&mut f, admin);
     f.finish()?;
-    let Some(text) = text else {
+    let Some(mut text) = text else {
         return Err(ApiError::field("text", "type"));
     };
     let locale = resolve_request_locale(
@@ -139,16 +180,20 @@ pub async fn anonymize(
         admin,
         &settings.default_locale,
     );
-    let result = state
-        .ai
-        .anonymize(AnonymizationInput {
-            text,
-            language: locale,
-        })
-        .await;
+    // Always runs locally (deterministic rules + optional local PII model),
+    // never calls an external AI provider.
+    let masked = pii::mask_text(
+        state.local_pii.as_deref(),
+        state.config.local_pii.required,
+        &text,
+        &locale,
+        MaskKind::Letter,
+    )
+    .await;
+    text.zeroize();
     Ok(Json(AnonymizeResponse {
-        text: result.text,
-        flagged_terms: result.flagged_terms,
+        text: masked.text,
+        flagged_terms: masked.flagged_terms,
     }))
 }
 

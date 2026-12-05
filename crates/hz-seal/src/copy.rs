@@ -26,9 +26,13 @@ use serde::{Deserialize, Serialize};
 use crate::SealError;
 use crate::origin::{check_id, check_rfc3339_secs, check_sha256_hex, pad_json};
 
-/// Format tag of sealed copies of deleted troubling letters: the only one
-/// written and read.
-pub const SEALED_COPY_FORMAT: &str = "46hz-copy-v3";
+/// Format tag of sealed copies of deleted troubling letters (v4 carries
+/// submission-time `46hz-raw-v1` sealed originals alongside the masked text).
+pub const SEALED_COPY_FORMAT: &str = "46hz-copy-v4";
+
+/// Previous pure post-quantum sealed copy format kept readable by `hz-unseal`
+/// so copies made before schema 18 continue to open and verify.
+pub const SEALED_COPY_FORMAT_V3: &str = "46hz-copy-v3";
 
 /// Maximum Unicode scalar values permitted in `troublingReason`.
 pub const MAX_TROUBLING_REASON_CHARS: usize = 128;
@@ -169,6 +173,10 @@ pub struct CopyReply {
     pub coached_text: String,
     /// UTC RFC 3339 whole seconds, `Z`.
     pub created_at: String,
+    /// `46hz-copy-v4`: submission-time `46hz-raw-v1` sealed original text of
+    /// this reply, carried verbatim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_sealed: Option<String>,
 }
 
 impl CopyReply {
@@ -183,9 +191,15 @@ impl CopyReply {
             raw_text: raw_text.into(),
             coached_text: coached_text.into(),
             created_at: created_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+            raw_sealed: None,
         };
         entry.validate()?;
         Ok(entry)
+    }
+
+    pub fn with_raw_sealed(mut self, raw_sealed: Option<String>) -> Self {
+        self.raw_sealed = raw_sealed;
+        self
     }
 
     pub fn validate(&self) -> Result<(), SealError> {
@@ -218,6 +232,10 @@ pub struct CopyComment {
     pub content: String,
     /// UTC RFC 3339 whole seconds, `Z`.
     pub created_at: String,
+    /// `46hz-copy-v4`: submission-time `46hz-raw-v1` sealed original text of
+    /// this comment, carried verbatim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_sealed: Option<String>,
 }
 
 impl CopyComment {
@@ -232,9 +250,15 @@ impl CopyComment {
             selected_text: selected_text.into(),
             content: content.into(),
             created_at: created_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+            raw_sealed: None,
         };
         entry.validate()?;
         Ok(entry)
+    }
+
+    pub fn with_raw_sealed(mut self, raw_sealed: Option<String>) -> Self {
+        self.raw_sealed = raw_sealed;
+        self
     }
 
     pub fn validate(&self) -> Result<(), SealError> {
@@ -274,6 +298,14 @@ pub struct SealedCopy {
     /// Passage comments a preservation request covered (absent otherwise).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<CopyComment>,
+    /// `46hz-copy-v4`: submission-time `46hz-raw-v1` sealed original text of
+    /// the letter, carried verbatim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_sealed: Option<String>,
+    /// `46hz-copy-v4`: confirm-time `46hz-raw-v1` sealed edited text of the
+    /// letter (when the letter was edited on confirmation).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_sealed: Option<String>,
 }
 
 impl SealedCopy {
@@ -315,9 +347,24 @@ impl SealedCopy {
             report_reasons,
             replies: Vec::new(),
             comments: Vec::new(),
+            raw_sealed: None,
+            edit_sealed: None,
         };
         copy.validate()?;
         Ok(copy)
+    }
+
+    /// Attaches the submission-time (`raw_sealed`) and confirm-time
+    /// (`edit_sealed`) `46hz-raw-v1` envelopes of the deleted letter.
+    pub fn with_raw_seals(
+        mut self,
+        raw_sealed: Option<String>,
+        edit_sealed: Option<String>,
+    ) -> Result<Self, SealError> {
+        self.raw_sealed = raw_sealed;
+        self.edit_sealed = edit_sealed;
+        self.validate()?;
+        Ok(self)
     }
 
     /// Adds the replies and passage comments a preservation request covered
@@ -334,10 +381,24 @@ impl SealedCopy {
     }
 
     pub fn validate(&self) -> Result<(), SealError> {
-        if self.format != SEALED_COPY_FORMAT {
+        let is_v3 = match self.format.as_str() {
+            SEALED_COPY_FORMAT => false,
+            SEALED_COPY_FORMAT_V3 => true,
+            _ => {
+                return Err(SealError::Format(format!(
+                    "format {:?} is not {SEALED_COPY_FORMAT} (or {SEALED_COPY_FORMAT_V3})",
+                    self.format
+                )));
+            }
+        };
+        if is_v3
+            && (self.raw_sealed.is_some()
+                || self.edit_sealed.is_some()
+                || self.replies.iter().any(|r| r.raw_sealed.is_some())
+                || self.comments.iter().any(|c| c.raw_sealed.is_some()))
+        {
             return Err(SealError::Format(format!(
-                "format {:?} is not {SEALED_COPY_FORMAT}",
-                self.format
+                "{SEALED_COPY_FORMAT_V3} does not carry rawSealed or editSealed fields"
             )));
         }
         self.binding.validate()?;
@@ -421,6 +482,20 @@ impl fmt::Debug for SealedCopy {
             .field(
                 "comments",
                 &format_args!("<{} items redacted>", self.comments.len()),
+            )
+            .field(
+                "raw_sealed",
+                &self
+                    .raw_sealed
+                    .as_ref()
+                    .map(|s| format!("<{} bytes>", s.len())),
+            )
+            .field(
+                "edit_sealed",
+                &self
+                    .edit_sealed
+                    .as_ref()
+                    .map(|s| format!("<{} bytes>", s.len())),
             )
             .finish()
     }
@@ -529,12 +604,12 @@ mod tests {
         unknown["extra"] = serde_json::json!(1);
         assert!(SealedCopy::from_json(unknown.to_string().as_bytes()).is_err());
 
-        // The tags before the reset, and any other, are refused.
+        // The tags before v3, and any unknown version, are refused.
         for tag in [
             "46hz-copy-v1",
             "46hz-copy-v2",
-            "46hz-copy-v4",
-            "46HZ-COPY-V3",
+            "46hz-copy-v5",
+            "46HZ-COPY-V4",
             "46hz-text-v3",
             "",
         ] {
@@ -542,11 +617,20 @@ mod tests {
             old["format"] = serde_json::json!(tag);
             let err = SealedCopy::from_json(old.to_string().as_bytes()).unwrap_err();
             assert!(
-                err.to_string().contains("is not 46hz-copy-v3"),
+                err.to_string().contains("is not 46hz-copy-v4"),
                 "{tag}: {err}"
             );
         }
-        assert_eq!(SEALED_COPY_FORMAT, "46hz-copy-v3");
+        assert_eq!(SEALED_COPY_FORMAT, "46hz-copy-v4");
+
+        // Legacy 46hz-copy-v3 without rawSealed / editSealed still reads.
+        let mut legacy = value.clone();
+        legacy["format"] = serde_json::json!(SEALED_COPY_FORMAT_V3);
+        let legacy_copy = SealedCopy::from_json(legacy.to_string().as_bytes()).unwrap();
+        assert_eq!(legacy_copy.format, SEALED_COPY_FORMAT_V3);
+        // Legacy v3 refuses rawSealed.
+        legacy["rawSealed"] = serde_json::json!("armored");
+        assert!(SealedCopy::from_json(legacy.to_string().as_bytes()).is_err());
 
         value["binding"]["extra"] = serde_json::json!(1);
         assert!(SealedCopy::from_json(value.to_string().as_bytes()).is_err());

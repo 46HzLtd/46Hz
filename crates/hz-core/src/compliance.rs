@@ -192,8 +192,13 @@ pub fn generate_incident_packet(
 
 // ───────────────────── requests from authorities (P9) ─────────────────────
 
-/// Format tag of an exported bundle.
-pub const BUNDLE_FORMAT: &str = "46hz-bundle-v1";
+/// Format tag of an exported bundle (v2 carries submission-time `46hz-raw-v1`
+/// sealed originals alongside each text / copy item).
+pub const BUNDLE_FORMAT: &str = "46hz-bundle-v2";
+
+/// Previous bundle format tag kept readable by `hz-unseal` so bundles exported
+/// before schema 18 continue to open and verify.
+pub const BUNDLE_FORMAT_V1: &str = "46hz-bundle-v1";
 
 /// `prev_hash` of the first register entry.
 pub const REGISTER_GENESIS_HASH: &str =
@@ -364,10 +369,19 @@ pub struct BundleItemEntry {
     pub reason: Option<String>,
     /// SHA-256 of the sealed value (the ASCII-armored message as carried).
     pub sealed_sha256: String,
+    /// `46hz-bundle-v2` only (`TEXT` / `SEALED_COPY`): SHA-256 of the
+    /// submission-time `46hz-raw-v1` sealed original text carried verbatim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_sealed_sha256: Option<String>,
+    /// `46hz-bundle-v2` only (`TEXT` / `SEALED_COPY`): SHA-256 of the
+    /// confirm-time `46hz-raw-v1` sealed edited text when the letter was
+    /// edited on confirmation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_sealed_sha256: Option<String>,
 }
 
 impl BundleItemEntry {
-    fn validate(&self, index: usize) -> Result<(), BundleError> {
+    fn validate(&self, index: usize, is_v1: bool) -> Result<(), BundleError> {
         let at = |name: &str| format!("items[{index}].{name}");
         check_line(&at("itemId"), &self.item_id, 64)?;
         check_line(&at("targetId"), &self.target_id, 64)?;
@@ -375,6 +389,26 @@ impl BundleItemEntry {
         check_time(&at("boundAt"), &self.bound_at)?;
         check_digest(&at("contentSha256"), &self.content_sha256)?;
         check_digest(&at("sealedSha256"), &self.sealed_sha256)?;
+        for (name, digest) in [
+            ("rawSealedSha256", &self.raw_sealed_sha256),
+            ("editSealedSha256", &self.edit_sealed_sha256),
+        ] {
+            if let Some(digest) = digest {
+                if is_v1 {
+                    return Err(bundle_err(format!(
+                        "{} is not permitted in {BUNDLE_FORMAT_V1}",
+                        at(name)
+                    )));
+                }
+                if self.kind == DisclosureItemKind::Origin {
+                    return Err(bundle_err(format!(
+                        "{} does not belong to origin items",
+                        at(name)
+                    )));
+                }
+                check_digest(&at(name), digest)?;
+            }
+        }
         match (&self.reason, self.kind) {
             (Some(reason), DisclosureItemKind::SealedCopy) => {
                 check_line(&at("reason"), reason, 128)
@@ -430,12 +464,16 @@ impl BundleManifest {
     /// exports (every such ground may carry every item kind, an emergency
     /// provision too), unique item ids and canonical values.
     pub fn validate(&self) -> Result<(), BundleError> {
-        if self.format != BUNDLE_FORMAT {
-            return Err(bundle_err(format!(
-                "format {:?} is not {BUNDLE_FORMAT}",
-                self.format
-            )));
-        }
+        let is_v1 = match self.format.as_str() {
+            BUNDLE_FORMAT => false,
+            BUNDLE_FORMAT_V1 => true,
+            _ => {
+                return Err(bundle_err(format!(
+                    "format {:?} is not {BUNDLE_FORMAT} (or {BUNDLE_FORMAT_V1})",
+                    self.format
+                )));
+            }
+        };
         check_line("caseId", &self.case_id, 64)?;
         check_line("agency", &self.agency, DISCLOSURE_TEXT_MAX)?;
         check_line("documentNumber", &self.document_number, DISCLOSURE_TEXT_MAX)?;
@@ -473,7 +511,7 @@ impl BundleManifest {
         }
         let mut seen = std::collections::HashSet::new();
         for (index, item) in self.items.iter().enumerate() {
-            item.validate(index)?;
+            item.validate(index, is_v1)?;
             if !seen.insert(item.item_id.as_str()) {
                 return Err(bundle_err(format!("items[{index}].itemId is listed twice")));
             }
@@ -507,9 +545,17 @@ impl BundleManifest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BundleSealedItem {
     pub item_id: String,
-    /// ASCII-armored OpenPGP message, exactly as stored or as sealed for
-    /// this bundle.
+    /// ASCII-armored `46hz-seal-v4` envelope, exactly as stored or as sealed
+    /// for this bundle.
     pub sealed: String,
+    /// `46hz-bundle-v2`: submission-time `46hz-raw-v1` sealed original text
+    /// carried verbatim (when the row has one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_sealed: Option<String>,
+    /// `46hz-bundle-v2`: confirm-time `46hz-raw-v1` sealed edited text carried
+    /// verbatim (when a letter was edited on confirmation).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_sealed: Option<String>,
 }
 
 impl std::fmt::Debug for BundleSealedItem {
@@ -517,6 +563,8 @@ impl std::fmt::Debug for BundleSealedItem {
         f.debug_struct("BundleSealedItem")
             .field("item_id", &self.item_id)
             .field("sealed", &self.sealed.len())
+            .field("raw_sealed", &self.raw_sealed.as_ref().map(String::len))
+            .field("edit_sealed", &self.edit_sealed.as_ref().map(String::len))
             .finish()
     }
 }
@@ -552,7 +600,7 @@ impl DisclosureBundle {
         let manifest_signature =
             sign(text.as_bytes()).map_err(|e| bundle_err(format!("signing failed: {e}")))?;
         let bundle = Self {
-            format: BUNDLE_FORMAT.to_owned(),
+            format: manifest.format.clone(),
             manifest: text,
             manifest_signature,
             items,
@@ -566,13 +614,19 @@ impl DisclosureBundle {
     /// no value the manifest does not list. The signature is not checked
     /// here (that needs the server's public key: `hz-seal`).
     pub fn check(&self) -> Result<BundleManifest, BundleError> {
-        if self.format != BUNDLE_FORMAT {
+        if self.format != BUNDLE_FORMAT && self.format != BUNDLE_FORMAT_V1 {
             return Err(bundle_err(format!(
-                "format {:?} is not {BUNDLE_FORMAT}",
+                "format {:?} is not {BUNDLE_FORMAT} (or {BUNDLE_FORMAT_V1})",
                 self.format
             )));
         }
         let manifest = BundleManifest::from_json(&self.manifest)?;
+        if manifest.format != self.format {
+            return Err(bundle_err(format!(
+                "bundle format {:?} does not match manifest format {:?}",
+                self.format, manifest.format
+            )));
+        }
         if self.items.len() != manifest.items.len() {
             return Err(bundle_err(format!(
                 "the bundle carries {} sealed values but its manifest lists {}",
@@ -600,6 +654,34 @@ impl DisclosureBundle {
                     entry.item_id
                 )));
             }
+            for (label, want, got) in [
+                ("rawSealed", &entry.raw_sealed_sha256, &item.raw_sealed),
+                ("editSealed", &entry.edit_sealed_sha256, &item.edit_sealed),
+            ] {
+                match (want, got) {
+                    (Some(want_hash), Some(sealed_val)) => {
+                        if sha256_hex(sealed_val.as_bytes()) != *want_hash {
+                            return Err(bundle_err(format!(
+                                "the {label} value of item {} does not have the SHA-256 the manifest states",
+                                entry.item_id
+                            )));
+                        }
+                    }
+                    (Some(_), None) => {
+                        return Err(bundle_err(format!(
+                            "item {} is missing its {label} value",
+                            entry.item_id
+                        )));
+                    }
+                    (None, Some(_)) => {
+                        return Err(bundle_err(format!(
+                            "item {} carries an unmanifested {label} value",
+                            entry.item_id
+                        )));
+                    }
+                    (None, None) => {}
+                }
+            }
         }
         Ok(manifest)
     }
@@ -610,6 +692,24 @@ impl DisclosureBundle {
             .iter()
             .find(|item| item.item_id == item_id)
             .map(|item| item.sealed.as_str())
+    }
+
+    /// The submission-time `46hz-raw-v1` sealed original carried with one item,
+    /// if any (`46hz-bundle-v2`).
+    pub fn raw_sealed(&self, item_id: &str) -> Option<&str> {
+        self.items
+            .iter()
+            .find(|item| item.item_id == item_id)
+            .and_then(|item| item.raw_sealed.as_deref())
+    }
+
+    /// The confirm-time `46hz-raw-v1` sealed edited text carried with one item,
+    /// if any (`46hz-bundle-v2`).
+    pub fn edit_sealed(&self, item_id: &str) -> Option<&str> {
+        self.items
+            .iter()
+            .find(|item| item.item_id == item_id)
+            .and_then(|item| item.edit_sealed.as_deref())
     }
 
     /// The bundle file: pretty JSON with a final newline. Its SHA-256
@@ -843,6 +943,8 @@ mod disclosure_tests {
             content_sha256: sha256_hex("text"),
             reason: (kind == DisclosureItemKind::SealedCopy).then(|| "LETTER_REJECTED".to_owned()),
             sealed_sha256: sha256_hex(sealed),
+            raw_sealed_sha256: None,
+            edit_sealed_sha256: None,
         }
     }
 
@@ -868,6 +970,8 @@ mod disclosure_tests {
         BundleSealedItem {
             item_id: id.to_owned(),
             sealed: value.to_owned(),
+            raw_sealed: None,
+            edit_sealed: None,
         }
     }
 
@@ -1061,6 +1165,49 @@ mod disclosure_tests {
         let mut copy = good.clone();
         copy.items[0].kind = DisclosureItemKind::SealedCopy;
         assert!(copy.validate().is_err(), "a sealed copy states its reason");
+    }
+
+    #[test]
+    fn bundle_v2_carries_raw_and_edit_seals_and_still_reads_v1() {
+        let mut text_entry = entry("i1", DisclosureItemKind::Text, "sealed-masked");
+        text_entry.raw_sealed_sha256 = Some(sha256_hex("sealed-raw-v1"));
+        text_entry.edit_sealed_sha256 = Some(sha256_hex("sealed-edit-v1"));
+        let m = manifest(DisclosureGround::Warrant, vec![text_entry]);
+        let item = BundleSealedItem {
+            item_id: "i1".into(),
+            sealed: "sealed-masked".into(),
+            raw_sealed: Some("sealed-raw-v1".into()),
+            edit_sealed: Some("sealed-edit-v1".into()),
+        };
+        let bundle = DisclosureBundle::build(&m, vec![item.clone()], |_| Ok(None)).unwrap();
+        assert_eq!(bundle.format, BUNDLE_FORMAT);
+        assert_eq!(bundle.raw_sealed("i1"), Some("sealed-raw-v1"));
+        assert_eq!(bundle.edit_sealed("i1"), Some("sealed-edit-v1"));
+        let bytes = bundle.to_bytes().unwrap();
+        assert_eq!(DisclosureBundle::from_bytes(&bytes).unwrap(), bundle);
+
+        // Tampering with raw_sealed fails digest verification.
+        let mut tampered = item.clone();
+        tampered.raw_sealed = Some("wrong-raw".into());
+        assert!(DisclosureBundle::build(&m, vec![tampered], |_| Ok(None)).is_err());
+
+        // Legacy 46hz-bundle-v1 still parses and validates when raw/edit seals are absent.
+        let mut v1_m = manifest(
+            DisclosureGround::CourtOrder,
+            vec![entry("i1", DisclosureItemKind::Origin, "sealed-origin")],
+        );
+        v1_m.format = BUNDLE_FORMAT_V1.into();
+        let v1 = DisclosureBundle::build(&v1_m, vec![sealed("i1", "sealed-origin")], |_| Ok(None))
+            .unwrap();
+        assert_eq!(v1.format, BUNDLE_FORMAT_V1);
+        let v1_bytes = v1.to_bytes().unwrap();
+        assert_eq!(DisclosureBundle::from_bytes(&v1_bytes).unwrap(), v1);
+
+        // v1 refuses raw_sealed_sha256.
+        let mut bad_v1 = v1_m.clone();
+        bad_v1.items[0].kind = DisclosureItemKind::Text;
+        bad_v1.items[0].raw_sealed_sha256 = Some(sha256_hex("raw"));
+        assert!(bad_v1.validate().is_err());
     }
 
     fn link<'a>(seq: i64, payload: &'a str, prev: &'a str) -> RegisterLink<'a> {

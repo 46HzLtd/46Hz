@@ -853,7 +853,7 @@ public sealed partial class Strings
     /// <summary>승격 시각</summary>
     public string AdminOriginTroublingSince => Get(LocaleKeys.AdminOriginTroublingSince);
 
-    /// <summary>원문 편지:</summary>
+    /// <summary>가린 원문 편지:</summary>
     public string AdminOriginalLetterPrefix => Get(LocaleKeys.AdminOriginalLetterPrefix);
 
     /// <summary>다음</summary>
@@ -997,10 +997,10 @@ public sealed partial class Strings
     /// <summary>로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.</summary>
     public string AdminRateLimited => Get(LocaleKeys.AdminRateLimited);
 
-    /// <summary>응답자 원문 (Raw Reply)</summary>
+    /// <summary>응답자 가린 원문</summary>
     public string AdminRawReplySection => Get(LocaleKeys.AdminRawReplySection);
 
-    /// <summary>작성 원문 (Raw Text)</summary>
+    /// <summary>작성 가린 원문</summary>
     public string AdminRawTextSection => Get(LocaleKeys.AdminRawTextSection);
 
     /// <summary>검토 사유 (감사 로그 기록)</summary>
@@ -3409,7 +3409,7 @@ public sealed partial class Strings
     /// <summary>선호하는 답장 변경</summary>
     public string LetterChangeDesiredReplyType => Get(LocaleKeys.LetterChangeDesiredReplyType);
 
-    /// <summary>원문 복사</summary>
+    /// <summary>가린 원문 복사</summary>
     public string LetterCopyRaw => Get(LocaleKeys.LetterCopyRaw);
 
     /// <summary>상담가가 답장해요</summary>

@@ -49,6 +49,7 @@ use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use hz_ai::LocalPiiConfig;
 use hz_core::passkey::{RelyingParty, RpConfigError};
 use hz_storage::StorageConfig;
 
@@ -349,6 +350,8 @@ pub struct ServerConfig {
     /// required in production; a development server uses `localhost` with
     /// any localhost origin.
     pub webauthn: RelyingParty,
+    /// Stage 1 local PII masking (`HZ_AI_PII_*`); loopback-only in production.
+    pub local_pii: LocalPiiConfig,
     pub warnings: Vec<ConfigWarning>,
 }
 
@@ -699,6 +702,50 @@ impl ServerConfig {
             _ => ConfigError::new("HZ_DB_ENGINE", "expected embedded or postgres"),
         })?;
 
+        parse_bool(value("HZ_AI_PII_ENABLED"), false).ok_or(ConfigError::new(
+            "HZ_AI_PII_ENABLED",
+            "expected true or false",
+        ))?;
+        parse_bool(value("HZ_AI_PII_REQUIRED"), false).ok_or(ConfigError::new(
+            "HZ_AI_PII_REQUIRED",
+            "expected true or false",
+        ))?;
+        if let Some(raw) = value("HZ_AI_PII_TIMEOUT_MS")
+            && raw.parse::<u64>().is_err()
+        {
+            return Err(ConfigError::new(
+                "HZ_AI_PII_TIMEOUT_MS",
+                "expected a positive integer (milliseconds)",
+            ));
+        }
+        if let Some(raw) = value("HZ_AI_PII_MAX_CONCURRENCY")
+            && raw.parse::<usize>().is_err()
+        {
+            return Err(ConfigError::new(
+                "HZ_AI_PII_MAX_CONCURRENCY",
+                "expected a positive integer",
+            ));
+        }
+        let local_pii = LocalPiiConfig::from_lookup(&get);
+        local_pii.validate(production).map_err(|reason| {
+            if reason.contains("credentials") {
+                ConfigError::new(
+                    "HZ_AI_PII_BASE_URL",
+                    "must not carry credentials; use HZ_AI_PII_API_KEY",
+                )
+            } else if reason.contains("loopback") {
+                ConfigError::new(
+                    "HZ_AI_PII_BASE_URL",
+                    "must point to a loopback address (127.0.0.1, ::1, or localhost) in production",
+                )
+            } else {
+                ConfigError::new(
+                    "HZ_AI_PII_BASE_URL",
+                    "expected an http:// or https:// URL with a host",
+                )
+            }
+        })?;
+
         Ok(Self {
             bind,
             env,
@@ -721,6 +768,7 @@ impl ServerConfig {
             seal_public_keys,
             asn_data_path,
             webauthn,
+            local_pii,
             warnings,
         })
     }
@@ -1680,5 +1728,53 @@ mod tests {
             TEST_PASSPHRASE_ITERATIONS
         );
         assert!(c.session_secret.is_some());
+        assert!(!c.local_pii.enabled);
+        assert!(!c.local_pii.required);
+    }
+
+    #[test]
+    fn local_pii_url_must_be_loopback_in_production() {
+        let err = ServerConfig::from_lookup(lookup(&[
+            ("HZ_ENV", "production"),
+            ("HZ_SESSION_SECRET", PEPPER),
+            ("HZ_MIGRATION_CODE_PEPPER", PEPPER),
+            SIGNER,
+            RECIPIENTS,
+            RP_ID,
+            RP_ORIGINS,
+            ("HZ_AI_PII_ENABLED", "true"),
+            ("HZ_AI_PII_BASE_URL", "http://192.0.2.10:9931"),
+        ]))
+        .unwrap_err();
+        assert_eq!(err.key, "HZ_AI_PII_BASE_URL");
+        assert!(err.reason.contains("loopback"), "{}", err.reason);
+
+        let ok = ServerConfig::from_lookup(lookup(&[
+            ("HZ_ENV", "production"),
+            ("HZ_SESSION_SECRET", PEPPER),
+            ("HZ_MIGRATION_CODE_PEPPER", PEPPER),
+            SIGNER,
+            RECIPIENTS,
+            RP_ID,
+            RP_ORIGINS,
+            ("HZ_AI_PII_ENABLED", "true"),
+            ("HZ_AI_PII_REQUIRED", "true"),
+            ("HZ_AI_PII_BASE_URL", "http://127.0.0.1:9931"),
+            ("HZ_AI_PII_API_KEY", "local-only-token"),
+            ("HZ_AI_PII_MODEL", "qwen3.5-9b"),
+            ("HZ_AI_PII_TIMEOUT_MS", "20000"),
+            ("HZ_AI_PII_MAX_CONCURRENCY", "4"),
+        ]))
+        .unwrap();
+        assert!(ok.local_pii.enabled);
+        assert!(ok.local_pii.required);
+        assert!(ok.local_pii.has_api_key());
+        assert_eq!(ok.local_pii.model, "qwen3.5-9b");
+        assert_eq!(ok.local_pii.timeout_ms, 20_000);
+        assert_eq!(ok.local_pii.max_concurrency, 4);
+        assert!(
+            !format!("{ok:?}").contains("local-only-token"),
+            "debug must redact HZ_AI_PII_API_KEY"
+        );
     }
 }

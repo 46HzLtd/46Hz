@@ -472,7 +472,12 @@ fn js_string(value: Option<&Value>) -> String {
 }
 
 async fn diagnose(state: &AppState, args: &Value) -> Result<Diagnosis, String> {
-    let text = js_string(args.get("text")).trim().to_owned();
+    use hz_ai::offline::screen_risk_level;
+    use hz_ai::pii_local::MaskKind;
+    use hz_core::RiskLevel;
+    use zeroize::Zeroize;
+
+    let mut text = js_string(args.get("text")).trim().to_owned();
     if text.is_empty() {
         return Err("Missing required argument 'text'".to_owned());
     }
@@ -485,15 +490,44 @@ async fn diagnose(state: &AppState, args: &Value) -> Result<Diagnosis, String> {
         .and_then(ReplyType::parse)
         .unwrap_or(ReplyType::Comfort);
     let started = Instant::now();
-    // Never persisted, never logged.
-    let result = state
-        .ai
-        .process_letter(ProcessLetterInput {
-            text,
-            language,
-            preferred_reply_type,
-        })
-        .await;
+    // Never persisted, never logged: locally masked before any external AI call.
+    let raw_screen = screen_risk_level(&text);
+    let masked = crate::pii::mask_text(
+        state.local_pii.as_deref(),
+        state.config.local_pii.required,
+        &text,
+        &language,
+        MaskKind::Letter,
+    )
+    .await;
+    text.zeroize();
+    let masked_screen = screen_risk_level(&masked.text);
+    let input = ProcessLetterInput {
+        text: masked.text.clone(),
+        language: language.clone(),
+        preferred_reply_type,
+    };
+    let mut result = if masked.external_ai_allowed {
+        let mut res = state.ai.process_letter(input).await;
+        res.processed_text =
+            crate::pii::scrub_ai_output(&res.processed_text, &language, MaskKind::Letter);
+        res
+    } else {
+        hz_ai::offline_processed_letter(&input, AiMode::OfflineFallback)
+    };
+    let mut final_risk = result.risk.level.max(masked.risk_hint.minimum_risk_level());
+    if let Some(level) = raw_screen {
+        final_risk = final_risk.max(level);
+    }
+    if let Some(level) = masked_screen {
+        final_risk = final_risk.max(level);
+    }
+    if final_risk != result.risk.level {
+        result.risk.level = final_risk;
+        result.risk.peer_safe = final_risk == RiskLevel::Normal;
+    }
+    result.anonymization.flagged_terms =
+        crate::pii::merge_flagged_terms(masked.flagged_terms, result.anonymization.flagged_terms);
     Ok(Diagnosis {
         duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         processed_text: result.processed_text,

@@ -1451,7 +1451,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The full letter (raw text included) and its legal next statuses",
+            "description": "The full letter (masked original and processed text) and its legal next statuses",
             "content": {
               "application/json": {
                 "schema": {
@@ -2050,7 +2050,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The full reply (raw and coached text) and its legal next statuses",
+            "description": "The full reply (masked original and coached text) and its legal next statuses",
             "content": {
               "application/json": {
                 "schema": {
