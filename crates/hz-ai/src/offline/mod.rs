@@ -2,7 +2,7 @@
 //! screen that work without any network or model. User-visible strings come
 //! only from the `ai.offline.redacted.*` / `ai.offline.risk.*` locale keys.
 
-mod fold;
+pub(crate) mod fold;
 mod jsre;
 mod pii;
 mod risk;

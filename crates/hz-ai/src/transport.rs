@@ -286,7 +286,7 @@ pub(crate) async fn call(
 /// Reads at most `limit` body bytes. A declared or streamed body above the
 /// limit is an error, or (`truncate_ok`) is cut at the limit; either way the
 /// rest is never buffered.
-async fn read_capped(
+pub(crate) async fn read_capped(
     response: &mut reqwest::Response,
     limit: usize,
     truncate_ok: bool,
@@ -314,7 +314,7 @@ async fn read_capped(
 /// Builds the message from the error's *sources* only: the top-level reqwest
 /// message embeds the request URL, and a configured base URL may carry
 /// credentials.
-fn network_error(err: &reqwest::Error) -> AiError {
+pub(crate) fn network_error(err: &reqwest::Error) -> AiError {
     if err.is_timeout() {
         return AiError::Timeout;
     }
@@ -387,7 +387,7 @@ fn check_candidate_finished(candidate: &Value) -> Result<(), AiError> {
 /// OpenAI-compatible `finish_reason`: absent / null, `stop`, or the natural
 /// end-of-sequence names some compatible servers use. `length`,
 /// `content_filter`, `model_length`, `error`, ... are rejected.
-fn check_choice_finished(choice: &Value) -> Result<(), AiError> {
+pub(crate) fn check_choice_finished(choice: &Value) -> Result<(), AiError> {
     const NATURAL_END: &[&str] = &["stop", "eos", "eos_token", "end_turn", "stop_sequence"];
     match choice.get("finish_reason") {
         None | Some(Value::Null) => Ok(()),

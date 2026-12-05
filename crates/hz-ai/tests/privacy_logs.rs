@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use hz_ai::{AiEnv, LlmMiddleware};
+use hz_ai::{AiEnv, LlmMiddleware, LocalPiiClient, LocalPiiConfig, MaskKind};
 use hz_core::ai::{
     AiConnectionOverrides, AiMiddleware, AnonymizationInput, ProcessLetterInput,
     RiskClassificationInput,
@@ -72,16 +72,34 @@ async fn failures_never_log_letter_text_or_keys() {
     let probe = ai.test_connection(AiConnectionOverrides::default()).await;
     assert_eq!(probe.message, "HTTP_500");
 
+    let local_cfg = LocalPiiConfig::for_endpoint(server.uri(), "qwen3.5-9b")
+        .with_api_key(Some("SECRET-LOCAL-PII-KEY-999".into()));
+    let local_client = LocalPiiClient::new(local_cfg).unwrap();
+    let local_err = local_client
+        .mask(
+            "SECRET-LETTER-BODY 010-1234-5678",
+            "en_US",
+            MaskKind::Letter,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(local_err.code(), "HTTP_500");
+
     let logs = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
     assert!(
-        logs.matches("HTTP_500").count() >= 4,
+        logs.matches("HTTP_500").count() >= 5,
         "expected warnings: {logs}"
     );
     assert!(
         logs.contains("capability=\"process_letter\"")
             || logs.contains("capability=process_letter")
     );
+    assert!(
+        logs.contains("capability=\"pii_local\"") || logs.contains("capability=pii_local"),
+        "{logs}"
+    );
     assert!(!logs.contains("SECRET-LETTER-BODY"), "{logs}");
     assert!(!logs.contains("SECRET-API-KEY-123"), "{logs}");
+    assert!(!logs.contains("SECRET-LOCAL-PII-KEY-999"), "{logs}");
     assert!(!logs.contains("010-1234-5678"), "{logs}");
 }

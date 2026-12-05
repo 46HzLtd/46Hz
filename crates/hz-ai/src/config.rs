@@ -194,6 +194,29 @@ fn clean(value: Option<String>) -> Option<String> {
     value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
 }
 
+/// True when `raw` parses as an `http://` or `https://` URL targeting a
+/// loopback host (`127.0.0.1`, `::1`, or `localhost`) with no embedded
+/// userinfo. Used both to keep local OpenAI-compatible servers from having
+/// `gemma*` rewritten to `gpt-4o-mini` and to enforce loopback-only endpoints
+/// for local PII masking in production.
+pub fn is_loopback_url(raw: &str) -> bool {
+    let Ok(u) = url::Url::parse(raw.trim()) else {
+        return false;
+    };
+    if !matches!(u.scheme(), "http" | "https") {
+        return false;
+    }
+    if !u.username().is_empty() || u.password().is_some() {
+        return false;
+    }
+    match u.host() {
+        Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
 /// A URL safe to show or log: userinfo, query and fragment removed (they may
 /// carry credentials such as `user:pass@` or `?key=`). Unparsable input is
 /// cut at the first `?` / `#` and loses everything up to the last `@` of its
@@ -355,7 +378,9 @@ impl ResolvedConfig {
             Provider::Gemini => resolve_gemini_model(Some(&raw_model)),
             Provider::OpenAi => {
                 let lower = raw_model.trim().to_ascii_lowercase();
-                if lower.starts_with("gemini") || lower.starts_with("gemma") {
+                if lower.starts_with("gemini")
+                    || (lower.starts_with("gemma") && !is_loopback_url(&base_url))
+                {
                     OPENAI_DEFAULT_MODEL.to_owned()
                 } else {
                     raw_model.trim().to_owned()
@@ -1075,5 +1100,31 @@ mod tests {
             assert!(!printed.contains(secret), "{secret} leaked: {printed}");
         }
         assert!(printed.contains("proxy.example"), "{printed}");
+    }
+
+    #[test]
+    fn loopback_openai_endpoint_preserves_gemma_model_name() {
+        assert!(is_loopback_url("http://127.0.0.1:9931"));
+        assert!(is_loopback_url("http://[::1]:9931/v1"));
+        assert!(is_loopback_url("https://localhost:8443/v1"));
+        assert!(!is_loopback_url("https://api.openai.com/v1"));
+        assert!(!is_loopback_url("http://user:pass@127.0.0.1:9931"));
+        assert!(!is_loopback_url("ftp://127.0.0.1:9931"));
+
+        let mut local = factory();
+        local.ai_default_provider = "openai".into();
+        local.ai_base_url = "http://127.0.0.1:9931/v1".into();
+        local.ai_model = "gemma-4-E2B-it-Q8_0".into();
+        assert_eq!(
+            ResolvedConfig::resolve(&local, &AiEnv::new(), None).model,
+            "gemma-4-E2B-it-Q8_0"
+        );
+
+        let mut remote = local.clone();
+        remote.ai_base_url = "https://api.openai.com/v1".into();
+        assert_eq!(
+            ResolvedConfig::resolve(&remote, &AiEnv::new(), None).model,
+            OPENAI_DEFAULT_MODEL
+        );
     }
 }
