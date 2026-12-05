@@ -13,6 +13,7 @@
 //! | `HZ_WEBAUTHN_ORIGINS` | comma list of the origins passkey ceremonies may come from (`https://zetin.46hz.kr`), each on the relying party id or a name below it | required in production (https only, no localhost); any `localhost` origin in development |
 //! | `HZ_MIGRATION_CODE_PEPPER` | HMAC pepper for migration-code digests (≥ 32 bytes) | required in production; dev file otherwise |
 //! | `HZ_SETTINGS_ENCRYPTION_KEY` | AES-256-GCM key for `aiApiKey` at rest (32 bytes, base64) | — (key kept in memory only) |
+//! | `HZ_PENDING_TEXT_KEY` | AES-256-GCM key for `pending_text` while local PII masking is temporarily unavailable (32 bytes, base64) | required in production when `HZ_AI_PII_ENABLED=true`; ephemeral in development (warning) |
 //! | `HZ_COOKIE_SECURE` | always mark cookies `Secure` | `false` |
 //! | `HZ_CORS_ORIGINS` | comma list of credentialed CORS origins | — |
 //! | `HZ_CLIENT_IP_HEADER` | `x-forwarded-for` (right-most entry) \| `cf-connecting-ip` \| `x-real-ip` \| `none`; believed only from a trusted proxy | `x-forwarded-for` |
@@ -205,11 +206,15 @@ pub enum ConfigWarning {
     ProxyTrustedOnThisMachineOnly,
     /// No origin seal keys (development): origin records are stored as `NO_KEY`.
     NoSealKeys,
+    /// `HZ_PENDING_TEXT_KEY` unset while `HZ_AI_PII_ENABLED=true` (development
+    /// only): an ephemeral key is used, so rows waiting for local PII masking
+    /// cannot be drained after a restart.
+    NoPendingTextKey,
 }
 
 impl ConfigWarning {
     /// Every warning (for tests and documentation).
-    pub const ALL: [ConfigWarning; 11] = [
+    pub const ALL: [ConfigWarning; 12] = [
         ConfigWarning::EphemeralSessionSecret,
         ConfigWarning::ShortSessionSecret,
         ConfigWarning::RetiredStaffPasscode,
@@ -221,6 +226,7 @@ impl ConfigWarning {
         ConfigWarning::NoServerAddressHeaders,
         ConfigWarning::ProxyTrustedOnThisMachineOnly,
         ConfigWarning::NoSealKeys,
+        ConfigWarning::NoPendingTextKey,
     ];
 
     /// Stable machine-readable code (`hz-server config check --json`).
@@ -237,6 +243,7 @@ impl ConfigWarning {
             ConfigWarning::NoServerAddressHeaders => "NO_SERVER_ADDRESS_HEADERS",
             ConfigWarning::ProxyTrustedOnThisMachineOnly => "PROXY_TRUSTED_ON_THIS_MACHINE_ONLY",
             ConfigWarning::NoSealKeys => "NO_SEAL_KEYS",
+            ConfigWarning::NoPendingTextKey => "NO_PENDING_TEXT_KEY",
         }
     }
 
@@ -255,6 +262,7 @@ impl ConfigWarning {
             ConfigWarning::NoServerAddressHeaders => "HZ_SERVER_IP_HEADER",
             ConfigWarning::ProxyTrustedOnThisMachineOnly => "HZ_TRUSTED_PROXIES",
             ConfigWarning::NoSealKeys => "HZ_SEAL_SIGNING_KEY",
+            ConfigWarning::NoPendingTextKey => "HZ_PENDING_TEXT_KEY",
         }
     }
 
@@ -294,6 +302,9 @@ impl ConfigWarning {
             ConfigWarning::NoSealKeys => {
                 "HZ_SEAL_SIGNING_KEY and HZ_SEAL_PUBLIC_KEYS are not set: origin records are stored as NO_KEY (refused in production)"
             }
+            ConfigWarning::NoPendingTextKey => {
+                "HZ_PENDING_TEXT_KEY is not set while HZ_AI_PII_ENABLED=true: an ephemeral key is used, so rows waiting for local PII masking cannot be drained after a restart (refused in production)"
+            }
         }
     }
 }
@@ -320,6 +331,9 @@ pub struct ServerConfig {
     pub migration_code_pepper: Option<Secret>,
     /// Exactly 32 bytes when present.
     pub settings_encryption_key: Option<Secret>,
+    /// Exactly 32 bytes when present (`HZ_PENDING_TEXT_KEY`, AES-256-GCM for
+    /// `pending_text` while local PII masking is temporarily unavailable).
+    pub pending_text_key: Option<Secret>,
     pub cookie_secure: bool,
     /// Normalized `scheme://host[:port]` origins (lowercase, no trailing slash).
     pub cors_origins: Vec<String>,
@@ -444,6 +458,14 @@ impl ServerConfig {
                 warnings.push(ConfigWarning::NoSettingsEncryptionKey);
                 None
             }
+        };
+
+        let pending_text_key = match value("HZ_PENDING_TEXT_KEY") {
+            Some(raw) => Some(Secret::new(decode_key32(&raw).ok_or(ConfigError::new(
+                "HZ_PENDING_TEXT_KEY",
+                "expected 32 bytes, base64",
+            ))?)),
+            None => None,
         };
 
         let cookie_secure = parse_bool(value("HZ_COOKIE_SECURE"), false).ok_or(
@@ -746,6 +768,16 @@ impl ServerConfig {
             }
         })?;
 
+        if local_pii.enabled && pending_text_key.is_none() {
+            if production {
+                return Err(ConfigError::new(
+                    "HZ_PENDING_TEXT_KEY",
+                    "required in production when HZ_AI_PII_ENABLED=true (32 bytes, base64)",
+                ));
+            }
+            warnings.push(ConfigWarning::NoPendingTextKey);
+        }
+
         Ok(Self {
             bind,
             env,
@@ -753,6 +785,7 @@ impl ServerConfig {
             session_secret,
             migration_code_pepper,
             settings_encryption_key,
+            pending_text_key,
             cookie_secure,
             cors_origins,
             client_ip,
@@ -1764,6 +1797,10 @@ mod tests {
             ("HZ_AI_PII_MODEL", "qwen3.5-9b"),
             ("HZ_AI_PII_TIMEOUT_MS", "20000"),
             ("HZ_AI_PII_MAX_CONCURRENCY", "4"),
+            (
+                "HZ_PENDING_TEXT_KEY",
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            ),
         ]))
         .unwrap();
         assert!(ok.local_pii.enabled);
@@ -1772,9 +1809,61 @@ mod tests {
         assert_eq!(ok.local_pii.model, "qwen3.5-9b");
         assert_eq!(ok.local_pii.timeout_ms, 20_000);
         assert_eq!(ok.local_pii.max_concurrency, 4);
+        assert_eq!(ok.pending_text_key.as_ref().unwrap().len(), 32);
+        assert!(!ok.warnings.contains(&ConfigWarning::NoPendingTextKey));
         assert!(
             !format!("{ok:?}").contains("local-only-token"),
             "debug must redact HZ_AI_PII_API_KEY"
+        );
+    }
+
+    #[test]
+    fn pending_text_key_is_required_in_production_when_local_pii_is_enabled() {
+        let missing_prod = ServerConfig::from_lookup(lookup(&[
+            ("HZ_ENV", "production"),
+            ("HZ_SESSION_SECRET", PEPPER),
+            ("HZ_MIGRATION_CODE_PEPPER", PEPPER),
+            SIGNER,
+            RECIPIENTS,
+            RP_ID,
+            RP_ORIGINS,
+            ("HZ_AI_PII_ENABLED", "true"),
+            ("HZ_AI_PII_BASE_URL", "http://127.0.0.1:9931"),
+        ]))
+        .unwrap_err();
+        assert_eq!(missing_prod.key, "HZ_PENDING_TEXT_KEY");
+
+        let bad_len =
+            ServerConfig::from_lookup(lookup(&[("HZ_PENDING_TEXT_KEY", "c2hvcnQ=")])).unwrap_err();
+        assert_eq!(bad_len.key, "HZ_PENDING_TEXT_KEY");
+
+        let dev_missing = ServerConfig::from_lookup(lookup(&[
+            ("HZ_AI_PII_ENABLED", "true"),
+            ("HZ_AI_PII_BASE_URL", "http://127.0.0.1:9931"),
+        ]))
+        .unwrap();
+        assert!(dev_missing.pending_text_key.is_none());
+        assert!(
+            dev_missing
+                .warnings
+                .contains(&ConfigWarning::NoPendingTextKey)
+        );
+
+        let prod_disabled = ServerConfig::from_lookup(lookup(&[
+            ("HZ_ENV", "production"),
+            ("HZ_SESSION_SECRET", PEPPER),
+            ("HZ_MIGRATION_CODE_PEPPER", PEPPER),
+            SIGNER,
+            RECIPIENTS,
+            RP_ID,
+            RP_ORIGINS,
+        ]))
+        .unwrap();
+        assert!(prod_disabled.pending_text_key.is_none());
+        assert!(
+            !prod_disabled
+                .warnings
+                .contains(&ConfigWarning::NoPendingTextKey)
         );
     }
 }

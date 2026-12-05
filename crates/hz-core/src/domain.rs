@@ -362,6 +362,13 @@ wire_enum! {
     }
 }
 
+#[allow(clippy::derivable_impls)] // `wire_enum!` does not accept a `#[default]` variant attribute.
+impl Default for MaskState {
+    fn default() -> Self {
+        Self::Full
+    }
+}
+
 wire_enum! {
     /// Retention tier of an origin record: ordinary records expire after
     /// `originRetentionMonths`; troubling ones are kept for
@@ -715,6 +722,9 @@ pub struct Letter {
     pub max_replies: i32,
     /// Who may answer it (set from the author's age band when it is written).
     pub pool: LetterPool,
+    /// Local PII masking status (`FULL` or `PENDING`).
+    #[serde(default)]
+    pub mask_state: MaskState,
     /// Schumann Resonance delayed-delivery timestamp: peers only see the letter
     /// once `available_at <= now`.
     pub available_at: DateTime<Utc>,
@@ -739,6 +749,9 @@ pub struct Reply {
     /// were screened (schema 15).
     #[serde(default)]
     pub risk_level: Option<RiskLevel>,
+    /// Local PII masking status (`FULL` or `PENDING`).
+    #[serde(default)]
+    pub mask_state: MaskState,
     /// Schumann Resonance delayed-delivery timestamp for inbox arrival. `None`
     /// until a moderator approves the reply.
     pub delivered_at: Option<DateTime<Utc>>,
@@ -817,6 +830,9 @@ pub struct LetterComment {
     pub author_id: String,
     pub selected_text: String,
     pub content: String,
+    /// Local PII masking status (`FULL` or `PENDING`).
+    #[serde(default)]
+    pub mask_state: MaskState,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

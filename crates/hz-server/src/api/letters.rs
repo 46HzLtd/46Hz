@@ -10,7 +10,7 @@
 use hz_core::ai::AiMode;
 use hz_core::lease::RESONANCE_NODE_LABELS;
 use hz_core::routing::{should_mask_letter_content, should_show_support_resources};
-use hz_core::{Letter, LetterPool, LetterStatus, ReplyStatus, ReplyType, RiskLevel};
+use hz_core::{Letter, LetterPool, LetterStatus, MaskState, ReplyStatus, ReplyType, RiskLevel};
 use hz_storage::{DetailComment, DetailReply, LetterPreview, ReceivedReply, SentReply};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -39,6 +39,10 @@ pub struct LetterDraft {
     /// Only in the `POST /letters/preview` response (never persisted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis: Option<DraftAnalysis>,
+    /// Stage 1 local PII masking state (`FULL` or `PENDING` when the local
+    /// model was temporarily unavailable). Absent from older servers (`FULL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_state: Option<MaskState>,
 }
 
 impl LetterDraft {
@@ -57,6 +61,7 @@ impl LetterDraft {
             created_at: rfc3339(letter.created_at),
             safety_routed: should_show_support_resources(letter.risk_level),
             analysis,
+            mask_state: Some(letter.mask_state),
         }
     }
 }
@@ -121,6 +126,10 @@ pub struct ConfirmedLetter {
     /// (it may take longer), never a peer. Absent from older servers (`PEER`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<LetterPool>,
+    /// Stage 1 local PII masking state (`FULL` or `PENDING`). Absent from
+    /// older servers (`FULL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_state: Option<MaskState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -156,14 +165,20 @@ pub struct InboxLetter {
     /// older servers (`PEER`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<LetterPool>,
+    /// Stage 1 local PII masking state (`FULL` or `PENDING`). When `PENDING`,
+    /// `processedText` is `null` until local PII masking finishes. Absent from
+    /// older servers (`FULL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_state: Option<MaskState>,
 }
 
 impl InboxLetter {
     pub fn from_preview(p: &LetterPreview) -> Self {
         let masked = should_mask_letter_content(p.status, p.risk_level);
+        let pending_masking = p.mask_state == MaskState::Pending;
         Self {
             id: p.id.clone(),
-            processed_text: (!masked).then(|| p.processed_text.clone()),
+            processed_text: (!masked && !pending_masking).then(|| p.processed_text.clone()),
             masked,
             emotion_tags: p.emotion_tags.clone(),
             situation_tags: p.situation_tags.clone(),
@@ -174,6 +189,7 @@ impl InboxLetter {
             reply_count: p.delivered_reply_count,
             created_at: rfc3339(p.created_at),
             pool: Some(p.pool),
+            mask_state: Some(p.mask_state),
         }
     }
 }
@@ -189,6 +205,10 @@ pub struct SentReplyDto {
     #[schema(format = DateTime)]
     pub created_at: String,
     pub letter_desired_reply_type: ReplyType,
+    /// Stage 1 local PII masking state (`FULL` or `PENDING`). Absent from
+    /// older servers (`FULL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_state: Option<MaskState>,
 }
 
 impl SentReplyDto {
@@ -200,6 +220,7 @@ impl SentReplyDto {
             coached_text: r.coached_text.clone(),
             created_at: rfc3339(r.created_at),
             letter_desired_reply_type: r.letter_desired_reply_type,
+            mask_state: Some(r.mask_state),
         }
     }
 }
@@ -319,6 +340,10 @@ pub struct ReplyView {
     /// Written by a counselor. Absent from older servers, which means `false`.
     #[serde(default)]
     pub from_counselor: bool,
+    /// Stage 1 local PII masking state (`FULL` or `PENDING`). Absent from
+    /// older servers (`FULL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_state: Option<MaskState>,
 }
 
 impl ReplyView {
@@ -332,6 +357,7 @@ impl ReplyView {
             delivered_at: rfc3339_opt(r.delivered_at),
             feedback_given: r.feedback_given,
             from_counselor: r.from_counselor,
+            mask_state: Some(r.mask_state),
         }
     }
 
@@ -381,6 +407,10 @@ pub struct CommentView {
     pub content: String,
     #[schema(format = DateTime)]
     pub created_at: String,
+    /// Stage 1 local PII masking state (`FULL` or `PENDING`). Absent from
+    /// older servers (`FULL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_state: Option<MaskState>,
 }
 
 impl CommentView {
@@ -392,6 +422,7 @@ impl CommentView {
             selected_text: c.selected_text.clone(),
             content: c.content.clone(),
             created_at: rfc3339(c.created_at),
+            mask_state: Some(c.mask_state),
         }
     }
 }
@@ -451,6 +482,11 @@ pub struct LetterDetailResponse {
     /// `retainedOnDelete` is `true` and the setting is non-blank.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appeal_contact: Option<String>,
+    /// Stage 1 local PII masking state (`FULL` or `PENDING`). When `PENDING`,
+    /// `processedText` and `rawText` are `null` until local PII masking finishes.
+    /// Absent from older servers (`FULL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask_state: Option<MaskState>,
 }
 
 /// `PATCH /letters/{id}/reply-type`.
@@ -491,6 +527,7 @@ mod tests {
             is_mine,
             feedback_given: false,
             from_counselor,
+            mask_state: MaskState::Full,
         }
     }
 

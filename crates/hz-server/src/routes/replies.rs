@@ -26,6 +26,7 @@ use zeroize::Zeroize;
 
 use crate::client_ip::ClientIp;
 use crate::origin::{self, OriginTarget};
+use crate::pending_drain::{self, PendingReplyPayload};
 use crate::pii;
 
 use crate::api::common::ErrorBody;
@@ -276,6 +277,7 @@ pub async fn submit(
         risk_level = risk_level.max(level);
     }
 
+    let pending_masking = masked_raw.pending_masking || masked_coached.pending_masking;
     // Sealed before the write transaction (see `letters::confirm`). The content
     // hash is over the stored (masked) delivered text.
     let origin = origin::collect(
@@ -291,6 +293,23 @@ pub async fn submit(
         },
         now,
     );
+    let (db_raw, db_coached, mask_state, pending_text) = if pending_masking {
+        let mut payload = PendingReplyPayload {
+            raw_text: masked_raw.text,
+            coached_text: masked_coached.text,
+            language,
+        };
+        let encrypted = pending_drain::encrypt_reply(&state.pending_cipher, &reply_id, &payload);
+        payload.zeroize();
+        (
+            String::new(),
+            String::new(),
+            MaskState::Pending,
+            Some(encrypted),
+        )
+    } else {
+        (masked_raw.text, masked_coached.text, MaskState::Full, None)
+    };
     let reply = state
         .storage
         .submit_reply(
@@ -298,13 +317,13 @@ pub async fn submit(
                 reply_id,
                 letter_id,
                 responder_id: ctx.user.id.clone(),
-                raw_text: masked_raw.text,
-                coached_text: masked_coached.text,
+                raw_text: db_raw,
+                coached_text: db_coached,
                 risk_level,
                 origin,
                 raw_seal,
-                mask_state: MaskState::Full,
-                pending_text: None,
+                mask_state,
+                pending_text,
             },
             now,
             lease_minutes,
@@ -318,7 +337,7 @@ pub async fn submit(
         None,
     );
     let routing = reply_routing(risk_level);
-    if routing.alert {
+    if routing.alert && reply.mask_state == MaskState::Full {
         state.bus.publish(HzEvent::ModerationAlert(ModerationAlert {
             target_type: ModerationTargetType::Reply.as_str().to_owned(),
             target_id: reply.id.clone(),
@@ -337,6 +356,7 @@ pub async fn submit(
                 coached_text: reply.coached_text,
                 created_at: rfc3339(reply.created_at),
                 risk_level: reply.risk_level,
+                mask_state: Some(reply.mask_state),
             },
             routed_to_support: routing.show_support_resources,
         }),

@@ -55,7 +55,7 @@ const USAGE: &str = "usage: hz-server [serve | migrate [--env-file <path>] | see
        hz-server config show --env-file <path> [--json]              the file's values; secrets only as set / not set
        hz-server config check --env-file <path> [--stdin] [--json]   the production checks without starting the server; --stdin: as it would be after the changes (exit 1 when invalid)
        hz-server config set --env-file <path> --stdin [--json]       apply {\"NAME\": \"value\" | null, ...} from standard input (secrets never on the command line)
-       hz-server config generate-secret <NAME> --env-file <path> [--replace] [--json]   a random HZ_SESSION_SECRET, HZ_MIGRATION_CODE_PEPPER, HZ_SETTINGS_ENCRYPTION_KEY or HZ_MCP_TOKEN (never printed)
+       hz-server config generate-secret <NAME> --env-file <path> [--replace] [--json]   a random HZ_SESSION_SECRET, HZ_MIGRATION_CODE_PEPPER, HZ_SETTINGS_ENCRYPTION_KEY, HZ_PENDING_TEXT_KEY or HZ_MCP_TOKEN (never printed)
        hz-server config history [--limit <n>] | diff <record> | snapshot   [--env-file <path>] [--json]   the local configuration history (no secret values)
        hz-server config restore <record> --env-file <path> [--json]  bring back the non-secret values of a record
        hz-server staff add <loginId> --role admin|moderator [--name <display name>] [--env-file <path>] [--json]

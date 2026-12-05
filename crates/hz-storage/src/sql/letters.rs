@@ -6,8 +6,9 @@ use hz_core::lease::ClaimError;
 use hz_core::moderation::{action, reason, troubling_reason};
 use hz_core::routing::{letter_routing, should_mask_letter_content};
 use hz_core::{
-    AgeRange, Letter, LetterPool, LetterRetentionInfo, LetterStatus, ModerationTargetType,
-    OriginTargetType, OriginTier, ReplyType, RiskLevel, SealedCopyTargetType, UserKind, new_id,
+    AgeRange, Letter, LetterPool, LetterRetentionInfo, LetterStatus, MaskState,
+    ModerationTargetType, OriginTargetType, OriginTier, ReplyType, RiskLevel, SealedCopyTargetType,
+    UserKind, new_id,
 };
 use sqlx::Row;
 use sqlx::any::AnyRow;
@@ -37,7 +38,7 @@ const DELETED: &str = "DELETED";
 
 /// Preview projection (never `raw_text` / `author_id`).
 pub(super) const PREVIEW_COLS: &str = "l.id, l.processed_text, l.emotion_tags, l.situation_tags, l.desired_reply_type, \
-     l.risk_level, l.status, l.max_replies, l.language, l.pool, l.available_at, l.created_at";
+     l.risk_level, l.status, l.max_replies, l.language, l.pool, l.mask_state, l.available_at, l.created_at";
 
 /// Replies currently consuming harmonic capacity (`status != REJECTED`).
 pub(super) const ACTIVE_COUNT: &str = "(SELECT COUNT(*) FROM replies rc WHERE rc.letter_id = l.id AND rc.status <> 'REJECTED') AS active_reply_count";
@@ -46,7 +47,7 @@ pub(super) const ACTIVE_COUNT: &str = "(SELECT COUNT(*) FROM replies rc WHERE rc
 pub(super) fn delivered_count(param: usize) -> String {
     format!(
         "(SELECT COUNT(*) FROM replies rd WHERE rd.letter_id = l.id AND rd.status = 'APPROVED' \
-         AND rd.delivered_at IS NOT NULL AND rd.delivered_at <= ${param}) AS delivered_reply_count"
+         AND rd.mask_state = 'FULL' AND rd.delivered_at IS NOT NULL AND rd.delivered_at <= ${param}) AS delivered_reply_count"
     )
 }
 
@@ -62,6 +63,7 @@ pub(super) fn preview_from_row(row: &AnyRow) -> StorageResult<LetterPreview> {
         max_replies: row.int32("max_replies")?,
         language: row.text("language")?,
         pool: row.wire("pool")?,
+        mask_state: row.wire("mask_state")?,
         available_at: row.ts("available_at")?,
         created_at: row.ts("created_at")?,
         delivered_reply_count: row.int("delivered_reply_count")?,
@@ -97,6 +99,24 @@ impl SqlStorage {
             .fetch_optional(&self.pool)
             .await?;
         row.as_ref().map(letter_from_row).transpose()
+    }
+
+    pub(super) async fn get_draft_pending_text_impl(
+        &self,
+        author_id: &str,
+        letter_id: &str,
+    ) -> StorageResult<Option<String>> {
+        let row = sqlx::query(
+            "SELECT pending_text FROM letters WHERE id = $1 AND author_id = $2 AND status = 'DRAFT'",
+        )
+        .bind(letter_id)
+        .bind(author_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some(row) => row.opt_text("pending_text"),
+            None => Ok(None),
+        }
     }
 
     pub(super) async fn confirm_draft_impl(
@@ -386,7 +406,7 @@ impl SqlStorage {
         limit: u32,
     ) -> StorageResult<Vec<SentReply>> {
         let rows = sqlx::query(
-            "SELECT r.id, r.letter_id, r.status, r.coached_text, r.created_at, r.delivered_at, \
+            "SELECT r.id, r.letter_id, r.status, r.coached_text, r.mask_state, r.created_at, r.delivered_at, \
              l.desired_reply_type AS letter_desired_reply_type \
              FROM replies r JOIN letters l ON l.id = r.letter_id \
              WHERE r.responder_id = $1 ORDER BY r.created_at DESC, r.id DESC LIMIT $2",
@@ -402,6 +422,7 @@ impl SqlStorage {
                     letter_id: row.text("letter_id")?,
                     status: row.wire("status")?,
                     coached_text: row.text("coached_text")?,
+                    mask_state: row.wire("mask_state")?,
                     created_at: row.ts("created_at")?,
                     delivered_at: row.opt_ts("delivered_at")?,
                     letter_desired_reply_type: row.wire("letter_desired_reply_type")?,
@@ -420,7 +441,8 @@ impl SqlStorage {
             "SELECT r.id, r.letter_id, r.coached_text, r.created_at, r.delivered_at, ru.kind AS responder_kind, \
              (SELECT COUNT(*) FROM feedback f WHERE f.reply_id = r.id AND f.from_user_id = $1) AS feedback_count \
              FROM replies r JOIN letters l ON l.id = r.letter_id JOIN users ru ON ru.id = r.responder_id \
-             WHERE l.author_id = $1 AND r.status = 'APPROVED' AND r.delivered_at IS NOT NULL AND r.delivered_at <= $2 \
+             WHERE l.author_id = $1 AND r.status = 'APPROVED' AND r.mask_state = 'FULL' \
+             AND r.delivered_at IS NOT NULL AND r.delivered_at <= $2 \
              ORDER BY r.delivered_at DESC, r.id DESC LIMIT $3",
         )
         .bind(author_id)
@@ -455,11 +477,9 @@ impl SqlStorage {
         };
         let viewer_is_author = letter.author_id == viewer_id;
         if !viewer_is_author {
-            // A counselor-pool letter is its author's alone: a peer who
-            // answered it before migration 0016 moved it there (the backfill
-            // keeps that reply for the moderators) reads neither the letter
-            // nor the counselors' answers to it.
-            if letter.pool != LetterPool::Peer {
+            // A counselor-pool letter or a letter still waiting for local PII
+            // masking is its author's alone.
+            if letter.pool != LetterPool::Peer || letter.mask_state != MaskState::Full {
                 return Ok(None);
             }
             let replied = sqlx::query(
@@ -475,14 +495,14 @@ impl SqlStorage {
             }
         }
 
-        // Delivered APPROVED replies, plus the viewer's own reply in any status
-        // (an author never has a reply of their own on their letter).
+        // Delivered APPROVED replies (fully masked), plus the viewer's own reply
+        // in any status (an author never has a reply of their own on their letter).
         let reply_rows = sqlx::query(
-            "SELECT r.id, r.responder_id, r.coached_text, r.status, r.created_at, r.delivered_at, \
+            "SELECT r.id, r.responder_id, r.coached_text, r.status, r.mask_state, r.created_at, r.delivered_at, \
              ru.kind AS responder_kind, \
              (SELECT COUNT(*) FROM feedback f WHERE f.reply_id = r.id AND f.from_user_id = $2) AS feedback_count \
              FROM replies r JOIN users ru ON ru.id = r.responder_id WHERE r.letter_id = $1 \
-             AND ((r.status = 'APPROVED' AND r.delivered_at IS NOT NULL AND r.delivered_at <= $3) OR r.responder_id = $2) \
+             AND ((r.status = 'APPROVED' AND r.mask_state = 'FULL' AND r.delivered_at IS NOT NULL AND r.delivered_at <= $3) OR r.responder_id = $2) \
              ORDER BY r.created_at DESC, r.id DESC",
         )
         .bind(letter_id)
@@ -497,6 +517,7 @@ impl SqlStorage {
                     id: row.text("id")?,
                     coached_text: row.text("coached_text")?,
                     status: row.wire("status")?,
+                    mask_state: row.wire("mask_state")?,
                     created_at: row.ts("created_at")?,
                     delivered_at: row.opt_ts("delivered_at")?,
                     is_mine: row.text("responder_id")? == viewer_id,
@@ -506,14 +527,14 @@ impl SqlStorage {
             })
             .collect::<StorageResult<Vec<_>>>()?;
 
-        // Comments follow the reply rules: the viewer's own and the letter
-        // author's are always shown; another responder's only once their reply
-        // is APPROVED and delivered (moderation + Schumann delay apply).
+        // Comments follow the reply rules: the viewer's own are always shown;
+        // others' only once fully masked (and for responders, once their reply
+        // is APPROVED, fully masked, and delivered).
         let comments_sql = format!(
             "SELECT {COMMENT_COLS} FROM letter_comments c WHERE c.letter_id = $1 \
-             AND (c.author_id = $2 OR c.author_id = $3 OR EXISTS (SELECT 1 FROM replies rv \
+             AND (c.author_id = $2 OR (c.mask_state = 'FULL' AND (c.author_id = $3 OR EXISTS (SELECT 1 FROM replies rv \
              WHERE rv.letter_id = c.letter_id AND rv.responder_id = c.author_id AND rv.status = 'APPROVED' \
-             AND rv.delivered_at IS NOT NULL AND rv.delivered_at <= $4)) \
+             AND rv.mask_state = 'FULL' AND rv.delivered_at IS NOT NULL AND rv.delivered_at <= $4)))) \
              ORDER BY c.created_at ASC, c.id ASC"
         );
         let comment_rows = sqlx::query(&comments_sql)
@@ -532,6 +553,7 @@ impl SqlStorage {
                     id: comment.id,
                     selected_text: comment.selected_text,
                     content: comment.content,
+                    mask_state: comment.mask_state,
                     created_at: comment.created_at,
                     is_mine,
                     can_delete: is_mine || viewer_is_author,
@@ -543,7 +565,7 @@ impl SqlStorage {
             "SELECT \
              (SELECT COUNT(*) FROM replies WHERE letter_id = $1 AND status <> 'REJECTED') AS active_reply_count, \
              (SELECT COUNT(*) FROM replies WHERE letter_id = $1 AND status = 'APPROVED' \
-              AND delivered_at IS NOT NULL AND delivered_at <= $2) AS delivered_reply_count",
+              AND mask_state = 'FULL' AND delivered_at IS NOT NULL AND delivered_at <= $2) AS delivered_reply_count",
         )
         .bind(letter_id)
         .bind(ms(now))
@@ -617,6 +639,7 @@ async fn create_draft_tx(
         status: LetterStatus::Draft,
         max_replies: draft.max_replies,
         pool,
+        mask_state: draft.mask_state,
         available_at: now,
         dispatched_at: None,
         created_at: now,
@@ -667,10 +690,12 @@ async fn confirm_draft_tx(
     match input.mask_state {
         Some(mask_state) => {
             sqlx::query(
-                "UPDATE letters SET processed_text = $1, risk_level = $2, status = $3, pool = $4, \
-                 updated_at = $5, edit_sealed = COALESCE($6, edit_sealed), mask_state = $7, \
-                 pending_text = $8 WHERE id = $9",
+                "UPDATE letters SET raw_text = COALESCE($1, raw_text), processed_text = $2, \
+                 risk_level = $3, status = $4, pool = $5, updated_at = $6, \
+                 edit_sealed = COALESCE($7, edit_sealed), mask_state = $8, \
+                 pending_text = $9 WHERE id = $10",
             )
+            .bind(input.raw_text.as_deref())
             .bind(input.processed_text.as_str())
             .bind(risk.as_str())
             .bind(routing.submit_status.as_str())
@@ -682,12 +707,15 @@ async fn confirm_draft_tx(
             .bind(letter.id.as_str())
             .execute(&mut *conn)
             .await?;
+            letter.mask_state = mask_state;
         }
         None => {
             sqlx::query(
-                "UPDATE letters SET processed_text = $1, risk_level = $2, status = $3, pool = $4, \
-                 updated_at = $5, edit_sealed = COALESCE($6, edit_sealed) WHERE id = $7",
+                "UPDATE letters SET raw_text = COALESCE($1, raw_text), processed_text = $2, \
+                 risk_level = $3, status = $4, pool = $5, updated_at = $6, \
+                 edit_sealed = COALESCE($7, edit_sealed) WHERE id = $8",
             )
+            .bind(input.raw_text.as_deref())
             .bind(input.processed_text.as_str())
             .bind(risk.as_str())
             .bind(routing.submit_status.as_str())
@@ -718,6 +746,9 @@ async fn confirm_draft_tx(
         now,
     )
     .await?;
+    if let Some(raw_text) = &input.raw_text {
+        letter.raw_text = raw_text.clone();
+    }
     letter.processed_text = input.processed_text.clone();
     letter.risk_level = risk;
     letter.status = routing.submit_status;

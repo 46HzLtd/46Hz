@@ -467,15 +467,87 @@ async fn local_pii_failure_or_required_off_blocks_external_ai_and_holds_sensitiv
     confirm_res.assert_status(200);
     assert_eq!(app.fake_ai.calls(), 0);
     assert_eq!(confirm_res.json()["letter"]["riskLevel"], "SENSITIVE");
+    assert_eq!(confirm_res.json()["letter"]["maskState"], "PENDING");
 
-    // Approve manually so peer can test coach + reply submit while local PII is failing.
-    approve_letter(&app, &letter_id).await;
-    claim(&app, &peer, &letter_id).await.assert_status(200);
+    // Staff cannot moderate or approve a letter while local masking is PENDING.
+    let pending_mod = app
+        .storage()
+        .moderate_letter(
+            hz_storage::ModerateLetter {
+                letter_id: letter_id.clone(),
+                status: hz_core::LetterStatus::Approved,
+                risk_level: hz_core::RiskLevel::Normal,
+                reason: None,
+                actor: hz_storage::testing::test_actor(StaffRole::Moderator),
+            },
+            app.now(),
+            0,
+        )
+        .await;
+    assert!(matches!(
+        pending_mod,
+        Err(hz_storage::StorageError::NotFound)
+    ));
+
+    // Seed a pre-outage already-masked letter so peer can test coach + reply submit
+    // while local PII is failing.
+    let pre_outage = app
+        .storage()
+        .create_draft(
+            NewDraft {
+                letter_id: None,
+                author_id: writer.id.clone(),
+                raw_text: LETTER.to_owned(),
+                processed_text: LETTER.to_owned(),
+                emotion_tags: Vec::new(),
+                situation_tags: Vec::new(),
+                desired_reply_type: hz_core::ReplyType::Comfort,
+                risk_level: hz_core::RiskLevel::Normal,
+                language: "en_US".to_owned(),
+                max_replies: 7,
+                raw_seal: RawSealData::default(),
+                mask_state: hz_core::MaskState::Full,
+                pending_text: None,
+            },
+            app.now(),
+        )
+        .await
+        .unwrap();
+    app.storage()
+        .confirm_draft(
+            ConfirmDraft {
+                author_id: writer.id.clone(),
+                letter_id: pre_outage.id.clone(),
+                raw_text: None,
+                processed_text: LETTER.to_owned(),
+                risk_level: hz_core::RiskLevel::Normal,
+                origin: NewOriginRecord {
+                    id: hz_core::new_id(),
+                    user_id: writer.id.clone(),
+                    collected_at: app.now(),
+                    client: hz_storage::SessionClient::Web,
+                    os_family: None,
+                    seal_state: hz_core::SealState::NoKey,
+                    sealed: None,
+                    seal_signer: None,
+                    seal_recipients: Vec::new(),
+                    content_sha256: sha256_hex(LETTER),
+                },
+                edit_sealed: None,
+                mask_state: None,
+                pending_text: None,
+            },
+            app.now(),
+        )
+        .await
+        .unwrap();
+    approve_letter(&app, &pre_outage.id).await;
+    claim(&app, &peer, &pre_outage.id).await.assert_status(200);
 
     let coach_res = app
         .post("/api/v1/replies/coach")
         .user(&peer)
-        .json(&json!({ "letterId": letter_id, "replyText": REPLY }))
+        .json(&json!({ "letterId": pre_outage.id, "replyText": REPLY }))
         .send()
         .await;
     coach_res.assert_status(200);
@@ -485,11 +557,12 @@ async fn local_pii_failure_or_required_off_blocks_external_ai_and_holds_sensitiv
     let submit_res = app
         .post("/api/v1/replies")
         .user(&peer)
-        .json(&json!({ "letterId": letter_id, "rawText": REPLY, "coachedText": REPLY }))
+        .json(&json!({ "letterId": pre_outage.id, "rawText": REPLY, "coachedText": REPLY }))
         .send()
         .await;
     submit_res.assert_status(201);
     assert_eq!(submit_res.json()["reply"]["riskLevel"], "SENSITIVE");
+    assert_eq!(submit_res.json()["reply"]["maskState"], "PENDING");
     assert_eq!(app.fake_ai.calls(), 0);
 
     // Writing sparks also sends 0 calls to external AI when local PII fails.
@@ -579,6 +652,7 @@ async fn seal_existing_upgrades_unsealed_rows_and_preserves_counselor_replies() 
                         content_sha256: sha256_hex(raw_letter),
                     },
                     edit_sealed: None,
+                    raw_text: None,
                     mask_state: None,
                     pending_text: None,
                 },

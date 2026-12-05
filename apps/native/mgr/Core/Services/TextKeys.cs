@@ -86,6 +86,8 @@ public static class TextKeys
     public const string NoStaffMessage = "NoStaffMessage";
     public const string NotAvailable = "NotAvailable";
     public const string OriginUnavailableTitle = "OriginUnavailableTitle";
+    public const string PendingMaskingMessage = "PendingMaskingMessage";
+    public const string PendingMaskingTitle = "PendingMaskingTitle";
     public const string RestartConfirmAccept = "RestartConfirmAccept";
     public const string RestartConfirmMessage = "RestartConfirmMessage";
     public const string RestartConfirmTitle = "RestartConfirmTitle";
@@ -551,6 +553,8 @@ public static class TextKeys
         NoStaffMessage,
         NotAvailable,
         OriginUnavailableTitle,
+        PendingMaskingMessage,
+        PendingMaskingTitle,
         RestartConfirmAccept,
         RestartConfirmMessage,
         RestartConfirmTitle,

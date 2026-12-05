@@ -134,6 +134,7 @@ async fn every_claim_refusal_reason(s: SqlStorage) {
         ConfirmDraft {
             author_id: author.id.clone(),
             letter_id: narrow.id.clone(),
+            raw_text: None,
             processed_text: narrow.processed_text.clone(),
             risk_level: RiskLevel::Normal,
             origin: testing::origin_input(&author.id, t0()),
@@ -802,6 +803,7 @@ async fn drafts_route_by_risk(s: SqlStorage) {
             ConfirmDraft {
                 author_id: author.id.clone(),
                 letter_id: draft.id.clone(),
+                raw_text: None,
                 processed_text: "편집된 문장이에요.".into(),
                 risk_level: RiskLevel::Normal,
                 origin: testing::origin_input(&author.id, mins(1)),
@@ -829,6 +831,7 @@ async fn drafts_route_by_risk(s: SqlStorage) {
             ConfirmDraft {
                 author_id: author.id.clone(),
                 letter_id: escalate.id.clone(),
+                raw_text: None,
                 processed_text: escalate.processed_text.clone(),
                 risk_level: RiskLevel::Blocked,
                 origin: testing::origin_input(&author.id, t0()),
@@ -868,6 +871,7 @@ async fn cancel_and_draft_visibility(s: SqlStorage) {
             ConfirmDraft {
                 author_id: stranger.id.clone(),
                 letter_id: draft.id.clone(),
+                raw_text: None,
                 processed_text: draft.processed_text.clone(),
                 risk_level: RiskLevel::Normal,
                 origin: testing::origin_input(&stranger.id, t0()),
@@ -905,6 +909,7 @@ async fn cancel_and_draft_visibility(s: SqlStorage) {
             ConfirmDraft {
                 author_id: author.id.clone(),
                 letter_id: submitted.id.clone(),
+                raw_text: None,
                 processed_text: submitted.processed_text.clone(),
                 risk_level: RiskLevel::Normal,
                 origin: testing::origin_input(&author.id, mins(2)),

@@ -280,6 +280,7 @@ async fn records_never_carry_sealed_values(s: SqlStorage) {
             ConfirmDraft {
                 author_id: author.id.clone(),
                 letter_id: draft.id.clone(),
+                raw_text: None,
                 processed_text: draft.processed_text.clone(),
                 risk_level: RiskLevel::High,
                 origin: NewOriginRecord {

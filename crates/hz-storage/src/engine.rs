@@ -400,6 +400,154 @@ impl std::fmt::Debug for ApplySealedRawComment {
     }
 }
 
+/// Counts of rows waiting for the local PII masking model (`mask_state = 'PENDING'`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingMaskingCounts {
+    pub letters: i64,
+    pub replies: i64,
+    pub comments: i64,
+}
+
+impl PendingMaskingCounts {
+    pub fn total(&self) -> i64 {
+        self.letters + self.replies + self.comments
+    }
+}
+
+/// One letter row waiting in the pending-masking queue (`mask_state = 'PENDING'`).
+/// `Debug` hides the encrypted payload.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PendingMaskingLetter {
+    pub id: String,
+    pub author_id: String,
+    pub status: LetterStatus,
+    pub pool: LetterPool,
+    pub risk_level: RiskLevel,
+    pub language: String,
+    pub pending_text: Option<String>,
+}
+
+impl std::fmt::Debug for PendingMaskingLetter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingMaskingLetter")
+            .field("id", &self.id)
+            .field("author_id", &self.author_id)
+            .field("status", &self.status)
+            .field("pool", &self.pool)
+            .field("risk_level", &self.risk_level)
+            .field("language", &self.language)
+            .field("pending_text", &self.pending_text.as_ref().map(String::len))
+            .finish()
+    }
+}
+
+/// One reply row waiting in the pending-masking queue (`mask_state = 'PENDING'`).
+/// `Debug` hides the encrypted payload.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PendingMaskingReply {
+    pub id: String,
+    pub letter_id: String,
+    pub responder_id: String,
+    pub status: ReplyStatus,
+    pub risk_level: Option<RiskLevel>,
+    pub letter_language: String,
+    pub pending_text: Option<String>,
+}
+
+impl std::fmt::Debug for PendingMaskingReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingMaskingReply")
+            .field("id", &self.id)
+            .field("letter_id", &self.letter_id)
+            .field("responder_id", &self.responder_id)
+            .field("status", &self.status)
+            .field("risk_level", &self.risk_level)
+            .field("letter_language", &self.letter_language)
+            .field("pending_text", &self.pending_text.as_ref().map(String::len))
+            .finish()
+    }
+}
+
+/// One passage comment row waiting in the pending-masking queue (`mask_state = 'PENDING'`).
+/// `Debug` hides the encrypted payload.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PendingMaskingComment {
+    pub id: String,
+    pub letter_id: String,
+    pub letter_language: String,
+    pub pending_text: Option<String>,
+}
+
+impl std::fmt::Debug for PendingMaskingComment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingMaskingComment")
+            .field("id", &self.id)
+            .field("letter_id", &self.letter_id)
+            .field("letter_language", &self.letter_language)
+            .field("pending_text", &self.pending_text.as_ref().map(String::len))
+            .finish()
+    }
+}
+
+/// Completion write for one pending-masking letter. `Debug` hides texts.
+#[derive(Clone)]
+pub struct CompletePendingLetter {
+    pub id: String,
+    pub raw_text: String,
+    pub processed_text: String,
+    pub risk_level: RiskLevel,
+}
+
+impl std::fmt::Debug for CompletePendingLetter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CompletePendingLetter")
+            .field("id", &self.id)
+            .field("raw_text", &REDACTED)
+            .field("processed_text", &REDACTED)
+            .field("risk_level", &self.risk_level)
+            .finish()
+    }
+}
+
+/// Completion write for one pending-masking reply. `Debug` hides texts.
+#[derive(Clone)]
+pub struct CompletePendingReply {
+    pub id: String,
+    pub raw_text: String,
+    pub coached_text: String,
+    pub risk_level: RiskLevel,
+}
+
+impl std::fmt::Debug for CompletePendingReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CompletePendingReply")
+            .field("id", &self.id)
+            .field("raw_text", &REDACTED)
+            .field("coached_text", &REDACTED)
+            .field("risk_level", &self.risk_level)
+            .finish()
+    }
+}
+
+/// Completion write for one pending-masking passage comment. `Debug` hides texts.
+#[derive(Clone)]
+pub struct CompletePendingComment {
+    pub id: String,
+    pub selected_text: String,
+    pub content: String,
+}
+
+impl std::fmt::Debug for CompletePendingComment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CompletePendingComment")
+            .field("id", &self.id)
+            .field("selected_text", &REDACTED)
+            .field("content", &REDACTED)
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct NewDraft {
     /// Chosen by the caller when a `46hz-raw-v1` seal binds this letter id before insert;
@@ -430,6 +578,9 @@ pub struct NewDraft {
 pub struct ConfirmDraft {
     pub author_id: String,
     pub letter_id: String,
+    /// Updated masked `raw_text` when confirming a `PENDING` draft whose masking
+    /// completed at confirm time (`None` keeps the draft's `raw_text`).
+    pub raw_text: Option<String>,
     pub processed_text: String,
     pub risk_level: RiskLevel,
     /// Written in the same transaction (target: this letter).
@@ -955,6 +1106,7 @@ pub struct LetterPreview {
     pub max_replies: i32,
     pub language: String,
     pub pool: LetterPool,
+    pub mask_state: MaskState,
     pub available_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     /// Author inbox: APPROVED replies already delivered (`delivered_at <= now`).
@@ -970,6 +1122,7 @@ pub struct SentReply {
     pub letter_id: String,
     pub status: ReplyStatus,
     pub coached_text: String,
+    pub mask_state: MaskState,
     pub created_at: DateTime<Utc>,
     pub delivered_at: Option<DateTime<Utc>>,
     pub letter_desired_reply_type: ReplyType,
@@ -996,6 +1149,7 @@ pub struct DetailReply {
     pub id: String,
     pub coached_text: String,
     pub status: ReplyStatus,
+    pub mask_state: MaskState,
     pub created_at: DateTime<Utc>,
     pub delivered_at: Option<DateTime<Utc>>,
     /// Written by the viewer.
@@ -1012,6 +1166,7 @@ pub struct DetailComment {
     pub id: String,
     pub selected_text: String,
     pub content: String,
+    pub mask_state: MaskState,
     pub created_at: DateTime<Utc>,
     pub is_mine: bool,
     /// Comment author or letter author.
@@ -1672,6 +1827,9 @@ pub struct DashboardMetrics {
     pub counselor_queue: i64,
     /// ACTIVE COUNSELOR accounts (0: nobody answers the counselor pool).
     pub active_counselors: i64,
+    /// Total letters, replies and comments waiting in the local PII masking
+    /// queue (`mask_state = 'PENDING'`).
+    pub pending_masking_count: i64,
 }
 
 /// Which letters of the counselor queue to list.
@@ -3479,6 +3637,56 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// `letters`, `replies`, `letter_comments` on PostgreSQL; runs outside any
     /// transaction).
     async fn vacuum_raw_tables(&self) -> StorageResult<()>;
+
+    // ── pending local PII masking queue (`mask_state = 'PENDING'`)
+    /// Returns the encrypted `pending_text` column for an author's own `DRAFT`
+    /// letter, if present (`None` when not found or not pending).
+    async fn get_draft_pending_text(
+        &self,
+        author_id: &str,
+        letter_id: &str,
+    ) -> StorageResult<Option<String>>;
+    /// Counts letters, replies and passage comments currently waiting for the
+    /// local PII masking model (`mask_state = 'PENDING'`).
+    async fn count_pending_masking(&self) -> StorageResult<PendingMaskingCounts>;
+    /// Lists up to `limit` pending-masking letters, oldest first.
+    async fn list_pending_masking_letters(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<PendingMaskingLetter>>;
+    /// Lists up to `limit` pending-masking replies, oldest first.
+    async fn list_pending_masking_replies(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<PendingMaskingReply>>;
+    /// Lists up to `limit` pending-masking passage comments, oldest first.
+    async fn list_pending_masking_comments(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<PendingMaskingComment>>;
+    /// Atomically promotes a `PENDING` letter to `FULL`, writing its masked
+    /// visible text, clearing `pending_text`, and escalating risk/status if
+    /// needed. Returns `None` if the row is no longer `PENDING`.
+    async fn complete_pending_letter_masking(
+        &self,
+        update: CompletePendingLetter,
+        now: DateTime<Utc>,
+    ) -> StorageResult<Option<Letter>>;
+    /// Atomically promotes a `PENDING` reply to `FULL`, writing its masked
+    /// visible text, clearing `pending_text`, and escalating risk/status if
+    /// needed. Returns `None` if the row is no longer `PENDING`.
+    async fn complete_pending_reply_masking(
+        &self,
+        update: CompletePendingReply,
+        now: DateTime<Utc>,
+    ) -> StorageResult<Option<Reply>>;
+    /// Atomically promotes a `PENDING` comment to `FULL`, writing its masked
+    /// visible text and clearing `pending_text`. Returns `false` if no longer `PENDING`.
+    async fn complete_pending_comment_masking(
+        &self,
+        update: CompletePendingComment,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool>;
 }
 
 #[cfg(test)]

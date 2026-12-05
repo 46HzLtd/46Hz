@@ -457,11 +457,11 @@ pub(crate) const USER_COLS: &str = "u.id, u.anonymous_handle, u.migration_code_h
      u.sensitive_consent_at, u.consent_version";
 
 pub(crate) const LETTER_COLS: &str = "l.id, l.author_id, l.raw_text, l.processed_text, l.emotion_tags, l.situation_tags, \
-     l.desired_reply_type, l.risk_level, l.language, l.status, l.max_replies, l.pool, l.available_at, \
+     l.desired_reply_type, l.risk_level, l.language, l.status, l.max_replies, l.pool, l.mask_state, l.available_at, \
      l.dispatched_at, l.created_at, l.updated_at";
 
 pub(crate) const REPLY_COLS: &str = "r.id, r.letter_id, r.responder_id, r.raw_text, r.coached_text, r.status, \
-     r.risk_level, r.delivered_at, r.dispatched_at, r.created_at, r.updated_at";
+     r.risk_level, r.mask_state, r.delivered_at, r.dispatched_at, r.created_at, r.updated_at";
 
 pub(crate) const MATCH_COLS: &str =
     "m.id, m.letter_id, m.responder_id, m.status, m.match_reason, m.created_at";
@@ -474,8 +474,7 @@ pub(crate) const EVENT_COLS: &str = "e.id, e.target_type, e.target_id, e.actor_r
 pub(crate) const RESOURCE_COLS: &str = "s.id, s.title, s.description, s.region, s.language, s.url, s.phone, s.active, \
      s.created_at, s.updated_at";
 
-pub(crate) const COMMENT_COLS: &str =
-    "c.id, c.letter_id, c.author_id, c.selected_text, c.content, c.created_at, c.updated_at";
+pub(crate) const COMMENT_COLS: &str = "c.id, c.letter_id, c.author_id, c.selected_text, c.content, c.mask_state, c.created_at, c.updated_at";
 
 pub(crate) fn user_from_row(row: &AnyRow) -> StorageResult<User> {
     Ok(User {
@@ -509,6 +508,7 @@ pub(crate) fn letter_from_row(row: &AnyRow) -> StorageResult<Letter> {
         status: row.wire("status")?,
         max_replies: row.int32("max_replies")?,
         pool: row.wire("pool")?,
+        mask_state: row.wire("mask_state")?,
         available_at: row.ts("available_at")?,
         dispatched_at: row.opt_ts("dispatched_at")?,
         created_at: row.ts("created_at")?,
@@ -525,6 +525,7 @@ pub(crate) fn reply_from_row(row: &AnyRow) -> StorageResult<Reply> {
         coached_text: row.text("coached_text")?,
         status: row.wire("status")?,
         risk_level: row.opt_wire("risk_level")?,
+        mask_state: row.wire("mask_state")?,
         delivered_at: row.opt_ts("delivered_at")?,
         dispatched_at: row.opt_ts("dispatched_at")?,
         created_at: row.ts("created_at")?,
@@ -581,6 +582,7 @@ pub(crate) fn comment_from_row(row: &AnyRow) -> StorageResult<LetterComment> {
         author_id: row.text("author_id")?,
         selected_text: row.text("selected_text")?,
         content: row.text("content")?,
+        mask_state: row.wire("mask_state")?,
         created_at: row.ts("created_at")?,
         updated_at: row.ts("updated_at")?,
     })
@@ -1826,6 +1828,66 @@ impl StorageEngine for SqlStorage {
 
     async fn vacuum_raw_tables(&self) -> StorageResult<()> {
         self.vacuum_raw_tables_impl().await
+    }
+
+    async fn get_draft_pending_text(
+        &self,
+        author_id: &str,
+        letter_id: &str,
+    ) -> StorageResult<Option<String>> {
+        self.get_draft_pending_text_impl(author_id, letter_id).await
+    }
+
+    async fn count_pending_masking(&self) -> StorageResult<PendingMaskingCounts> {
+        self.count_pending_masking_impl().await
+    }
+
+    async fn list_pending_masking_letters(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<PendingMaskingLetter>> {
+        self.list_pending_masking_letters_impl(limit).await
+    }
+
+    async fn list_pending_masking_replies(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<PendingMaskingReply>> {
+        self.list_pending_masking_replies_impl(limit).await
+    }
+
+    async fn list_pending_masking_comments(
+        &self,
+        limit: u32,
+    ) -> StorageResult<Vec<PendingMaskingComment>> {
+        self.list_pending_masking_comments_impl(limit).await
+    }
+
+    async fn complete_pending_letter_masking(
+        &self,
+        update: CompletePendingLetter,
+        now: DateTime<Utc>,
+    ) -> StorageResult<Option<Letter>> {
+        self.complete_pending_letter_masking_impl(update, trunc(now))
+            .await
+    }
+
+    async fn complete_pending_reply_masking(
+        &self,
+        update: CompletePendingReply,
+        now: DateTime<Utc>,
+    ) -> StorageResult<Option<Reply>> {
+        self.complete_pending_reply_masking_impl(update, trunc(now))
+            .await
+    }
+
+    async fn complete_pending_comment_masking(
+        &self,
+        update: CompletePendingComment,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        self.complete_pending_comment_masking_impl(update, trunc(now))
+            .await
     }
 }
 

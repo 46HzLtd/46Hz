@@ -24,7 +24,7 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 use hz_core::SealState;
-use hz_storage::{DynStorage, OriginStats};
+use hz_storage::{DynStorage, OriginStats, PendingMaskingCounts};
 use serde::Serialize;
 
 use crate::api::rfc3339;
@@ -116,6 +116,28 @@ pub struct SealKeysReport {
     pub recipients: Vec<RecipientKey>,
 }
 
+/// Counts of rows temporarily waiting for Stage 1 local PII masking
+/// (`mask_state = 'PENDING'`). Counts only — never text or ids.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingMaskingSummary {
+    pub letters: i64,
+    pub replies: i64,
+    pub comments: i64,
+    pub total: i64,
+}
+
+impl From<PendingMaskingCounts> for PendingMaskingSummary {
+    fn from(counts: PendingMaskingCounts) -> Self {
+        Self {
+            letters: counts.letters,
+            replies: counts.replies,
+            comments: counts.comments,
+            total: counts.total(),
+        }
+    }
+}
+
 /// What `hz-server origin stats --json` prints.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,11 +157,14 @@ pub struct OriginStatsReport {
     /// Why the configured seal keys could not be loaded (an expired key, a
     /// missing file); the running server refuses to start on the same error.
     pub seal_error: Option<String>,
+    /// Rows waiting for Stage 1 local PII masking (`mask_state = 'PENDING'`).
+    pub pending_masking: PendingMaskingSummary,
 }
 
 impl OriginStatsReport {
     fn new(
         stats: &OriginStats,
+        pending_masking: PendingMaskingCounts,
         retention_months: u32,
         seal: Result<Option<SealKeysReport>, String>,
         now: DateTime<Utc>,
@@ -164,6 +189,7 @@ impl OriginStatsReport {
             newest_failed_at: stats.newest_failed_at.map(rfc3339),
             seal,
             seal_error,
+            pending_masking: pending_masking.into(),
         }
     }
 
@@ -207,6 +233,15 @@ impl OriginStatsReport {
             (None, Some(error)) => out.push_str(&format!("seal keys: cannot be loaded: {error}\n")),
             (None, None) => out.push_str("seal keys: not configured (records are NO_KEY)\n"),
         }
+        if self.pending_masking.total > 0 {
+            out.push_str(&format!(
+                "pending local PII masking: {} (letters: {}, replies: {}, comments: {})\n",
+                self.pending_masking.total,
+                self.pending_masking.letters,
+                self.pending_masking.replies,
+                self.pending_masking.comments,
+            ));
+        }
         out.trim_end().to_owned()
     }
 }
@@ -245,6 +280,10 @@ pub async fn report(
         .origin_stats(now)
         .await
         .map_err(|error| error.to_string())?;
+    let pending_masking = storage
+        .count_pending_masking()
+        .await
+        .map_err(|error| error.to_string())?;
     let settings = SettingsStore::load(
         storage,
         SettingsPaths {
@@ -257,6 +296,7 @@ pub async fn report(
     .map_err(|error| format!("settings: {error}"))?;
     Ok(OriginStatsReport::new(
         &stats,
+        pending_masking,
         settings.snapshot().origin_retention_months,
         // The keys are checked against the real clock, like a starting
         // server does; `now` only places the counting windows.
@@ -359,7 +399,13 @@ mod tests {
                 expired: false,
             }],
         };
-        let report = OriginStatsReport::new(&stats(), 3, Ok(Some(seal)), now);
+        let report = OriginStatsReport::new(
+            &stats(),
+            PendingMaskingCounts::default(),
+            3,
+            Ok(Some(seal)),
+            now,
+        );
         assert_eq!(
             serde_json::to_value(&report).unwrap(),
             serde_json::json!({
@@ -382,6 +428,12 @@ mod tests {
                     }],
                 },
                 "sealError": null,
+                "pendingMasking": {
+                    "letters": 0,
+                    "replies": 0,
+                    "comments": 0,
+                    "total": 0,
+                },
             })
         );
         let text = report.to_text();
@@ -408,13 +460,20 @@ mod tests {
     #[test]
     fn missing_and_broken_keys_are_told_apart() {
         let now = Utc::now();
-        let none = OriginStatsReport::new(&OriginStats::from_rows([], None), 3, Ok(None), now);
+        let none = OriginStatsReport::new(
+            &OriginStats::from_rows([], None),
+            PendingMaskingCounts::default(),
+            3,
+            Ok(None),
+            now,
+        );
         assert!(none.seal.is_none() && none.seal_error.is_none());
         assert!(none.newest_failed_at.is_none());
         assert!(none.to_text().contains("not configured"));
         assert!(none.to_text().contains("newest FAILED: none"));
         let broken = OriginStatsReport::new(
             &OriginStats::from_rows([], None),
+            PendingMaskingCounts::default(),
             3,
             Err("key X expired".to_owned()),
             now,
@@ -424,6 +483,7 @@ mod tests {
         assert!(broken.to_text().contains("cannot be loaded: key X expired"));
         let soon = OriginStatsReport::new(
             &OriginStats::from_rows([], None),
+            PendingMaskingCounts::default(),
             3,
             Ok(Some(SealKeysReport {
                 signer_fingerprint: "A".repeat(40),
@@ -442,6 +502,11 @@ mod tests {
         );
         let expired = OriginStatsReport::new(
             &OriginStats::from_rows([], None),
+            PendingMaskingCounts {
+                letters: 2,
+                replies: 1,
+                comments: 0,
+            },
             3,
             Ok(Some(SealKeysReport {
                 signer_fingerprint: "A".repeat(40),
@@ -458,6 +523,11 @@ mod tests {
             expired
                 .to_text()
                 .contains("(expires 2025-12-01T00:00:00Z, EXPIRED: make a new key with hz-unseal)")
+        );
+        assert!(
+            expired
+                .to_text()
+                .contains("pending local PII masking: 3 (letters: 2, replies: 1, comments: 0)")
         );
     }
 }

@@ -1030,6 +1030,7 @@ async fn origin_stats_report_counts_and_keys_without_any_record_content() {
     assert_eq!(parsed["counts"][0]["allTime"], 0);
     assert!(parsed["newestFailedAt"].is_null() && parsed["seal"].is_null());
     assert!(parsed["sealError"].is_null());
+    assert_eq!(parsed["pendingMasking"]["total"], 0);
     assert!(parsed["generatedAt"].as_str().unwrap().ends_with('Z'));
     let mut keys_of: Vec<&str> = parsed
         .as_object()
@@ -1044,6 +1045,7 @@ async fn origin_stats_report_counts_and_keys_without_any_record_content() {
             "counts",
             "generatedAt",
             "newestFailedAt",
+            "pendingMasking",
             "retentionMonths",
             "seal",
             "sealError"

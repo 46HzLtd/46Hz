@@ -38,6 +38,11 @@ pub struct MaskOutcome {
     /// Whether callers may invoke the external `AiMiddleware` on `text`.
     /// `false` when the local PII model failed or is required but unavailable.
     pub external_ai_allowed: bool,
+    /// `true` when the local PII model is enabled (`HZ_AI_PII_ENABLED=true`)
+    /// and the call failed temporarily, so the row must be parked with
+    /// `mask_state = PENDING` and encrypted `pending_text` until the drain
+    /// worker finishes masking it.
+    pub pending_masking: bool,
 }
 
 /// Runs Stage 1 masking over `text` (see module docs). Never fails the caller.
@@ -70,6 +75,7 @@ pub async fn mask_text(
                     flagged_terms: flagged,
                     risk_hint: result.risk_hint,
                     external_ai_allowed: true,
+                    pending_masking: false,
                 };
             }
             Err(err) => {
@@ -77,7 +83,7 @@ pub async fn mask_text(
                 tracing::warn!(
                     target: "hz_server::pii",
                     code = %err.code(),
-                    "local PII masking failed; blocking external AI and falling back to deterministic masking"
+                    "local PII masking failed; blocking external AI and marking submission pending local masking"
                 );
                 let det = deterministic_after_rules(&offline.text, lang, kind, &mut flagged);
                 return MaskOutcome {
@@ -85,6 +91,7 @@ pub async fn mask_text(
                     flagged_terms: flagged,
                     risk_hint: LocalRiskHint::None,
                     external_ai_allowed: false,
+                    pending_masking: true,
                 };
             }
         }
@@ -96,6 +103,7 @@ pub async fn mask_text(
         flagged_terms: flagged,
         risk_hint: LocalRiskHint::None,
         external_ai_allowed: !required,
+        pending_masking: false,
     }
 }
 

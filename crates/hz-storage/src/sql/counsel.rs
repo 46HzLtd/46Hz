@@ -18,8 +18,8 @@ use chrono::{DateTime, Utc};
 use hz_core::lease::ClaimError;
 use hz_core::moderation::{TRUST_DEFAULT, action, reason, status_risk_label};
 use hz_core::{
-    AgeRange, LetterPool, LetterStatus, ModerationTargetType, OriginTargetType, Reply, ReplyStatus,
-    ReplyType, StaffAccountStatus, StaffRole, UserKind,
+    AgeRange, LetterPool, LetterStatus, MaskState, ModerationTargetType, OriginTargetType, Reply,
+    ReplyStatus, ReplyType, StaffAccountStatus, StaffRole, UserKind,
 };
 use sqlx::any::AnyRow;
 
@@ -105,7 +105,7 @@ impl SqlStorage {
         };
         let sql = format!(
             "SELECT {ROW_COLS} FROM letters l \
-             WHERE l.pool = 'COUNSELOR' AND l.status IN {QUEUE_STATUSES}{state} \
+             WHERE l.pool = 'COUNSELOR' AND l.mask_state = 'FULL' AND l.status IN {QUEUE_STATUSES}{state} \
              ORDER BY {order} LIMIT $2"
         );
         let rows = sqlx::query(&sql)
@@ -125,7 +125,7 @@ impl SqlStorage {
         // `author_id` names the data subject in the staff access log only.
         let sql = format!(
             "SELECT {ROW_COLS}, l.author_id FROM letters l \
-             WHERE l.id = $2 AND l.pool = 'COUNSELOR' AND l.status IN {QUEUE_STATUSES}"
+             WHERE l.id = $2 AND l.pool = 'COUNSELOR' AND l.mask_state = 'FULL' AND l.status IN {QUEUE_STATUSES}"
         );
         let Some(row) = sqlx::query(&sql)
             .bind(account_id)
@@ -264,7 +264,9 @@ async fn submit_tx(
     validate_raw_seal(&input.raw_seal)?;
     let letter = fetch_letter(conn, d, &input.letter_id, true)
         .await?
-        .filter(|l| l.pool == LetterPool::Counselor && in_queue(l.status))
+        .filter(|l| {
+            l.pool == LetterPool::Counselor && l.mask_state == MaskState::Full && in_queue(l.status)
+        })
         .ok_or(StorageError::NotFound)?;
     link_counselor_user(conn, d, input, &letter.language, now).await?;
 
@@ -349,6 +351,7 @@ async fn submit_tx(
             coached_text: input.text.clone(),
             status: ReplyStatus::Approved,
             risk_level: None,
+            mask_state: MaskState::Full,
             delivered_at: Some(delivered_at),
             dispatched_at: None,
             created_at: now,

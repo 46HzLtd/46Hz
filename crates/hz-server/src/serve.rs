@@ -31,7 +31,9 @@ use crate::origin::OriginSeal;
 use crate::passkey::Passkeys;
 use crate::rate_limit::RateLimiter;
 use crate::routes::router;
-use crate::secrets::{PepperSource, SecretError, SettingsCipher, resolve_code_hasher};
+use crate::secrets::{
+    PendingTextCipher, PepperSource, SecretError, SettingsCipher, resolve_code_hasher,
+};
 use crate::settings_store::{SettingsPaths, SettingsStore, SettingsStoreError};
 use crate::sse::{Revocations, StreamSlots};
 use crate::staff::StaffCrypto;
@@ -178,6 +180,8 @@ pub struct StateOptions {
     pub seal: Option<Arc<OriginSeal>>,
     /// Local Stage 1 PII masking client override (tests).
     pub local_pii: Option<Arc<LocalPiiClient>>,
+    /// Pending-text cipher override (tests).
+    pub pending_cipher: Option<Arc<PendingTextCipher>>,
 }
 
 impl Default for StateOptions {
@@ -187,6 +191,7 @@ impl Default for StateOptions {
             web: embedded_assets(),
             seal: None,
             local_pii: None,
+            pending_cipher: None,
         }
     }
 }
@@ -369,6 +374,11 @@ pub async fn build_state(
             }
         }
     }
+    let pending_cipher = options.pending_cipher.unwrap_or_else(|| {
+        Arc::new(
+            PendingTextCipher::from_config(&config).unwrap_or_else(PendingTextCipher::ephemeral),
+        )
+    });
     let asn = if config.asn_data_path.as_os_str().is_empty() {
         Arc::new(AsnTable::empty())
     } else {
@@ -396,6 +406,7 @@ pub async fn build_state(
         web: options.web,
         seal,
         local_pii,
+        pending_cipher,
         asn,
     })
 }
@@ -604,6 +615,12 @@ async fn run_inner(
     let scheduler = scheduler.spawn(stop_rx.clone());
     if let Some(seal) = state.seal.clone() {
         tokio::spawn(crate::origin::watch_key_expiry(seal, stop_rx.clone()));
+    }
+    if state.local_pii.is_some() {
+        tokio::spawn(crate::pending_drain::watch_pending_masking(
+            state.clone(),
+            stop_rx.clone(),
+        ));
     }
     tracing::info!(
         bind = %local,

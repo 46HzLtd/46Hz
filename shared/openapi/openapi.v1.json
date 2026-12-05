@@ -8201,6 +8201,17 @@
           "isMine": {
             "type": "boolean"
           },
+          "maskState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MaskState",
+                "description": "Stage 1 local PII masking state (`FULL` or `PENDING`). Absent from\nolder servers (`FULL`)."
+              }
+            ]
+          },
           "selectedText": {
             "type": "string"
           }
@@ -8748,6 +8759,17 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "maskState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MaskState",
+                "description": "Stage 1 local PII masking state (`FULL` or `PENDING`). Absent from\nolder servers (`FULL`)."
+              }
+            ]
           },
           "masked": {
             "type": "boolean",
@@ -9357,6 +9379,14 @@
           },
           "letters": {
             "$ref": "#/components/schemas/DashboardLetters"
+          },
+          "pendingMaskingCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Letters, replies and passage comments temporarily waiting for Stage 1\nlocal PII masking (`mask_state = 'PENDING'`). Zero when healthy. Absent\nfrom older servers."
           },
           "pendingModeration": {
             "type": "integer",
@@ -10862,6 +10892,17 @@
           "id": {
             "type": "string"
           },
+          "maskState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MaskState",
+                "description": "Stage 1 local PII masking state (`FULL` or `PENDING`). When `PENDING`,\n`processedText` is `null` until local PII masking finishes. Absent from\nolder servers (`FULL`)."
+              }
+            ]
+          },
           "masked": {
             "type": "boolean"
           },
@@ -11204,6 +11245,17 @@
           "language": {
             "type": "string"
           },
+          "maskState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MaskState",
+                "description": "Stage 1 local PII masking state (`FULL` or `PENDING`). When `PENDING`,\n`processedText` and `rawText` are `null` until local PII masking finishes.\nAbsent from older servers (`FULL`)."
+              }
+            ]
+          },
           "masked": {
             "type": "boolean"
           },
@@ -11330,6 +11382,17 @@
           "language": {
             "type": "string"
           },
+          "maskState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MaskState",
+                "description": "Stage 1 local PII masking state (`FULL` or `PENDING` when the local\nmodel was temporarily unavailable). Absent from older servers (`FULL`)."
+              }
+            ]
+          },
           "maxReplies": {
             "type": "integer",
             "format": "int32"
@@ -11450,6 +11513,14 @@
             "description": "v0.2.2-era alias of `all`."
           }
         }
+      },
+      "MaskState": {
+        "type": "string",
+        "description": "Masking status of a stored letter, reply or comment: `FULL` (masked and\nreadable in the visible columns) or `PENDING` (rule-masked copy encrypted\nin `pending_text` while waiting for the local PII model).",
+        "enum": [
+          "FULL",
+          "PENDING"
+        ]
       },
       "MatchStatus": {
         "type": "string",
@@ -13552,6 +13623,17 @@
             "type": "boolean",
             "description": "Written by the viewer."
           },
+          "maskState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MaskState",
+                "description": "Stage 1 local PII masking state (`FULL` or `PENDING`). Absent from\nolder servers (`FULL`)."
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/ReplyStatus"
           }
@@ -13932,6 +14014,17 @@
           },
           "letterId": {
             "type": "string"
+          },
+          "maskState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MaskState",
+                "description": "Stage 1 local PII masking state (`FULL` or `PENDING`). Absent from\nolder servers (`FULL`)."
+              }
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/ReplyStatus"
@@ -14464,6 +14557,17 @@
           },
           "letterId": {
             "type": "string"
+          },
+          "maskState": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MaskState",
+                "description": "Stage 1 local PII masking state (`FULL` or `PENDING`). Absent from\nolder servers (`FULL`)."
+              }
+            ]
           },
           "riskLevel": {
             "oneOf": [

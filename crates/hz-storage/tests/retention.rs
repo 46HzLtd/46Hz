@@ -94,6 +94,7 @@ async fn draft_confirmation_escalation_rules(s: SqlStorage) {
             ConfirmDraft {
                 author_id: author.id.clone(),
                 letter_id: d.id.clone(),
+                raw_text: None,
                 processed_text: format!("confirmed-{risk:?}"),
                 risk_level: risk,
                 origin: testing::origin_input(&author.id, ts),
@@ -556,6 +557,7 @@ async fn delete_troubling_letter_seals_copy_and_leaves_no_plaintext(s: SqlStorag
         ConfirmDraft {
             author_id: author.id.clone(),
             letter_id: d.id.clone(),
+            raw_text: None,
             processed_text: processed_secret.into(),
             risk_level: RiskLevel::Normal,
             origin: testing::origin_input(&author.id, t_confirm),
@@ -693,6 +695,7 @@ async fn delete_letter_triggered_by_troubling_reply_or_comment(s: SqlStorage) {
         ConfirmDraft {
             author_id: author.id.clone(),
             letter_id: d.id.clone(),
+            raw_text: None,
             processed_text: "subsec-troubling-proc".into(),
             risk_level: RiskLevel::High,
             origin: testing::origin_input(&author.id, subsec),
@@ -845,6 +848,7 @@ async fn delete_ordinary_letter_does_not_seal_and_fail_open_never_blocks(s: SqlS
         ConfirmDraft {
             author_id: author.id.clone(),
             letter_id: d3.id.clone(),
+            raw_text: None,
             processed_text: "FAIL-OPEN-PROCESSED-7744".into(),
             risk_level: RiskLevel::Blocked,
             origin: testing::origin_input(&author.id, t0()),

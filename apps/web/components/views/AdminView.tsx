@@ -596,6 +596,12 @@ function Dashboard({ role }: { role: StaffRole }) {
         </p>
       ) : null}
 
+      {(data.pendingMaskingCount ?? 0) > 0 ? (
+        <p role="note" data-testid="pending-masking-warning" className={`mb-4 ${NOTE}`}>
+          {t("admin.pendingMaskingWarning", { count: String(data.pendingMaskingCount ?? 0) })}
+        </p>
+      ) : null}
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {metrics.map(({ label, value, icon: Icon, tone, href, detail }) => (
           <Link

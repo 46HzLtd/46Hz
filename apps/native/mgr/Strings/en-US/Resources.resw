@@ -665,6 +665,12 @@
   <data name="OriginUnavailableTitle" xml:space="preserve">
     <value>Origin record counts are unavailable</value>
   </data>
+  <data name="PendingMaskingMessage" xml:space="preserve">
+    <value>{0} submission(s) are waiting for local PII masking (letters: {1}, replies: {2}, comments: {3}). Check the local PII service and today&apos;s log.</value>
+  </data>
+  <data name="PendingMaskingTitle" xml:space="preserve">
+    <value>{0} submission(s) waiting for local PII masking</value>
+  </data>
   <data name="RestartConfirmAccept" xml:space="preserve">
     <value>Restart</value>
   </data>

@@ -20,7 +20,7 @@ use hz_core::lease::{
 };
 use hz_core::moderation::match_reason;
 use hz_core::routing::is_peer_matchable;
-use hz_core::{AgeRange, Letter, LetterPool, MatchStatus, UserKind, new_id};
+use hz_core::{AgeRange, Letter, LetterPool, MaskState, MatchStatus, UserKind, new_id};
 
 use super::{Conn, Dialect, RowExt, SqlStorage, fetch_letter, limit_or, ms};
 use crate::engine::{ClaimOutcome, ExpiredClaim, PoolLetter, ReplyContext};
@@ -100,6 +100,7 @@ pub(super) async fn evaluate(
         return Err(ClaimError::CannotReplyOwnLetter.into());
     }
     if letter.pool != LetterPool::Peer
+        || letter.mask_state != MaskState::Full
         || !is_peer_matchable(letter.status, letter.risk_level)
         || letter.available_at > now
     {
@@ -298,7 +299,7 @@ async fn pool_query(
          (SELECT COUNT(*) FROM matches m WHERE m.letter_id = l.id AND m.responder_id = $1 AND m.status = 'OFFERED' \
           AND m.created_at > $3) AS held_by_me \
          FROM letters l \
-         WHERE l.status = 'APPROVED' AND l.risk_level = 'NORMAL' AND l.pool = 'PEER' AND l.available_at <= $2 \
+         WHERE l.status = 'APPROVED' AND l.risk_level = 'NORMAL' AND l.pool = 'PEER' AND l.mask_state = 'FULL' AND l.available_at <= $2 \
          AND l.author_id <> $1 \
          AND NOT EXISTS (SELECT 1 FROM replies r WHERE r.letter_id = l.id AND r.responder_id = $1) \
          AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.letter_id = l.id AND m.responder_id <> $1 \
@@ -395,7 +396,7 @@ async fn other_active_leases(
     let row = sqlx::query(
         "SELECT COUNT(*) AS n FROM matches m JOIN letters l ON l.id = m.letter_id \
          WHERE m.responder_id = $1 AND m.letter_id <> $2 AND m.status = 'OFFERED' \
-         AND m.created_at > $3 AND l.status = 'APPROVED' AND l.risk_level = 'NORMAL' AND l.pool = 'PEER'",
+         AND m.created_at > $3 AND l.status = 'APPROVED' AND l.risk_level = 'NORMAL' AND l.pool = 'PEER' AND l.mask_state = 'FULL'",
     )
     .bind(responder_id)
     .bind(letter_id)

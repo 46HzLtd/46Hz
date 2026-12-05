@@ -115,6 +115,7 @@ async fn raw_seals_persist_propagate_to_copies_and_bundles(s: SqlStorage) {
             ConfirmDraft {
                 author_id: author.id.clone(),
                 letter_id: letter_id.clone(),
+                raw_text: None,
                 processed_text: "가려진 편집 글이에요.".into(),
                 risk_level: RiskLevel::Normal,
                 origin: testing::origin_input(&author.id, mins(1)),

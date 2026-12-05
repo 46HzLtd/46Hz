@@ -193,6 +193,13 @@ pub const ENV_VARS: &[EnvVar] = &[
         None,
         "Encrypts an AI API key entered in /admin/settings at rest (32 bytes, base64). Without it such a key is lost on restart.",
     ),
+    var(
+        "HZ_PENDING_TEXT_KEY",
+        "secrets",
+        Secret,
+        None,
+        "Encrypts pending-masking text at rest in the database while the local Stage 1 PII model is temporarily unavailable (32 bytes, base64). Required in production when HZ_AI_PII_ENABLED=true. Keep a copy offline: replacing or losing it makes rows still waiting to be masked unreadable until deleted.",
+    ),
     // storage
     choices(
         var(
@@ -572,10 +579,11 @@ pub fn is_secret(name: &str) -> bool {
 
 /// The secrets `config generate-secret` can make, and how many random bytes
 /// each gets.
-pub const GENERATED_SECRETS: [(&str, usize); 4] = [
+pub const GENERATED_SECRETS: [(&str, usize); 5] = [
     ("HZ_SESSION_SECRET", 48),
     ("HZ_MIGRATION_CODE_PEPPER", 48),
     ("HZ_SETTINGS_ENCRYPTION_KEY", 32),
+    ("HZ_PENDING_TEXT_KEY", 32),
     ("HZ_MCP_TOKEN", 48),
 ];
 

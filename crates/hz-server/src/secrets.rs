@@ -10,6 +10,7 @@ use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_S
 use hz_core::crypto::MigrationCodeHasher;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
+use zeroize::Zeroize;
 
 use crate::config::{MIN_SECRET_LEN, ServerConfig};
 
@@ -230,6 +231,105 @@ impl fmt::Debug for SettingsCipher {
     }
 }
 
+/// AES-256-GCM cipher for `pending_text` columns (`enc:pending:v1:<base64>`)
+/// while the Stage 1 local PII model is temporarily unavailable.
+///
+/// Each ciphertext binds its row kind and record id via AAD
+/// (`46hz:pending_text:v1:<kind>:<id>`) so a blob cannot be swapped across rows.
+pub struct PendingTextCipher {
+    key: LessSafeKey,
+}
+
+impl PendingTextCipher {
+    pub const PREFIX: &'static str = "enc:pending:v1:";
+
+    /// `None` unless `key` is exactly 32 bytes.
+    pub fn new(key: &[u8]) -> Option<Self> {
+        let unbound = UnboundKey::new(&AES_256_GCM, key).ok()?;
+        Some(Self {
+            key: LessSafeKey::new(unbound),
+        })
+    }
+
+    /// Random in-memory key (development fallback or tests without
+    /// `HZ_PENDING_TEXT_KEY`).
+    pub fn ephemeral() -> Self {
+        let mut key = random_bytes::<32>();
+        let cipher = Self::new(&key).expect("32-byte key is valid");
+        key.zeroize();
+        cipher
+    }
+
+    pub fn from_config(config: &ServerConfig) -> Option<Self> {
+        config
+            .pending_text_key
+            .as_ref()
+            .and_then(|k| Self::new(k.expose()))
+    }
+
+    pub fn is_encrypted(value: &str) -> bool {
+        value.starts_with(Self::PREFIX)
+    }
+
+    fn aad(kind: &str, id: &str) -> Vec<u8> {
+        format!("46hz:pending_text:v1:{kind}:{id}").into_bytes()
+    }
+
+    /// Encrypts `plaintext` with a fresh 96-bit nonce and AAD bound to
+    /// `(kind, id)`.
+    pub fn encrypt(&self, kind: &str, id: &str, plaintext: &str) -> String {
+        let nonce_bytes = random_bytes::<NONCE_LEN>();
+        let aad = Self::aad(kind, id);
+        let mut in_out = plaintext.as_bytes().to_vec();
+        self.key
+            .seal_in_place_append_tag(
+                Nonce::assume_unique_for_key(nonce_bytes),
+                Aad::from(aad.as_slice()),
+                &mut in_out,
+            )
+            .expect("AES-GCM sealing of an in-memory buffer cannot fail");
+        let mut blob = Vec::with_capacity(NONCE_LEN + in_out.len());
+        blob.extend_from_slice(&nonce_bytes);
+        blob.extend_from_slice(&in_out);
+        format!("{}{}", Self::PREFIX, STANDARD.encode(blob))
+    }
+
+    /// Decrypts a ciphertext bound to `(kind, id)` and wipes the scratch buffer.
+    pub fn decrypt(&self, kind: &str, id: &str, value: &str) -> Result<String, CipherError> {
+        let encoded = value
+            .strip_prefix(Self::PREFIX)
+            .ok_or(CipherError::NotEncrypted)?;
+        let mut blob = STANDARD
+            .decode(encoded)
+            .map_err(|_| CipherError::Malformed)?;
+        if blob.len() < NONCE_LEN + AES_256_GCM.tag_len() {
+            blob.zeroize();
+            return Err(CipherError::Malformed);
+        }
+        let mut sealed = blob.split_off(NONCE_LEN);
+        let nonce = Nonce::try_assume_unique_for_key(&blob).map_err(|_| CipherError::Malformed)?;
+        let aad = Self::aad(kind, id);
+        let result = match self
+            .key
+            .open_in_place(nonce, Aad::from(aad.as_slice()), &mut sealed)
+        {
+            Ok(plaintext) => {
+                String::from_utf8(plaintext.to_vec()).map_err(|_| CipherError::Malformed)
+            }
+            Err(_) => Err(CipherError::Authentication),
+        };
+        sealed.zeroize();
+        blob.zeroize();
+        result
+    }
+}
+
+impl fmt::Debug for PendingTextCipher {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PendingTextCipher(<redacted>)")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,6 +377,41 @@ mod tests {
         assert_eq!(cipher.decrypt("enc:v1:AAAA"), Err(CipherError::Malformed));
         assert!(SettingsCipher::new(&[0u8; 16]).is_none());
         assert_eq!(format!("{cipher:?}"), "SettingsCipher(<redacted>)");
+    }
+
+    #[test]
+    fn pending_text_cipher_binds_kind_and_id_and_rejects_wrong_key() {
+        let cipher = PendingTextCipher::new(&[5u8; 32]).unwrap();
+        let sealed = cipher.encrypt("letter", "let_123", r#"{"rawText":"민수"}"#);
+        assert!(PendingTextCipher::is_encrypted(&sealed));
+        assert!(!sealed.contains("민수"));
+        assert!(!sealed.contains("rawText"));
+        assert_eq!(
+            cipher.decrypt("letter", "let_123", &sealed).unwrap(),
+            r#"{"rawText":"민수"}"#
+        );
+        assert_eq!(
+            cipher.decrypt("reply", "let_123", &sealed),
+            Err(CipherError::Authentication)
+        );
+        assert_eq!(
+            cipher.decrypt("letter", "let_999", &sealed),
+            Err(CipherError::Authentication)
+        );
+        let other = PendingTextCipher::new(&[6u8; 32]).unwrap();
+        assert_eq!(
+            other.decrypt("letter", "let_123", &sealed),
+            Err(CipherError::Authentication)
+        );
+        assert_eq!(
+            cipher.decrypt("letter", "let_123", "plaintext"),
+            Err(CipherError::NotEncrypted)
+        );
+        assert_eq!(
+            cipher.decrypt("letter", "let_123", "enc:pending:v1:AAAA"),
+            Err(CipherError::Malformed)
+        );
+        assert_eq!(format!("{cipher:?}"), "PendingTextCipher(<redacted>)");
     }
 
     #[test]
