@@ -55,8 +55,6 @@ internal static class PageDocs
         new("HZ_BIND", "server", "text", Default: "127.0.0.1:4646"),
         new("HZ_SERVER_ID", "server", "text"),
         new("HZ_COOKIE_SECURE", "server", "bool", Default: "false"),
-        new("HZ_WEBAUTHN_RP_ID", "server", "text", Required: true, Default: "localhost (development)"),
-        new("HZ_WEBAUTHN_ORIGINS", "server", "list", Required: true, Default: "any localhost origin (development)"),
         new("HZ_SESSION_SECRET", "secrets", "secret", Secret: true, Required: true),
         new("HZ_MIGRATION_CODE_PEPPER", "secrets", "secret", Secret: true, Required: true),
         new("HZ_SETTINGS_ENCRYPTION_KEY", "secrets", "secret", Secret: true),
@@ -289,8 +287,8 @@ internal static class PageDocs
         status,
         representative = false,
         devSeeded = false,
-        // Words just issued: no passkey yet, the words enroll the first one until they expire.
-        passkeys = 0,
+        // Words just issued: waiting for first sign-in until they expire.
+        hasWords = true,
         enrollmentPending = true,
         enrollmentExpiresAt = "2026-11-23T01:00:00.000Z",
         createdAt = "2026-11-16T01:00:00.000Z",

@@ -1,26 +1,22 @@
-//! Personal staff accounts: login ids, display names, passkey nicknames, the
-//! WebAuthn user handle and the three enrollment words (word list,
-//! generation, normalization, digest). `ring` only; nothing here touches
-//! storage or the network. The passkey checks themselves live in
-//! [`crate::passkey`].
+//! Personal staff accounts: login ids, display names and the three sign-in
+//! words (word list, generation, normalization, digest). `ring` only; nothing
+//! here touches storage or the network.
 //!
-//! - Staff sign in only with a passkey. The three English words the server
-//!   generates ([`generate_passphrase`]) are an enrollment credential: they
-//!   enroll the account's first passkey once and never make a session on
-//!   their own. They are valid for the live setting `staffEnrollmentDays`,
-//!   are shown once when they are issued and only their digest is stored
-//!   ([`passphrase_digest`]):
+//! - Staff sign in with the three English words the server generates
+//!   ([`generate_passphrase`]): shown once when they are issued (account
+//!   creation, reset or the holder's own rotation), never logged, and stored
+//!   only as [`passphrase_digest`]:
 //!   `hex(HMAC-SHA256(staff_key, PBKDF2-HMAC-SHA256(words, salt, iterations)))`.
-//!   The salt is a fixed context, because the enrollment has no login id to
-//!   find a per-account salt with: the digest itself is what the account is
-//!   looked up by. The HMAC with the server's staff key makes a stolen
-//!   database unsearchable on its own, and the PBKDF2 makes every guess cost
-//!   the server one run. The iteration count is stored next to the digest.
+//!   The salt is a fixed context, because sign-in takes no login id to find a
+//!   per-account salt with: the digest itself is what the account is looked up
+//!   by. The HMAC with the server's staff key makes a stolen database
+//!   unsearchable on its own, and the PBKDF2 makes every guess cost the server
+//!   one run. The iteration count is stored next to the digest. Newly issued
+//!   words from an admin or the server console expire after the live setting
+//!   `staffEnrollmentDays` if never used to sign in; once used (or rotated by
+//!   the signed-in holder), they keep working until the next rotation or reset.
 //! - The word list (`staff_words.txt`): 6,216 words of 3 to 8 lowercase
 //!   letters from the EFF large wordlist (CC BY 3.0 US).
-//! - The WebAuthn user handle ([`generate_webauthn_user_handle`]) is random
-//!   per account and kept across resets, so a passkey enrolled after a reset
-//!   replaces the stale one on the staff member's device.
 
 use std::num::NonZeroU32;
 use std::sync::LazyLock;
@@ -37,14 +33,8 @@ pub const LOGIN_ID_MAX: usize = 32;
 /// Display names: trimmed, no control characters.
 pub const DISPLAY_NAME_MIN: usize = 1;
 pub const DISPLAY_NAME_MAX: usize = 40;
-/// Passkey nicknames the holder gives: trimmed, no control characters.
-pub const PASSKEY_NICKNAME_MIN: usize = 1;
-pub const PASSKEY_NICKNAME_MAX: usize = 40;
-/// Random bytes of a WebAuthn user handle (stored as 32 lowercase hex
-/// characters; `user.id` is the UTF-8 bytes of that text).
-pub const WEBAUTHN_USER_HANDLE_BYTES: usize = 16;
 
-/// Words in an enrollment passphrase.
+/// Words in a staff passphrase.
 pub const PASSPHRASE_WORDS: usize = 3;
 /// Longest word [`normalize_passphrase`] accepts (list words have 3 to 8
 /// letters; the development phrases are not on the list).
@@ -95,30 +85,7 @@ pub fn normalize_display_name(raw: &str) -> Result<String, String> {
     Ok(name.to_owned())
 }
 
-/// A trimmed passkey nickname of `1..=40` characters without control
-/// characters, or the field error code (`length_1_40`, `control_chars`).
-pub fn normalize_passkey_nickname(raw: &str) -> Result<String, String> {
-    let name = raw.trim();
-    let n = name.chars().count();
-    if !(PASSKEY_NICKNAME_MIN..=PASSKEY_NICKNAME_MAX).contains(&n) {
-        return Err(format!(
-            "length_{PASSKEY_NICKNAME_MIN}_{PASSKEY_NICKNAME_MAX}"
-        ));
-    }
-    if name.chars().any(char::is_control) {
-        return Err("control_chars".to_owned());
-    }
-    Ok(name.to_owned())
-}
-
-/// A new WebAuthn user handle: 16 random bytes as 32 lowercase hex
-/// characters. It names no person (WebAuthn forbids personal data there)
-/// and is unique per account.
-pub fn generate_webauthn_user_handle() -> String {
-    hex::encode(random_bytes::<WEBAUTHN_USER_HANDLE_BYTES>())
-}
-
-// ───────────────────────── enrollment words ─────────────────────────
+// ───────────────────────── sign-in words ─────────────────────────
 
 /// `staff_words.txt`, one word per line. `lines()` also reads a checkout
 /// that turned the line endings into CRLF.
@@ -428,41 +395,5 @@ mod tests {
         for bad in [0, -1, 10_000_001, i64::MAX] {
             assert_eq!(stored_iterations(bad), None, "{bad}");
         }
-    }
-
-    #[test]
-    fn passkey_nicknames_are_trimmed_and_bounded() {
-        assert_eq!(
-            normalize_passkey_nickname("  업무용 노트북 ").unwrap(),
-            "업무용 노트북"
-        );
-        assert_eq!(
-            normalize_passkey_nickname(&"키".repeat(40))
-                .unwrap()
-                .chars()
-                .count(),
-            40
-        );
-        for bad in ["", "   ", &"키".repeat(41)] {
-            assert_eq!(normalize_passkey_nickname(bad).unwrap_err(), "length_1_40");
-        }
-        assert_eq!(
-            normalize_passkey_nickname("phone\nkey").unwrap_err(),
-            "control_chars"
-        );
-    }
-
-    #[test]
-    fn user_handles_are_random_hex_of_sixteen_bytes() {
-        let handle = generate_webauthn_user_handle();
-        assert_eq!(handle.len(), 2 * WEBAUTHN_USER_HANDLE_BYTES);
-        assert!(
-            handle
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        );
-        // WebAuthn caps `user.id` at 64 bytes.
-        assert!(handle.len() <= 64);
-        assert_ne!(handle, generate_webauthn_user_handle());
     }
 }

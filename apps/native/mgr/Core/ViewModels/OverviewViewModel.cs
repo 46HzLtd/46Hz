@@ -14,7 +14,7 @@ namespace Hz46.Mgr.Core.ViewModels;
 /// machine, its version and uptime, the environment file, a summary of hz-indexer, the trial run, and the problems as
 /// notices: failed production checks (<c>config check</c>), seal failures and submissions without an address
 /// (<c>origin stats</c>), a key that expires soon, a clock that is not synchronised (<c>w32tm</c>), a low disk, and no
-/// admin who can sign in with a passkey or enroll one (<c>staff list</c>).
+/// admin who can sign in (<c>staff list</c>).
 /// </summary>
 /// <remarks>
 /// A light refresh (both <c>manage status</c> documents) runs every <see cref="AutoRefreshInterval"/> while the page is
@@ -48,8 +48,6 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
     private bool _refreshing;
     private bool _deepChecked;
     private bool _visible;
-    private ShowReport? _lastShown;
-    private string? _lastShownEnvFile;
 
     public OverviewViewModel(HzServerCli server, HzIndexerCli indexer, InstallationState state, IClockSyncChecker clock,
         IDiskSpaceProbe disk, TrialRunService trial, IMgrText text, IMgrDialogs dialogs, IShellLauncher shell,
@@ -275,11 +273,7 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
         var status = await _server.ManageStatusAsync(_state.ServerServiceName, _state.ChosenEnvFile);
         if (status.Value is { } current)
         {
-            var currentEnvFile = _state.ChosenEnvFile ?? current.EnvFile;
-            var shown = string.Equals(currentEnvFile, _lastShownEnvFile, StringComparison.OrdinalIgnoreCase)
-                ? _lastShown
-                : null;
-            ApplyServerStatus(current, shown);
+            ApplyServerStatus(current);
             if (ServiceStates.IsActive(current.Service.DisplayState))
             {
                 await _dialogs.AlertAsync(_text.Get(TextKeys.TrialTitle), _text.Get(TextKeys.TrialServiceRunning), _text.Get(TextKeys.DialogClose));
@@ -403,8 +397,6 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
                 ServerState = ServiceDisplayState.Unknown;
                 ServerStateText = _text.Get(TextKeys.StateUnknown);
                 ConsoleUrl = null;
-                _lastShown = null;
-                _lastShownEnvFile = null;
                 statusNotices.Add(new Notice(NoticeIds.ServerMissing, NoticeSeverity.Error, _text.Get(TextKeys.ServerMissingTitle),
                     _text.Format(TextKeys.ServerMissingMessage, ToolLocator.ExecutableName(ToolLocator.ServerProgram))));
             }
@@ -414,15 +406,7 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
                 if (result.Value is { } status)
                 {
                     server = status;
-                    var envFile = _state.ChosenEnvFile ?? status.EnvFile;
-                    ShowReport? shown = null;
-                    if (status.Health.Answered && envFile is not null)
-                    {
-                        shown = (await _server.ShowAsync(envFile)).Value;
-                    }
-                    _lastShown = shown;
-                    _lastShownEnvFile = envFile;
-                    ApplyServerStatus(status, shown);
+                    ApplyServerStatus(status);
                     statusNotices.AddRange(StatusNotices(status));
                 }
                 else
@@ -430,8 +414,6 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
                     ServerState = ServiceDisplayState.Unknown;
                     ServerStateText = _text.Get(TextKeys.StateUnknown);
                     ConsoleUrl = null;
-                    _lastShown = null;
-                    _lastShownEnvFile = null;
                     statusNotices.Add(new Notice(NoticeIds.ServerStatusFailed, NoticeSeverity.Error,
                         _text.Get(TextKeys.ServerStatusFailedTitle), FailureText(result)));
                 }
@@ -456,7 +438,7 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ApplyServerStatus(ManageStatus status, ShowReport? shown)
+    private void ApplyServerStatus(ManageStatus status)
     {
         ApplyServiceReport(status.Service);
         var health = status.Health;
@@ -476,7 +458,7 @@ public sealed partial class OverviewViewModel : ObservableObject, IDisposable
             ? _text.Get(TextKeys.EnvFileNone)
             : _text.Format(_state.ChosenEnvFile is null ? TextKeys.EnvFileFromService : TextKeys.EnvFileChosen, envFile);
         EnvironmentText = status.Environment ?? _text.Get(TextKeys.EnvironmentInvalid);
-        ConsoleUrl = ConsoleUrls.Resolve(shown, health, status.Environment);
+        ConsoleUrl = ConsoleUrls.Resolve(health);
     }
 
     private void ApplyServiceReport(ServiceStatusReport service)

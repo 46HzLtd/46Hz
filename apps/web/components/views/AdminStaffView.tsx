@@ -7,7 +7,6 @@ import { AdminRequiredPanel } from "@/components/admin-list";
 import { AdminNav } from "@/components/admin-nav";
 import {
   FieldMessage,
-  PasskeyFacts,
   PassphraseReveal,
   STAFF_INPUT,
   STAFF_LABEL,
@@ -26,8 +25,6 @@ import {
   createStaffAccount,
   listStaffAccountEvents,
   listStaffAccounts,
-  listStaffPasskeys,
-  removeStaffPasskey,
   resetStaffAccount,
   updateStaffAccount
 } from "@/lib/api/endpoints";
@@ -38,7 +35,6 @@ import {
   type StaffAccountEventDto,
   type StaffAccountLimits,
   type StaffAccountSummary,
-  type StaffPasskeyDto,
   type StaffPassphraseResponse,
   type StaffRole
 } from "@/lib/api/types.gen";
@@ -72,7 +68,7 @@ const STATUS_TONE: Record<string, StatusBadgeTone> = { ACTIVE: "good", DISABLED:
 
 /**
  * An event's `detail` for people: roles localized (`MODERATOR->ADMIN`, or the role of `CREATED`), renamed values
- * formatted (`old->new` -> `old → new`, for an account or a passkey), else as stored (a passkey's nickname).
+ * formatted (`old->new` -> `old → new`, for an account or historical passkey rows), else as stored.
  */
 export function eventDetail(detail: string | null, t: Translate, action?: string): string | null {
   if (!detail) return null;
@@ -292,116 +288,6 @@ function StaffEvents({ account, version }: { account: StaffAccountSummary; versi
   );
 }
 
-/**
- * Another account's passkeys (names and dates only, ADMIN): remove one after a confirmation, which ends every sign-in
- * of the account (removing the last one leaves it waiting for a reset). Your own passkeys are managed in My account,
- * so your own row lists them without the remove button.
- */
-function StaffPasskeys({
-  account,
-  isSelf,
-  version,
-  onRemoved
-}: {
-  account: StaffAccountSummary;
-  isSelf: boolean;
-  version: number;
-  onRemoved: () => void;
-}) {
-  const { t } = useI18n();
-  const handleAuthError = useAuthErrorHandler();
-  const passkeys = useApiQuery(
-    `staff-passkeys-${account.id}-${version}`,
-    (signal) => listStaffPasskeys(account.id, { signal }),
-    { auth: "staff" }
-  );
-  const [confirming, setConfirming] = useState<StaffPasskeyDto | null>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const promptRef = useRef<HTMLParagraphElement>(null);
-
-  useEffect(() => {
-    if (confirming) promptRef.current?.focus();
-  }, [confirming]);
-
-  async function remove(passkey: StaffPasskeyDto) {
-    if (pending) return;
-    setError(null);
-    setPending(true);
-    try {
-      await removeStaffPasskey(account.id, passkey.id);
-      setConfirming(null);
-      // The parent bumps `version`: the list (and the history) load again.
-      onRemoved();
-    } catch (failure) {
-      if (handleAuthError(failure, "staff")) return;
-      setError(t(errorKey(failure)));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  const items = passkeys.data?.items ?? [];
-  return (
-    <section aria-label={t("admin.staffPasskeysTitle", { name: account.displayName })} className="mt-3 rounded-xl border border-border/60 bg-background/60 p-3">
-      {passkeys.error && !passkeys.data ? (
-        <p role="alert" className="text-xs font-medium text-danger">
-          {t(errorKey(passkeys.error))}
-        </p>
-      ) : !passkeys.data ? (
-        <p className="text-xs text-muted-foreground">{t("common.loadingAria")}</p>
-      ) : items.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t("admin.staffPasskeysEmpty")}</p>
-      ) : (
-        <ul className="space-y-2.5">
-          {items.map((passkey) => (
-            <li key={passkey.id} className="text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <KeyRound className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-                <span className="font-semibold text-foreground break-all">{passkey.nickname}</span>
-                {isSelf || confirming?.id === passkey.id ? null : (
-                  <button
-                    type="button"
-                    className={buttonVariants("ghost")}
-                    aria-label={t("admin.staffPasskeyRemoveAria", { passkey: passkey.nickname })}
-                    onClick={() => {
-                      setError(null);
-                      setConfirming(passkey);
-                    }}
-                  >
-                    {t("admin.passkeyRemove")}
-                  </button>
-                )}
-              </div>
-              <PasskeyFacts passkey={passkey} />
-              {confirming?.id === passkey.id ? (
-                <div role="group" aria-describedby={`staff-passkey-${passkey.id}-prompt`} className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
-                  <p id={`staff-passkey-${passkey.id}-prompt`} ref={promptRef} tabIndex={-1} className="leading-relaxed text-foreground outline-none">
-                    {t("admin.staffPasskeyRemoveConfirm", { passkey: passkey.nickname, name: account.displayName })}
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" disabled={pending} aria-busy={pending} className={buttonVariants("danger")} onClick={() => void remove(passkey)}>
-                      {t("admin.passkeyRemove")}
-                    </button>
-                    <button type="button" className={buttonVariants("ghost")} onClick={() => setConfirming(null)}>
-                      {t("common.cancel")}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
-      {error ? (
-        <p role="alert" className="mt-2 text-xs font-semibold text-danger">
-          {error}
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
 type RowMode = "rename" | "role" | "disable" | "enable" | "reset" | null;
 
 function StaffRow({
@@ -428,7 +314,6 @@ function StaffRow({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showEvents, setShowEvents] = useState(false);
-  const [showPasskeys, setShowPasskeys] = useState(false);
   const [eventsVersion, setEventsVersion] = useState(0);
   const promptRef = useRef<HTMLParagraphElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -508,14 +393,15 @@ function StaffRow({
         {isSelf ? <StatusBadge tone="neutral">{t("admin.staffYouBadge")}</StatusBadge> : null}
         <StatusBadge tone={account.role === "ADMIN" ? "good" : "neutral"}>{roleLabel(account.role, t)}</StatusBadge>
         <StatusBadge tone={STATUS_TONE[account.status] ?? "neutral"}>{t(staffStatusKey(account.status))}</StatusBadge>
-        {account.needsReset ? <StatusBadge tone="warning">{t("admin.staffNeedsResetBadge")}</StatusBadge> : null}
-        {account.enrollmentPending ? (
-          account.needsReset ? null : <StatusBadge tone="warning">{t("admin.staffEnrollmentPendingBadge")}</StatusBadge>
+        {account.needsReset ? (
+          <StatusBadge tone="warning">{t("admin.staffNeedsResetBadge")}</StatusBadge>
+        ) : account.enrollmentPending ? (
+          <StatusBadge tone="warning">{t("admin.staffEnrollmentPendingBadge")}</StatusBadge>
         ) : (
           <StatusBadge tone="good">
             <span className="flex items-center gap-1">
               <KeyRound className="h-3 w-3" aria-hidden="true" />
-              {t("admin.staffPasskeysBadge", { count: String(account.passkeys) })}
+              {t("admin.staffWordsActiveBadge")}
             </span>
           </StatusBadge>
         )}
@@ -561,15 +447,6 @@ function StaffRow({
               </button>
             </>
           )}
-          <button
-            type="button"
-            className={buttonVariants("ghost")}
-            aria-expanded={showPasskeys}
-            onClick={() => setShowPasskeys((value) => !value)}
-          >
-            <KeyRound className="h-4 w-4" aria-hidden="true" />
-            {showPasskeys ? t("admin.staffPasskeysHide") : t("admin.staffPasskeysShow")}
-          </button>
           <button
             type="button"
             className={buttonVariants("ghost")}
@@ -706,18 +583,6 @@ function StaffRow({
         </p>
       ) : null}
 
-      {showPasskeys ? (
-        <StaffPasskeys
-          account={account}
-          isSelf={isSelf}
-          version={eventsVersion}
-          onRemoved={() => {
-            setEventsVersion((value) => value + 1);
-            onChanged();
-            onSaved();
-          }}
-        />
-      ) : null}
       {showEvents ? <StaffEvents account={account} version={eventsVersion} /> : null}
     </article>
   );
@@ -725,12 +590,11 @@ function StaffRow({
 
 /**
  * `/admin/staff` (ADMIN; a MODERATOR sees the admin-required panel): every personal staff account. Create one (its
- * three enrollment words are shown once: the holder creates their first passkey with them before they expire), see
- * which accounts still wait for that first passkey, rename, change the role, disable or enable, list an account's
- * passkeys and remove one, reset (every passkey removed, new enrollment words shown once), and read each account's
- * history. The server refuses changing your own role, status or passkeys here (`SELF_CHANGE_REFUSED`), leaving no
- * active admin (`LAST_ADMIN`), or enabling an account with neither a passkey nor working words (`needs_reset`); all
- * are explained next to the account.
+ * three sign-in words are shown once: the holder must sign in with them before they expire), see which accounts have
+ * not signed in yet, rename, change the role, disable or enable, reset (new three sign-in words shown once and every
+ * session ended), and read each account's history. The server refuses changing your own role or status here
+ * (`SELF_CHANGE_REFUSED`), leaving no active admin (`LAST_ADMIN`), or enabling an account without working sign-in
+ * words (`needs_reset`); all are explained next to the account.
  */
 export function AdminStaffView() {
   const guard = useRequireStaff({ adminOnly: true });

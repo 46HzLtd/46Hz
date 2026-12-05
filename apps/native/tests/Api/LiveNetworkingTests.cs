@@ -25,7 +25,7 @@ public sealed class LiveFactAttribute : FactAttribute
 
 /// <summary>
 /// Networking end to end against a running indexer and server (deliveryDelaySeconds = 0; staff approvals come from the
-/// development moderator through <see cref="E2EStaff"/>, with the enrollment words of HZ46_E2E_MODERATOR_PASSPHRASE):
+/// development moderator through <see cref="E2EStaff"/>, with the sign-in words of HZ46_E2E_MODERATOR_PASSPHRASE):
 /// signed directory → select → onboard (Bearer, X-Hz-Client: maui) → preview/confirm → staff approval → a second
 /// user's stream sees its own lease on claim → reply → approval → the author's stream receives reply.delivered.
 /// </summary>

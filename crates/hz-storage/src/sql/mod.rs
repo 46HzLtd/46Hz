@@ -4,9 +4,8 @@
 //! Portability rules (the `Any` driver only moves bool/ints/floats/text/blob):
 //! timestamps are BIGINT epoch milliseconds, tag arrays are JSON text, enums
 //! are TEXT wire values, booleans are `INTEGER 0/1` on SQLite and
-//! `BOOLEAN` on Postgres (decoded by [`RowExt::flag`]), binary values (only
-//! the passkey credential ids and public keys) are `BLOB` / `BYTEA`
-//! ([`RowExt::bytes`]). Placeholders are positional `$n` on both engines.
+//! `BOOLEAN` on Postgres (decoded by [`RowExt::flag`]). Placeholders are
+//! positional `$n` on both engines.
 //! `crate::transfer` is the one place that converts rows from the SQLite
 //! representation into the PostgreSQL one (`hz-server transfer`).
 //!
@@ -372,8 +371,6 @@ pub(crate) trait RowExt {
     fn int(&self, col: &str) -> StorageResult<i64>;
     fn opt_int(&self, col: &str) -> StorageResult<Option<i64>>;
     fn int32(&self, col: &str) -> StorageResult<i32>;
-    /// `BLOB` on SQLite, `BYTEA` on Postgres.
-    fn bytes(&self, col: &str) -> StorageResult<Vec<u8>>;
     fn flag(&self, col: &str) -> StorageResult<bool>;
     fn ts(&self, col: &str) -> StorageResult<DateTime<Utc>>;
     fn opt_ts(&self, col: &str) -> StorageResult<Option<DateTime<Utc>>>;
@@ -404,10 +401,6 @@ impl RowExt for AnyRow {
     fn int32(&self, col: &str) -> StorageResult<i32> {
         i32::try_from(self.int(col)?)
             .map_err(|_| StorageError::Corrupt(format!("column {col} out of range")))
-    }
-
-    fn bytes(&self, col: &str) -> StorageResult<Vec<u8>> {
-        self.try_get::<Vec<u8>, _>(col).map_err(decode_err(col))
     }
 
     /// `BOOLEAN` on Postgres, `INTEGER 0/1` on SQLite.
@@ -1436,6 +1429,24 @@ impl StorageEngine for SqlStorage {
         .await
     }
 
+    async fn rotate_own_staff_passphrase(
+        &self,
+        account_id: &str,
+        expected_version: i64,
+        current_digest: &str,
+        next: StaffPassphrase,
+        now: DateTime<Utc>,
+    ) -> StorageResult<StaffAccount> {
+        self.rotate_own_staff_passphrase_impl(
+            account_id,
+            expected_version,
+            current_digest,
+            next,
+            trunc(now),
+        )
+        .await
+    }
+
     async fn record_staff_login_success(
         &self,
         account_id: &str,
@@ -1450,16 +1461,10 @@ impl StorageEngine for SqlStorage {
         &self,
         account_id: &str,
         passphrase: StaffPassphrase,
-        enrollment_expires_at: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> StorageResult<bool> {
-        self.refresh_dev_staff_passphrase_impl(
-            account_id,
-            passphrase,
-            trunc(enrollment_expires_at),
-            trunc(now),
-        )
-        .await
+        self.refresh_dev_staff_passphrase_impl(account_id, passphrase, trunc(now))
+            .await
     }
 
     async fn disable_dev_staff_accounts(
@@ -1467,73 +1472,6 @@ impl StorageEngine for SqlStorage {
         now: DateTime<Utc>,
     ) -> StorageResult<Vec<StaffAccount>> {
         self.disable_dev_staff_accounts_impl(trunc(now)).await
-    }
-
-    async fn find_staff_passkey(
-        &self,
-        credential_id: &[u8],
-    ) -> StorageResult<Option<(StaffPasskey, StaffAccount)>> {
-        self.find_staff_passkey_impl(credential_id).await
-    }
-
-    async fn list_staff_passkeys(&self, account_id: &str) -> StorageResult<Vec<StaffPasskey>> {
-        self.list_staff_passkeys_impl(account_id).await
-    }
-
-    async fn enroll_staff_passkey(
-        &self,
-        account_id: &str,
-        words_digest: &str,
-        passkey: NewStaffPasskey,
-        max_passkeys: u32,
-        now: DateTime<Utc>,
-    ) -> StorageResult<(StaffAccount, StaffPasskey)> {
-        self.enroll_staff_passkey_impl(account_id, words_digest, passkey, max_passkeys, trunc(now))
-            .await
-    }
-
-    async fn add_staff_passkey(
-        &self,
-        account_id: &str,
-        expected_version: i64,
-        step_up: StaffPasskeyUse,
-        passkey: NewStaffPasskey,
-        max_passkeys: u32,
-        now: DateTime<Utc>,
-    ) -> StorageResult<(StaffAccount, StaffPasskey)> {
-        self.add_staff_passkey_impl(
-            account_id,
-            expected_version,
-            step_up,
-            passkey,
-            max_passkeys,
-            trunc(now),
-        )
-        .await
-    }
-
-    async fn rename_staff_passkey(
-        &self,
-        account_id: &str,
-        passkey_id: &str,
-        nickname: &str,
-        actor: Option<&StaffActor>,
-        now: DateTime<Utc>,
-    ) -> StorageResult<StaffPasskey> {
-        self.rename_staff_passkey_impl(account_id, passkey_id, nickname, actor, trunc(now))
-            .await
-    }
-
-    async fn remove_staff_passkey(
-        &self,
-        account_id: &str,
-        passkey_id: &str,
-        expected_version: Option<i64>,
-        actor: Option<&StaffActor>,
-        now: DateTime<Utc>,
-    ) -> StorageResult<StaffAccount> {
-        self.remove_staff_passkey_impl(account_id, passkey_id, expected_version, actor, trunc(now))
-            .await
     }
 
     async fn take_due_letter_dispatches(

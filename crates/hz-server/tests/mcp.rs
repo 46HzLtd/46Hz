@@ -10,7 +10,7 @@ use std::time::Duration;
 use flow::*;
 use hz_server::auth::token_digest;
 use hz_server::config::Secret;
-use hz_server::testing::{TEST_ORIGIN, TestApp, TestRequest, TestResponse, TestStream};
+use hz_server::testing::{TestApp, TestRequest, TestResponse, TestStream};
 use serde_json::{Value, json};
 
 const MCP: &str = "/api/v1/mcp";
@@ -768,13 +768,10 @@ async fn idle_streams_end_with_their_staff_token() {
         assert_eq!(app.state.stream_slots.count(&staff_slot(&kept)), 1);
 
         // A re-login that replaces a token revokes it, streams included.
-        let (enrolled, mut key) = app.enroll("local dev admin").await;
-        enrolled.assert_status(200);
-        let challenge = app.login_challenge().await;
         app.post("/api/v1/admin/login")
             .ip("198.51.100.5")
             .staff(&replaced)
-            .json(&json!({"credential": key.assert(&challenge, TEST_ORIGIN).to_json()}))
+            .json(&json!({"passphrase": "local dev admin"}))
             .send()
             .await
             .assert_status(200);

@@ -56,14 +56,9 @@ internal sealed class OverviewWorld : IDisposable
     public OverviewWorld Healthy()
     {
         ServerRunner.OnJson(["manage", "status"], Docs.ManageStatus());
-        ServerRunner.OnJson(["config", "show"], PageDocs.Show(@"C:\46Hz\hz-server.env", new Dictionary<string, string?>
-        {
-            ["HZ_ENV"] = "production",
-            ["HZ_WEBAUTHN_ORIGINS"] = "https://zetin.46hz.kr",
-        }));
         ServerRunner.OnJson(["config", "check"], Docs.CheckValid);
         ServerRunner.OnJson(["origin", "stats"], Docs.OriginStats());
-        ServerRunner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", 1)));
+        ServerRunner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", true)));
         return this;
     }
 
@@ -95,7 +90,7 @@ public sealed class OverviewViewModelTests
         Assert.Equal("hz-server 1.0.0", vm.VersionText);
         Assert.Equal("sqlite, schema 11", vm.DatabaseText);
         Assert.Equal(@"C:\46Hz\hz-server.env (the service's)", vm.EnvFileText);
-        Assert.Equal("https://zetin.46hz.kr/admin", vm.ConsoleUrl);
+        Assert.Equal("http://localhost:8787/admin", vm.ConsoleUrl);
         Assert.True(vm.CanStop);
         Assert.True(vm.CanRestart);
         Assert.False(vm.CanStart);
@@ -133,7 +128,7 @@ public sealed class OverviewViewModelTests
     {
         using var world = new OverviewWorld().Healthy();
         world.ServerRunner.OnJson(["origin", "stats"], Docs.OriginStats(failed30: 3, failed24: 1, noAddress30: 5, noAddress24: 2, expiresSoon: true));
-        world.ServerRunner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "DISABLED", 1), ("sol", "MODERATOR", "ACTIVE", 1)));
+        world.ServerRunner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "DISABLED", true), ("sol", "MODERATOR", "ACTIVE", true)));
         world.Clock.Report = new ClockSyncReport { State = ClockSyncState.NotSynchronized, Detail = "no reachable time source" };
         world.Disk.Report = new DiskSpaceReport { Drive = @"C:\", FreeBytes = 1024L * 1024 * 1024, TotalBytes = 500L * 1024 * 1024 * 1024 };
         await world.ViewModel.OnAppearingAsync();
@@ -349,7 +344,7 @@ public sealed class OverviewViewModelTests
         world.ViewModel.OpenConsoleCommand.Execute(null);
         world.ViewModel.OpenLogsCommand.Execute(null);
         world.ViewModel.OpenIndexerCommand.Execute(null);
-        Assert.Equal(["https://zetin.46hz.kr/admin"], world.Shell.Urls);
+        Assert.Equal(["http://localhost:8787/admin"], world.Shell.Urls);
         Assert.Equal([MgrPages.Logs, MgrPages.Indexer], world.Navigator.Pages);
     }
 
@@ -380,57 +375,17 @@ public sealed class OverviewViewModelTests
     }
 
     [Fact]
-    public async Task Production_without_webauthn_origins_never_offers_a_loopback_console_url()
-    {
-        using var world = new OverviewWorld().Healthy();
-        world.ServerRunner.OnJson(["config", "show"], PageDocs.Show(@"C:\46Hz\hz-server.env", new Dictionary<string, string?>
-        {
-            ["HZ_ENV"] = "production",
-        }));
-        await world.ViewModel.OnAppearingAsync();
-
-        Assert.Null(world.ViewModel.ConsoleUrl);
-        Assert.False(world.ViewModel.CanOpenConsole);
-    }
-
-    [Fact]
-    public async Task Development_without_webauthn_origins_rewrites_loopback_to_localhost()
-    {
-        using var world = new OverviewWorld().Healthy();
-        world.ServerRunner.OnJson(["manage", "status"], Docs.ManageStatus(environment: "development"));
-        world.ServerRunner.OnJson(["config", "show"], PageDocs.Show(@"C:\46Hz\hz-server.env", new Dictionary<string, string?>
-        {
-            ["HZ_ENV"] = "development",
-        }));
-        await world.ViewModel.OnAppearingAsync();
-
-        Assert.Equal("http://localhost:8787/admin", world.ViewModel.ConsoleUrl);
-        Assert.True(world.ViewModel.CanOpenConsole);
-        world.ViewModel.OpenConsoleCommand.Execute(null);
-        Assert.Equal(["http://localhost:8787/admin"], world.Shell.Urls);
-    }
-
-    [Fact]
-    public void Console_url_resolution_handles_configured_origins_and_loopback_fallbacks()
+    public void Console_url_resolution_rewrites_loopback_ips_to_localhost()
     {
         var healthOk = new HealthReport { Status = "ok", Url = "http://127.0.0.1:8787/api/v1/health" };
         var healthV6 = new HealthReport { Status = "ok", Url = "http://[::1]:8787/api/v1/health" };
+        var healthNamed = new HealthReport { Status = "ok", Url = "https://zetin.46hz.kr/api/v1/health" };
         var healthDown = new HealthReport { Status = null, Url = "http://127.0.0.1:8787/api/v1/health" };
-        var withOrigins = new ShowReport
-        {
-            Variables =
-            [
-                new ShownVariable { Name = "HZ_WEBAUTHN_ORIGINS", Set = true, Value = " , ftp://ignored, https://zetin.46hz.kr/ , https://backup.46hz.kr" },
-            ],
-        };
 
-        Assert.Equal("https://zetin.46hz.kr/admin", ConsoleUrls.Resolve(withOrigins, healthOk, "production"));
-        Assert.Equal("https://zetin.46hz.kr/admin", ConsoleUrls.Resolve(withOrigins, healthOk, "development"));
-        Assert.Null(ConsoleUrls.Resolve(withOrigins, healthDown, "production"));
-        Assert.Null(ConsoleUrls.Resolve(null, healthOk, "production"));
-        Assert.Equal("http://localhost:8787/admin", ConsoleUrls.Resolve(null, healthOk, "development"));
-        Assert.Equal("http://localhost:8787/admin", ConsoleUrls.Resolve(null, healthV6, "development"));
-        Assert.Null(ConsoleUrls.Resolve(null, healthDown, "development"));
+        Assert.Equal("http://localhost:8787/admin", ConsoleUrls.Resolve(healthOk));
+        Assert.Equal("http://localhost:8787/admin", ConsoleUrls.Resolve(healthV6));
+        Assert.Equal("https://zetin.46hz.kr/admin", ConsoleUrls.Resolve(healthNamed));
+        Assert.Null(ConsoleUrls.Resolve(healthDown));
     }
 }
 

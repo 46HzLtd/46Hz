@@ -27,19 +27,19 @@
 # - Nothing secret is baked into an image: secrets come from .env (not committed) or the shell environment.
 # - Real deployments run with HZ_ENV=production (when .env is copied from .env.example it starts with
 #   HZ_ENV=development, which creates the public development accounts `local dev admin` / `local dev moderator`
-#   / `local dev counselor`; change it to HZ_ENV=production for any real deployment). Production refuses weak settings (HZ_SESSION_SECRET,
-#   the pepper, the origin seal keys and the passkey relying party HZ_WEBAUTHN_RP_ID / HZ_WEBAUTHN_ORIGINS with
-#   https origins required) and disables the development accounts.
-# - Staff sign in with a passkey only (no login id). A production server starts with no accounts: create the
-#   first admin once (the image has no shell, so call the binary directly; it prints three one-time enrollment
-#   words, which register the account's first passkey at https://<HZ_WEBAUTHN_RP_ID>/admin):
+#   / `local dev counselor`; change it to HZ_ENV=production for any real deployment). Production refuses weak settings
+#   (HZ_SESSION_SECRET, the pepper and the origin seal keys required) and disables the development accounts.
+# - Staff sign in with three generated words only (no login id). A production server starts with no accounts: create
+#   the first admin once (the image has no shell, so call the binary directly; it prints three sign-in words that must
+#   be used once at https://<your domain>/admin within [staff] enrollment_days and stay active after first sign-in):
 #     docker compose exec hz-server hz-server staff add <loginId> --role admin --name "<display name>"
 #   Further accounts are made on the console (/admin/staff) or with `--role moderator|counselor`; people aged
 #   14 to 17 are answered only by counselors, so create at least one counselor account before they use the
-#   service. `staff list|disable|enable|reset <loginId>` work the same way; reset deletes the account's passkeys
-#   and prints new words. Rotating HZ_SESSION_SECRET signs
-#   staff out and voids unused enrollment words; registered passkeys keep working.
-#   ADMIN_PASSCODE / MODERATOR_PASSCODE are retired: remove them from .env (the server ignores them).
+#   service. `staff list|disable|enable|reset <loginId>` work the same way; reset replaces the account's words and
+#   ends its sessions. Holders can also rotate their own words on /admin/account. Rotating HZ_SESSION_SECRET signs
+#   staff out and invalidates every staff account's sign-in words (each account needs `staff reset`).
+#   ADMIN_PASSCODE, MODERATOR_PASSCODE, HZ_WEBAUTHN_RP_ID and HZ_WEBAUTHN_ORIGINS are retired: remove them from .env
+#   (the server ignores them).
 # - Requests from authorities are handled by one ADMIN account only, marked from the console (it moves the mark
 #   from any other account; --clear takes it away). The register check and the half-yearly counts only read the
 #   database; keep the "head:" line of verify-register offline with each half-yearly report:
@@ -109,14 +109,10 @@ services:
       DATABASE_URL: "postgresql://${POSTGRES_USER:-46hz}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (URL-safe characters only)}@postgres:5432/${POSTGRES_DB:-46hz_letterbox}"
       # Variables documented in .env.example.
       HZ_ENV: ${HZ_ENV:-production}
-      # Required in production (32+ random bytes; staff tokens, passkey challenges and enrollment word digests
-      # depend on it): hz-server refuses to start without it. Rotating it signs staff out and voids unused
-      # enrollment words; passkeys keep working.
+      # Required in production (32+ random bytes; staff tokens and staff sign-in word digests depend on it):
+      # hz-server refuses to start without it. Rotating it signs staff out and invalidates every staff account's
+      # sign-in words (each account then needs `hz-server staff reset <loginId>`).
       HZ_SESSION_SECRET: ${HZ_SESSION_SECRET:-}
-      # Required in production: the staff passkey relying party (the https domain of the proxy in front, e.g.
-      # letters.example.com) and its https origins. Unset in development: localhost, any localhost origin.
-      HZ_WEBAUTHN_RP_ID: ${HZ_WEBAUTHN_RP_ID:-}
-      HZ_WEBAUTHN_ORIGINS: ${HZ_WEBAUTHN_ORIGINS:-}
       HZ_MIGRATION_CODE_PEPPER: "${HZ_MIGRATION_CODE_PEPPER:?set HZ_MIGRATION_CODE_PEPPER in .env (32 or more random bytes)}"
       HZ_COOKIE_SECURE: ${HZ_COOKIE_SECURE:-false}
       HZ_CORS_ORIGINS: ${HZ_CORS_ORIGINS:-}

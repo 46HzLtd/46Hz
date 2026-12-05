@@ -1,20 +1,20 @@
-//! Personal staff accounts on the server side: the three enrollment words
-//! (issuing them, their keyed digest at the configured cost, finding the
-//! account they enroll), the development accounts and the production start
-//! checks. The passkey ceremonies are [`crate::passkey`]'s, the routes live
-//! in `routes::admin::{session, enroll, account, staff}`, the token and the
-//! per-request account check in [`crate::auth`].
+//! Personal staff accounts on the server side: the three-word passphrases
+//! (issuing them, their keyed digest at the configured cost, authenticating
+//! by words), the development accounts and the production start checks. The
+//! routes live in `routes::admin::{session, account, staff}`, the token and
+//! the per-request account check in [`crate::auth`].
 //!
-//! Staff sign in only with a passkey. A new or reset account gets three
-//! words the server generated: they enroll its first passkey, once, within
-//! `staffEnrollmentDays`, and never sign anyone in by themselves. There is
-//! no login id at enrollment: the account is looked up by the digest of the
-//! words. The words are shown exactly once, in the response (or the console
-//! line) that issued them; the database holds only
+//! Staff sign in with three generated English words only (no login id): the
+//! account is looked up by the digest of the words. A new or reset account's
+//! words expire after `staffEnrollmentDays` if never used to sign in; once
+//! used to sign in (or rotated by the holder on `/admin/account`), the
+//! expiry clears and the words stay valid until rotated or reset. The words
+//! are shown exactly once, in the response (or the console line) that issued
+//! them; the database holds only
 //! `hex(HMAC-SHA256(staff_key, PBKDF2(words)))`, with `staff_key` derived
 //! from `HZ_SESSION_SECRET`.
 //!
-//! Nothing here logs enrollment words, a login id, a token or a client
+//! Nothing here logs passphrases, a login id, a token or a client
 //! address; account ids only.
 
 use std::future::Future;
@@ -39,13 +39,13 @@ use crate::state::AppState;
 /// from `HZ_SESSION_SECRET`.
 const PASSPHRASE_KEY_CONTEXT: &[u8] = b"46hz-staff-passphrase-key\0";
 
-/// The development accounts (login id, role, display name, enrollment
-/// words). Their words are public: a development server never uses them up
-/// and re-arms them at every start, so each run can enroll a passkey with
-/// them (they never sign anyone in by themselves). Production disables these
-/// accounts at start (erasing the words and every passkey), never signs one
-/// in or accepts its token ([`may_sign_in`]). The generator can never issue
-/// these words: they are not made of list words.
+/// The development accounts (login id, role, display name, three words).
+/// Their words are public and never expire on a development server, which
+/// refreshes their digests at every start so local tools and tests can sign
+/// in with them directly. Production disables these accounts at start
+/// (erasing the words), never signs one in or accepts its token
+/// ([`may_sign_in`]). The generator can never issue these words: they are
+/// not made of list words.
 pub const DEV_ACCOUNTS: [(&str, StaffRole, &str, &str); 3] = [
     ("admin", StaffRole::Admin, "Dev admin", "local dev admin"),
     (
@@ -66,12 +66,13 @@ pub const DEV_ACCOUNTS: [(&str, StaffRole, &str, &str); 3] = [
 /// account's (one collision in 6,216^3 per account; a second is unheard of).
 pub const ISSUE_TRIES: usize = 5;
 
-/// Iteration counts besides the configured one that an enrollment tries,
+/// Iteration counts besides the configured one that a sign-in tries,
 /// newest (highest) first. Counts only change when the server's cost is
 /// raised, so more than a few in one database do not occur.
 const OTHER_COUNTS_TRIED: usize = 4;
 
-/// When enrollment words issued at `now` stop working (`staffEnrollmentDays`).
+/// When newly issued or reset words expire if never used to sign in
+/// (`staffEnrollmentDays`).
 pub fn enrollment_expiry(days: u32, now: DateTime<Utc>) -> DateTime<Utc> {
     now + Duration::days(i64::from(days))
 }
@@ -88,8 +89,8 @@ fn hashing_permits() -> usize {
     std::thread::available_parallelism().map_or(1, |cores| hashing_permits_for(cores.get()))
 }
 
-/// Newly issued enrollment words: the clear words, for the one response or
-/// console line that shows them, and what storage keeps. `Debug` redacts
+/// Newly issued three-word passphrase: the clear words, for the one response
+/// or console line that shows them, and what storage keeps. `Debug` redacts
 /// the words.
 #[derive(Clone)]
 pub struct IssuedPassphrase {
@@ -106,7 +107,7 @@ impl std::fmt::Debug for IssuedPassphrase {
     }
 }
 
-/// The staff key (enrollment word digests at the configured cost). `Debug`
+/// The staff key (passphrase digests at the configured cost). `Debug`
 /// shows nothing secret.
 ///
 /// Requests compute digests through [`Self::digest_async`],
@@ -131,8 +132,8 @@ impl std::fmt::Debug for StaffCrypto {
 impl StaffCrypto {
     /// `session_secret` is `HZ_SESSION_SECRET` (or the development
     /// process's ephemeral secret): rotating it makes every stored
-    /// enrollment digest unmatchable, so an account still waiting to enroll
-    /// then needs a reset. Passkeys do not depend on it.
+    /// passphrase digest unmatchable, so every staff account then needs a
+    /// reset.
     pub fn new(session_secret: &[u8], iterations: NonZeroU32) -> Self {
         let secret = hmac::Key::new(hmac::HMAC_SHA256, session_secret);
         let mut passphrase_key = [0u8; 32];
@@ -293,13 +294,12 @@ where
     Err(IssueError::Exhausted)
 }
 
-/// Whether `account` may be signed in, enroll, or stay signed in, on this
-/// server: ACTIVE, and in production not a development account. The
-/// start-up sweep ([`prepare_accounts`]) is not enough for the second part:
-/// a development process pointed at the production database (a bare
-/// `hz-server` in the service folder, say) creates the development accounts
-/// while production is running, so production refuses them at every
-/// sign-in, every enrollment and every request.
+/// Whether `account` may sign in or stay signed in, on this server: ACTIVE,
+/// and in production not a development account. The start-up sweep
+/// ([`prepare_accounts`]) is not enough for the second part: a development
+/// process pointed at the production database (a bare `hz-server` in the
+/// service folder, say) creates the development accounts while production is
+/// running, so production refuses them at every sign-in and every request.
 pub fn may_sign_in(account: &StaffAccount, production: bool) -> bool {
     account.is_active() && !(production && account.dev_seeded)
 }
@@ -307,26 +307,24 @@ pub fn may_sign_in(account: &StaffAccount, production: bool) -> bool {
 /// Start-up account checks over an already-migrated engine.
 ///
 /// - Development: creates the missing [`DEV_ACCOUNTS`] (`dev_seeded`,
-///   ACTIVE) and re-arms the public words of the existing ones for
-///   `enrollment_days` from `now`, storing their digest again when the staff
-///   key or cost changed (a process without `HZ_SESSION_SECRET` has another
-///   key at every start).
+///   ACTIVE, no expiry) and refreshes the public words of existing ones,
+///   storing their digest again when the staff key or cost changed (a
+///   process without `HZ_SESSION_SECRET` has another key at every start).
 /// - Production: disables every ACTIVE development account and erases the
-///   public words and every passkey of every development account (their
-///   tokens die; enabling one later needs a reset first), and warns when no
-///   ACTIVE ADMIN account can sign in or enroll.
+///   public words of every development account (their tokens die; enabling
+///   one later needs a reset first), and warns when no ACTIVE ADMIN account
+///   holds working three-word credentials.
 pub async fn prepare_accounts(
     storage: &dyn StorageEngine,
     config: &ServerConfig,
     crypto: &StaffCrypto,
-    enrollment_days: u32,
     now: DateTime<Utc>,
 ) -> StorageResult<()> {
     if config.env.is_production() {
         for account in storage.disable_dev_staff_accounts(now).await? {
             tracing::warn!(
                 account = %account.id,
-                "a development staff account was disabled: its enrollment words are public"
+                "a development staff account was disabled: its three-word passphrase is public"
             );
         }
         let accounts = storage.list_staff_accounts().await?;
@@ -335,28 +333,27 @@ pub async fn prepare_accounts(
             .any(|a| a.is_active() && a.role == StaffRole::Admin && a.has_credential(now))
         {
             tracing::warn!(
-                "no ACTIVE ADMIN staff account holds a passkey or enrollment words that still work: issue words with `hz-server staff add <loginId> --role admin` or `hz-server staff reset <loginId>` (Windows service: add --env-file <hz-server.env>)"
+                "no ACTIVE ADMIN staff account holds a working three-word passphrase: issue words with `hz-server staff add <loginId> --role admin` or `hz-server staff reset <loginId>` (Windows service: add --env-file <hz-server.env>)"
             );
         }
         return Ok(());
     }
-    let expires_at = enrollment_expiry(enrollment_days, now);
     for (login_id, role, display_name, words) in DEV_ACCOUNTS {
         let stored = crypto.stored(words);
         match storage.find_staff_account_by_login(login_id).await? {
-            // An account that was reset is no longer a development account
-            // and keeps its own words.
+            // An account that was reset or rotated is no longer a development
+            // account and keeps its own words.
             Some(account) if account.dev_seeded => {
                 let new_digest =
                     account.passphrase_digest.as_deref() != Some(stored.digest.as_str());
                 if storage
-                    .refresh_dev_staff_passphrase(&account.id, stored, expires_at, now)
+                    .refresh_dev_staff_passphrase(&account.id, stored, now)
                     .await?
                     && new_digest
                 {
                     tracing::info!(
                         account = %account.id,
-                        "stored the public enrollment words of a DEVELOPMENT staff account again (the staff key or cost changed)"
+                        "stored the public passphrase of a DEVELOPMENT staff account again (the staff key or cost changed)"
                     );
                 }
             }
@@ -369,7 +366,7 @@ pub async fn prepare_accounts(
                             display_name: display_name.to_owned(),
                             role,
                             passphrase: stored,
-                            enrollment_expires_at: expires_at,
+                            enrollment_expires_at: None,
                             dev_seeded: true,
                         },
                         None,
@@ -380,7 +377,7 @@ pub async fn prepare_accounts(
                     Ok(account) => tracing::info!(
                         account = %account.id,
                         role = role.as_str(),
-                        "created a DEVELOPMENT staff account with its public enrollment words (disabled at a production start)"
+                        "created a DEVELOPMENT staff account with its public three-word passphrase (disabled at a production start)"
                     ),
                     // Another instance created it first, or another account
                     // already holds these words.
@@ -393,9 +390,9 @@ pub async fn prepare_accounts(
     Ok(())
 }
 
-/// The account that holds these normalized enrollment words. Normally
-/// exactly one PBKDF2 run: the other counts are tried only when nothing
-/// matches at the configured one and other counts exist among the accounts.
+/// The account that holds these normalized three words. Normally exactly one
+/// PBKDF2 run: the other counts are tried only when nothing matches at the
+/// configured one and other counts exist among the accounts.
 async fn find_by_words(state: &AppState, words: &str) -> ApiResult<Option<StaffAccount>> {
     let crypto = &state.staff_crypto;
     let configured = crypto.iterations();
@@ -420,7 +417,7 @@ async fn find_by_words(state: &AppState, words: &str) -> ApiResult<Option<StaffA
         tracing::warn!(
             counts = others.len(),
             tried = OTHER_COUNTS_TRIED,
-            "staff passphrase digests exist at more iteration counts than an enrollment tries"
+            "staff passphrase digests exist at more iteration counts than a sign-in tries"
         );
     }
     for count in others.into_iter().take(OTHER_COUNTS_TRIED) {
@@ -436,19 +433,23 @@ async fn find_by_words(state: &AppState, words: &str) -> ApiResult<Option<StaffA
     Ok(None)
 }
 
-/// The account these typed enrollment words enroll a passkey for, after the
-/// caller's rate limit (`POST /admin/enroll/options` and `/admin/enroll`).
+/// Authenticates a staff three-word sign-in after the caller's rate limit
+/// (`POST /admin/login`).
 ///
 /// The words are normalized and the account is looked up by their digest
 /// ([`find_by_words`]). Words that find nobody count against nobody: there
 /// is no login id, so a stranger cannot aim at an account, and such guesses
 /// are held back by the per-address limiter and the hashing permits alone.
-/// Unknown or used-up words, a disabled account and in production a
-/// development account all answer `INVALID_CREDENTIALS`; the right words
-/// past `enrollment_expires_at` answer `ENROLLMENT_EXPIRED` (an admin or
-/// the server console issues new ones). The words are used up only by the
-/// enrollment that stores the passkey (storage re-checks them there).
-pub async fn enrollment_account(state: &AppState, typed: &str) -> ApiResult<StaffAccount> {
+/// Unknown words, a disabled account and in production a development account
+/// all answer `INVALID_CREDENTIALS`; unused initial or reset words past
+/// `enrollment_expires_at` answer `ENROLLMENT_EXPIRED` (an admin or the
+/// server console issues new ones). When the stored digest used an older
+/// PBKDF2 iteration count, an upgraded digest at the configured count is
+/// returned alongside the account for `record_staff_login_success` to store.
+pub async fn authenticate_passphrase(
+    state: &AppState,
+    typed: &str,
+) -> ApiResult<(StaffAccount, Option<StaffPassphrase>)> {
     let refused = || ApiError::new(ErrorCode::InvalidCredentials);
     let Some(words) = normalize_passphrase(typed) else {
         return Err(refused());
@@ -459,10 +460,19 @@ pub async fn enrollment_account(state: &AppState, typed: &str) -> ApiResult<Staf
     if !may_sign_in(&account, state.config.env.is_production()) {
         return Err(refused());
     }
-    if !account.enrollment_open(state.now()) {
+    if account.words_expired(state.now()) {
         return Err(ErrorCode::EnrollmentExpired.into());
     }
-    Ok(account)
+    let configured = state.staff_crypto.iterations();
+    let upgraded = if account.passphrase_iterations != Some(i64::from(configured.get())) {
+        Some(StaffPassphrase {
+            digest: state.staff_crypto.digest_async(&words, configured).await?,
+            iterations: configured.get(),
+        })
+    } else {
+        None
+    };
+    Ok((account, upgraded))
 }
 
 #[cfg(test)]
@@ -492,8 +502,6 @@ mod tests {
             passphrase_iterations: passphrase.as_ref().map(|p| i64::from(p.iterations)),
             passphrase_digest: passphrase.map(|p| p.digest),
             enrollment_expires_at: Some(now + Duration::days(7)),
-            webauthn_user_handle: "0123456789abcdef0123456789abcdef".into(),
-            passkeys: 0,
             credential_version: 1,
             dev_seeded,
             created_at: now,
@@ -787,18 +795,16 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(admin_t0.dev_seeded);
-        assert_eq!(admin_t0.enrollment_expires_at, Some(t0 + Duration::days(7)));
+        assert_eq!(admin_t0.enrollment_expires_at, None);
         assert!(app.state.staff_crypto.matches(&admin_t0, "local dev admin"));
 
-        // A later start with the same key re-arms the words for the
-        // configured days (they would otherwise run out on a long-lived
-        // development database).
+        // A later start with the same key keeps the dev words working with no
+        // expiry and no session revocation.
         let t1 = t0 + Duration::days(30);
         prepare_accounts(
             app.storage(),
             &app.state.config,
             &app.state.staff_crypto,
-            3,
             t1,
         )
         .await
@@ -809,21 +815,18 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(
-            admin_same.enrollment_expires_at,
-            Some(t1 + Duration::days(3))
-        );
+        assert_eq!(admin_same.enrollment_expires_at, None);
         assert_eq!(admin_same.passphrase_digest, admin_t0.passphrase_digest);
         assert_eq!(
             admin_same.credential_version, admin_t0.credential_version,
             "no session ends"
         );
-        assert!(admin_same.enrollment_open(t1));
+        assert!(admin_same.has_credential(t1));
 
         // Rotated key: the digest follows the new key.
         let t2 = t1 + Duration::minutes(10);
         let rotated = crypto(b"rotated-session-secret-0000000000000000");
-        prepare_accounts(app.storage(), &app.state.config, &rotated, 7, t2)
+        prepare_accounts(app.storage(), &app.state.config, &rotated, t2)
             .await
             .unwrap();
         let admin_rotated = app
@@ -838,10 +841,7 @@ mod tests {
                 .staff_crypto
                 .matches(&admin_rotated, "local dev admin")
         );
-        assert_eq!(
-            admin_rotated.enrollment_expires_at,
-            Some(t2 + Duration::days(7))
-        );
+        assert_eq!(admin_rotated.enrollment_expires_at, None);
         app.close().await;
     }
 }

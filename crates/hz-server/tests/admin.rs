@@ -19,10 +19,9 @@ use hz_core::ai::{
     ProcessedLetterResult, ResonanceMatchInput, ResonanceMatchResult, RiskClassificationInput,
     RiskClassificationResult, WritingSparksInput, WritingSparksResult,
 };
-use hz_core::passkey::testing::SoftAuthenticator;
 use hz_server::api::rfc3339;
 use hz_server::config::Secret;
-use hz_server::testing::{FakeAi, TEST_ORIGIN, TestApp, TestResponse, TestUser};
+use hz_server::testing::{FakeAi, TestApp, TestResponse, TestUser};
 use serde_json::{Value, json};
 
 const MISSING: &str = "missing-id";
@@ -154,32 +153,13 @@ fn admin_routes() -> Vec<Route> {
             Some(json!({"targetId": MISSING})),
             Disabled,
         ),
-        // My account (any role). The bodies are refused (400, 404, 422) or
+        // My account (any role). The bodies are refused (401, 422) or
         // harmless, so the development accounts keep their credentials.
         route(Method::GET, "/api/v1/admin/account", None, Staff),
-        route(Method::GET, "/api/v1/admin/account/passkeys", None, Staff),
         route(
             Method::POST,
-            "/api/v1/admin/account/passkeys/options",
-            None,
-            Staff,
-        ),
-        route(
-            Method::POST,
-            "/api/v1/admin/account/passkeys",
+            "/api/v1/admin/account/passphrase",
             Some(json!({})),
-            Staff,
-        ),
-        route(
-            Method::PATCH,
-            &format!("/api/v1/admin/account/passkeys/{MISSING}"),
-            Some(json!({"nickname": "Renamed"})),
-            Staff,
-        ),
-        route(
-            Method::DELETE,
-            &format!("/api/v1/admin/account/passkeys/{MISSING}"),
-            None,
             Staff,
         ),
         // Staff accounts (ADMIN).
@@ -205,18 +185,6 @@ fn admin_routes() -> Vec<Route> {
         route(
             Method::GET,
             &format!("/api/v1/admin/staff/{MISSING}/events"),
-            None,
-            Admin,
-        ),
-        route(
-            Method::GET,
-            &format!("/api/v1/admin/staff/{MISSING}/passkeys"),
-            None,
-            Admin,
-        ),
-        route(
-            Method::DELETE,
-            &format!("/api/v1/admin/staff/{MISSING}/passkeys/{MISSING}"),
             None,
             Admin,
         ),
@@ -336,28 +304,12 @@ async fn rbac_matrix_covers_every_admin_route() {
 
 // ───────────────────────────── staff sessions ─────────────────────────────
 
-/// Passkeys of the development accounts, enrolled with their public words
-/// (a development server never uses those up).
-async fn dev_keys(app: &TestApp) -> (SoftAuthenticator, SoftAuthenticator) {
-    let (admin, admin_key) = app.enroll("local dev admin").await;
-    admin.assert_status(200);
-    let (moderator, moderator_key) = app.enroll("local dev moderator").await;
-    moderator.assert_status(200);
-    (admin_key, moderator_key)
-}
+const DEV_ADMIN_WORDS: &str = "local dev admin";
+const DEV_MODERATOR_WORDS: &str = "local dev moderator";
+const NOBODY_WORDS: &str = "nobody knows these";
 
-/// A passkey no account holds: refused without counting against anyone.
-fn stranger(app: &TestApp) -> SoftAuthenticator {
-    let mut key = app.authenticator();
-    key.register(&[1; 32], TEST_ORIGIN, b"nobody");
-    key
-}
-
-/// A sign-in body: the assertion of `key` over a fresh challenge (the
-/// options are not limited).
-async fn credential(app: &TestApp, key: &mut SoftAuthenticator) -> Value {
-    let challenge = app.login_challenge().await;
-    json!({"credential": key.assert(&challenge, TEST_ORIGIN).to_json()})
+fn words_body(words: &str) -> Value {
+    json!({"passphrase": words})
 }
 
 async fn login(app: &TestApp, ip: &str, body: Value) -> TestResponse {
@@ -371,9 +323,7 @@ async fn login(app: &TestApp, ip: &str, body: Value) -> TestResponse {
 #[tokio::test]
 async fn staff_login_rate_limit_session_and_logout() {
     for app in TestApp::engines().await {
-        let (mut admin_key, mut moderator_key) = dev_keys(&app).await;
-        let mut nobody = stranger(&app);
-        let res = login(&app, "203.0.113.10", credential(&app, &mut admin_key).await).await;
+        let res = login(&app, "203.0.113.10", words_body(DEV_ADMIN_WORDS)).await;
         res.assert_status(200);
         let body = res.json();
         assert_eq!(body["role"], "ADMIN");
@@ -408,25 +358,16 @@ async fn staff_login_rate_limit_session_and_logout() {
         // The compliance export is disabled for every role.
         assert_eq!(session["capabilities"]["canExportCompliancePacket"], false);
 
-        let res = login(
-            &app,
-            "203.0.113.11",
-            credential(&app, &mut moderator_key).await,
-        )
-        .await;
+        let res = login(&app, "203.0.113.11", words_body(DEV_MODERATOR_WORDS)).await;
         res.assert_status(200);
         assert_eq!(res.json()["role"], "MODERATOR");
         assert_eq!(res.json()["capabilities"]["canManageUsers"], false);
         assert_eq!(res.json()["capabilities"]["canModerateContent"], true);
 
         for (bad, status, code) in [
-            (
-                credential(&app, &mut nobody).await,
-                401,
-                "INVALID_CREDENTIALS",
-            ),
-            (json!({"credential": {}}), 422, "VALIDATION_FAILED"),
-            (json!({"credential": 7}), 422, "VALIDATION_FAILED"),
+            (words_body(NOBODY_WORDS), 401, "INVALID_CREDENTIALS"),
+            (json!({"credential": {}}), 422, "CLIENT_UPDATE_REQUIRED"),
+            (json!({"passphrase": 7}), 422, "VALIDATION_FAILED"),
             (json!({}), 422, "VALIDATION_FAILED"),
         ] {
             login(&app, "203.0.113.12", bad)
@@ -434,28 +375,28 @@ async fn staff_login_rate_limit_session_and_logout() {
                 .assert_error(status, code);
         }
         // A retired passcode login (an outdated app or page) is told so.
-        // Five attempts per window: the sixth is refused even with a good passkey.
+        // Five attempts per window: the sixth is refused even with good words.
         login(&app, "203.0.113.12", json!({"passcode": "local-admin"}))
             .await
             .assert_error(401, "INVALID_PASSCODE");
-        let limited = login(&app, "203.0.113.12", credential(&app, &mut admin_key).await).await;
+        let limited = login(&app, "203.0.113.12", words_body(DEV_ADMIN_WORDS)).await;
         limited.assert_error(429, "RATE_LIMITED");
         assert!(limited.header("retry-after").is_some());
         // Other clients are unaffected; a success never resets the counter:
         // 4 wrong + 1 right, then the 6th attempt is limited.
         let ip = "203.0.113.13";
         for _ in 0..4 {
-            login(&app, ip, credential(&app, &mut nobody).await)
+            login(&app, ip, words_body(NOBODY_WORDS))
                 .await
                 .assert_status(401);
         }
-        login(&app, ip, credential(&app, &mut admin_key).await)
+        login(&app, ip, words_body(DEV_ADMIN_WORDS))
             .await
             .assert_status(200);
-        login(&app, ip, credential(&app, &mut nobody).await)
+        login(&app, ip, words_body(NOBODY_WORDS))
             .await
             .assert_error(429, "RATE_LIMITED");
-        login(&app, ip, credential(&app, &mut admin_key).await)
+        login(&app, ip, words_body(DEV_ADMIN_WORDS))
             .await
             .assert_error(429, "RATE_LIMITED");
         // IPv6 clients share one budget per /64.
@@ -463,25 +404,17 @@ async fn staff_login_rate_limit_session_and_logout() {
             login(
                 &app,
                 &format!("2001:db8:46:1::{i:x}"),
-                credential(&app, &mut nobody).await,
+                words_body(NOBODY_WORDS),
             )
             .await
             .assert_status(401);
         }
-        login(
-            &app,
-            "2001:db8:46:1:ffff::9",
-            credential(&app, &mut admin_key).await,
-        )
-        .await
-        .assert_error(429, "RATE_LIMITED");
-        login(
-            &app,
-            "2001:db8:46:2::1",
-            credential(&app, &mut admin_key).await,
-        )
-        .await
-        .assert_status(200);
+        login(&app, "2001:db8:46:1:ffff::9", words_body(DEV_ADMIN_WORDS))
+            .await
+            .assert_error(429, "RATE_LIMITED");
+        login(&app, "2001:db8:46:2::1", words_body(DEV_ADMIN_WORDS))
+            .await
+            .assert_status(200);
 
         let anon = app.get("/api/v1/admin/session").send().await;
         anon.assert_status(200);
@@ -614,19 +547,17 @@ async fn relogin_revokes_the_token_it_replaces() {
     const WAIT: std::time::Duration = std::time::Duration::from_secs(5);
     const BROWSER: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) Safari/605.1.15";
     for app in TestApp::engines().await {
-        let (mut admin_key, mut moderator_key) = dev_keys(&app).await;
-        let mut nobody = stranger(&app);
         async fn browser_login(
             app: &TestApp,
             cookie: Option<&str>,
             ip: &str,
-            key: &mut SoftAuthenticator,
+            words: &str,
         ) -> TestResponse {
             let mut request = app
                 .post("/api/v1/admin/login")
                 .ip(ip)
                 .header("user-agent", BROWSER)
-                .json(&credential(app, key).await);
+                .json(&words_body(words));
             if let Some(cookie) = cookie {
                 request = request.cookie(&format!("46hz_admin={cookie}"));
             }
@@ -637,7 +568,7 @@ async fn relogin_revokes_the_token_it_replaces() {
             async move { request.send().await.json()["role"].clone() }
         };
 
-        let first = browser_login(&app, None, "203.0.113.30", &mut admin_key).await;
+        let first = browser_login(&app, None, "203.0.113.30", DEV_ADMIN_WORDS).await;
         first.assert_status(200);
         let t1 = first.cookie_value("46hz_admin").unwrap();
         let bystander = app.admin_token();
@@ -652,15 +583,15 @@ async fn relogin_revokes_the_token_it_replaces() {
             Some(": connected\n\n")
         );
 
-        // A refused login (an unknown passkey) revokes nothing.
-        browser_login(&app, Some(&t1), "203.0.113.31", &mut nobody)
+        // A refused login (unknown words) revokes nothing.
+        browser_login(&app, Some(&t1), "203.0.113.31", NOBODY_WORDS)
             .await
             .assert_error(401, "INVALID_CREDENTIALS");
         assert_eq!(role_of(&t1).await, "ADMIN");
         assert_eq!(app.state.staff_tokens.revoked_count(), 0);
 
         // The browser logs in again: the cookie it carried is replaced...
-        let second = browser_login(&app, Some(&t1), "203.0.113.32", &mut admin_key).await;
+        let second = browser_login(&app, Some(&t1), "203.0.113.32", DEV_ADMIN_WORDS).await;
         second.assert_status(200);
         let t2 = second.cookie_value("46hz_admin").unwrap();
         assert_ne!(t1, t2);
@@ -685,7 +616,7 @@ async fn relogin_revokes_the_token_it_replaces() {
             .post("/api/v1/admin/login")
             .ip("203.0.113.33")
             .staff(&t2)
-            .json(&credential(&app, &mut moderator_key).await)
+            .json(&words_body(DEV_MODERATOR_WORDS))
             .send()
             .await;
         third.assert_status(200);
@@ -705,8 +636,7 @@ async fn staff_logout_survives_a_server_restart() {
             let session = app.get("/api/v1/admin/session").staff(token).send().await;
             session.json()["role"].clone()
         }
-        let (mut admin_key, _) = dev_keys(&app).await;
-        let logged_in = login(&app, "203.0.113.60", credential(&app, &mut admin_key).await).await;
+        let logged_in = login(&app, "203.0.113.60", words_body(DEV_ADMIN_WORDS)).await;
         logged_in.assert_status(200);
         let token = logged_in.json()["staffToken"].as_str().unwrap().to_owned();
         let bystander = app.admin_token();
@@ -743,9 +673,8 @@ async fn staff_logout_survives_a_server_restart() {
             "ADMIN",
             "other tokens live"
         );
-        // The passkey survives the restart (it does not depend on the
-        // session secret).
-        login(&app, "203.0.113.61", credential(&app, &mut admin_key).await)
+        // The sign-in words survive the restart (same session secret).
+        login(&app, "203.0.113.61", words_body(DEV_ADMIN_WORDS))
             .await
             .assert_status(200);
 
@@ -767,13 +696,12 @@ async fn staff_logout_survives_a_server_restart() {
 #[tokio::test]
 async fn staff_tokens_reach_non_web_clients_only() {
     let app = TestApp::new().await;
-    let (mut admin_key, mut moderator_key) = dev_keys(&app).await;
     const BROWSER: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) Safari/605.1.15";
     let web = app
         .post("/api/v1/admin/login")
         .ip("203.0.113.20")
         .header("user-agent", BROWSER)
-        .json(&credential(&app, &mut admin_key).await)
+        .json(&words_body(DEV_ADMIN_WORDS))
         .send()
         .await;
     web.assert_status(200);
@@ -791,7 +719,7 @@ async fn staff_tokens_reach_non_web_clients_only() {
         .post("/api/v1/admin/login")
         .ip("203.0.113.21")
         .header("x-hz-client", "web")
-        .json(&credential(&app, &mut moderator_key).await)
+        .json(&words_body(DEV_MODERATOR_WORDS))
         .send()
         .await;
     hinted.assert_status(200);
@@ -802,7 +730,7 @@ async fn staff_tokens_reach_non_web_clients_only() {
         .ip("203.0.113.22")
         .header("user-agent", BROWSER)
         .header("x-hz-client", "maui")
-        .json(&credential(&app, &mut admin_key).await)
+        .json(&words_body(DEV_ADMIN_WORDS))
         .send()
         .await;
     let token = maui.json()["staffToken"].as_str().unwrap().to_owned();
@@ -2650,12 +2578,13 @@ async fn access_log_fails_closed_for_staff_and_leaves_user_routes_untouched() {
     for app in TestApp::engines().await {
         let user = app.onboard().await;
         let letter_id = approved_letter(&app, &user).await;
-        let (staff, mut key) = app
-            .staff_with_passkey("failclosed.admin", StaffRole::Admin)
+        let words = "failclosed alpha bravo";
+        let staff = app
+            .create_staff("failclosed.admin", StaffRole::Admin, words)
             .await;
         let admin_token = app.token_for(&staff);
 
-        app.passkey_login(&mut key).await.assert_status(200);
+        app.passphrase_login(words).await.assert_status(200);
 
         hz_storage::testing::drop_staff_access_log_table(&app.sql)
             .await
@@ -2689,7 +2618,7 @@ async fn access_log_fails_closed_for_staff_and_leaves_user_routes_untouched() {
         detail.assert_error(500, "INTERNAL");
         assert!(!detail.text().contains(LETTER));
 
-        let login = app.passkey_login(&mut key).await;
+        let login = app.passphrase_login(words).await;
         login.assert_error(500, "INTERNAL");
         assert!(login.json().get("staffToken").is_none());
         assert!(login.set_cookie("46hz_admin").is_none());

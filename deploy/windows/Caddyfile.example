@@ -27,10 +27,7 @@
 #   HZ_TLS_ECH_HEADER=x-hz-tls-ech         (the same)
 #   HZ_TLS_GROUP_HEADER=x-hz-tls-group     (the same; the value needs the 46Hz caddy.exe, see below)
 #   HZ_COOKIE_SECURE=true
-#   HZ_WEBAUTHN_RP_ID=letters.example.com        (the site name below: every staff passkey is bound to it)
-#   HZ_WEBAUTHN_ORIGINS=https://letters.example.com (the https origin staff open the console at)
-# Staff sign in with passkeys, which need this https site: register and use them at
-# https://<site>/admin, never at http://127.0.0.1:4646 on the server PC.
+# Staff sign in with three words at https://<site>/admin.
 # hz-server believes these headers only from a peer on this machine (HZ_TRUSTED_PROXIES defaults
 # to loopback), so a client that reaches it some other way cannot choose its own address.
 # The two server headers need Caddy 2.8.0 or newer (the {http.request.local.*} placeholders), and

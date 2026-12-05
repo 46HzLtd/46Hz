@@ -15,7 +15,7 @@ namespace Hz46.Core.Api;
 /// Typed client of the chosen hz-server (<c>/api/v1</c>). Every request goes to the active server's origin with
 /// <c>X-Hz-Client</c> and <c>User-Agent</c> from the app's <see cref="ClientIdentity"/>; a letter confirm, a reply
 /// submit and a passage comment also carry its device model and OS. User routes carry <c>Authorization: Bearer</c> from
-/// <see cref="SessionStore"/> for that origin. The apps call no staff route: staff sign in with a passkey in the
+/// <see cref="SessionStore"/> for that origin. The apps call no staff route: staff sign in with their three words in the
 /// server's web console, which the app opens in the system browser (<see cref="ViewModels.StaffConsoleLink"/>).
 /// Non-2xx answers become <see cref="ApiException"/>; <c>UNAUTHENTICATED</c> clears that origin's token (raising
 /// <see cref="SessionStore.SessionExpired"/>) and <c>SUSPENDED</c> raises <see cref="SessionStore.AccountSuspended"/>.

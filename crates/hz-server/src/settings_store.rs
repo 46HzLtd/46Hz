@@ -102,8 +102,10 @@ fn read_toml_layer(path: Option<&PathBuf>) -> Result<EditableSystemSettings, Set
         std::fs::read_to_string(path).map_err(|e| SettingsStoreError::File(e.to_string()))?;
     let file = SettingsFile::parse(&text).map_err(|e| SettingsStoreError::File(e.to_string()))?;
     for key in file.retired_keys() {
-        let reason = if key.starts_with("staff.") {
-            "staff sign in with passkeys, which no account lock protects"
+        let reason = if key == "staff.passkeys_max" {
+            "WebAuthn passkeys were retired in favor of three-word sign-in"
+        } else if key.starts_with("staff.") {
+            "staff sign in with three generated words without account lockouts"
         } else {
             "the per-user IP trace was replaced by sealed origin records"
         };

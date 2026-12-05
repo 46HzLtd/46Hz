@@ -26,7 +26,7 @@ public sealed class DialogService : IMgrDialogs
         await ShowAsync(title, content, primary, close) == ContentDialogResult.Primary;
 
     /// <summary>
-    /// Enrollment words, once: large and fixed-width so they are easy to write down, and not selectable, so they never pass
+    /// Sign-in words, once: large and fixed-width so they are easy to write down, and not selectable, so they never pass
     /// through the clipboard (or its history). Only the dialog's text block holds them, and it is gone once it closes.
     /// </summary>
     public async Task ShowOnceAsync(string title, string message, string value, string close)

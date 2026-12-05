@@ -143,20 +143,6 @@ pub const ENV_VARS: &[EnvVar] = &[
         None,
         "Comma-separated http(s) origins allowed to call the API cross-origin with credentials (a separate web front end).",
     ),
-    required(var(
-        "HZ_WEBAUTHN_RP_ID",
-        "server",
-        Text,
-        Some("localhost (development)"),
-        "The passkey relying party id: the domain staff open the console at (for example zetin.46hz.kr), without scheme or port. Every staff passkey is bound to it: changing it makes every registered passkey useless, so each account then needs `hz-server staff reset`.",
-    )),
-    required(var(
-        "HZ_WEBAUTHN_ORIGINS",
-        "server",
-        List,
-        Some("any localhost origin (development)"),
-        "Comma-separated origins staff passkey ceremonies may come from (for example https://zetin.46hz.kr), each on HZ_WEBAUTHN_RP_ID itself or a name below it. Production accepts https only and no localhost.",
-    )),
     var(
         "HZ_TIMEZONE",
         "server",
@@ -177,7 +163,7 @@ pub const ENV_VARS: &[EnvVar] = &[
         "secrets",
         Secret,
         None,
-        "Signs staff sessions and passkey challenges and keys the digests of staff enrollment words (32 bytes or more). Replacing it signs every staff member out and voids enrollment words not used yet (those accounts then need `hz-server staff reset`); passkeys keep working.",
+        "Signs staff sessions and keys the digests of staff three-word passphrases (32 bytes or more). Replacing it signs every staff member out and invalidates every staff account's stored passphrase digest (each account then needs `hz-server staff reset <loginId>`).",
     )),
     required(var(
         "HZ_MIGRATION_CODE_PEPPER",
@@ -558,6 +544,20 @@ pub const ENV_VARS: &[EnvVar] = &[
         "Retired: staff sign in with personal accounts. The server ignores it with a warning; delete it.",
     )),
     retired(var(
+        "HZ_WEBAUTHN_RP_ID",
+        "retired",
+        Text,
+        None,
+        "Retired: staff sign in with their three-word passphrase only. The server ignores it with a warning; delete it.",
+    )),
+    retired(var(
+        "HZ_WEBAUTHN_ORIGINS",
+        "retired",
+        List,
+        None,
+        "Retired: staff sign in with their three-word passphrase only. The server ignores it with a warning; delete it.",
+    )),
+    retired(var(
         "HZ_MCP_ALLOW_LOCAL",
         "retired",
         Bool,
@@ -653,8 +653,6 @@ mod tests {
         assert_eq!(
             required,
             [
-                "HZ_WEBAUTHN_RP_ID",
-                "HZ_WEBAUTHN_ORIGINS",
                 "HZ_SESSION_SECRET",
                 "HZ_MIGRATION_CODE_PEPPER",
                 "HZ_SEAL_SIGNING_KEY",

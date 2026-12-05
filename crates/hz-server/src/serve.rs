@@ -28,7 +28,6 @@ use crate::asn::AsnTable;
 use crate::auth::StaffTokens;
 use crate::config::ServerConfig;
 use crate::origin::OriginSeal;
-use crate::passkey::Passkeys;
 use crate::rate_limit::RateLimiter;
 use crate::routes::router;
 use crate::secrets::{
@@ -256,8 +255,9 @@ pub fn log_filter(spec: Option<&str>) -> tracing_subscriber::EnvFilter {
 }
 
 /// A random 32-byte session secret for a development process started
-/// without `HZ_SESSION_SECRET` (staff sessions and enrollment words last
-/// until the process ends; passkeys do not depend on it).
+/// without `HZ_SESSION_SECRET` (staff sessions and non-dev passphrases last
+/// until the process ends; the development accounts' digests are refreshed on
+/// each start).
 fn ephemeral_secret() -> [u8; 32] {
     use ring::rand::{SecureRandom, SystemRandom};
     let mut secret = [0u8; 32];
@@ -303,10 +303,9 @@ pub async fn build_state(
     for warning in store.warnings() {
         tracing::warn!(?warning, "a stored settings layer was skipped or degraded");
     }
-    // Staff tokens, the staff key of the enrollment words and the passkey
-    // challenge key all derive from HZ_SESSION_SECRET (required in
-    // production); a development process without one uses a random secret
-    // for its lifetime.
+    // Staff tokens and the staff passphrase digest key derive from
+    // HZ_SESSION_SECRET (required in production); a development process
+    // without one uses a random secret for its lifetime.
     let session_secret = config
         .session_secret
         .as_ref()
@@ -317,18 +316,10 @@ pub async fn build_state(
         &session_secret,
         config.staff_passphrase_iterations,
     ));
-    let passkeys = Arc::new(Passkeys::new(&session_secret, config.webauthn.clone()));
     let now = options.clock.now();
-    // Development creates (and re-arms) the dev accounts; production
+    // Development creates (and refreshes) the dev accounts; production
     // disables them.
-    crate::staff::prepare_accounts(
-        storage.as_ref(),
-        &config,
-        &staff_crypto,
-        store.snapshot().staff_enrollment_days,
-        now,
-    )
-    .await?;
+    crate::staff::prepare_accounts(storage.as_ref(), &config, &staff_crypto, now).await?;
     // Logouts survive a restart: reload the persisted, unexpired revocations
     // (failing to read them would silently revive logged-out tokens, so the
     // start is refused).
@@ -395,7 +386,6 @@ pub async fn build_state(
         rate_limiter: Arc::new(RateLimiter::new()),
         staff_tokens,
         staff_crypto,
-        passkeys,
         code_hasher,
         config: Arc::new(config),
         clock: options.clock,

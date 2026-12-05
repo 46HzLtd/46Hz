@@ -471,8 +471,6 @@ const RULES: readonly PathRule[] = [
   { matches: (p) => p === "scripts/verify_winui.ts", gates: ["verify-winui"] },
   // verify_mgr.ts reuses verify_winui.ts's helpers, so a change there is checked against the manager too.
   { matches: (p) => p === "scripts/verify_mgr.ts" || p === "scripts/verify_winui.ts", gates: ["verify-mgr"] },
-  // The software passkey the end-to-end runs sign staff in with (verify_backend, verify_web, verify_maui).
-  { matches: (p) => p === "scripts/passkey.ts", gates: ["verify-backend", "verify-web", "verify-maui"] },
   {
     matches: (p) => p === "start.ts" || p === "start.test.ts",
     gates: ["test-launcher"]

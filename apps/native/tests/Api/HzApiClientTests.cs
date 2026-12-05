@@ -499,7 +499,7 @@ public sealed class HzApiClientTests
     [Fact]
     public void The_client_has_no_staff_routes()
     {
-        // Staff sign in with a passkey in the server's web console, which the app opens in the system browser: no
+        // Staff sign in with their three words in the server's web console, which the app opens in the system browser: no
         // admin route, staff header or staff token is left in the app's client.
         var names = typeof(HzApiClient).GetMembers().Select(m => m.Name).ToList();
         Assert.DoesNotContain(names, name => name.Contains("Admin", StringComparison.Ordinal)

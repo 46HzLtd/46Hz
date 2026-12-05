@@ -69,7 +69,7 @@ public sealed class SessionStoreTests
     [Fact]
     public void The_store_holds_no_staff_credential()
     {
-        // Staff sign in with a passkey in the server's web console, in the system browser: the apps keep no staff token.
+        // Staff sign in with their three words in the server's web console, in the system browser: the apps keep no staff token.
         var members = typeof(SessionStore).GetMembers().Select(m => m.Name);
         Assert.DoesNotContain(members, name => name.Contains("Staff", StringComparison.Ordinal));
     }

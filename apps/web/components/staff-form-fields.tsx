@@ -1,16 +1,15 @@
 "use client";
 
 // Inputs, one-time reveal panel, and error mapping shared by staff sign-in, "My account", and account-management
-// forms. Enrollment words and passkey credentials live only in component state: never in the URL, storage, or a log.
+// forms. Three-word passphrases live only in component state: never in the URL, storage, or a log.
 import { useEffect, useId, useRef, useState } from "react";
 import { Eye, EyeOff, KeyRound } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { ApiError } from "@/lib/api/client";
-import type { Bounds, StaffPasskeyDto } from "@/lib/api/types.gen";
+import type { Bounds } from "@/lib/api/types.gen";
 import { useI18n } from "@/lib/i18n/context";
-import { cn, formatDate } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 export const STAFF_INPUT =
   "mt-1.5 w-full min-h-[44px] rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm text-foreground transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-60 validated-field";
@@ -34,9 +33,8 @@ export function characterCount(text: string): number {
 }
 
 /**
- * An enrollment words input with a show/hide toggle (44×44). Controlled: React 19 resets uncontrolled fields after a
- * form action, and the enrollment form keeps the words between checking them and creating the passkey. The words
- * work once, so `autoComplete="off"` keeps password managers from offering to save them.
+ * A three-word sign-in passphrase input with a show/hide toggle (44×44). Controlled so refused attempts can clear the
+ * words cleanly; `autoComplete="current-password"` lets password managers autofill saved staff words.
  */
 export function PasswordInput({
   id,
@@ -45,6 +43,7 @@ export function PasswordInput({
   value,
   onChange,
   autoComplete,
+  enterKeyHint,
   invalid = false,
   describedBy,
   minLength,
@@ -59,6 +58,7 @@ export function PasswordInput({
   value: string;
   onChange: (value: string) => void;
   autoComplete: "off" | "current-password";
+  enterKeyHint?: React.InputHTMLAttributes<HTMLInputElement>["enterKeyHint"];
   invalid?: boolean;
   describedBy?: string;
   minLength?: number;
@@ -83,6 +83,7 @@ export function PasswordInput({
           required={required}
           disabled={disabled}
           autoComplete={autoComplete}
+          enterKeyHint={enterKeyHint}
           spellCheck={false}
           autoCapitalize="none"
           autoCorrect="off"
@@ -121,7 +122,7 @@ export function FieldMessage({ id, message }: { id: string; message: string | nu
 }
 
 /**
- * One-time panel revealing generated three-word enrollment words. Kept only in component state (never the URL or
+ * One-time panel revealing generated three-word sign-in passphrases. Kept only in component state (never the URL or
  * storage) and focuses its heading on mount so screen readers and keyboard users land directly on the notice.
  */
 export function PassphraseReveal({
@@ -178,24 +179,6 @@ export function PassphraseReveal({
         </button>
       </div>
     </section>
-  );
-}
-
-/**
- * A passkey's dates and kind, as My account and account management list them: when it was added, when it was last
- * used, and whether it is synced (a password manager's or platform account's) or bound to one device. No device
- * model: the server keeps none.
- */
-export function PasskeyFacts({ passkey }: { passkey: StaffPasskeyDto }) {
-  const { t, locale } = useI18n();
-  return (
-    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      <span>{t("admin.passkeyCreated", { time: formatDate(passkey.createdAt, locale) })}</span>
-      <span>
-        {passkey.lastUsedAt ? t("admin.passkeyLastUsed", { time: formatDate(passkey.lastUsedAt, locale) }) : t("admin.passkeyNeverUsed")}
-      </span>
-      <StatusBadge tone="neutral">{passkey.backedUp ? t("admin.passkeySynced") : t("admin.passkeyDeviceBound")}</StatusBadge>
-    </p>
   );
 }
 

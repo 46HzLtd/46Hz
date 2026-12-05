@@ -15,11 +15,8 @@
 //!   [`TestApp::staff_token`] mints ADMIN / MODERATOR tokens for the
 //!   development accounts `admin` / `moderator` a development server seeds
 //!   (cheap passphrase digests: [`crate::config::TEST_PASSPHRASE_ITERATIONS`]);
-//!   [`TestApp::create_staff`] (enrollment words), [`TestApp::staff_with_passkey`]
-//!   and [`TestApp::give_passkey`] (a software passkey of
-//!   `hz_core::passkey::testing`), [`TestApp::enroll`] and
-//!   [`TestApp::passkey_login`] (the real ceremonies at [`TEST_ORIGIN`]) help
-//!   with other accounts.
+//!   [`TestApp::create_staff`] and [`TestApp::passphrase_login`] help with
+//!   other accounts.
 //! - Requests carry `Host: localhost` unless a test sets its own `Host`
 //!   (a local client, as the MCP loopback grant expects).
 //!
@@ -52,12 +49,11 @@ use hz_core::ai::{
     ProcessedLetterResult, ResonanceMatchInput, ResonanceMatchResult, RiskClassificationInput,
     RiskClassificationResult, ToneMetrics, WritingSpark, WritingSparksInput, WritingSparksResult,
 };
-use hz_core::passkey::testing::SoftAuthenticator;
 use hz_core::settings::SharedSettings;
 use hz_core::{EditableSystemSettings, RiskLevel, StaffRole};
 use hz_scheduler::ManualClock;
 use hz_storage::{DynStorage, EngineKind, SqlStorage, StorageConfig, StorageEngine};
-use hz_storage::{NewStaffAccount, NewStaffPasskey, StaffAccount};
+use hz_storage::{NewStaffAccount, StaffAccount};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tower::ServiceExt;
@@ -694,10 +690,10 @@ impl TestApp {
         self.dev_staff = dev_accounts(&self.state).await;
     }
 
-    /// An ACTIVE account waiting for its first passkey, with the enrollment
-    /// `words` (three words in their normalized form; the digest is stored at
-    /// the app's cheap cost) valid for the live `staffEnrollmentDays`,
-    /// created as the server console would.
+    /// An ACTIVE account holding sign-in `words` (three words in their
+    /// normalized form; the digest is stored at the app's cheap cost) with
+    /// first-use expiry at `staffEnrollmentDays`, created as the server
+    /// console would.
     pub async fn create_staff(&self, login_id: &str, role: StaffRole, words: &str) -> StaffAccount {
         let now = self.now();
         self.storage()
@@ -707,10 +703,10 @@ impl TestApp {
                     display_name: format!("{login_id} (test)"),
                     role,
                     passphrase: self.state.staff_crypto.stored(words),
-                    enrollment_expires_at: crate::staff::enrollment_expiry(
+                    enrollment_expires_at: Some(crate::staff::enrollment_expiry(
                         self.state.settings().staff_enrollment_days,
                         now,
-                    ),
+                    )),
                     dev_seeded: false,
                 },
                 None,
@@ -718,68 +714,6 @@ impl TestApp {
             )
             .await
             .expect("create a staff account")
-    }
-
-    /// A new device-bound ES256 software passkey for this app's relying
-    /// party (its ceremonies run at [`TEST_ORIGIN`]).
-    pub fn authenticator(&self) -> SoftAuthenticator {
-        SoftAuthenticator::es256(self.state.passkeys.rp().rp_id())
-    }
-
-    /// Stores `key` as a passkey of `account` directly in storage (as an
-    /// enrollment with the account's words would: the words are used up
-    /// unless it is a development account), registered for the account's
-    /// user handle. Returns the account after it.
-    pub async fn give_passkey(
-        &self,
-        account: &StaffAccount,
-        key: &mut SoftAuthenticator,
-    ) -> StaffAccount {
-        let challenge = [7u8; 32];
-        let registration = key.register(&challenge, TEST_ORIGIN, account.webauthn_user_id());
-        let verified = hz_core::passkey::verify_registration(
-            self.state.passkeys.rp(),
-            &challenge,
-            &registration.response(),
-        )
-        .expect("a software registration verifies");
-        let words = account
-            .passphrase_digest
-            .clone()
-            .expect("the account still holds its enrollment words");
-        let (account, _) = self
-            .storage()
-            .enroll_staff_passkey(
-                &account.id,
-                &words,
-                NewStaffPasskey::from_registration(verified, "Test passkey".into()),
-                self.state.settings().staff_passkeys_max,
-                self.now(),
-            )
-            .await
-            .expect("enroll the passkey");
-        account
-    }
-
-    /// An ACTIVE account of `role` that holds one software passkey (see
-    /// [`Self::give_passkey`]).
-    pub async fn staff_with_passkey(
-        &self,
-        login_id: &str,
-        role: StaffRole,
-    ) -> (StaffAccount, SoftAuthenticator) {
-        let issued = self.state.staff_crypto.issue();
-        let account = self.create_staff(login_id, role, &issued.words).await;
-        let mut key = self.authenticator();
-        let account = self.give_passkey(&account, &mut key).await;
-        (account, key)
-    }
-
-    /// `POST /admin/login/options`: the challenge of a passkey sign-in.
-    pub async fn login_challenge(&self) -> Vec<u8> {
-        let res = self.post("/api/v1/admin/login/options").send().await;
-        assert_eq!(res.status, StatusCode::OK, "login options: {}", res.text());
-        challenge_of(&res.json())
     }
 
     /// `POST /admin/login` with `body` as a native client (`staffToken` in
@@ -794,54 +728,10 @@ impl TestApp {
             .await
     }
 
-    /// A passkey sign-in with `key` (options, then its assertion) as a native
-    /// client from a fresh client address.
-    pub async fn passkey_login(&self, key: &mut SoftAuthenticator) -> TestResponse {
-        let challenge = self.login_challenge().await;
-        let assertion = key.assert(&challenge, TEST_ORIGIN);
-        self.login_with(&json!({"credential": assertion.to_json()}))
-            .await
-    }
-
-    /// `POST /admin/enroll/options` with `words`, from a fresh client
-    /// address.
-    pub async fn enroll_options(&self, words: &str) -> TestResponse {
-        self.post("/api/v1/admin/enroll/options")
-            .ip(&self.next_ip())
-            .json(&json!({"passphrase": words}))
-            .send()
-            .await
-    }
-
-    /// Enrolls `key` with `words` (options, the registration for the user
-    /// handle they name, then `POST /admin/enroll`) as a native client from
-    /// fresh client addresses. Panics unless the options are answered.
-    pub async fn enroll_with(&self, words: &str, key: &mut SoftAuthenticator) -> TestResponse {
-        let options = self.enroll_options(words).await;
-        assert_eq!(
-            options.status,
-            StatusCode::OK,
-            "enroll options: {}",
-            options.text()
-        );
-        let options = options.json();
-        let user = hz_core::passkey::from_base64url(options["user"]["id"].as_str().unwrap_or(""))
-            .expect("a base64url user handle");
-        let registration = key.register(&challenge_of(&options), TEST_ORIGIN, &user);
-        self.post("/api/v1/admin/enroll")
-            .ip(&self.next_ip())
-            .header(CLIENT_HEADER, "maui")
-            .json(&json!({"passphrase": words, "credential": registration.to_json()}))
-            .send()
-            .await
-    }
-
-    /// Enrolls a new software passkey with `words`: the enrollment response
-    /// (a sign-in) and the passkey.
-    pub async fn enroll(&self, words: &str) -> (TestResponse, SoftAuthenticator) {
-        let mut key = self.authenticator();
-        let res = self.enroll_with(words, &mut key).await;
-        (res, key)
+    /// Signs in with three generated words as a native client from a fresh
+    /// client address.
+    pub async fn passphrase_login(&self, words: &str) -> TestResponse {
+        self.login_with(&json!({"passphrase": words})).await
     }
 
     pub fn admin_token(&self) -> String {
@@ -895,17 +785,6 @@ impl TestApp {
         let _ = self.stop.send(true);
         self.sql.close().await;
     }
-}
-
-/// The origin of the test passkey ceremonies: requests carry
-/// `Host: localhost`, and the development relying party (`localhost`)
-/// accepts any localhost origin.
-pub const TEST_ORIGIN: &str = "http://localhost";
-
-/// The challenge of passkey options (base64url `challenge`).
-pub fn challenge_of(options: &Value) -> Vec<u8> {
-    hz_core::passkey::from_base64url(options["challenge"].as_str().unwrap_or(""))
-        .unwrap_or_else(|| panic!("passkey options carry a challenge: {options}"))
 }
 
 /// The local socket address test requests arrive at unless they say

@@ -98,7 +98,7 @@ describe("process plans", () => {
     assert.equal(serverEnv(parseLauncherArgs([]), {}).HZ_ENV, undefined);
   });
 
-  it("prints a localhost URL for a loopback bind (staff passkeys need a domain, never an IP address)", () => {
+  it("prints a localhost URL for a loopback bind", () => {
     assert.equal(browserUrl(parseLauncherArgs([]), 3000), "http://localhost:3000/");
     assert.equal(browserUrl(parseLauncherArgs(["--embedded"]), 4646), "http://localhost:4646/");
     assert.equal(browserUrl(parseLauncherArgs(["--host", "::1"]), 3000), "http://localhost:3000/");
@@ -108,7 +108,6 @@ describe("process plans", () => {
     assert.deepEqual(["0.0.0.0", "10.0.0.5", "46hz.example"].map(isLoopbackHost), [false, false, false]);
     // The browser origins hz-server allows for credentialed calls still include the localhost one.
     assert.ok(webOrigins(parseLauncherArgs([])).includes("http://localhost:3000"));
-    // A development server needs no relying party settings: the launcher sets none.
     const env = serverEnv(parseLauncherArgs(["--dev"]), {});
     assert.equal(env.HZ_WEBAUTHN_RP_ID, undefined);
     assert.equal(env.HZ_WEBAUTHN_ORIGINS, undefined);

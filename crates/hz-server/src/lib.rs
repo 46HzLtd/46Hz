@@ -13,8 +13,7 @@
 //! | [`error`] | [`ApiError`] → `{ "error": { "code", "fields"? } }` |
 //! | [`extract`] | JSON body extractor and field validation helpers |
 //! | [`auth`] / [`cookies`] | user (cookie or Bearer) and staff extractors, cookie builders |
-//! | [`staff`] / [`staff_cli`] | personal staff accounts: the three enrollment words (issuing, keyed digests, the account they enroll), development accounts; `hz-server staff …` |
-//! | [`passkey`] | staff passkeys: the relying party, one-time stateless challenges, the WebAuthn JSON and options, the checks every ceremony shares |
+//! | [`staff`] / [`staff_cli`] | personal staff accounts: the three-word passphrases (issuing, keyed digests, lookup), development accounts; `hz-server staff …` |
 //! | [`client_ip`] / [`rate_limit`] | client IP policy (and the address a request arrived at) and the sliding-window limiter |
 //! | [`connection`] | display-only HTTP/TLS/ECH connection metadata from trusted proxy headers for `/diagnosis` |
 //! | [`origin`] | sealed network origins and receipt-time sealed raw texts (`46hz-raw-v1`) |
@@ -66,7 +65,6 @@ pub mod migrate_cli;
 pub mod openapi;
 pub mod origin;
 pub mod origin_cli;
-pub mod passkey;
 pub mod pending_drain;
 pub mod pii;
 pub mod rate_limit;

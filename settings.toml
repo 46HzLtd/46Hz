@@ -5,8 +5,8 @@
 # Admin edits from /admin/settings (web) are validated, saved to the database and
 # mirrored into .settings.override.json; this file is never rewritten at runtime.
 # Secrets (AI API keys, session secret, migration-code pepper) never belong here: use env vars.
-# Staff sign in with passkeys (only their public keys are stored); the one-time enrollment
-# words are generated once and stored only as keyed digests in the database.
+# Staff sign in with three generated English words, shown once when issued and stored only as
+# keyed PBKDF2 digests in the database.
 
 [brand]
 # The name of the service you run on this software. The default is the software's own name: set yours here or in
@@ -63,9 +63,8 @@ max_streams_per_ip = 128
 delivery_delay_seconds = 2760
 
 [security.admin_login]
-# Staff passkey sign-ins, enrollments (options and completion), and passkey
-# additions per client address per window; only sign-in options and add-passkey
-# options requests are not counted.
+# Staff sign-in attempts and own-account passphrase rotations per client
+# address per window.
 max_requests = 5
 window_seconds = 300
 
@@ -78,13 +77,12 @@ max_requests = 10
 window_seconds = 60
 
 [staff]
-# Personal staff accounts sign in only with passkeys. A new or reset account gets
-# three enrollment words that enroll its first passkey once; they stay valid for
-# enrollment_days (1..30). passkeys_max is how many passkeys one account may hold
-# (1..20). The retired lockout keys login_max_failures and lock_minutes are
-# ignored (the server says to delete them).
+# Personal staff accounts sign in with three generated words. Newly issued words
+# of a created or reset account stay valid for enrollment_days (1..30) if unused;
+# once used to sign in (or rotated by the signed-in holder), they keep working
+# until rotated or reset. The retired keys passkeys_max, login_max_failures and
+# lock_minutes are ignored (the server says to delete them).
 enrollment_days = 7
-passkeys_max = 10
 
 [compliance]
 # Months an ordinary origin record (one per letter, reply and comment; the network origin inside

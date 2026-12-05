@@ -7,7 +7,7 @@
     xmlns:vm="using:Hz46.Mgr.Core.ViewModels"
     Background="Transparent">
 
-    <!-- Staff accounts. Enrollment words appear only in the dialog that follows add / new words, once. -->
+    <!-- Staff accounts. Sign-in words appear only in the dialog that follows add / new words, once. -->
     <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel MaxWidth="1040" HorizontalAlignment="Stretch" Spacing="8">
 

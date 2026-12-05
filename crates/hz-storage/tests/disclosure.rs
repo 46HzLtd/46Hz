@@ -63,7 +63,7 @@ async fn staff(s: &SqlStorage, login_id: &str, role: StaffRole) -> StaffAccount 
                 digest: sha256_hex(format!("words of {login_id}")),
                 iterations: 1,
             },
-            enrollment_expires_at: t0() + chrono::Duration::days(7),
+            enrollment_expires_at: Some(t0() + chrono::Duration::days(7)),
             dev_seeded: false,
         },
         None,
@@ -1661,7 +1661,7 @@ async fn upgrade_to_v11_keeps_staff_events_and_sealed_copies(s: SqlStorage) {
     )
     .await;
     testing::drop_v18_columns(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 18);
+    assert_eq!(s.run_migrations().await.unwrap(), 19);
     assert!(s.verify_data_contract().await.unwrap().ok);
     assert_eq!(s.list_sealed_items(0).await.unwrap().len(), 1);
     assert_eq!(s.purge_sealed_items(far_future()).await.unwrap(), 0);
@@ -1776,7 +1776,7 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
     // The dry run counts with the migration's own predicates and writes
     // nothing.
     let plan = s.migration_plan().await.unwrap();
-    assert_eq!((plan.schema_version, plan.latest_version), (16, 18));
+    assert_eq!((plan.schema_version, plan.latest_version), (16, 19));
     assert_eq!(
         plan.pending,
         [
@@ -1787,7 +1787,11 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
             hz_storage::migrate::PendingMigration {
                 version: 18,
                 name: "raw_text_sealing".into()
-            }
+            },
+            hz_storage::migrate::PendingMigration {
+                version: 19,
+                name: "staff_passphrases".into()
+            },
         ]
     );
     assert!(plan.refusal.is_none() && plan.would_succeed(), "{plan:?}");
@@ -1813,7 +1817,7 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
     assert_eq!(s.list_sealed_items(0).await.unwrap().len(), 2);
 
     testing::drop_v18_columns(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 18);
+    assert_eq!(s.run_migrations().await.unwrap(), 19);
     assert!(s.verify_data_contract().await.unwrap().ok);
 
     // Unheld seals are gone; the held ones and the unsealed record stay.

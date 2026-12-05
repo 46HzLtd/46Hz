@@ -14,7 +14,7 @@ namespace Hz46.Core.ViewModels;
 /// migration code rotation (revealed once, optional secure-storage copy per server), change server (sessions stay
 /// with their origin), logout / logout everywhere (the latter also removes this server's vault entries), vault
 /// export and erase, "my records", this server's privacy policy, and this server's staff console (both in the system
-/// browser: staff sign in there with a passkey, never in the app).
+/// browser: staff sign in there with their three words, never in the app).
 /// </summary>
 public sealed partial class SettingsViewModel : ViewModelBase
 {
@@ -388,7 +388,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// This server's staff console (<c>{origin}/admin</c>) in the system browser, where staff sign in with a passkey.
+    /// This server's staff console (<c>{origin}/admin</c>) in the system browser, where staff sign in with their three words.
     /// The apps hold no staff sign-in of their own. Asks the API nothing.
     /// </summary>
     [RelayCommand]

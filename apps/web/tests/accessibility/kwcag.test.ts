@@ -35,8 +35,7 @@ describe("KWCAG 2.2 (한국형 웹 콘텐츠 접근성 지침 / KS X 9256) Compl
     expect(translate("ko_KR", "onboarding.errorInvalidCode")).not.toBe("onboarding.errorInvalidCode");
     expect(translate("ko_KR", "admin.rateLimited")).not.toBe("admin.rateLimited");
     expect(translate("ko_KR", "error.INVALID_CREDENTIALS")).not.toBe("error.INVALID_CREDENTIALS");
-    expect(translate("ko_KR", "error.PASSKEY_REFUSED")).not.toBe("error.PASSKEY_REFUSED");
-    expect(translate("ko_KR", "admin.passkeyCancelled")).not.toBe("admin.passkeyCancelled");
+    expect(translate("ko_KR", "error.ENROLLMENT_EXPIRED")).not.toBe("error.ENROLLMENT_EXPIRED");
   });
 
   it("Principle 4 (견고성): provides WAI-ARIA live regions and progressbar descriptors", () => {

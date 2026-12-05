@@ -15,16 +15,17 @@
 //! once, in that document only.
 //!
 //! This is how the first ADMIN account is made (and how a console whose
-//! admins lost every passkey is recovered). Staff sign in only with a
-//! passkey: `add` and `reset` generate the account's three enrollment words
-//! and print them once, on stdout, with when they stop working
-//! (`staffEnrollmentDays`, read from the server's settings). The holder
-//! enrolls their first passkey with them at `/admin` (once); `reset` also
-//! deletes every passkey of the account. The database keeps only the words'
-//! digest, keyed with `HZ_SESSION_SECRET` (so the command needs the server's
-//! secret: without one it refuses instead of printing words the server could
-//! not recognize). Nothing else ever prints words, and nothing is asked for
-//! here. Events are written with no actor (the server console).
+//! admins lost their words is recovered). Staff sign in with three generated
+//! words alone (no login id): `add` and `reset` generate three words and print
+//! them once, on stdout, with when unused words stop working
+//! (`staffEnrollmentDays`, read from the server's settings). Once the holder
+//! signs in at `/admin` with them, they stay active until the holder rotates
+//! them on `/admin/account` or an administrator resets the account; `reset`
+//! replaces the words and ends every active session. The database keeps only
+//! the words' digest, keyed with `HZ_SESSION_SECRET` (so the command needs the
+//! server's secret: without one it refuses instead of printing words the server
+//! could not recognize). Nothing else ever prints words, and nothing is asked
+//! for here. Events are written with no actor (the server console).
 //!
 //! `representative` marks one ADMIN account as the representative's: the only
 //! account that may receive requests from authorities (preservation requests,
@@ -110,15 +111,16 @@ pub struct StaffAccountJson {
     pub representative: bool,
     /// A development account (`admin` / `moderator` / `counselor` with public words).
     pub dev_seeded: bool,
-    /// How many passkeys the account holds (it signs in with any of them).
-    pub passkeys: i64,
-    /// No passkey yet: the holder still has to enroll one with the
-    /// enrollment words.
+    /// Whether the account holds a set of sign-in words (active or waiting for
+    /// first sign-in).
+    pub has_words: bool,
+    /// The account holds newly issued words that have not been signed in with
+    /// yet (they expire at `enrollment_expires_at` unless used first).
     pub enrollment_pending: bool,
-    /// When the account's unused enrollment words stop working (RFC 3339);
-    /// `null` when it holds none. The account can sign in or enroll while
-    /// `passkeys > 0` or this lies in the future; otherwise it needs
-    /// `staff reset`.
+    /// When the account's unused sign-in words stop working (RFC 3339); `null`
+    /// once the holder has signed in with them or when the account holds none.
+    /// The account can sign in while `has_words` is true and this is either
+    /// `null` or in the future; otherwise it needs `staff reset`.
     pub enrollment_expires_at: Option<String>,
     pub created_at: String,
     pub last_login_at: Option<String>,
@@ -133,7 +135,7 @@ impl StaffAccountJson {
             status: account.status.as_str().to_owned(),
             representative: account.is_representative,
             dev_seeded: account.dev_seeded,
-            passkeys: account.passkeys,
+            has_words: account.has_passphrase(),
             enrollment_pending: account.enrollment_pending(),
             enrollment_expires_at: account
                 .has_passphrase()
@@ -300,7 +302,7 @@ fn refusal(error: StorageError, login_id: &str) -> String {
         }
         StorageError::Validation { field, code } if field == "status" && code == "needs_reset" => {
             format!(
-                "refused: `{login_id}` has no passkey and no enrollment words that still work (expired, or a development account that a production start emptied); run `hz-server staff reset {login_id}` first, then enable it"
+                "refused: `{login_id}` has no sign-in words that still work (expired, or a development account that a production start emptied); run `hz-server staff reset {login_id}` first, then enable it"
             )
         }
         StorageError::Validation { field, code } if field == "role" && code == "not_admin" => {
@@ -315,20 +317,20 @@ fn refusal(error: StorageError, login_id: &str) -> String {
 fn issue_refusal(error: IssueError, login_id: &str) -> String {
     match error {
         IssueError::Storage(error) => refusal(error, login_id),
-        IssueError::Hashing => "the enrollment words could not be hashed".to_owned(),
+        IssueError::Hashing => "the sign-in words could not be hashed".to_owned(),
         IssueError::Exhausted => {
-            "every generated set of enrollment words was already taken: try again".to_owned()
+            "every generated set of sign-in words was already taken: try again".to_owned()
         }
     }
 }
 
 /// The staff key of the server this command works for. Words issued under
-/// another key would never enroll anyone, so a missing `HZ_SESSION_SECRET`
+/// another key would never sign anyone in, so a missing `HZ_SESSION_SECRET`
 /// (a development server then uses a new random key at every start) is
 /// refused.
 fn staff_crypto(config: &ServerConfig) -> Result<Arc<StaffCrypto>, String> {
     let secret = config.session_secret.as_ref().ok_or(
-        "HZ_SESSION_SECRET is not set: enrollment words are stored as a digest keyed with it, so words issued here could not enroll anyone. Set the server's HZ_SESSION_SECRET (or pass its --env-file) and run the command again",
+        "HZ_SESSION_SECRET is not set: sign-in words are stored as a digest keyed with it, so words issued here could not sign anyone in. Set the server's HZ_SESSION_SECRET (or pass its --env-file) and run the command again",
     )?;
     Ok(Arc::new(StaffCrypto::new(
         secret.expose(),
@@ -351,7 +353,7 @@ fn words_lines(account: &StaffAccount, words: &str) -> String {
         .map(rfc3339)
         .unwrap_or_else(|| "-".to_owned());
     format!(
-        "enrollment words for {} ({}): {words}\nshown only once: hand them to their holder, who opens the staff console (/admin), chooses to create a passkey and types these three words (no login id). They enroll one passkey, once, until {until}; staff then sign in with the passkey alone. Only a digest is kept; if they are lost or expire, run `hz-server staff reset {}`",
+        "sign-in words for {} ({}): {words}\nshown only once: hand them to their holder, who opens the staff console (/admin) and types these three words (no login id). Sign in at least once before {until}; once used they stay active until rotated on /admin/account or reset. Only a digest is kept; if they are lost or expire, run `hz-server staff reset {}`",
         account.login_id,
         account.role.as_str(),
         account.login_id
@@ -370,7 +372,7 @@ async fn enrollment_days(config: &ServerConfig, storage: &DynStorage) -> u32 {
         Ok(store) => store.snapshot().staff_enrollment_days,
         Err(error) => {
             eprintln!(
-                "warning: the server's settings could not be read ({error}); the enrollment words get the factory validity"
+                "warning: the server's settings could not be read ({error}); the sign-in words get the factory first-use validity"
             );
             EditableSystemSettings::factory().staff_enrollment_days
         }
@@ -587,7 +589,7 @@ async fn add(
                     display_name: name.to_owned(),
                     role,
                     passphrase,
-                    enrollment_expires_at,
+                    enrollment_expires_at: Some(enrollment_expires_at),
                     dev_seeded: false,
                 },
                 None,
@@ -600,8 +602,8 @@ async fn add(
     Ok((account, words))
 }
 
-/// Issues new enrollment words for an account (deletes its passkeys, ends
-/// its sessions): (account after, words).
+/// Issues new sign-in words for an account and ends its sessions:
+/// (account after, words).
 async fn reset(
     config: &ServerConfig,
     storage: &DynStorage,
@@ -628,21 +630,21 @@ fn format_staff_list(accounts: &[StaffAccount], now: DateTime<Utc>) -> String {
             .to_owned();
     }
     let mut out = format!(
-        "{:<32}  {:<9}  {:<8}  {:<8}  {:<30}  {:<14}  last login",
-        "login id", "role", "status", "passkeys", "enrollment words", "representative"
+        "{:<32}  {:<9}  {:<8}  {:<30}  {:<14}  last login",
+        "login id", "role", "status", "sign-in words", "representative"
     );
     for a in accounts {
         let words = match (a.has_passphrase(), a.enrollment_expires_at) {
-            (true, Some(until)) if a.enrollment_open(now) => format!("until {}", rfc3339(until)),
-            (true, _) => "expired".to_owned(),
+            (true, None) => "active".to_owned(),
+            (true, Some(until)) if !a.words_expired(now) => format!("until {}", rfc3339(until)),
+            (true, Some(_)) => "expired".to_owned(),
             (false, _) => "-".to_owned(),
         };
         out.push_str(&format!(
-            "\n{:<32}  {:<9}  {:<8}  {:<8}  {:<30}  {:<14}  {}",
+            "\n{:<32}  {:<9}  {:<8}  {:<30}  {:<14}  {}",
             a.login_id,
             a.role.as_str(),
             a.status.as_str(),
-            a.passkeys,
             words,
             if a.is_representative { "yes" } else { "-" },
             a.last_login_at
@@ -706,12 +708,12 @@ async fn execute(
                 String::new()
             } else {
                 format!(
-                    "\n{} is still DISABLED: run `hz-server staff enable {}` to let it enroll and sign in",
+                    "\n{} is still DISABLED: run `hz-server staff enable {}` to let it sign in",
                     reset.login_id, reset.login_id
                 )
             };
             Ok(format!(
-                "reset {}: passkeys removed, new enrollment words, sessions ended\n{}{still_disabled}",
+                "reset {}: new sign-in words issued, sessions ended\n{}{still_disabled}",
                 reset.login_id,
                 words_lines(&reset, &words)
             ))
@@ -868,8 +870,6 @@ mod tests {
             passphrase_digest: Some("stored-digest-marker".into()),
             passphrase_iterations: Some(1_000),
             enrollment_expires_at: Some(now + chrono::Duration::days(7)),
-            webauthn_user_handle: "0123456789abcdef0123456789abcdef".into(),
-            passkeys: 0,
             credential_version: 1,
             dev_seeded: false,
             created_at: now,
@@ -880,18 +880,17 @@ mod tests {
         };
         let lines = words_lines(&account, "abacus river stone");
         assert!(
-            lines.starts_with("enrollment words for lead (ADMIN): abacus river stone\n"),
+            lines.starts_with("sign-in words for lead (ADMIN): abacus river stone\n"),
             "{lines}"
         );
         assert_eq!(lines.matches("abacus river stone").count(), 1);
         assert!(lines.contains("hz-server staff reset lead"));
-        assert!(lines.contains("passkey"), "{lines}");
+        assert!(lines.contains("/admin/account"), "{lines}");
         assert!(
             lines.contains(&rfc3339(account.enrollment_expires_at.unwrap())),
             "says until when: {lines}"
         );
         assert!(!lines.contains("stored-digest-marker"), "{lines}");
-        assert!(!lines.contains(&account.webauthn_user_handle), "{lines}");
 
         // The representative's mark: what changed, never a secret.
         let marked = StaffAccount {
@@ -938,8 +937,6 @@ mod tests {
             passphrase_digest: Some("stored-digest-marker".into()),
             passphrase_iterations: Some(1_000),
             enrollment_expires_at: Some(now + chrono::Duration::days(7)),
-            webauthn_user_handle: "user-handle-marker".into(),
-            passkeys: 0,
             credential_version: 1,
             dev_seeded: false,
             created_at: now,
@@ -949,27 +946,31 @@ mod tests {
             is_representative: true,
         };
         let waiting = serde_json::to_value(StaffAccountJson::new(&account)).unwrap();
-        assert_eq!(waiting["passkeys"], 0);
+        assert_eq!(waiting["hasWords"], true);
         assert_eq!(waiting["enrollmentPending"], true);
         assert_eq!(
             waiting["enrollmentExpiresAt"],
             rfc3339(now + chrono::Duration::days(7)).as_str()
         );
         assert_eq!(waiting["representative"], true);
-        for retired in ["totpEnabled", "locked", "hasWords"] {
+        for retired in ["totpEnabled", "locked", "passkeys"] {
             assert!(waiting.get(retired).is_none(), "{retired}");
         }
         let text = waiting.to_string();
-        assert!(!text.contains("stored-digest-marker") && !text.contains("user-handle-marker"));
-        // Enrolled: the words are gone, the count says how it signs in.
+        assert!(!text.contains("stored-digest-marker"));
+        // After first sign-in: words stay active and the deadline clears.
+        account.enrollment_expires_at = None;
+        let active = serde_json::to_value(StaffAccountJson::new(&account)).unwrap();
+        assert_eq!(active["hasWords"], true);
+        assert_eq!(active["enrollmentPending"], false);
+        assert!(active["enrollmentExpiresAt"].is_null());
+        // Emptied (e.g. a dev account in production): no words, needs reset.
         account.passphrase_digest = None;
         account.passphrase_iterations = None;
-        account.enrollment_expires_at = None;
-        account.passkeys = 2;
-        let enrolled = serde_json::to_value(StaffAccountJson::new(&account)).unwrap();
-        assert_eq!(enrolled["passkeys"], 2);
-        assert_eq!(enrolled["enrollmentPending"], false);
-        assert!(enrolled["enrollmentExpiresAt"].is_null());
+        let emptied = serde_json::to_value(StaffAccountJson::new(&account)).unwrap();
+        assert_eq!(emptied["hasWords"], false);
+        assert_eq!(emptied["enrollmentPending"], false);
+        assert!(emptied["enrollmentExpiresAt"].is_null());
     }
 
     #[test]
@@ -998,8 +999,6 @@ mod tests {
             passphrase_digest: Some("stored-digest-marker".into()),
             passphrase_iterations: Some(1_000),
             enrollment_expires_at: Some(until),
-            webauthn_user_handle: "user-handle-marker".into(),
-            passkeys: 0,
             credential_version: 1,
             dev_seeded: false,
             created_at: now,
@@ -1008,17 +1007,15 @@ mod tests {
             created_by: None,
             is_representative: true,
         };
-        let enrolled = StaffAccount {
+        let active = StaffAccount {
             id: "acct-2".into(),
             login_id: "mod.one".into(),
             display_name: "Mod".into(),
             role: StaffRole::Moderator,
             status: StaffAccountStatus::Active,
-            passphrase_digest: None,
-            passphrase_iterations: None,
+            passphrase_digest: Some("stored-digest-marker-2".into()),
+            passphrase_iterations: Some(1_000),
             enrollment_expires_at: None,
-            webauthn_user_handle: "user-handle-marker-2".into(),
-            passkeys: 1,
             credential_version: 1,
             dev_seeded: false,
             created_at: now,
@@ -1027,7 +1024,7 @@ mod tests {
             created_by: None,
             is_representative: false,
         };
-        let table = format_staff_list(&[pending, enrolled], now);
+        let table = format_staff_list(&[pending, active], now);
         let lines: Vec<&str> = table.lines().collect();
         assert_eq!(lines.len(), 3, "{table}");
         let rep_col = lines[0].find("representative").unwrap();
@@ -1035,6 +1032,7 @@ mod tests {
             lines[1].contains(&format!("until {}", rfc3339(until))),
             "{table}"
         );
+        assert!(lines[2].contains("active"), "{table}");
         assert_eq!(
             lines[1][rep_col..].split_whitespace().next(),
             Some("yes"),

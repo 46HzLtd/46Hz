@@ -25,7 +25,6 @@ pub mod health;
 pub mod letters;
 pub mod limits;
 pub mod mcp;
-pub mod passkey;
 pub mod pool;
 pub mod replies;
 pub mod requests;

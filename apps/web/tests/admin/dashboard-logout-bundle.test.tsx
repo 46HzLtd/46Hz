@@ -14,9 +14,6 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/api/endpoints", () => ({
   adminLogin: vi.fn(),
-  adminLoginOptions: vi.fn(async () => new Promise(() => undefined)),
-  staffEnroll: vi.fn(),
-  staffEnrollOptions: vi.fn(),
   adminLogout: vi.fn(),
   getAdminDashboard: vi.fn()
 }));

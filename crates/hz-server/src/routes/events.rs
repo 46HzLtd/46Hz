@@ -16,8 +16,8 @@
 //! A stream lives only as long as its credential: user streams end on
 //! logout of that device, "log out everywhere" and suspension (and are
 //! re-validated on every heartbeat); staff streams end on logout of their
-//! token, on a change of their account (disable, reset, role, a removed
-//! passkey; pushed, and re-checked in the database on every heartbeat)
+//! token, on a change of their account (disable, reset, role, rotated sign-in
+//! words; pushed, and re-checked in the database on every heartbeat)
 //! and when the 12-hour token expires.
 //!
 //! Concurrency caps (checked after authentication, before the stream

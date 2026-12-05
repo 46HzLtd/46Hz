@@ -133,7 +133,6 @@ describe("AdminSettingsForm", () => {
       "sseMaxStreamsPerIp",
       "aiTemperature",
       "staffEnrollmentDays",
-      "staffPasskeysMax",
       "originRetentionMonths",
       "troublingRetentionMonths",
       "staffAccessLogRetentionMonths",
@@ -182,7 +181,6 @@ describe("AdminSettingsForm", () => {
       leaseDurationMinutes: 25,
       deliveryDelaySeconds: 1830,
       staffEnrollmentDays: 13,
-      staffPasskeysMax: 17,
       originRetentionMonths: 6,
       troublingRetentionMonths: 24,
       staffAccessLogRetentionMonths: 36,
@@ -206,7 +204,6 @@ describe("AdminSettingsForm", () => {
 
       for (const name of [
         "staffEnrollmentDays",
-        "staffPasskeysMax",
         "originRetentionMonths",
         "troublingRetentionMonths",
         "staffAccessLogRetentionMonths",
@@ -301,9 +298,10 @@ describe("AdminSettingsForm", () => {
     expect(preview).toContain('[privacy]\noperator_name = ""\nofficer_name = ""\ncontact = ""\nai_processor_name = ""');
     expect(preview).toContain('ai_processing_region = ""\nai_processing_country = ""\npolicy_effective_date = ""');
     expect(preview).not.toContain("privacy_operator_name");
-    // [staff] drops its prefix too ("enrollment_days", not "staff_enrollment_days"); the lockout keys are gone.
-    expect(preview).toContain("[staff]\nenrollment_days = 7\npasskeys_max = 10\n");
+    // [staff] drops its prefix too ("enrollment_days", not "staff_enrollment_days"); the lockout and passkey keys are gone.
+    expect(preview).toContain("[staff]\nenrollment_days = 7\n");
     expect(preview).not.toContain("staff_enrollment_days");
+    expect(preview).not.toContain("passkeys_max");
     expect(preview).not.toMatch(/lock_minutes|login_max_failures/);
   });
 

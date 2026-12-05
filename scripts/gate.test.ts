@@ -360,9 +360,6 @@ describe("planGates", () => {
     assert.deepEqual(labels(["scripts/verify_winui.test.ts"]), ["npm run test:scripts"]);
     assert.deepEqual(labels(["scripts/verify_mgr.ts"]), ["npm run test:scripts", "npm run verify:mgr"]);
     assert.deepEqual(labels(["scripts/verify_mgr.test.ts"]), ["npm run test:scripts"]);
-    // The software passkey signs staff in for the backend, web and MAUI runs.
-    assert.deepEqual(labels(["scripts/passkey.ts"]), ["npm run test:scripts", "npm run verify:backend", "npm run verify:web", "npm run verify:maui"]);
-    assert.deepEqual(labels(["scripts/passkey.test.ts"]), ["npm run test:scripts"]);
     assert.deepEqual(labels(["scripts/package_windows.ts"]), ["npm run test:scripts"]);
   });
 

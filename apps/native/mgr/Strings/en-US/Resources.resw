@@ -252,7 +252,7 @@
     <value>Import and check</value>
   </data>
   <data name="SetupAddressIntro.Text" xml:space="preserve">
-    <value>The address and port hz-server listens on (keep it on 127.0.0.1 behind Caddy on this PC), the server id, and the public passkey domain and origins. Production requires HZ_WEBAUTHN_RP_ID and HZ_WEBAUTHN_ORIGINS. Saving runs the production checks on the whole file.</value>
+    <value>The address and port hz-server listens on (keep it on 127.0.0.1 behind Caddy on this PC), the server id, and the secure cookie flag. Saving runs the production checks on the whole file.</value>
   </data>
   <data name="SetupBindBox.Header" xml:space="preserve">
     <value>Address and port (HZ_BIND)</value>
@@ -262,18 +262,6 @@
   </data>
   <data name="SetupServerIdBox.PlaceholderText" xml:space="preserve">
     <value>kr-1</value>
-  </data>
-  <data name="SetupWebAuthnRpIdBox.Header" xml:space="preserve">
-    <value>Passkey relying party id (HZ_WEBAUTHN_RP_ID)</value>
-  </data>
-  <data name="SetupWebAuthnRpIdBox.PlaceholderText" xml:space="preserve">
-    <value>zetin.46hz.kr</value>
-  </data>
-  <data name="SetupWebAuthnOriginsBox.Header" xml:space="preserve">
-    <value>Allowed passkey origins (HZ_WEBAUTHN_ORIGINS)</value>
-  </data>
-  <data name="SetupWebAuthnOriginsBox.PlaceholderText" xml:space="preserve">
-    <value>https://zetin.46hz.kr</value>
   </data>
   <data name="SetupCookieSwitch.Header" xml:space="preserve">
     <value>Secure cookies (HZ_COOKIE_SECURE)</value>
@@ -297,7 +285,7 @@
     <value>Start the service</value>
   </data>
   <data name="SetupAdminIntro.Text" xml:space="preserve">
-    <value>The first admin of the staff console. Their three enrollment words are shown once, right after the account is made: hand them to the holder, who opens the staff console at the server&apos;s public address, chooses to create a passkey and types them. The words enroll one passkey, once, before they expire; after that the admin signs in with the passkey alone.</value>
+    <value>The first admin of the staff console. Their three sign-in words are shown once, right after the account is made: hand them to the holder, who opens the staff console and types them with no login id. Unused words expire if nobody signs in with them; once signed in, they stay active until rotated on the Account page or reset.</value>
   </data>
   <data name="SetupAdminLoginBox.Header" xml:space="preserve">
     <value>Login id</value>
@@ -315,7 +303,7 @@
     <value>Create the admin</value>
   </data>
   <data name="SetupFinishIntro.Text" xml:space="preserve">
-    <value>The server is set up. The admin creates a passkey on the web console with their enrollment words, then signs in with it to set the limits, the AI model and the prompts. Passkeys are bound to HZ_WEBAUTHN_RP_ID and HZ_WEBAUTHN_ORIGINS, so open the console at that configured origin (through the reverse proxy in production). The Overview page watches the service from now on.</value>
+    <value>The server is set up. The admin signs in on the web console with their three words to set the limits, the AI model and the prompts. The Overview page watches the service from now on.</value>
   </data>
   <data name="SetupOpenConsoleButton.Content" xml:space="preserve">
     <value>Open the web console</value>
@@ -337,7 +325,7 @@
     <value>Refresh</value>
   </data>
   <data name="StaffDescription.Text" xml:space="preserve">
-    <value>The staff console&apos;s accounts. Staff sign in with a passkey. A new account, or one given new words, gets three enrollment words, shown only once: the holder types them on the staff console to create their first passkey, once, before the words expire. Nobody, not even this manager, can see them again: when they are lost or expire, issue new words.</value>
+    <value>The staff console&apos;s accounts. Staff sign in with three generated words alone (no login id). A new account, or one given new words, shows its three words only once: unused words expire if the holder does not sign in before the deadline, and once used they stay active until rotated on the Account page or reset. Nobody, not even this manager, can see them again: when they are lost or expire, issue new words.</value>
   </data>
   <data name="StaffAddHeading.Text" xml:space="preserve">
     <value>New account</value>
@@ -651,7 +639,7 @@
     <value>{0} submissions without an address in the last 30 days</value>
   </data>
   <data name="NoAdminMessage" xml:space="preserve">
-    <value>No ACTIVE ADMIN account has a passkey or enrollment words that still work, so nobody can manage the staff console. On the Staff page, issue new words to an admin or add one.</value>
+    <value>No ACTIVE ADMIN account has working sign-in words, so nobody can manage the staff console. On the Staff page, issue new words to an admin or add one.</value>
   </data>
   <data name="NoAdminTitle" xml:space="preserve">
     <value>No admin can sign in</value>
@@ -967,7 +955,7 @@
     <value>A new value is saved when you select Save</value>
   </data>
   <data name="SessionSecretWarning" xml:space="preserve">
-    <value>Replacing or removing HZ_SESSION_SECRET signs every staff member out after the restart, and enrollment words that were not used yet stop working (issue new words on the Staff page). Passkeys keep working.</value>
+    <value>Replacing or removing HZ_SESSION_SECRET signs every staff member out after the restart, and every staff account&apos;s sign-in words stop working (issue new words on the Staff page or with hz-server staff reset).</value>
   </data>
   <data name="SecretReplaceWarning" xml:space="preserve">
     <value>This secret is set. Whatever it protects stops working with the old value: read the description before you save.</value>
@@ -1298,28 +1286,28 @@
     <value>Install and start the service first: its first start creates the database the account goes into.</value>
   </data>
   <data name="AdminStateHas" xml:space="preserve">
-    <value>Admins who can sign in or enroll a passkey: {0}.</value>
+    <value>Admins who can sign in: {0}.</value>
   </data>
   <data name="AdminStateNone" xml:space="preserve">
-    <value>No admin can sign in or enroll a passkey yet.</value>
+    <value>No admin can sign in yet.</value>
   </data>
   <data name="AdminCreatedTitle" xml:space="preserve">
     <value>The admin account {0} is ready</value>
   </data>
   <data name="AdminCreatedMessage" xml:space="preserve">
-    <value>Its enrollment words were shown once. The admin creates a passkey with them on the web console, at the server&apos;s public address.</value>
+    <value>Its sign-in words were shown once. The admin signs in with them on the web console.</value>
   </data>
   <data name="AdminCreateFailedTitle" xml:space="preserve">
     <value>The admin account was not created</value>
   </data>
   <data name="WordsTitle" xml:space="preserve">
-    <value>Enrollment words for {0}</value>
+    <value>Sign-in words for {0}</value>
   </data>
   <data name="WordsAddedMessage" xml:space="preserve">
-    <value>Hand these three words to the holder now. On the staff console, at the server&apos;s public address, they choose to create a passkey and type them, with no login id. The words enroll one passkey, once, before they expire; after that the holder signs in with the passkey alone. This is the only time they are shown: the server keeps only a digest.</value>
+    <value>Hand these three words to the holder now. On the staff console they type them directly, with no login id. Unused words expire if nobody signs in before the deadline; once used they stay active until rotated on the Account page or reset. This is the only time they are shown: the server keeps only a digest.</value>
   </data>
   <data name="WordsResetMessage" xml:space="preserve">
-    <value>The account&apos;s passkeys and its old words no longer work, and its sessions ended. Hand these three new words to the holder now: they create a new passkey with them on the staff console, once, before the words expire. This is the only time they are shown.</value>
+    <value>The account&apos;s old words no longer work, and its sessions ended. Hand these three new words to the holder now: they sign in directly with them on the staff console before unused words expire. This is the only time they are shown.</value>
   </data>
   <data name="WordsClose" xml:space="preserve">
     <value>I have written them down</value>
@@ -1361,20 +1349,17 @@
   <data name="StaffStatusDisabled" xml:space="preserve">
     <value>Disabled</value>
   </data>
-  <data name="StaffPasskeyOne" xml:space="preserve">
-    <value>1 passkey</value>
-  </data>
-  <data name="StaffPasskeys" xml:space="preserve">
-    <value>{0} passkeys</value>
+  <data name="StaffWordsActive" xml:space="preserve">
+    <value>Sign-in words active</value>
   </data>
   <data name="StaffEnrollmentPending" xml:space="preserve">
-    <value>Waiting for the first passkey (enrollment words valid until {0})</value>
+    <value>Waiting for first sign-in (words valid until {0})</value>
   </data>
   <data name="StaffEnrollmentExpired" xml:space="preserve">
-    <value>No passkey, and the enrollment words expired {0}: issue new words</value>
+    <value>Unused sign-in words expired {0}: issue new words</value>
   </data>
   <data name="StaffNeedsReset" xml:space="preserve">
-    <value>No passkey and no enrollment words: issue new words to use it</value>
+    <value>No sign-in words: issue new words to use it</value>
   </data>
   <data name="StaffRepresentative" xml:space="preserve">
     <value>The representative&apos;s account</value>
@@ -1401,13 +1386,13 @@
     <value>Staff accounts are not available right now</value>
   </data>
   <data name="StaffNoAdminMessage" xml:space="preserve">
-    <value>No ACTIVE ADMIN account has a passkey or enrollment words that still work, so nobody can manage the staff console. Add an admin above, or issue new words to an admin.</value>
+    <value>No ACTIVE ADMIN account has working sign-in words, so nobody can manage the staff console. Add an admin above, or issue new words to an admin.</value>
   </data>
   <data name="StaffAddedTitle" xml:space="preserve">
     <value>Account {0} added</value>
   </data>
   <data name="StaffAddedMessage" xml:space="preserve">
-    <value>Its enrollment words were shown once.</value>
+    <value>Its sign-in words were shown once.</value>
   </data>
   <data name="StaffAddFailedTitle" xml:space="preserve">
     <value>The account was not added</value>
@@ -1416,7 +1401,7 @@
     <value>Issue new words to {0}?</value>
   </data>
   <data name="ResetConfirmMessage" xml:space="preserve">
-    <value>Every passkey of {0} and their old words stop working at once, and their sessions end. The new enrollment words are shown once: they create a new passkey with them.</value>
+    <value>The old words of {0} stop working at once, and their sessions end. The new sign-in words are shown once.</value>
   </data>
   <data name="ResetConfirmAccept" xml:space="preserve">
     <value>Issue new words</value>
@@ -1425,10 +1410,10 @@
     <value>New words issued to {0}</value>
   </data>
   <data name="StaffResetMessage" xml:space="preserve">
-    <value>They were shown once. The account&apos;s passkeys were removed and its sessions ended.</value>
+    <value>They were shown once. The account&apos;s old words stopped working and its sessions ended.</value>
   </data>
   <data name="StaffResetDisabled" xml:space="preserve">
-    <value>The account is still disabled: enable it so they can enroll a passkey and sign in.</value>
+    <value>The account is still disabled: enable it so they can sign in.</value>
   </data>
   <data name="StaffResetFailedTitle" xml:space="preserve">
     <value>No new words were issued to {0}</value>

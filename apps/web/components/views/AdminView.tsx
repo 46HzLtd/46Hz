@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -27,9 +27,9 @@ import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { StatusBadge, type StatusBadgeTone } from "@/components/ui/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ApiError, errorKey } from "@/lib/api/client";
-import { adminLogin, adminLoginOptions, adminLogout, getAdminDashboard, staffEnroll, staffEnrollOptions } from "@/lib/api/endpoints";
+import { adminLogin, adminLogout, getAdminDashboard } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
-import type { PasskeyCreationOptions, PasskeyRequestOptions, StaffRole } from "@/lib/api/types.gen";
+import type { StaffRole } from "@/lib/api/types.gen";
 import { liveAlertText } from "@/lib/crisis-alerts";
 import { browserTimeZone } from "@/lib/dates";
 import { useHzEvent } from "@/lib/events/provider";
@@ -39,7 +39,6 @@ import { useHeadingFocus, usePageTitle } from "@/lib/use-page-title";
 import { dropPendingBundle, hasUnconfirmedBundle, usePendingBundle } from "@/lib/pending-bundle";
 import { useSession } from "@/lib/session/provider";
 import { staffCanCounsel, staffCanModerate, staffRoleKey } from "@/lib/staff-roles";
-import { ceremonyMessageKey, createPasskey, getPasskey, optionsFresh, passkeySupport, type PasskeySupport } from "@/lib/webauthn";
 
 const RADAR = [
   { key: "lonely", labelKey: "admin.emotionRadarLonely", color: "bg-blue-500" },
@@ -48,22 +47,21 @@ const RADAR = [
   { key: "sad", labelKey: "admin.emotionRadarSad", color: "bg-indigo-500" }
 ] as const;
 
-/** What the sign-in page shows for a refused attempt, and whether it is about the enrollment words. */
+/** What the sign-in page shows for a refused attempt, and whether it is about the sign-in words. */
 export interface LoginFailure {
   /** Locale key of the message. */
   key: string;
-  /** The field that gets focus and `aria-invalid` (the enrollment words). */
+  /** The field that gets focus and `aria-invalid` (the sign-in words). */
   field: "passphrase" | null;
-  /** The enrollment words are cleared: they were not right, no longer work, or the page is out of date. */
+  /** The sign-in words are cleared: they were not right, expired before first sign-in, or the page is out of date. */
   clearSecrets: boolean;
 }
 
 /**
- * Maps a refused passkey sign-in or enrollment to its message (`null`: say nothing, the page aborted its own request).
- * The server gives one answer for an unknown passkey, a failed check or a disabled account, and for wrong or used-up
- * enrollment words (`INVALID_CREDENTIALS`), so the page reveals nothing about which part failed. Browser-side
- * refusals (cancelled or timed out, a passkey already on this device, the wrong address) get calm messages of their
- * own. `INVALID_PASSCODE` and `CLIENT_UPDATE_REQUIRED` answer the bodies of outdated pages.
+ * Maps a refused three-word sign-in to its message (`null`: say nothing, the page aborted its own request).
+ * The server gives one answer for unknown words, a disabled account or a production-refused development account
+ * (`INVALID_CREDENTIALS`), and `ENROLLMENT_EXPIRED` when newly issued or reset words were never used in time.
+ * `INVALID_PASSCODE` and `CLIENT_UPDATE_REQUIRED` answer the bodies of outdated pages.
  */
 export function loginFailure(error: unknown): LoginFailure | null {
   if (error instanceof ApiError) {
@@ -76,172 +74,28 @@ export function loginFailure(error: unknown): LoginFailure | null {
       case "INVALID_PASSCODE":
       case "CLIENT_UPDATE_REQUIRED":
         return { key: `error.${error.code}`, field: null, clearSecrets: true };
-      case "CONFLICT":
-        return { key: "admin.passkeyAlreadyRegistered", field: null, clearSecrets: false };
       case "VALIDATION_FAILED":
         return { key: "error.VALIDATION_FAILED", field: fieldErrorCode(error, "passphrase") ? "passphrase" : null, clearSecrets: false };
       default:
         return { key: errorKey(error), field: null, clearSecrets: false };
     }
   }
-  const key = ceremonyMessageKey(error);
-  return key ? { key, field: null, clearSecrets: false } : null;
+  if (error instanceof DOMException && error.name === "AbortError") return null;
+  return { key: errorKey(error), field: null, clearSecrets: false };
 }
 
 const NOTE = "rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-800 dark:text-amber-300";
 
 /**
- * A new or reset account's first passkey: the holder types the three enrollment words an admin or the server console
- * gave them (`POST /admin/enroll/options` checks them and answers the creation options), then creates the passkey in
- * a second step (its own click, so the browser sees a fresh user gesture). `POST /admin/enroll` stores it, uses the
- * words up and signs the holder in with the cookie. The words never sign anyone in by themselves, and they live only
- * in this component's state.
- */
-function EnrollPanel() {
-  const { t } = useI18n();
-  const { refresh } = useSession();
-  const [words, setWords] = useState("");
-  const [creation, setCreation] = useState<PasskeyCreationOptions | null>(null);
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<LoginFailure | null>(null);
-  const wordsRef = useRef<HTMLInputElement>(null);
-  const readyRef = useRef<HTMLParagraphElement>(null);
-  const ceremony = useRef<AbortController | null>(null);
-
-  useEffect(() => () => ceremony.current?.abort(), []);
-  useEffect(() => {
-    if (creation) readyRef.current?.focus();
-  }, [creation]);
-
-  function begin(): AbortController {
-    ceremony.current?.abort();
-    const controller = new AbortController();
-    ceremony.current = controller;
-    setFailure(null);
-    setPending(true);
-    return controller;
-  }
-
-  function refused(error: unknown, controller: AbortController) {
-    if (controller.signal.aborted) return;
-    const next = loginFailure(error);
-    setPending(false);
-    // A server answer used the challenge up (or the words are gone): back to the words for a new one.
-    if (error instanceof ApiError) setCreation(null);
-    if (next?.clearSecrets) setWords("");
-    setFailure(next);
-    if (next?.field === "passphrase") requestAnimationFrame(() => wordsRef.current?.focus());
-  }
-
-  async function checkWords(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const controller = begin();
-    try {
-      const options = await staffEnrollOptions({ passphrase: words }, { signal: controller.signal });
-      setPending(false);
-      setCreation(options);
-    } catch (error) {
-      refused(error, controller);
-    }
-  }
-
-  async function create(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending || !creation) return;
-    const controller = begin();
-    try {
-      const credential = await createPasskey(creation, controller.signal);
-      await staffEnroll({ passphrase: words, credential }, { signal: controller.signal });
-      setWords("");
-      setCreation(null);
-      setPending(false);
-      await refresh();
-    } catch (error) {
-      refused(error, controller);
-    }
-  }
-
-  function cancel() {
-    ceremony.current?.abort();
-    setPending(false);
-    setFailure(null);
-    setCreation(null);
-    requestAnimationFrame(() => wordsRef.current?.focus());
-  }
-
-  const errorId = "staff-enroll-error";
-  const message = failure ? (
-    <p id={errorId} role="alert" className="text-xs font-medium text-danger">
-      {t(failure.key)}
-    </p>
-  ) : null;
-
-  return (
-    <section aria-labelledby="staff-enroll-title" className="mt-6 rounded-2xl border border-border/80 bg-surface p-6 shadow-soft">
-      <h2 id="staff-enroll-title" className="text-base font-bold tracking-tight text-foreground">
-        {t("admin.enrollTitle")}
-      </h2>
-      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{t("admin.enrollDesc")}</p>
-      {creation ? (
-        <form onSubmit={create} aria-describedby={failure ? errorId : undefined} className="mt-4 space-y-3">
-          <p id="staff-enroll-ready" ref={readyRef} tabIndex={-1} className="text-sm leading-relaxed text-foreground outline-none">
-            {t("admin.enrollReadyFor", { displayName: creation.user.displayName, loginId: creation.user.name })}
-          </p>
-          {message}
-          <div className="flex flex-wrap gap-2.5">
-            <SubmitButton pending={pending} aria-describedby="staff-enroll-ready">
-              {t("admin.enrollCreate")}
-            </SubmitButton>
-            <button type="button" className={buttonVariants("ghost")} onClick={cancel}>
-              {t("common.cancel")}
-            </button>
-          </div>
-        </form>
-      ) : (
-        <form onSubmit={checkWords} aria-describedby={failure ? errorId : undefined} className="mt-4 space-y-4">
-          <div>
-            <PasswordInput
-              inputRef={wordsRef}
-              id="staff-enroll-passphrase"
-              name="passphrase"
-              label={t("admin.loginPassphraseLabel")}
-              autoComplete="off"
-              value={words}
-              onChange={(value) => {
-                setWords(value);
-                if (failure?.field === "passphrase") setFailure(null);
-              }}
-              invalid={failure?.field === "passphrase"}
-              describedBy={["staff-enroll-passphrase-hint", failure?.field === "passphrase" ? errorId : null].filter(Boolean).join(" ")}
-            />
-            <p id="staff-enroll-passphrase-hint" className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
-              {t("admin.loginPassphraseHint")}
-            </p>
-          </div>
-          {message}
-          <SubmitButton variant="secondary" pending={pending}>
-            {t("admin.enrollContinue")}
-          </SubmitButton>
-        </form>
-      )}
-    </section>
-  );
-}
-
-/**
- * Staff sign-in with a passkey (WebAuthn, a discoverable credential with user verification): no login id, no
- * password. The request options are fetched ahead (they cost nothing and name no account) so the browser asks for the
- * passkey right in the click; a used or stale challenge is replaced. `POST /admin/login` sets the HttpOnly
- * `46hz_admin` cookie; no token is handled in JS. Below it, a new or reset account creates its first passkey with its
- * enrollment words. Browsers offer passkeys only over https or on localhost: anywhere else the page says so.
+ * Staff sign-in with three generated words: no login id, no passkey. `POST /admin/login` checks the words and sets the
+ * HttpOnly `46hz_admin` cookie; no token is handled in JS, and the words live only in this component's state.
  */
 function StaffLogin() {
   const { t } = useI18n();
   const { refresh } = useSession();
   const router = useRouter();
   const errorParam = useSearchParams().get("error");
-  const [support] = useState<PasskeySupport>(() => passkeySupport());
+  const [words, setWords] = useState("");
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<LoginFailure | null>(() =>
     // v0.2.2 links: `?error=rate_limited` | `?error=1`.
@@ -251,45 +105,33 @@ function StaffLogin() {
         ? { key: "error.INVALID_CREDENTIALS", field: null, clearSecrets: false }
         : null
   );
-  const held = useRef<{ options: PasskeyRequestOptions; at: number } | null>(null);
-  const ceremony = useRef<AbortController | null>(null);
+  const wordsRef = useRef<HTMLInputElement>(null);
+  const request = useRef<AbortController | null>(null);
   const headingRef = useHeadingFocus();
 
-  const prefetch = useCallback(async () => {
-    try {
-      held.current = { options: await adminLoginOptions(), at: Date.now() };
-    } catch {
-      held.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (support === "supported") void prefetch();
-    return () => ceremony.current?.abort();
-  }, [support, prefetch]);
+  useEffect(() => () => request.current?.abort(), []);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setFailure(null);
     setPending(true);
-    const controller = new AbortController();
-    ceremony.current = controller;
-    const ready = held.current;
-    held.current = null;
     try {
-      const options =
-        ready && optionsFresh(ready.at, ready.options.timeout) ? ready.options : await adminLoginOptions({ signal: controller.signal });
-      const credential = await getPasskey(options, controller.signal);
-      await adminLogin({ credential }, { signal: controller.signal });
+      await adminLogin({ passphrase: words }, { signal: controller.signal });
+      setWords("");
       setPending(false);
       if (errorParam) router.replace("/admin");
       await refresh();
     } catch (error) {
       if (controller.signal.aborted) return;
+      const next = loginFailure(error);
       setPending(false);
-      setFailure(loginFailure(error));
-      void prefetch();
+      if (next?.clearSecrets) setWords("");
+      setFailure(next);
+      if (next?.field === "passphrase") requestAnimationFrame(() => wordsRef.current?.focus());
     }
   }
 
@@ -301,33 +143,41 @@ function StaffLogin() {
         {t("admin.staffAccessTitle")}
       </h1>
       <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{t("admin.loginSubtitle")}</p>
-      {support === "supported" ? (
-        <>
-          <form
-            onSubmit={handleSubmit}
-            aria-describedby={failure ? errorId : undefined}
-            className="mt-6 space-y-3 rounded-2xl border border-border/80 bg-surface p-6 shadow-soft"
-          >
-            <SubmitButton pending={pending} className="w-full" aria-describedby="staff-login-hint">
-              <KeyRound className="h-4 w-4" aria-hidden="true" />
-              {t("admin.passkeySignIn")}
-            </SubmitButton>
-            <p id="staff-login-hint" className="text-xs text-muted-foreground leading-relaxed">
-              {t("admin.passkeySignInHint")}
-            </p>
-            {failure ? (
-              <p id={errorId} className="text-xs font-medium text-danger" role="alert">
-                {t(failure.key)}
-              </p>
-            ) : null}
-          </form>
-          <EnrollPanel />
-        </>
-      ) : (
-        <p role="alert" className={`mt-6 ${NOTE}`}>
-          {t(support === "insecure" ? "admin.passkeyInsecureContext" : "admin.passkeyUnsupported")}
-        </p>
-      )}
+      <form
+        onSubmit={handleSubmit}
+        aria-describedby={failure ? errorId : undefined}
+        className="mt-6 space-y-4 rounded-2xl border border-border/80 bg-surface p-6 shadow-soft"
+      >
+        <div>
+          <PasswordInput
+            inputRef={wordsRef}
+            id="staff-login-passphrase"
+            name="passphrase"
+            label={t("admin.loginPassphraseLabel")}
+            autoComplete="current-password"
+            enterKeyHint="done"
+            value={words}
+            onChange={(value) => {
+              setWords(value);
+              if (failure?.field === "passphrase") setFailure(null);
+            }}
+            invalid={failure?.field === "passphrase"}
+            describedBy={["staff-login-passphrase-hint", failure?.field === "passphrase" ? errorId : null].filter(Boolean).join(" ")}
+          />
+          <p id="staff-login-passphrase-hint" className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
+            {t("admin.loginPassphraseHint")}
+          </p>
+        </div>
+        {failure ? (
+          <p id={errorId} className="text-xs font-medium text-danger" role="alert">
+            {t(failure.key)}
+          </p>
+        ) : null}
+        <SubmitButton pending={pending} className="w-full">
+          <KeyRound className="h-4 w-4" aria-hidden="true" />
+          {t("admin.loginSubmit")}
+        </SubmitButton>
+      </form>
       <p
         role="note"
         className="mt-5 rounded-xl border border-border/60 bg-muted/35 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"

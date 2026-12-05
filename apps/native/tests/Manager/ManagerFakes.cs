@@ -94,7 +94,7 @@ internal sealed class FakeDialogs : IMgrDialogs
         return Task.CompletedTask;
     }
 
-    /// <summary>What was shown once (enrollment words): the dialog's title and the value.</summary>
+    /// <summary>What was shown once (sign-in words): the dialog's title and the value.</summary>
     public List<(string Title, string Value)> ShownOnce { get; } = [];
 
     public Task ShowOnceAsync(string title, string message, string value, string close)
@@ -321,12 +321,12 @@ internal static class Docs
             """;
     }
 
-    /// <summary><c>staff list --json</c> of accounts that hold <c>Passkeys</c> passkeys and no enrollment words.</summary>
-    public static string StaffList(params (string LoginId, string Role, string Status, int Passkeys)[] accounts) =>
-        StaffListWith([.. accounts.Select(a => (a.LoginId, a.Role, a.Status, a.Passkeys, (string?)null))]);
+    /// <summary><c>staff list --json</c> of accounts with active or absent sign-in words (not waiting for first sign-in).</summary>
+    public static string StaffList(params (string LoginId, string Role, string Status, bool HasWords)[] accounts) =>
+        StaffListWith([.. accounts.Select(a => (a.LoginId, a.Role, a.Status, a.HasWords, (string?)null))]);
 
-    /// <summary><c>staff list --json</c>, each account with its passkeys and the expiry of its enrollment words (or none).</summary>
-    public static string StaffListWith(params (string LoginId, string Role, string Status, int Passkeys, string? EnrollmentExpiresAt)[] accounts) =>
+    /// <summary><c>staff list --json</c>, each account with whether it has sign-in words and the expiry of unused words (or none).</summary>
+    public static string StaffListWith(params (string LoginId, string Role, string Status, bool HasWords, string? EnrollmentExpiresAt)[] accounts) =>
         "{ \"accounts\": [" + string.Join(",", accounts.Select(a => $$"""
             {
               "loginId": "{{a.LoginId}}",
@@ -335,9 +335,9 @@ internal static class Docs
               "status": "{{a.Status}}",
               "representative": false,
               "devSeeded": false,
-              "passkeys": {{a.Passkeys}},
-              "enrollmentPending": {{(a.Passkeys == 0 ? "true" : "false")}},
-              "enrollmentExpiresAt": {{(a.EnrollmentExpiresAt is { } at ? "\"" + at + "\"" : "null")}},
+              "hasWords": {{(a.HasWords ? "true" : "false")}},
+              "enrollmentPending": {{(a.HasWords && a.EnrollmentExpiresAt is not null ? "true" : "false")}},
+              "enrollmentExpiresAt": {{(a.HasWords && a.EnrollmentExpiresAt is { } at ? "\"" + at + "\"" : "null")}},
               "createdAt": "2026-11-15T01:00:00.000Z",
               "lastLoginAt": null
             }

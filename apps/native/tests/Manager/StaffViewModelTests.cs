@@ -18,7 +18,7 @@ internal sealed class StaffWorld
         State = new InstallationState(new MemoryPreferences(), new MgrStartupOptions { EnvFile = envFile });
         ViewModel = new StaffViewModel(Server, State, new ReswText(), Dialogs, new ManualTimeProvider());
         Runner.OnJson(["manage", "status"], Docs.ManageStatus());
-        Runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", 1), ("sol", "MODERATOR", "DISABLED", 1)));
+        Runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", true), ("sol", "MODERATOR", "DISABLED", true)));
     }
 
     public FakeProcessRunner Runner { get; } = new();
@@ -73,45 +73,43 @@ public sealed class StaffViewModelTests
         // The clock reads 2026-11-03 10:00 UTC.
         var world = new StaffWorld();
         world.Runner.OnJson(["staff", "list"], Docs.StaffListWith(
-            ("lead", "ADMIN", "ACTIVE", 2, null),
-            ("one", "MODERATOR", "ACTIVE", 1, null),
-            ("mira", "MODERATOR", "ACTIVE", 0, "2026-11-10T10:00:00.000Z"),
-            ("kim", "ADMIN", "ACTIVE", 0, "2026-11-01T00:00:00.000Z"),
-            ("sol", "MODERATOR", "ACTIVE", 0, null)));
+            ("lead", "ADMIN", "ACTIVE", true, null),
+            ("mira", "MODERATOR", "ACTIVE", true, "2026-11-10T10:00:00.000Z"),
+            ("kim", "ADMIN", "ACTIVE", true, "2026-11-01T00:00:00.000Z"),
+            ("sol", "MODERATOR", "ACTIVE", false, null)));
         await world.ViewModel.OnAppearingAsync();
 
-        Assert.Equal("2 passkeys", world.Account("lead").DetailsText);
-        Assert.Equal("1 passkey", world.Account("one").DetailsText);
-        Assert.StartsWith("Waiting for the first passkey (enrollment words valid until 2026-11-", world.Account("mira").DetailsText, StringComparison.Ordinal);
-        Assert.StartsWith("No passkey, and the enrollment words expired 2026-1", world.Account("kim").DetailsText, StringComparison.Ordinal);
+        Assert.Equal("Sign-in words active", world.Account("lead").DetailsText);
+        Assert.StartsWith("Waiting for first sign-in (words valid until 2026-11-", world.Account("mira").DetailsText, StringComparison.Ordinal);
+        Assert.StartsWith("Unused sign-in words expired 2026-1", world.Account("kim").DetailsText, StringComparison.Ordinal);
         Assert.EndsWith(": issue new words", world.Account("kim").DetailsText, StringComparison.Ordinal);
-        Assert.Equal("No passkey and no enrollment words: issue new words to use it", world.Account("sol").DetailsText);
-        // kim's words expired: only lead can sign in as an admin.
-        Assert.Equal("5 accounts; admins who can sign in: 1", world.ViewModel.SummaryText);
+        Assert.Equal("No sign-in words: issue new words to use it", world.Account("sol").DetailsText);
+        // kim's unused words expired: only lead can sign in as an admin.
+        Assert.Equal("4 accounts; admins who can sign in: 1", world.ViewModel.SummaryText);
         Assert.Empty(world.ViewModel.Notices);
     }
 
     [Fact]
-    public async Task An_admin_waiting_to_enroll_with_words_that_still_work_counts_but_expired_words_do_not()
+    public async Task An_admin_with_unexpired_unused_words_counts_but_expired_words_do_not()
     {
         var world = new StaffWorld();
-        world.Runner.OnJson(["staff", "list"], Docs.StaffListWith(("lead", "ADMIN", "ACTIVE", 0, "2026-11-10T10:00:00.000Z")));
+        world.Runner.OnJson(["staff", "list"], Docs.StaffListWith(("lead", "ADMIN", "ACTIVE", true, "2026-11-10T10:00:00.000Z")));
         await world.ViewModel.OnAppearingAsync();
         Assert.Empty(world.ViewModel.Notices);
         Assert.Equal("1 accounts; admins who can sign in: 1", world.ViewModel.SummaryText);
 
-        world.Runner.OnJson(["staff", "list"], Docs.StaffListWith(("lead", "ADMIN", "ACTIVE", 0, "2026-11-03T09:59:59.000Z")));
+        world.Runner.OnJson(["staff", "list"], Docs.StaffListWith(("lead", "ADMIN", "ACTIVE", true, "2026-11-03T09:59:59.000Z")));
         await world.ViewModel.RefreshCommand.ExecuteAsync(null);
         var notice = Assert.Single(world.ViewModel.Notices);
         Assert.Equal(NoticeIds.NoAdmin, notice.Id);
-        Assert.Contains("passkey or enrollment words", notice.Message, StringComparison.Ordinal);
+        Assert.Contains("working sign-in words", notice.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task No_admin_who_can_sign_in_is_a_warning()
     {
         var world = new StaffWorld();
-        world.Runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "DISABLED", 1)));
+        world.Runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "DISABLED", true)));
         await world.ViewModel.OnAppearingAsync();
 
         var notice = Assert.Single(world.ViewModel.Notices);
@@ -137,7 +135,7 @@ public sealed class StaffViewModelTests
             world.Runner.RunsOf("staff", "add").Single().Arguments);
         var shown = Assert.Single(world.Dialogs.ShownOnce);
         Assert.Equal(StaffWorld.Words, shown.Value);
-        Assert.Equal("Enrollment words for mira", shown.Title);
+        Assert.Equal("Sign-in words for mira", shown.Title);
         Assert.Equal("Account mira added", world.ViewModel.Notices[0].Title);
         Assert.Equal(string.Empty, world.ViewModel.NewLoginId);
         world.AssertWordsNowhere();
@@ -166,7 +164,7 @@ public sealed class StaffViewModelTests
         // A counselor answers the letters of people aged 14 to 17: its card names the role, it is offered between the
         // moderator (still the default) and the admin, and it is created as a counselor, never as a moderator.
         var world = new StaffWorld();
-        world.Runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", 1), ("ana", "COUNSELOR", "ACTIVE", 1)));
+        world.Runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", true), ("ana", "COUNSELOR", "ACTIVE", true)));
         world.Runner.OnJson(["staff", "add"], PageDocs.Words("yun", "COUNSELOR", StaffWorld.Words));
         await world.ViewModel.OnAppearingAsync();
 
@@ -192,7 +190,7 @@ public sealed class StaffViewModelTests
     public async Task A_role_from_a_newer_hz_server_is_shown_as_it_is()
     {
         var world = new StaffWorld();
-        world.Runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", 1), ("rae", "AUDITOR", "ACTIVE", 1)));
+        world.Runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", true), ("rae", "AUDITOR", "ACTIVE", true)));
         await world.ViewModel.OnAppearingAsync();
 
         Assert.Equal("AUDITOR", world.Account("rae").RoleText);

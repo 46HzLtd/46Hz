@@ -39,7 +39,7 @@ public interface IMgrDialogs
     Task AlertAsync(string title, string message, string close);
 
     /// <summary>
-    /// Shows <paramref name="value"/> (a staff member's three enrollment words) once, large, in a dialog that offers no way
+    /// Shows <paramref name="value"/> (a staff member's three sign-in words) once, large, in a dialog that offers no way
     /// to copy it. The caller keeps no other reference: the value is never logged, saved, put in a notice or shown again.
     /// </summary>
     Task ShowOnceAsync(string title, string message, string value, string close);

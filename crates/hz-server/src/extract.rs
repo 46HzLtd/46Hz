@@ -28,8 +28,8 @@ pub const SETTINGS_BODY_LIMIT: usize = 256 * 1024;
 
 pub type JsonObject = Map<String, Value>;
 
-/// `Debug` shows the key names only: bodies carry staff enrollment words,
-/// passkey credentials, migration codes, provider keys and letter text.
+/// `Debug` shows the key names only: bodies carry staff sign-in words,
+/// migration codes, provider keys and letter text.
 #[derive(Clone, Default, PartialEq)]
 pub struct JsonBody(pub JsonObject);
 

@@ -726,7 +726,7 @@ async fn privacy_no_plaintext_credentials_at_rest(s: SqlStorage) {
                 display_name: "Privacy".into(),
                 role: StaffRole::Moderator,
                 passphrase: stored_words(&staff_words),
-                enrollment_expires_at: mins(2) + chrono::Duration::days(7),
+                enrollment_expires_at: Some(mins(2) + chrono::Duration::days(7)),
                 dev_seeded: false,
             },
             None,
@@ -734,41 +734,30 @@ async fn privacy_no_plaintext_credentials_at_rest(s: SqlStorage) {
         )
         .await
         .unwrap();
-    s.reset_staff_account(
-        &staff.id,
-        stored_words(&new_staff_words),
-        mins(3) + chrono::Duration::days(7),
-        None,
-        mins(3),
-    )
-    .await
-    .expect("staff reset");
-    // Its first passkey uses the words up; a passkey row holds a public key
-    // and the holder's nickname, never a secret.
-    s.enroll_staff_passkey(
-        &staff.id,
-        &stored_words(&new_staff_words).digest,
-        hz_storage::NewStaffPasskey {
-            credential_id: vec![7; 16],
-            public_key_cose: vec![0xa5, 0x01],
-            alg: -7,
-            sign_count: 0,
-            backup_eligible: false,
-            backup_state: false,
-            nickname: "Privacy laptop".into(),
-        },
-        10,
-        mins(4),
-    )
-    .await
-    .expect("enrollment");
+    let staff = s
+        .reset_staff_account(
+            &staff.id,
+            stored_words(&new_staff_words),
+            mins(3) + chrono::Duration::days(7),
+            None,
+            mins(3),
+        )
+        .await
+        .expect("staff reset");
+    assert!(
+        s.record_staff_login_success(
+            &staff.id,
+            hz_storage::StaffLoginSuccess {
+                credential_version: staff.credential_version,
+                upgraded_passphrase: None,
+            },
+            mins(4),
+        )
+        .await
+        .unwrap()
+    );
 
     let columns = testing::text_columns(&s).await.unwrap();
-    assert!(
-        columns
-            .iter()
-            .any(|(t, c)| t == "staff_passkeys" && c == "nickname")
-    );
     assert!(
         columns
             .iter()
@@ -1381,8 +1370,8 @@ async fn data_contract_verifies(s: SqlStorage) {
             hz_storage::Dialect::Postgres => EngineKind::Postgres,
         }
     );
-    assert_eq!(report.schema_version, "18");
-    assert_eq!(s.schema_version().await.unwrap(), 18);
+    assert_eq!(report.schema_version, "19");
+    assert_eq!(s.schema_version().await.unwrap(), 19);
     assert_eq!(report.profile_hash, migrate::profile_hash(s.dialect()));
     assert_eq!(
         report.models,
@@ -1404,7 +1393,6 @@ async fn data_contract_verifies(s: SqlStorage) {
             "StaffAccessLogReview",
             "StaffAccount",
             "StaffAccountEvent",
-            "StaffPasskey",
             "SupportResource",
             "User",
             "UserSession"
@@ -1523,7 +1511,7 @@ async fn data_contract_detects_drift(s: SqlStorage) {
         "{:?}",
         report.errors
     );
-    assert_eq!(report.models.len(), 20);
+    assert_eq!(report.models.len(), 19);
 }
 
 async fn migration_checksum_tamper_is_refused(s: SqlStorage) {

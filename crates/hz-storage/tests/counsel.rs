@@ -51,7 +51,7 @@ async fn staff(s: &SqlStorage, login_id: &str, role: StaffRole) -> StaffAccount 
                 digest: sha256_hex(format!("words of {login_id}")),
                 iterations: 1,
             },
-            enrollment_expires_at: t0() + Duration::days(7),
+            enrollment_expires_at: Some(t0() + Duration::days(7)),
             dev_seeded: false,
         },
         None,
@@ -1001,29 +1001,33 @@ async fn upgrade_to_v16_keeps_passkeys_and_moves_minors_letters(s: SqlStorage) {
         .into_iter()
         .map(|e| e.id)
         .collect();
-    let passkeys_before = s.list_staff_passkeys("staff-1").await.unwrap();
-    assert_eq!(passkeys_before.len(), 1);
 
-    assert_eq!(s.run_migrations().await.unwrap(), 18);
+    // At schema 16 itself the passkey row survived the rebuild; running all
+    // pending migrations to schema 19 then retires passkeys and bumps
+    // credential_version once.
+    assert_eq!(testing::migrate_until(&s, 16).await.unwrap(), 16);
+    let passkey_rows =
+        sqlx::query("SELECT COUNT(*) AS n FROM staff_passkeys WHERE account_id = 'staff-1'")
+            .fetch_one(s.pool())
+            .await
+            .unwrap()
+            .try_get::<i64, _>("n")
+            .unwrap();
+    assert_eq!(passkey_rows, 1);
+
+    assert_eq!(s.run_migrations().await.unwrap(), 19);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 
-    // Every staff account and passkey survived the rebuild.
-    assert_eq!(
-        s.list_staff_passkeys("staff-1").await.unwrap(),
-        passkeys_before
-    );
     let lead = s.get_staff_account("staff-1").await.unwrap().unwrap();
     assert_eq!(
         (
             lead.login_id.as_str(),
             lead.role,
             lead.credential_version,
-            lead.passkeys,
-            lead.webauthn_user_handle.as_str(),
             lead.is_representative
         ),
-        ("lead", StaffRole::Admin, 3, 1, "handle-1", true)
+        ("lead", StaffRole::Admin, 4, true)
     );
     assert_eq!(s.counselor_user_id("staff-1").await.unwrap(), None);
     // The audit rows, in their order, and a counselor may act now.

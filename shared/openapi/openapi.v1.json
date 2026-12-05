@@ -250,94 +250,35 @@
         ]
       }
     },
-    "/api/v1/admin/account/passkeys": {
-      "get": {
-        "tags": [
-          "admin"
-        ],
-        "operationId": "listOwnStaffPasskeys",
-        "responses": {
-          "200": {
-            "description": "The caller's passkeys, oldest first (names and dates only), with the form rules",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StaffPasskeyListResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "staffCookie": []
-          },
-          {
-            "staffToken": []
-          },
-          {
-            "bearerAuth": []
-          }
-        ]
-      },
+    "/api/v1/admin/account/passphrase": {
       "post": {
         "tags": [
           "admin"
         ],
-        "operationId": "addStaffPasskey",
+        "operationId": "rotateOwnStaffPassphrase",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AddPasskeyRequest"
+                "$ref": "#/components/schemas/RotateStaffPassphraseRequest"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "201": {
-            "description": "The new passkey. No session ends",
+          "200": {
+            "description": "Three new words generated for the caller's own account, shown this once (`Cache-Control: no-store`). The old words stop working immediately, the account's other sessions end, and the caller gets a fresh token (cookie; `staffToken` for non-web clients) with the expiry of the one it replaces",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StaffPasskeyDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "PASSKEY_REFUSED (the fresh check is not one of the caller's passkeys or does not verify, or the new passkey does not verify: origin, relying party, a challenge that is not this account's, expired or already answered, user verification, algorithm, signature, a counter that went backwards)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/RotateStaffPassphraseResponse"
                 }
               }
             }
           },
           "401": {
-            "description": "UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "PASSKEY_LIMIT_REACHED, CONFLICT (this passkey is already registered, or the account changed meanwhile)",
+            "description": "UNAUTHENTICATED (expired or superseded session), INVALID_CREDENTIALS (current three words do not match), ENROLLMENT_EXPIRED (current unused words expired)",
             "content": {
               "application/json": {
                 "schema": {
@@ -347,7 +288,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`stepUp`: `type`, `invalid` when it is not an AuthenticationResponseJSON; `credential`: `type`, `invalid` when it is not a RegistrationResponseJSON; `nickname`: `length_1_40`, `control_chars`)",
+            "description": "VALIDATION_FAILED (`currentPassphrase`: `type` when missing or not a string)",
             "content": {
               "application/json": {
                 "schema": {
@@ -358,219 +299,6 @@
           },
           "429": {
             "description": "RATE_LIMITED (admin_login)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "staffCookie": []
-          },
-          {
-            "staffToken": []
-          },
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/admin/account/passkeys/options": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "operationId": "addStaffPasskeyOptions",
-        "responses": {
-          "200": {
-            "description": "One challenge for adding a passkey (`Cache-Control: no-store`): `stepUp` (`navigator.credentials.get()` with the caller's passkeys) first, then `creation` (`navigator.credentials.create()`); both answer the same challenge, once, within `timeout` milliseconds. Nothing changes yet",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AddPasskeyOptionsResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "PASSKEY_REFUSED (the account holds no passkey to check)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "PASSKEY_LIMIT_REACHED (the account already holds `staffPasskeysMax` passkeys)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "staffCookie": []
-          },
-          {
-            "staffToken": []
-          },
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/admin/account/passkeys/{id}": {
-      "delete": {
-        "tags": [
-          "admin"
-        ],
-        "operationId": "removeOwnStaffPasskey",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Passkey id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The passkey is removed: the account's other sessions end and the caller gets a fresh token (cookie; `staffToken` for non-web clients) with the expiry of the one it replaces",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminLoginResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NOT_FOUND (not one of the caller's passkeys)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "LAST_PASSKEY (the caller's last passkey: an admin resets the account instead)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "staffCookie": []
-          },
-          {
-            "staffToken": []
-          },
-          {
-            "bearerAuth": []
-          }
-        ]
-      },
-      "patch": {
-        "tags": [
-          "admin"
-        ],
-        "operationId": "renameOwnStaffPasskey",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Passkey id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RenamePasskeyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The renamed passkey (the same name is no change). No session ends",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StaffPasskeyDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NOT_FOUND (not one of the caller's passkeys)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "VALIDATION_FAILED (`nickname`: `type`, `length_1_40`, `control_chars`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1116,156 +844,6 @@
         ]
       }
     },
-    "/api/v1/admin/enroll": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "operationId": "staffEnroll",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EnrollRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The passkey is stored, the enrollment words are used up (a development account keeps its public words) and the holder is signed in: a 12-hour staff token, the 46hz_admin cookie (`staffToken` in the body for non-web clients only). A staff token presented with the request is revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminLoginResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "PASSKEY_REFUSED (the registration does not verify: origin, relying party, a challenge that is not this account's, expired or already answered, user verification, an algorithm other than ES256, EdDSA or RS256, a malformed attestation)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "INVALID_CREDENTIALS (as for the options; also words used up by a parallel enrollment), ENROLLMENT_EXPIRED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "PASSKEY_LIMIT_REACHED, CONFLICT (this passkey is already registered)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "VALIDATION_FAILED (`passphrase`: `type`; `credential`: `type`, `invalid` when it is not a RegistrationResponseJSON; `nickname`: `length_1_40`, `control_chars`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "RATE_LIMITED (admin_login, checked before anything else)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/admin/enroll/options": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "operationId": "staffEnrollOptions",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EnrollOptionsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The creation options of the account's first passkey (`navigator.credentials.create()`, `Cache-Control: no-store`): a discoverable credential with user verification, ES256/EdDSA/RS256, attestation `none`; the challenge answers once within `timeout` milliseconds, for this account only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasskeyCreationOptions"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "INVALID_CREDENTIALS (words that are not three words, find no account or were used up; a disabled account; a development account in production; one answer for all, counted against no account), ENROLLMENT_EXPIRED (the right words, past their expiry: an admin or the server console issues new ones)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "PASSKEY_LIMIT_REACHED (the account already holds `staffPasskeysMax` passkeys)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "VALIDATION_FAILED (`passphrase` missing or not a string)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "RATE_LIMITED (admin_login, checked before anything else)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/admin/letters": {
       "get": {
         "tags": [
@@ -1614,7 +1192,7 @@
         },
         "responses": {
           "200": {
-            "description": "Signed 12-hour staff token for the account the passkey belongs to; sets the 46hz_admin cookie (`staffToken` in the body for non-web clients only). A staff token presented with the request is revoked: the new one replaces it",
+            "description": "Signed 12-hour staff token for the account the three words belong to; sets the 46hz_admin cookie (`staffToken` in the body for non-web clients only). A staff token presented with the request is revoked: the new one replaces it. First sign-in clears the unused-word expiry",
             "content": {
               "application/json": {
                 "schema": {
@@ -1624,7 +1202,7 @@
             }
           },
           "401": {
-            "description": "INVALID_CREDENTIALS (an unknown passkey, an assertion that does not verify: origin, relying party, challenge expired or already answered, user verification, signature, a counter that went backwards; a disabled account, a development account in production; one answer for all), INVALID_PASSCODE (a retired `{passcode}` body from a very old app or page)",
+            "description": "INVALID_CREDENTIALS (unknown or malformed words, a disabled account, a development account in production; one answer for all), ENROLLMENT_EXPIRED (newly issued or reset words expired without a first sign-in), INVALID_PASSCODE (a retired `{passcode}` body from a very old app or page)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1634,7 +1212,7 @@
             }
           },
           "422": {
-            "description": "CLIENT_UPDATE_REQUIRED (a body of the retired words sign-in, `passphrase`/`code`, from an app or page built before passkeys; `message` carries the localized text), VALIDATION_FAILED (`credential`: `type` when missing or not an object, `invalid` when it is not an AuthenticationResponseJSON)",
+            "description": "CLIENT_UPDATE_REQUIRED (a body of the retired passkey sign-in, `credential`, from an outdated app or page; `message` carries the localized text), VALIDATION_FAILED (`passphrase`: `type` when missing or not a string)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1649,26 +1227,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/admin/login/options": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "operationId": "adminLoginOptions",
-        "responses": {
-          "200": {
-            "description": "The options of a passkey sign-in (`navigator.credentials.get()`, `Cache-Control: no-store`): a challenge that answers once within `timeout` milliseconds, user verification required, no `allowCredentials` (the authenticator offers its discoverable passkeys). Not rate limited: it touches no account",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasskeyRequestOptions"
                 }
               }
             }
@@ -3258,7 +2816,7 @@
         },
         "responses": {
           "201": {
-            "description": "The new account (ACTIVE at once, waiting for its first passkey) and its three enrollment words, shown this once (`Cache-Control: no-store`): they enroll one passkey before `account.enrollmentExpiresAt` (`staffEnrollmentDays`)",
+            "description": "The new account (ACTIVE at once) and its three-word passphrase, shown this once (`Cache-Control: no-store`): unused words expire at `account.enrollmentExpiresAt` (`staffEnrollmentDays`), and stay valid once used to sign in",
             "content": {
               "application/json": {
                 "schema": {
@@ -3400,7 +2958,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`displayName`: `length_{min}_{max}`, `control_chars`; `role`: `enum`; `status`: `enum`, or `needs_reset` when an account with no passkey and no enrollment words that still work is enabled: reset it first)",
+            "description": "VALIDATION_FAILED (`displayName`: `length_{min}_{max}`, `control_chars`; `role`: `enum`; `status`: `enum`, or `needs_reset` when an account with no working three-word passphrase is enabled: reset it first)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3495,169 +3053,6 @@
         ]
       }
     },
-    "/api/v1/admin/staff/{id}/passkeys": {
-      "get": {
-        "tags": [
-          "admin"
-        ],
-        "operationId": "listStaffPasskeys",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Staff account id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The account's passkeys, oldest first (names and dates only, no key material or device detail)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StaffPasskeyListResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NOT_FOUND",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "staffCookie": []
-          },
-          {
-            "staffToken": []
-          },
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/admin/staff/{id}/passkeys/{passkeyId}": {
-      "delete": {
-        "tags": [
-          "admin"
-        ],
-        "operationId": "removeStaffPasskey",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Staff account id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "passkeyId",
-            "in": "path",
-            "description": "Passkey id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The account after removing one of its passkeys (its last one too): its sessions end. Without a passkey it waits for a reset (`needsReset` once its enrollment words, if any, are gone)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StaffAccountSummary"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NOT_FOUND (no such account, or not one of its passkeys)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "SELF_CHANGE_REFUSED (your own account: manage your passkeys in My account)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "staffCookie": []
-          },
-          {
-            "staffToken": []
-          },
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
     "/api/v1/admin/staff/{id}/reset": {
       "post": {
         "tags": [
@@ -3677,7 +3072,7 @@
         ],
         "responses": {
           "200": {
-            "description": "New enrollment words for the account, shown this once (`Cache-Control: no-store`): every passkey of the account is deleted, older words stop working and the sessions end; the words enroll one passkey before `account.enrollmentExpiresAt`. The status is kept: a DISABLED account stays DISABLED until it is enabled",
+            "description": "Three new words for the account, shown this once (`Cache-Control: no-store`): older words stop working and every live session ends; unused words expire at `account.enrollmentExpiresAt` and stay valid once used to sign in. The status is kept: a DISABLED account stays DISABLED until it is enabled",
             "content": {
               "application/json": {
                 "schema": {
@@ -6950,45 +6345,6 @@
           "COUNSELOR"
         ]
       },
-      "AddPasskeyOptionsResponse": {
-        "type": "object",
-        "description": "`POST /admin/account/passkeys/options`: one challenge for both steps of\nadding a passkey, first the fresh check of an existing one (`stepUp`),\nthen the new one (`creation`).",
-        "required": [
-          "stepUp",
-          "creation"
-        ],
-        "properties": {
-          "creation": {
-            "$ref": "#/components/schemas/PasskeyCreationOptions"
-          },
-          "stepUp": {
-            "$ref": "#/components/schemas/PasskeyRequestOptions"
-          }
-        }
-      },
-      "AddPasskeyRequest": {
-        "type": "object",
-        "description": "`POST /admin/account/passkeys`: the fresh check of an existing passkey\nand the new one, both answering the challenge of the same options.",
-        "required": [
-          "stepUp",
-          "credential"
-        ],
-        "properties": {
-          "credential": {
-            "$ref": "#/components/schemas/PasskeyRegistration"
-          },
-          "nickname": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The holder's name for the passkey (1 to 40 characters); without one\nthe server numbers it."
-          },
-          "stepUp": {
-            "$ref": "#/components/schemas/PasskeyAssertion"
-          }
-        }
-      },
       "AdminLetterDetail": {
         "type": "object",
         "description": "`GET /admin/letters/{id}`.",
@@ -7240,19 +6596,20 @@
       },
       "AdminLoginRequest": {
         "type": "object",
-        "description": "`POST /admin/login`: a passkey assertion answering the challenge of\n`POST /admin/login/options`; nothing else says who is signing in (the\npasskey names its account). A body of the retired words sign-in\n(`passphrase`, `code`) is answered `422 CLIENT_UPDATE_REQUIRED`, one of\nthe older passcode sign-in (`passcode` alone) `401 INVALID_PASSCODE`, so\noutdated apps and pages can say they are out of date.",
+        "description": "`POST /admin/login`: the account's three-word passphrase (no login id).\nA body of the retired passkey sign-in (`credential`) is answered\n`422 CLIENT_UPDATE_REQUIRED`, one of the older passcode sign-in\n(`passcode` alone) `401 INVALID_PASSCODE`, so outdated apps and pages can\nsay they are out of date.",
         "required": [
-          "credential"
+          "passphrase"
         ],
         "properties": {
-          "credential": {
-            "$ref": "#/components/schemas/PasskeyAssertion"
+          "passphrase": {
+            "type": "string",
+            "description": "Three words separated by spaces."
           }
         }
       },
       "AdminLoginResponse": {
         "type": "object",
-        "description": "`POST /admin/login`, `POST /admin/enroll` and every call that re-issues\nthe caller's token (removing one of their own passkeys): also sets the\n`46hz_admin` cookie (HttpOnly, SameSite=Strict).",
+        "description": "`POST /admin/login` and calls that re-issue the caller's token (rotating\ntheir own three-word passphrase): also sets the `46hz_admin` cookie\n(HttpOnly, SameSite=Strict).",
         "required": [
           "role",
           "expiresAt",
@@ -10352,15 +9709,8 @@
           "staffEnrollmentDays": {
             "type": "integer",
             "format": "int32",
-            "description": "Days the enrollment words of a new or reset staff account stay valid\n(they enroll the first passkey once, then they are gone). Expired\nwords enroll nothing: an admin or the server console resets the\naccount for new ones. Applies to words issued from then on.",
+            "description": "Days newly issued unused sign-in words of a created or reset staff\naccount stay valid before they expire (once used to sign in, the words\nkeep working until rotated or reset). Expired unused words sign nobody\nin: an admin or the server console resets the account for new ones.\nApplies to words issued from then on.",
             "default": 7,
-            "minimum": 0
-          },
-          "staffPasskeysMax": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Passkeys one staff account may hold (`409 PASSKEY_LIMIT_REACHED`\nbeyond). Lowering it removes none.",
-            "default": 10,
             "minimum": 0
           },
           "troublingRetentionMonths": {
@@ -10428,43 +9778,6 @@
           }
         }
       },
-      "EnrollOptionsRequest": {
-        "type": "object",
-        "description": "`POST /admin/enroll/options`: the account's enrollment words.",
-        "required": [
-          "passphrase"
-        ],
-        "properties": {
-          "passphrase": {
-            "type": "string",
-            "description": "The three enrollment words an admin or the server console issued.\nCase does not matter; the words may be separated by spaces, `-`, `,`\nor `.`."
-          }
-        }
-      },
-      "EnrollRequest": {
-        "type": "object",
-        "description": "`POST /admin/enroll`: the words again and the new passkey.",
-        "required": [
-          "passphrase",
-          "credential"
-        ],
-        "properties": {
-          "credential": {
-            "$ref": "#/components/schemas/PasskeyRegistration"
-          },
-          "nickname": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The holder's name for the passkey (1 to 40 characters); without one\nthe server numbers it (\"Passkey 1\")."
-          },
-          "passphrase": {
-            "type": "string",
-            "description": "The same enrollment words as for the options."
-          }
-        }
-      },
       "ErrorBody": {
         "type": "object",
         "description": "`{ \"error\": { \"code\": \"…\", \"fields\": [...]?, \"message\": \"…\"? } }` — every non-2xx JSON body.",
@@ -10495,9 +9808,6 @@
           "INVALID_PASSCODE",
           "INVALID_CREDENTIALS",
           "ENROLLMENT_EXPIRED",
-          "PASSKEY_REFUSED",
-          "PASSKEY_LIMIT_REACHED",
-          "LAST_PASSKEY",
           "LOGIN_ID_TAKEN",
           "LAST_ADMIN",
           "SELF_CHANGE_REFUSED",
@@ -12268,308 +11578,6 @@
           }
         }
       },
-      "PasskeyAssertion": {
-        "type": "object",
-        "description": "`AuthenticationResponseJSON`: `PublicKeyCredential.toJSON()` of\n`navigator.credentials.get()`.",
-        "required": [
-          "id",
-          "rawId",
-          "type",
-          "response"
-        ],
-        "properties": {
-          "authenticatorAttachment": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Ignored."
-          },
-          "clientExtensionResults": {
-            "description": "Ignored."
-          },
-          "id": {
-            "type": "string"
-          },
-          "rawId": {
-            "type": "string"
-          },
-          "response": {
-            "$ref": "#/components/schemas/PasskeyAssertionResponse"
-          },
-          "type": {
-            "type": "string",
-            "description": "`public-key`."
-          }
-        }
-      },
-      "PasskeyAssertionResponse": {
-        "type": "object",
-        "description": "`AuthenticatorAssertionResponseJSON`.",
-        "required": [
-          "clientDataJSON",
-          "authenticatorData",
-          "signature"
-        ],
-        "properties": {
-          "authenticatorData": {
-            "type": "string"
-          },
-          "clientDataJSON": {
-            "type": "string"
-          },
-          "signature": {
-            "type": "string"
-          },
-          "userHandle": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The account's user handle (a discoverable credential always returns it)."
-          }
-        }
-      },
-      "PasskeyAttestationResponse": {
-        "type": "object",
-        "description": "`AuthenticatorAttestationResponseJSON` (attestation `none`). The other\nmembers browsers add (`transports`, `publicKey`, `publicKeyAlgorithm`,\n`authenticatorData`) are ignored: the attestation object is verified.",
-        "required": [
-          "clientDataJSON",
-          "attestationObject"
-        ],
-        "properties": {
-          "attestationObject": {
-            "type": "string"
-          },
-          "clientDataJSON": {
-            "type": "string"
-          }
-        }
-      },
-      "PasskeyAuthenticatorSelection": {
-        "type": "object",
-        "description": "`AuthenticatorSelectionCriteria`.",
-        "required": [
-          "residentKey",
-          "requireResidentKey",
-          "userVerification"
-        ],
-        "properties": {
-          "requireResidentKey": {
-            "type": "boolean",
-            "description": "Always `true`."
-          },
-          "residentKey": {
-            "type": "string",
-            "description": "Always `required` (a discoverable credential)."
-          },
-          "userVerification": {
-            "type": "string",
-            "description": "Always `required`."
-          }
-        }
-      },
-      "PasskeyCreationOptions": {
-        "type": "object",
-        "description": "`PublicKeyCredentialCreationOptionsJSON`: what `navigator.credentials.create()`\nneeds. The challenge answers once, within `timeout` milliseconds.",
-        "required": [
-          "rp",
-          "user",
-          "challenge",
-          "pubKeyCredParams",
-          "timeout",
-          "excludeCredentials",
-          "authenticatorSelection",
-          "attestation"
-        ],
-        "properties": {
-          "attestation": {
-            "type": "string",
-            "description": "Always `none` (synced passkeys are welcome)."
-          },
-          "authenticatorSelection": {
-            "$ref": "#/components/schemas/PasskeyAuthenticatorSelection"
-          },
-          "challenge": {
-            "type": "string"
-          },
-          "excludeCredentials": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PasskeyCredentialDescriptor"
-            },
-            "description": "The account's passkeys (never registered twice)."
-          },
-          "pubKeyCredParams": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PasskeyCredentialParameter"
-            },
-            "description": "ES256, EdDSA, RS256, in that order."
-          },
-          "rp": {
-            "$ref": "#/components/schemas/PasskeyRelyingParty"
-          },
-          "timeout": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Milliseconds the challenge stays valid.",
-            "minimum": 0
-          },
-          "user": {
-            "$ref": "#/components/schemas/PasskeyUser"
-          }
-        }
-      },
-      "PasskeyCredentialDescriptor": {
-        "type": "object",
-        "description": "`PublicKeyCredentialDescriptorJSON`.",
-        "required": [
-          "type",
-          "id"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The credential id."
-          },
-          "type": {
-            "type": "string",
-            "description": "Always `public-key`."
-          }
-        }
-      },
-      "PasskeyCredentialParameter": {
-        "type": "object",
-        "description": "`PublicKeyCredentialParameters`.",
-        "required": [
-          "type",
-          "alg"
-        ],
-        "properties": {
-          "alg": {
-            "type": "integer",
-            "format": "int64",
-            "description": "COSE algorithm: -7 (ES256), -8 (EdDSA), -257 (RS256)."
-          },
-          "type": {
-            "type": "string",
-            "description": "Always `public-key`."
-          }
-        }
-      },
-      "PasskeyRegistration": {
-        "type": "object",
-        "description": "`RegistrationResponseJSON`: `PublicKeyCredential.toJSON()` of\n`navigator.credentials.create()`.",
-        "required": [
-          "id",
-          "rawId",
-          "type",
-          "response"
-        ],
-        "properties": {
-          "authenticatorAttachment": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Ignored."
-          },
-          "clientExtensionResults": {
-            "description": "Ignored."
-          },
-          "id": {
-            "type": "string"
-          },
-          "rawId": {
-            "type": "string"
-          },
-          "response": {
-            "$ref": "#/components/schemas/PasskeyAttestationResponse"
-          },
-          "type": {
-            "type": "string",
-            "description": "`public-key`."
-          }
-        }
-      },
-      "PasskeyRelyingParty": {
-        "type": "object",
-        "description": "`PublicKeyCredentialRpEntity`.",
-        "required": [
-          "id",
-          "name"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The relying party id (`HZ_WEBAUTHN_RP_ID`)."
-          },
-          "name": {
-            "type": "string",
-            "description": "The service's brand name (live `brandName`)."
-          }
-        }
-      },
-      "PasskeyRequestOptions": {
-        "type": "object",
-        "description": "`PublicKeyCredentialRequestOptionsJSON`: what `navigator.credentials.get()`\nneeds. The challenge answers once, within `timeout` milliseconds.",
-        "required": [
-          "challenge",
-          "timeout",
-          "rpId",
-          "allowCredentials",
-          "userVerification"
-        ],
-        "properties": {
-          "allowCredentials": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PasskeyCredentialDescriptor"
-            },
-            "description": "Empty for a sign-in (the authenticator offers its discoverable\npasskeys); the account's passkeys for the fresh check before adding\nanother."
-          },
-          "challenge": {
-            "type": "string"
-          },
-          "rpId": {
-            "type": "string",
-            "description": "The relying party id (`HZ_WEBAUTHN_RP_ID`)."
-          },
-          "timeout": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Milliseconds the challenge stays valid.",
-            "minimum": 0
-          },
-          "userVerification": {
-            "type": "string",
-            "description": "Always `required`."
-          }
-        }
-      },
-      "PasskeyUser": {
-        "type": "object",
-        "description": "`PublicKeyCredentialUserEntityJSON`.",
-        "required": [
-          "id",
-          "name",
-          "displayName"
-        ],
-        "properties": {
-          "displayName": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string",
-            "description": "The account's WebAuthn user handle (random, kept across resets)."
-          },
-          "name": {
-            "type": "string",
-            "description": "The account's login id."
-          }
-        }
-      },
       "PoolLetterDto": {
         "type": "object",
         "required": [
@@ -13421,19 +12429,6 @@
           }
         }
       },
-      "RenamePasskeyRequest": {
-        "type": "object",
-        "description": "`PATCH /admin/account/passkeys/{id}`.",
-        "required": [
-          "nickname"
-        ],
-        "properties": {
-          "nickname": {
-            "type": "string",
-            "description": "1 to 40 characters after trimming, no control characters."
-          }
-        }
-      },
       "ReplyContextResponse": {
         "type": "object",
         "description": "`GET /letters/{id}/reply-context`: the composer snapshot without touching the lease.",
@@ -13987,6 +12982,36 @@
           }
         }
       },
+      "RotateStaffPassphraseRequest": {
+        "type": "object",
+        "description": "`POST /admin/account/passphrase`: confirms the caller's current three words\nbefore issuing three new ones.",
+        "required": [
+          "currentPassphrase"
+        ],
+        "properties": {
+          "currentPassphrase": {
+            "type": "string",
+            "description": "The caller's current three-word passphrase."
+          }
+        }
+      },
+      "RotateStaffPassphraseResponse": {
+        "type": "object",
+        "description": "`POST /admin/account/passphrase` (`Cache-Control: no-store`): the caller's\nnew three-word passphrase, shown this once, and their fresh session (other\nsessions of the account ended; this one keeps the expiry of the token it\nreplaces).",
+        "required": [
+          "passphrase",
+          "session"
+        ],
+        "properties": {
+          "passphrase": {
+            "type": "string",
+            "description": "Three lowercase words joined by single spaces. The server keeps only a\ndigest: they cannot be shown again."
+          },
+          "session": {
+            "$ref": "#/components/schemas/AdminLoginResponse"
+          }
+        }
+      },
       "SentReplyDto": {
         "type": "object",
         "description": "A reply the caller wrote.",
@@ -14164,7 +13189,7 @@
       },
       "StaffAccountStatus": {
         "type": "string",
-        "description": "Lifecycle of a personal staff account (`staff_accounts.status`):\n`ACTIVE` from its creation (its enrollment words exist from then on,\nand it waits for its first passkey) or `DISABLED`. Accounts are never\ndeleted, so every audit row keeps naming a real account.",
+        "description": "Lifecycle of a personal staff account (`staff_accounts.status`):\n`ACTIVE` from its creation (its sign-in words exist from then on) or\n`DISABLED`. Accounts are never deleted, so every audit row keeps naming\na real account.",
         "enum": [
           "ACTIVE",
           "DISABLED"
@@ -14179,7 +13204,6 @@
           "displayName",
           "role",
           "status",
-          "passkeys",
           "enrollmentPending",
           "enrollmentExpiresAt",
           "needsReset",
@@ -14200,11 +13224,11 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the account's unused enrollment words stop working; `null` when\nit holds none (used up, or emptied by a production start)."
+            "description": "When unused initial or reset words stop working; `null` once used to\nsign in, rotated by the holder, for a development account, or when no\nwords are stored."
           },
           "enrollmentPending": {
             "type": "boolean",
-            "description": "No passkey yet: the holder still has to enroll one with the\nenrollment words (`enrollmentExpiresAt` says until when they work)."
+            "description": "Newly issued or reset words have not signed in yet\n(`enrollmentExpiresAt` says until when they work if unused)."
           },
           "id": {
             "type": "string"
@@ -14222,12 +13246,7 @@
           },
           "needsReset": {
             "type": "boolean",
-            "description": "The account can neither sign in nor enroll: no passkey and no\nenrollment words that still work (expired, or a development account\na production start emptied). It cannot be enabled until a reset\nissues new words."
-          },
-          "passkeys": {
-            "type": "integer",
-            "format": "int64",
-            "description": "How many passkeys the account holds."
+            "description": "The account has no working three-word passphrase (expired without first\nsign-in, emptied by a production start, or awaiting a reset). It cannot\nbe enabled until a reset issues new words."
           },
           "role": {
             "$ref": "#/components/schemas/StaffRole"
@@ -14276,7 +13295,7 @@
       },
       "StaffEventAction": {
         "type": "string",
-        "description": "What happened to a staff account (`staff_account_events.action`).\n`ENROLLED`: the enrollment words enrolled the account's first passkey\n(and were used up). `PASSKEY_ADDED` / `PASSKEY_REMOVED` /\n`PASSKEY_RENAMED`: a passkey was added by its signed-in holder,\nremoved (by the holder or an admin) or renamed (detail: its nickname,\n`<old>-><new>` for a rename).\n`RESET`: an admin or the server console deleted every passkey and\nissued new enrollment words.\n`REPRESENTATIVE_SET` / `REPRESENTATIVE_CLEARED`: the server console\nmarked the account as the representative's (the only account that may\nreceive requests from authorities), or took the mark away.\nKept only so older rows still read, never written again:\n`PASSPHRASE_CHANGED` (the holder's own new sign-in words),\n`TOTP_ENABLED` / `TOTP_DISABLED` (the retired authenticator codes) and\n`LOCKED` (the retired per-account lockout).",
+        "description": "What happened to a staff account (`staff_account_events.action`).\n`PASSPHRASE_CHANGED`: the signed-in holder rotated their own three\nsign-in words.\n`RESET`: an admin or the server console issued new sign-in words and\nended the account's sessions.\n`REPRESENTATIVE_SET` / `REPRESENTATIVE_CLEARED`: the server console\nmarked the account as the representative's (the only account that may\nreceive requests from authorities), or took the mark away.\nKept only so older rows still read, never written again:\n`TOTP_ENABLED` / `TOTP_DISABLED` (the retired authenticator codes),\n`LOCKED` (the retired per-account lockout), and `ENROLLED` /\n`PASSKEY_ADDED` / `PASSKEY_REMOVED` / `PASSKEY_RENAMED` (the retired\nWebAuthn passkeys).",
         "enum": [
           "CREATED",
           "PASSPHRASE_CHANGED",
@@ -14337,7 +13356,6 @@
         "required": [
           "account",
           "status",
-          "passkeys",
           "lastLoginAt",
           "createdAt",
           "sessionExpiresAt"
@@ -14357,11 +13375,6 @@
             ],
             "format": "date-time"
           },
-          "passkeys": {
-            "type": "integer",
-            "format": "int64",
-            "description": "How many passkeys the account holds (listed by\n`GET /admin/account/passkeys`)."
-          },
           "sessionExpiresAt": {
             "type": "string",
             "format": "date-time",
@@ -14372,83 +13385,9 @@
           }
         }
       },
-      "StaffPasskeyDto": {
-        "type": "object",
-        "description": "One passkey of a staff account: no key material and no device detail.",
-        "required": [
-          "id",
-          "nickname",
-          "createdAt",
-          "lastUsedAt",
-          "backedUp"
-        ],
-        "properties": {
-          "backedUp": {
-            "type": "boolean",
-            "description": "A synced passkey (backed up by a password manager or platform\naccount) rather than one bound to a single device."
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "id": {
-            "type": "string"
-          },
-          "lastUsedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "description": "The last sign-in or fresh check with it; `null` before the first."
-          },
-          "nickname": {
-            "type": "string"
-          }
-        }
-      },
-      "StaffPasskeyLimits": {
-        "type": "object",
-        "description": "Input rules of the passkey forms.",
-        "required": [
-          "nickname",
-          "max"
-        ],
-        "properties": {
-          "max": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Passkeys one account may hold (live `staffPasskeysMax`).",
-            "minimum": 0
-          },
-          "nickname": {
-            "$ref": "#/components/schemas/Bounds",
-            "description": "Characters after trimming; no control characters."
-          }
-        }
-      },
-      "StaffPasskeyListResponse": {
-        "type": "object",
-        "description": "`GET /admin/account/passkeys` and `GET /admin/staff/{id}/passkeys`: the\naccount's passkeys, oldest first.",
-        "required": [
-          "items",
-          "limits"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StaffPasskeyDto"
-            }
-          },
-          "limits": {
-            "$ref": "#/components/schemas/StaffPasskeyLimits"
-          }
-        }
-      },
       "StaffPassphraseResponse": {
         "type": "object",
-        "description": "`POST /admin/staff` (201) and `POST /admin/staff/{id}/reset`\n(`Cache-Control: no-store`): the account and its enrollment words, shown\nthis once. The holder enrolls their first passkey with them before\n`account.enrollmentExpiresAt`; they work once.",
+        "description": "`POST /admin/staff` (201) and `POST /admin/staff/{id}/reset`\n(`Cache-Control: no-store`): the account and its three-word passphrase,\nshown this once. The holder signs in with them before\n`account.enrollmentExpiresAt`; once used to sign in, they stay valid\nuntil rotated or reset.",
         "required": [
           "account",
           "passphrase"
@@ -14923,7 +13862,6 @@
           "sseMaxStreamsPerIp",
           "staffAccessLogRetentionMonths",
           "staffEnrollmentDays",
-          "staffPasskeysMax",
           "troublingRetentionMonths",
           "writeLetterMaxRequests",
           "writeLetterWindowSeconds"
@@ -15251,15 +14189,8 @@
           "staffEnrollmentDays": {
             "type": "integer",
             "format": "int32",
-            "description": "Days the enrollment words of a new or reset staff account stay valid\n(they enroll the first passkey once, then they are gone). Expired\nwords enroll nothing: an admin or the server console resets the\naccount for new ones. Applies to words issued from then on.",
+            "description": "Days newly issued unused sign-in words of a created or reset staff\naccount stay valid before they expire (once used to sign in, the words\nkeep working until rotated or reset). Expired unused words sign nobody\nin: an admin or the server console resets the account for new ones.\nApplies to words issued from then on.",
             "default": 7,
-            "minimum": 0
-          },
-          "staffPasskeysMax": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Passkeys one staff account may hold (`409 PASSKEY_LIMIT_REACHED`\nbeyond). Lowering it removes none.",
-            "default": 10,
             "minimum": 0
           },
           "troublingRetentionMonths": {
@@ -15399,7 +14330,7 @@
               },
               {
                 "$ref": "#/components/schemas/StaffAccountStatus",
-                "description": "`ACTIVE` or `DISABLED`. Enabling an account that can neither sign in\nnor enroll (`needsReset`) is refused: reset it first."
+                "description": "`ACTIVE` or `DISABLED`. Enabling an account that has no working\nthree-word passphrase (`needsReset`) is refused: reset it first."
               }
             ]
           }

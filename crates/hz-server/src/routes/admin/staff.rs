@@ -1,6 +1,6 @@
 //! Staff account management (ADMIN). Accounts are never deleted: they are
-//! disabled. Creating an account and resetting one both generate its three
-//! enrollment words and answer them once.
+//! disabled. Creating an account and resetting one both generate three words
+//! and answer them once.
 //!
 //! | route | auth |
 //! |---|---|
@@ -9,31 +9,29 @@
 //! | `PATCH /api/v1/admin/staff/{id}` | ADMIN |
 //! | `POST /api/v1/admin/staff/{id}/reset` | ADMIN |
 //! | `GET /api/v1/admin/staff/{id}/events` | ADMIN |
-//! | `GET /api/v1/admin/staff/{id}/passkeys` | ADMIN |
-//! | `DELETE /api/v1/admin/staff/{id}/passkeys/{passkeyId}` | ADMIN, another account |
 //!
-//! Enrollment words are returned once (`Cache-Control: no-store`), never
-//! logged and stored only as a digest; they enroll the account's first
-//! passkey once, within `staffEnrollmentDays`, and never sign anyone in by
-//! themselves. The login id is the account's handle (server console, this
-//! list, records); it is never typed. A role or status change, a removed
-//! passkey and a reset (every passkey deleted, new words) end the account's
-//! sessions at once (credential version + 1, their event streams are told).
-//! Inside the write transaction an admin cannot change their own role or
-//! status or reset themselves (`409 SELF_CHANGE_REFUSED`; their own
-//! passkeys are managed in My account), and no change may leave the console
-//! without an ACTIVE ADMIN (`409 LAST_ADMIN`). An account that can neither
-//! sign in nor enroll (`needsReset`) cannot be enabled before it is reset.
+//! The three words are returned once (`Cache-Control: no-store`), never
+//! logged and stored only as a digest; unused initial or reset words expire
+//! after `staffEnrollmentDays`, and stay valid once the holder signs in (or
+//! rotates them on `/admin/account`). The login id is the account's handle
+//! (server console, this list, records); it is never typed at sign-in. A role
+//! or status change and a reset (new words) end the account's sessions at
+//! once (credential version + 1, their event streams are told). Inside the
+//! write transaction an admin cannot change their own role or status or reset
+//! themselves (`409 SELF_CHANGE_REFUSED`; their own words are rotated in My
+//! account), and no change may leave the console without an ACTIVE ADMIN
+//! (`409 LAST_ADMIN`). An account without working words (`needsReset`) cannot
+//! be enabled before it is reset.
 
 use std::collections::HashMap;
 
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use hz_core::staff::{LOGIN_ID_PATTERN, normalize_display_name, normalize_login_id};
-use hz_core::{ErrorCode, StaffAccountStatus, StaffRole};
+use hz_core::{StaffAccountStatus, StaffRole};
 use hz_storage::{NewStaffAccount, StaffAccount, StaffAccountUpdate};
 use utoipa::OpenApi;
 
@@ -43,12 +41,10 @@ use crate::api::admin::{
     StaffEventListResponse, StaffListResponse, StaffPassphraseResponse, UpdateStaffRequest,
 };
 use crate::api::common::ErrorBody;
-use crate::api::passkey::StaffPasskeyListResponse;
 use crate::api::rfc3339;
 use crate::auth::Admin;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiPath, Fields, JsonBody};
-use crate::routes::admin::account::passkey_list;
 use crate::sse::Revocation;
 use crate::staff::{enrollment_expiry, issue_passphrase};
 use crate::state::AppState;
@@ -62,11 +58,6 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/admin/staff/{id}", patch(update))
         .route("/api/v1/admin/staff/{id}/reset", post(reset))
         .route("/api/v1/admin/staff/{id}/events", get(events))
-        .route("/api/v1/admin/staff/{id}/passkeys", get(passkeys))
-        .route(
-            "/api/v1/admin/staff/{id}/passkeys/{passkeyId}",
-            delete(remove_passkey),
-        )
 }
 
 fn summary(state: &AppState, account: &StaffAccount) -> StaffAccountSummary {
@@ -129,7 +120,7 @@ pub async fn list(
     request_body = CreateStaffRequest,
     security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
     responses(
-        (status = 201, description = "The new account (ACTIVE at once, waiting for its first passkey) and its three enrollment words, shown this once (`Cache-Control: no-store`): they enroll one passkey before `account.enrollmentExpiresAt` (`staffEnrollmentDays`)", body = StaffPassphraseResponse),
+        (status = 201, description = "The new account (ACTIVE at once) and its three-word passphrase, shown this once (`Cache-Control: no-store`): unused words expire at `account.enrollmentExpiresAt` (`staffEnrollmentDays`), and stay valid once used to sign in", body = StaffPassphraseResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
         (status = 409, description = "LOGIN_ID_TAKEN", body = ErrorBody),
@@ -168,7 +159,7 @@ pub async fn create(
                     display_name: display_name.to_owned(),
                     role,
                     passphrase,
-                    enrollment_expires_at,
+                    enrollment_expires_at: Some(enrollment_expires_at),
                     dev_seeded: false,
                 },
                 Some(actor),
@@ -204,7 +195,7 @@ pub async fn create(
         (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "SELF_CHANGE_REFUSED (your own role or status), LAST_ADMIN (no ACTIVE ADMIN would remain)", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`displayName`: `length_{min}_{max}`, `control_chars`; `role`: `enum`; `status`: `enum`, or `needs_reset` when an account with no passkey and no enrollment words that still work is enabled: reset it first)", body = ErrorBody)
+        (status = 422, description = "VALIDATION_FAILED (`displayName`: `length_{min}_{max}`, `control_chars`; `role`: `enum`; `status`: `enum`, or `needs_reset` when an account with no working three-word passphrase is enabled: reset it first)", body = ErrorBody)
     )
 )]
 pub async fn update(
@@ -260,7 +251,7 @@ pub async fn update(
     params(("id" = String, Path, description = "Staff account id")),
     security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
     responses(
-        (status = 200, description = "New enrollment words for the account, shown this once (`Cache-Control: no-store`): every passkey of the account is deleted, older words stop working and the sessions end; the words enroll one passkey before `account.enrollmentExpiresAt`. The status is kept: a DISABLED account stays DISABLED until it is enabled", body = StaffPassphraseResponse),
+        (status = 200, description = "Three new words for the account, shown this once (`Cache-Control: no-store`): older words stop working and every live session ends; unused words expire at `account.enrollmentExpiresAt` and stay valid once used to sign in. The status is kept: a DISABLED account stays DISABLED until it is enabled", body = StaffPassphraseResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
@@ -344,78 +335,9 @@ pub async fn events(
     }))
 }
 
-#[utoipa::path(
-    get,
-    path = "/api/v1/admin/staff/{id}/passkeys",
-    tag = "admin",
-    operation_id = "listStaffPasskeys",
-    params(("id" = String, Path, description = "Staff account id")),
-    security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
-    responses(
-        (status = 200, description = "The account's passkeys, oldest first (names and dates only, no key material or device detail)", body = StaffPasskeyListResponse),
-        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
-        (status = 404, description = "NOT_FOUND", body = ErrorBody)
-    )
-)]
-pub async fn passkeys(
-    Admin(_admin): Admin,
-    State(state): State<AppState>,
-    ApiPath(id): ApiPath<String>,
-) -> ApiResult<Json<StaffPasskeyListResponse>> {
-    let account = state
-        .storage
-        .get_staff_account(&id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    Ok(Json(passkey_list(&state, &account.id).await?))
-}
-
-#[utoipa::path(
-    delete,
-    path = "/api/v1/admin/staff/{id}/passkeys/{passkeyId}",
-    tag = "admin",
-    operation_id = "removeStaffPasskey",
-    params(
-        ("id" = String, Path, description = "Staff account id"),
-        ("passkeyId" = String, Path, description = "Passkey id")
-    ),
-    security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
-    responses(
-        (status = 200, description = "The account after removing one of its passkeys (its last one too): its sessions end. Without a passkey it waits for a reset (`needsReset` once its enrollment words, if any, are gone)", body = StaffAccountSummary),
-        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
-        (status = 404, description = "NOT_FOUND (no such account, or not one of its passkeys)", body = ErrorBody),
-        (status = 409, description = "SELF_CHANGE_REFUSED (your own account: manage your passkeys in My account)", body = ErrorBody)
-    )
-)]
-pub async fn remove_passkey(
-    Admin(admin): Admin,
-    State(state): State<AppState>,
-    ApiPath((id, passkey_id)): ApiPath<(String, String)>,
-) -> ApiResult<Json<StaffAccountSummary>> {
-    if id == admin.account_id {
-        return Err(ErrorCode::SelfChangeRefused.into());
-    }
-    let account = state
-        .storage
-        .remove_staff_passkey(&id, &passkey_id, None, Some(&admin.actor()), state.now())
-        .await?;
-    state
-        .revocations
-        .publish(Revocation::StaffAccount(account.id.clone()));
-    tracing::info!(
-        account = %account.id,
-        passkey = %passkey_id,
-        by = %admin.account_id,
-        "an admin removed a staff passkey"
-    );
-    Ok(Json(summary(&state, &account)))
-}
-
 #[derive(OpenApi)]
 #[openapi(
-    paths(list, create, update, reset, events, passkeys, remove_passkey),
+    paths(list, create, update, reset, events),
     components(schemas(
         StaffListResponse,
         StaffAccountSummary,

@@ -22,7 +22,7 @@
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.VIBRATE" />
 	<!-- PhoneDialer opens the dialer (ACTION_DIAL needs no CALL_PHONE permission); visible on Android 11+.
-	     Browser opens the server's privacy policy and its staff console (staff sign in there with a passkey) in a Custom
+	     Browser opens the server's privacy policy and its staff console (staff sign in there with their three words) in a Custom
 	     Tab, or in the browser itself when none offers one: both must be visible on Android 11+ (http only matters for a
 	     loopback test build). -->
 	<queries>

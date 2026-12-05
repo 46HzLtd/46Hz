@@ -17,14 +17,11 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/api/endpoints", () => ({
   adminLogin: vi.fn(),
-  adminLoginOptions: vi.fn(async () => new Promise(() => undefined)),
   adminLogout: vi.fn(),
   getAdminDashboard: vi.fn(),
   getCounselLetter: vi.fn(),
   listAdminLetters: vi.fn(),
   listCounselLetters: vi.fn(),
-  staffEnroll: vi.fn(),
-  staffEnrollOptions: vi.fn(),
   submitCounselReply: vi.fn()
 }));
 vi.mock("@/lib/events/provider", () => ({ useHzEvent: vi.fn() }));

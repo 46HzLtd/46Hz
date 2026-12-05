@@ -132,8 +132,8 @@
             <Button Text="{i18n:Translate Key=settings.leave}" Command="{Binding LogoutCommand}" Style="{StaticResource SecondaryButton}" />
             <Button Text="{i18n:Translate Key=settings.logoutEverywhere}" Command="{Binding LogoutEverywhereCommand}" Style="{StaticResource DangerButton}" />
 
-            <!-- Staff: this server's staff console ({origin}/admin) in the system browser, where staff sign in with a
-                 passkey (the app holds no staff sign-in) -->
+            <!-- Staff: this server's staff console ({origin}/admin) in the system browser, where staff sign in with
+                 their three words (the app holds no staff sign-in) -->
             <Border IsVisible="{Binding HasStaffConsole}">
                 <VerticalStackLayout Spacing="8">
                     <Label Text="{i18n:Translate Key=settings.staffTitle}" Style="{StaticResource Heading}" />

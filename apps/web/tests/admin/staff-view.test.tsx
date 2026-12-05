@@ -15,8 +15,6 @@ vi.mock("@/lib/api/endpoints", () => ({
   createStaffAccount: vi.fn(),
   listStaffAccountEvents: vi.fn(),
   listStaffAccounts: vi.fn(),
-  listStaffPasskeys: vi.fn(),
-  removeStaffPasskey: vi.fn(),
   resetStaffAccount: vi.fn(),
   updateStaffAccount: vi.fn()
 }));
@@ -41,12 +39,10 @@ import {
   createStaffAccount,
   listStaffAccountEvents,
   listStaffAccounts,
-  listStaffPasskeys,
-  removeStaffPasskey,
   resetStaffAccount,
   updateStaffAccount
 } from "@/lib/api/endpoints";
-import type { StaffAccountSummary, StaffListResponse, StaffPasskeyListResponse } from "@/lib/api/types.gen";
+import type { StaffAccountSummary, StaffListResponse } from "@/lib/api/types.gen";
 import { I18nProvider, createTranslator, translate } from "@/lib/i18n";
 import { formatDate } from "@/lib/utils";
 
@@ -56,7 +52,6 @@ const SELF: StaffAccountSummary = {
   displayName: "Dev admin",
   role: "ADMIN",
   status: "ACTIVE",
-  passkeys: 2,
   enrollmentPending: false,
   enrollmentExpiresAt: null,
   needsReset: false,
@@ -69,7 +64,6 @@ const MINA: StaffAccountSummary = {
   displayName: "Mina",
   role: "MODERATOR",
   status: "ACTIVE",
-  passkeys: 0,
   enrollmentPending: true,
   enrollmentExpiresAt: "2026-11-09T00:00:00Z",
   needsReset: false,
@@ -113,7 +107,6 @@ const tr = (key: string, values?: Record<string, string>) => translate("en_US", 
 const row = (id: string) => container.querySelector(`article[aria-labelledby="staff-${id}-name"]`) as HTMLElement;
 const button = (scope: ParentNode, label: string) =>
   Array.from(scope.querySelectorAll("button")).find((candidate) => candidate.textContent?.trim() === label) as HTMLButtonElement | undefined;
-const alerts = (scope: ParentNode) => Array.from(scope.querySelectorAll('[role="alert"]')).map((node) => node.textContent ?? "");
 
 async function click(target: HTMLElement | undefined) {
   expect(target).toBeDefined();
@@ -138,7 +131,7 @@ describe("AdminStaffView", () => {
     expect(listStaffAccounts).not.toHaveBeenCalled();
   });
 
-  it("lists every account with role, status, passkeys or the wait for the first one, and hints take served limits", async () => {
+  it("lists every account with role, status, active sign-in words or first sign-in wait, and hints take served limits", async () => {
     await render();
     const mina = row("acc-mina");
     expect(mina.textContent).toContain("Mina");
@@ -147,9 +140,9 @@ describe("AdminStaffView", () => {
     expect(mina.textContent).toContain(tr("admin.staffStatus.ACTIVE"));
     expect(mina.textContent).toContain(tr("admin.staffEnrollmentPendingBadge"));
     expect(mina.textContent).toContain(tr("admin.staffEnrollmentExpires", { time: formatDate(MINA.enrollmentExpiresAt!, "en_US") }));
-    expect(mina.textContent).not.toContain(tr("admin.staffPasskeysBadge", { count: "0" }));
+    expect(mina.textContent).not.toContain(tr("admin.staffWordsActiveBadge"));
     expect(mina.textContent).toContain(tr("admin.staffNeverLoggedIn"));
-    expect(row("acc-self").textContent).toContain(tr("admin.staffPasskeysBadge", { count: "2" }));
+    expect(row("acc-self").textContent).toContain(tr("admin.staffWordsActiveBadge"));
     expect(row("acc-self").textContent).not.toContain(tr("admin.staffEnrollmentPendingBadge"));
     expect(container.textContent).toContain(tr("admin.staffLoginIdHint", { min: "4", max: "24" }));
     expect(container.textContent).toContain(tr("admin.staffDisplayNameHint", { min: "2", max: "33" }));
@@ -168,7 +161,7 @@ describe("AdminStaffView", () => {
     expect(self.querySelector('a[href="/admin/account"]')).not.toBeNull();
   });
 
-  it("creates an account and shows its three enrollment words once with their expiry, never in storage or the URL", async () => {
+  it("creates an account and shows its three sign-in words once with their expiry, never in storage or the URL", async () => {
     vi.mocked(createStaffAccount).mockResolvedValueOnce({
       account: { ...MINA, id: "acc-new", loginId: "jun", displayName: "Jun", status: "ACTIVE", enrollmentExpiresAt: "2026-11-28T00:00:00Z" },
       passphrase: WORDS
@@ -268,7 +261,7 @@ describe("AdminStaffView", () => {
     expect(mina.querySelector('[role="alert"]')?.textContent).toBe(tr("error.SELF_CHANGE_REFUSED"));
   });
 
-  it("resets an account (every passkey goes), reveals new enrollment words, and moves focus to the reveal heading", async () => {
+  it("resets an account, reveals new sign-in words, and moves focus to the reveal heading", async () => {
     vi.mocked(resetStaffAccount).mockResolvedValueOnce({
       account: { ...MINA, status: "ACTIVE", enrollmentExpiresAt: "2026-11-28T00:00:00Z" },
       passphrase: WORDS
@@ -307,50 +300,6 @@ describe("AdminStaffView", () => {
     expect(rows[3].textContent).toContain(`${tr("admin.roleModerator")} → ${tr("admin.roleAdmin")}`);
     expect(rows[3].textContent).toContain(`${tr("admin.logActorLabel")} Dev admin`);
     expect(rows[4].textContent).toContain(tr("admin.staffEventConsole"));
-  });
-
-  it("lists another account's passkeys and removes one after a confirmation; your own are read-only here", async () => {
-    const passkeys: StaffPasskeyListResponse = {
-      items: [
-        { id: "pk-1", nickname: "Laptop", createdAt: "2026-11-02T00:00:00Z", lastUsedAt: "2026-11-15T01:00:00Z", backedUp: false },
-        { id: "pk-2", nickname: "Phone", createdAt: "2026-11-03T00:00:00Z", lastUsedAt: null, backedUp: true }
-      ],
-      limits: { nickname: { min: 1, max: 40 }, max: 10 }
-    };
-    vi.mocked(listStaffPasskeys).mockResolvedValue(passkeys);
-    vi.mocked(removeStaffPasskey).mockResolvedValueOnce({ ...SELF, id: "acc-mina", passkeys: 1 }).mockRejectedValueOnce(new ApiError(404, "NOT_FOUND"));
-    await render({ ...LIST, items: [SELF, { ...MINA, passkeys: 2, enrollmentPending: false, enrollmentExpiresAt: null }] });
-
-    const mina = row("acc-mina");
-    await click(button(mina, tr("admin.staffPasskeysShow")));
-    expect(listStaffPasskeys).toHaveBeenCalledWith("acc-mina", expect.anything());
-    const list = mina.querySelector(`section[aria-label="${tr("admin.staffPasskeysTitle", { name: "Mina" })}"]`) as HTMLElement;
-    expect(list.textContent).toContain("Laptop");
-    expect(list.textContent).toContain(tr("admin.passkeySynced"));
-    expect(list.textContent).toContain(tr("admin.passkeyNeverUsed"));
-
-    const remove = Array.from(list.querySelectorAll("button")).find((candidate) => candidate.getAttribute("aria-label") === tr("admin.staffPasskeyRemoveAria", { passkey: "Phone" }));
-    await click(remove as HTMLButtonElement);
-    const prompt = list.querySelector("#staff-passkey-pk-2-prompt");
-    expect(prompt?.textContent).toBe(tr("admin.staffPasskeyRemoveConfirm", { passkey: "Phone", name: "Mina" }));
-    expect(document.activeElement).toBe(prompt);
-    expect(removeStaffPasskey).not.toHaveBeenCalled();
-    await click(button(prompt!.parentElement!, tr("admin.passkeyRemove")));
-    expect(removeStaffPasskey).toHaveBeenCalledWith("acc-mina", "pk-2");
-    // The account list and the passkey list load again.
-    expect(listStaffAccounts).toHaveBeenCalledTimes(2);
-    expect(listStaffPasskeys).toHaveBeenCalledTimes(2);
-
-    const again = row("acc-mina").querySelector("section") as HTMLElement;
-    const removeLaptop = Array.from(again.querySelectorAll("button")).find((candidate) => candidate.getAttribute("aria-label") === tr("admin.staffPasskeyRemoveAria", { passkey: "Laptop" }));
-    await click(removeLaptop as HTMLButtonElement);
-    await click(button(row("acc-mina").querySelector("#staff-passkey-pk-1-prompt")!.parentElement!, tr("admin.passkeyRemove")));
-    expect(alerts(row("acc-mina"))).toContain(tr("error.NOT_FOUND"));
-
-    const self = row("acc-self");
-    await click(button(self, tr("admin.staffPasskeysShow")));
-    expect(self.textContent).toContain("Laptop");
-    expect(Array.from(self.querySelectorAll("button")).some((candidate) => candidate.textContent?.trim() === tr("admin.passkeyRemove"))).toBe(false);
   });
 
   it("reads statuses, actions and details a newer server adds as unknown or as stored", () => {

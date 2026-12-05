@@ -46,7 +46,7 @@ public static class MgrJson
 {
     /// <summary>
     /// Parses one document; <c>false</c> when the text is not JSON of that shape (the reason, never the text itself,
-    /// goes to <paramref name="error"/>: the text could hold enrollment words).
+    /// goes to <paramref name="error"/>: the text could hold staff sign-in words).
     /// </summary>
     public static bool TryParse<T>(string text, [NotNullWhen(true)] out T? value, out string? error)
         where T : class

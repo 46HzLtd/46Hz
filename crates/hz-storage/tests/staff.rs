@@ -1,17 +1,12 @@
-//! Personal staff accounts (migrations 0006 and 0014): creation with
-//! enrollment words (only their digest is stored, unique, and the account is
-//! found by it), the first passkey enrolled once with them (parallel
-//! enrollments: one wins), passkeys found by credential id and verified
-//! after a round trip through storage, the sign-in success re-checked inside
-//! its write (version, status, counter rule), the holder adding (after a
-//! fresh check), renaming and removing passkeys (never the last one), an
-//! admin removing any, the last-admin and self-change guards inside the
-//! write transaction (the console may reset the last admin; a reset deletes
-//! every passkey), enabling only an account that can still sign in, the
-//! production disabling of development accounts (their public words and
-//! passkeys erased), the development refresh, and the upgrades from schema 5
-//! and schema 13 (TOTP and lockout columns dropped, history kept, sessions
-//! ended, current words kept as enrollment words).
+//! Personal staff accounts (migrations 0006, 0014 and 0019): creation with
+//! three-word passphrases (only their keyed PBKDF2 digest is stored, unique,
+//! and sign-in looks the account up by it), initial/reset expiry cleared on
+//! first sign-in, automatic PBKDF2 iteration upgrade on sign-in, own-account
+//! passphrase rotation (verifying current words, bumping `credential_version`,
+//! writing `PASSPHRASE_CHANGED`), last-admin and self-change guards inside the
+//! write transaction (the console may reset the last admin), enabling only an
+//! account that holds working words, production disabling of development
+//! accounts, development refresh, and schema upgrades from v5, v13 and v17.
 
 #[macro_use]
 mod common;
@@ -20,41 +15,27 @@ use std::num::NonZeroU32;
 
 use chrono::{DateTime, Duration, Utc};
 use common::*;
-use hz_core::passkey::testing::SoftAuthenticator;
-use hz_core::passkey::{self, RelyingParty};
 use hz_core::staff::passphrase_digest;
 use hz_core::{ActorRole, ModerationTargetType, StaffAccountStatus, StaffEventAction, StaffRole};
 use hz_storage::{
-    ModerationLogQuery, NewStaffAccount, NewStaffPasskey, SqlStorage, StaffAccount,
-    StaffAccountUpdate, StaffLoginSuccess, StaffPasskey, StaffPasskeyUse, StaffPassphrase,
-    StorageEngine, StorageError,
+    ModerationLogQuery, NewStaffAccount, SqlStorage, StaffAccount, StaffAccountUpdate,
+    StaffLoginSuccess, StaffPassphrase, StorageEngine, StorageError,
 };
 
 dual!(
     accounts_are_created_active_and_found_by_their_words,
-    enrollment_uses_the_words_up_once,
-    parallel_enrollments_with_the_same_words_let_one_win,
-    stored_passkeys_verify_after_the_round_trip,
-    sign_in_success_writes_the_counter_and_rechecks_the_row,
-    holders_add_rename_and_remove_their_passkeys,
-    admins_remove_passkeys_of_others,
-    remove_staff_passkey_refuses_stale_expected_version,
+    first_sign_in_clears_expiry_and_upgrades_iterations,
+    holders_rotate_their_own_passphrase_and_end_sessions,
     console_guards_keep_an_admin_and_refuse_self_changes,
     the_console_resets_the_last_admin,
     only_an_account_that_can_sign_in_is_enabled,
     development_accounts_are_disabled_for_production,
-    development_words_are_never_used_up,
     development_words_are_refreshed_only_on_development_accounts,
 );
 
-/// A staff key of the tests (the server derives its own from
-/// `HZ_SESSION_SECRET`).
 const KEY: [u8; 32] = [46; 32];
 const CHEAP: u32 = 1_000;
-/// `staffPasskeysMax` of the tests.
-const MAX: u32 = 10;
 
-/// `words` as storage keeps them, at `iterations`.
 fn stored_at(words: &str, iterations: u32) -> StaffPassphrase {
     StaffPassphrase {
         digest: passphrase_digest(&KEY, words, NonZeroU32::new(iterations).unwrap()),
@@ -66,7 +47,6 @@ fn stored(words: &str) -> StaffPassphrase {
     stored_at(words, CHEAP)
 }
 
-/// The factory `staffEnrollmentDays` after `at`.
 fn week_after(at: DateTime<Utc>) -> DateTime<Utc> {
     at + Duration::days(7)
 }
@@ -77,12 +57,11 @@ fn with_words(login_id: &str, role: StaffRole, words: &str) -> NewStaffAccount {
         display_name: format!("{login_id} name"),
         role,
         passphrase: stored(words),
-        enrollment_expires_at: week_after(t0()),
+        enrollment_expires_at: Some(week_after(t0())),
         dev_seeded: false,
     }
 }
 
-/// The words the test accounts of [`active`] enroll with.
 fn words_of(login_id: &str) -> String {
     format!("words of {login_id}")
 }
@@ -93,44 +72,23 @@ async fn active(s: &SqlStorage, login_id: &str, role: StaffRole) -> StaffAccount
         .unwrap()
 }
 
-/// A passkey with credential id `[tag; 16]` (storage does not read the key).
-fn passkey(tag: u8, nickname: &str) -> NewStaffPasskey {
-    NewStaffPasskey {
-        credential_id: vec![tag; 16],
-        public_key_cose: vec![0xa5, tag, 0x02],
-        alg: passkey::COSE_ALG_ES256,
-        sign_count: 0,
-        backup_eligible: false,
-        backup_state: false,
-        nickname: nickname.into(),
-    }
-}
-
-/// An ACTIVE account that enrolled its first passkey (`tag`) at `mins(1)`.
-async fn enrolled(
-    s: &SqlStorage,
-    login_id: &str,
-    role: StaffRole,
-    tag: u8,
-) -> (StaffAccount, StaffPasskey) {
+/// An ACTIVE account that has completed its first sign-in at `mins(1)` so its
+/// words no longer expire.
+async fn signed_in(s: &SqlStorage, login_id: &str, role: StaffRole) -> StaffAccount {
     let account = active(s, login_id, role).await;
-    s.enroll_staff_passkey(
-        &account.id,
-        &stored(&words_of(login_id)).digest,
-        passkey(tag, &format!("{login_id} key")),
-        MAX,
-        mins(1),
-    )
-    .await
-    .unwrap()
-}
-
-fn used(passkey: &StaffPasskey, sign_count: u32) -> StaffPasskeyUse {
-    StaffPasskeyUse {
-        passkey_id: passkey.id.clone(),
-        sign_count,
-        backup_state: passkey.backup_state,
-    }
+    assert!(
+        s.record_staff_login_success(
+            &account.id,
+            StaffLoginSuccess {
+                credential_version: account.credential_version,
+                upgraded_passphrase: None,
+            },
+            mins(1),
+        )
+        .await
+        .unwrap()
+    );
+    reload(s, &account.id).await
 }
 
 async fn actions(s: &SqlStorage, account_id: &str) -> Vec<(StaffEventAction, Option<String>)> {
@@ -176,11 +134,7 @@ async fn accounts_are_created_active_and_found_by_their_words(s: SqlStorage) {
         )
         .await
         .unwrap();
-    assert_eq!(
-        created.status,
-        StaffAccountStatus::Active,
-        "the words exist from the creation"
-    );
+    assert_eq!(created.status, StaffAccountStatus::Active);
     assert_eq!(created.credential_version, 1);
     assert_eq!(
         created.passphrase_digest.as_deref(),
@@ -188,29 +142,13 @@ async fn accounts_are_created_active_and_found_by_their_words(s: SqlStorage) {
     );
     assert_eq!(created.passphrase_iterations, Some(i64::from(CHEAP)));
     assert_eq!(created.enrollment_expires_at, Some(week_after(t0())));
-    assert_eq!(created.passkeys, 0);
     assert!(created.enrollment_pending() && created.has_passphrase() && !created.dev_seeded);
-    assert!(created.enrollment_open(t0()) && created.has_credential(t0()));
-    assert!(
-        !created.enrollment_open(week_after(t0())),
-        "the words expire at their time"
-    );
+    assert!(!created.words_expired(t0()) && created.has_credential(t0()));
+    assert!(created.words_expired(week_after(t0())));
     assert!(!created.has_credential(week_after(t0())));
-    // A random WebAuthn user handle of its own.
-    assert_eq!(created.webauthn_user_handle.len(), 32);
-    assert!(
-        created
-            .webauthn_user_handle
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-    );
-    assert_ne!(created.webauthn_user_handle, admin.webauthn_user_handle);
-    assert_eq!(
-        created.webauthn_user_id(),
-        created.webauthn_user_handle.as_bytes()
-    );
     assert_eq!(created.created_by.as_deref(), Some(admin.id.as_str()));
     assert_eq!(created.last_login_at, None);
+
     let printed = format!("{created:?} {words:?}");
     assert!(
         !printed.contains(&words.digest),
@@ -222,7 +160,7 @@ async fn accounts_are_created_active_and_found_by_their_words(s: SqlStorage) {
         actions(&s, &created.id).await,
         vec![(StaffEventAction::Created, Some(admin.id.clone()))]
     );
-    // The login id is unique (already normalized by the caller).
+
     assert!(matches!(
         s.create_staff_account(
             with_words("mira.k", StaffRole::Admin, "other words here"),
@@ -232,7 +170,6 @@ async fn accounts_are_created_active_and_found_by_their_words(s: SqlStorage) {
         .await,
         Err(StorageError::LoginIdTaken)
     ));
-    // So is the digest: the caller generates other words.
     assert!(matches!(
         s.create_staff_account(
             with_words("twin", StaffRole::Moderator, "abacus river stone"),
@@ -243,26 +180,19 @@ async fn accounts_are_created_active_and_found_by_their_words(s: SqlStorage) {
         Err(StorageError::PassphraseTaken)
     ));
     assert_eq!(s.find_staff_account_by_login("twin").await.unwrap(), None);
-    // The unique indexes are the last word, whoever writes.
+
     let forced = sqlx::query("UPDATE staff_accounts SET passphrase_digest = $1 WHERE id = $2")
         .bind(words.digest.as_str())
         .bind(admin.id.as_str())
         .execute(s.pool())
         .await;
     assert!(forced.is_err(), "two accounts with one digest");
-    let forced = sqlx::query("UPDATE staff_accounts SET webauthn_user_handle = $1 WHERE id = $2")
-        .bind(created.webauthn_user_handle.as_str())
-        .bind(admin.id.as_str())
-        .execute(s.pool())
-        .await;
-    assert!(forced.is_err(), "two accounts with one user handle");
 
     assert_eq!(
         s.find_staff_account_by_passphrase(&words.digest)
             .await
             .unwrap(),
-        Some(created.clone()),
-        "the enrollment lookup"
+        Some(created.clone())
     );
     assert_eq!(
         s.find_staff_account_by_passphrase(&stored("abacus river stony").digest)
@@ -285,9 +215,6 @@ async fn accounts_are_created_active_and_found_by_their_words(s: SqlStorage) {
             .collect::<Vec<_>>(),
         vec!["lead", "mira.k"]
     );
-    assert!(s.list_staff_passkeys(&created.id).await.unwrap().is_empty());
-    // The iteration counts in use (an enrollment tries the others after the
-    // configured one).
     assert_eq!(
         s.list_staff_passphrase_iterations().await.unwrap(),
         vec![i64::from(CHEAP)]
@@ -308,751 +235,240 @@ async fn accounts_are_created_active_and_found_by_their_words(s: SqlStorage) {
     );
 }
 
-async fn enrollment_uses_the_words_up_once(s: SqlStorage) {
-    let staff = active(&s, "newcomer", StaffRole::Moderator).await;
-    let digest = stored(&words_of("newcomer")).digest;
-    let enroll = |id: &str, digest: &str, tag: u8, at| {
-        let s = s.clone();
-        let (id, digest) = (id.to_owned(), digest.to_owned());
-        async move {
-            s.enroll_staff_passkey(&id, &digest, passkey(tag, "Laptop"), MAX, at)
-                .await
-        }
-    };
-    // Wrong words, an unknown account: one refusal for all.
-    assert!(matches!(
-        enroll(&staff.id, &stored("not the words").digest, 1, mins(1)).await,
-        Err(StorageError::EnrollmentRefused)
-    ));
-    assert!(matches!(
-        enroll("nobody", &digest, 1, mins(1)).await,
-        Err(StorageError::EnrollmentRefused)
-    ));
-    let (account, first) = enroll(&staff.id, &digest, 1, mins(1)).await.unwrap();
-    assert_eq!(first.account_id, staff.id);
-    assert_eq!(first.credential_id, vec![1; 16]);
-    assert_eq!(first.nickname, "Laptop");
-    assert_eq!((first.sign_count, first.created_at), (0, mins(1)));
-    assert_eq!(first.last_used_at, None);
-    assert_eq!(account.passkeys, 1);
-    assert!(!account.enrollment_pending());
-    assert_eq!(
-        (
-            account.passphrase_digest.as_deref(),
-            account.enrollment_expires_at
-        ),
-        (None, None),
-        "the words are used up"
-    );
-    assert_eq!(account.passphrase_iterations, None);
-    assert_eq!(account.last_login_at, Some(mins(1)), "it is a sign-in");
-    assert_eq!(
-        account.credential_version, staff.credential_version,
-        "no session ends"
-    );
-    assert!(
-        account.has_credential(mins(100_000)),
-        "a passkey never expires"
-    );
-    assert_eq!(
-        account.webauthn_user_handle, staff.webauthn_user_handle,
-        "the handle stays"
-    );
-    assert_eq!(
-        details(&s, &staff.id).await,
-        vec![
-            (StaffEventAction::Created, Some("MODERATOR".into())),
-            (StaffEventAction::Enrolled, Some("Laptop".into())),
-        ]
-    );
-    assert_eq!(
-        actions(&s, &staff.id).await[1],
-        (StaffEventAction::Enrolled, Some(staff.id.clone()))
-    );
-    // Used up: the same words enroll nothing more, and find nobody.
-    assert!(matches!(
-        enroll(&staff.id, &digest, 2, mins(2)).await,
-        Err(StorageError::EnrollmentRefused)
-    ));
-    assert_eq!(
-        s.find_staff_account_by_passphrase(&digest).await.unwrap(),
-        None
-    );
-    // The sign-in lookup by credential id.
-    let (found, owner) = s.find_staff_passkey(&[1; 16]).await.unwrap().unwrap();
-    assert_eq!(found, first);
-    assert_eq!(owner, account);
-    assert_eq!(s.find_staff_passkey(&[9; 16]).await.unwrap(), None);
-    assert_eq!(
-        s.list_staff_passkeys(&staff.id).await.unwrap(),
-        vec![first.clone()]
-    );
-
-    // A credential id is stored once across accounts; the refused enrollment
-    // keeps the other account's words.
-    let other = active(&s, "other", StaffRole::Moderator).await;
-    let other_digest = stored(&words_of("other")).digest;
-    assert!(matches!(
-        enroll(&other.id, &other_digest, 1, mins(3)).await,
-        Err(StorageError::PasskeyTaken)
-    ));
-    assert_eq!(reload(&s, &other.id).await, other);
-    // Expired words: right, but too late (the expiry itself is too late).
-    assert!(matches!(
-        enroll(&other.id, &other_digest, 3, week_after(t0())).await,
-        Err(StorageError::EnrollmentExpired)
-    ));
-    assert_eq!(reload(&s, &other.id).await, other, "nothing changed");
-    let (just_in_time, _) = enroll(
-        &other.id,
-        &other_digest,
-        3,
-        week_after(t0()) - Duration::milliseconds(1),
-    )
-    .await
-    .unwrap();
-    assert_eq!(just_in_time.passkeys, 1);
-    // A disabled account enrolls nothing.
-    let admin = active(&s, "boss", StaffRole::Admin).await;
-    let parked = active(&s, "parked", StaffRole::Moderator).await;
-    s.update_staff_account(
-        &parked.id,
-        status(StaffAccountStatus::Disabled),
-        Some(&admin.actor()),
-        mins(4),
-    )
-    .await
-    .unwrap();
-    assert!(matches!(
-        enroll(&parked.id, &stored(&words_of("parked")).digest, 4, mins(5)).await,
-        Err(StorageError::EnrollmentRefused)
-    ));
-    assert_eq!(s.list_staff_passkeys(&parked.id).await.unwrap(), vec![]);
-}
-
-/// Two enrollments with the same (leaked) words at once: exactly one stores
-/// its passkey, the other is refused, and the words are gone.
-async fn parallel_enrollments_with_the_same_words_let_one_win(s: SqlStorage) {
-    for round in 0..4u8 {
-        let login = format!("racer{round}");
-        let staff = active(&s, &login, StaffRole::Moderator).await;
-        let digest = stored(&words_of(&login)).digest;
-        let attempt = |tag: u8| {
-            let (s, id, digest) = (s.clone(), staff.id.clone(), digest.clone());
-            tokio::spawn(async move {
-                s.enroll_staff_passkey(&id, &digest, passkey(tag, "racer"), MAX, mins(1))
-                    .await
-            })
-        };
-        let (a, b) = (attempt(round * 2 + 10), attempt(round * 2 + 11));
-        let results = [a.await.unwrap(), b.await.unwrap()];
-        let won = results.iter().filter(|r| r.is_ok()).count();
-        assert_eq!(won, 1, "{results:?}");
-        assert!(
-            results
-                .iter()
-                .any(|r| matches!(r, Err(StorageError::EnrollmentRefused))),
-            "{results:?}"
-        );
-        let after = reload(&s, &staff.id).await;
-        assert_eq!((after.passkeys, after.passphrase_digest), (1, None));
-        assert_eq!(
-            actions(&s, &staff.id)
-                .await
-                .iter()
-                .filter(|(a, _)| *a == StaffEventAction::Enrolled)
-                .count(),
-            1
-        );
-    }
-}
-
-/// A real software passkey: registered, stored, read back and verified,
-/// so the credential id and the COSE key survive BLOB / BYTEA unchanged.
-async fn stored_passkeys_verify_after_the_round_trip(s: SqlStorage) {
-    let rp =
-        RelyingParty::from_env(Some("example.org"), Some("https://example.org"), true).unwrap();
-    let staff = active(&s, "real.key", StaffRole::Admin).await;
-    for (mut device, tag) in [
-        (SoftAuthenticator::es256("example.org"), "phone"),
-        (
-            SoftAuthenticator::ed25519("example.org").synced(),
-            "keychain",
-        ),
-    ] {
-        let challenge = [7u8; 32];
-        let registration =
-            device.register(&challenge, "https://example.org", staff.webauthn_user_id());
-        let verified =
-            passkey::verify_registration(&rp, &challenge, &registration.response()).unwrap();
-        let new = NewStaffPasskey::from_registration(verified.clone(), tag.into());
-        assert_eq!(new.credential_id, verified.credential_id);
-        let digest = stored(&words_of("real.key")).digest;
-        let stored_passkey = if tag == "phone" {
-            s.enroll_staff_passkey(&staff.id, &digest, new, MAX, mins(1))
-                .await
-                .unwrap()
-                .1
-        } else {
-            let account = reload(&s, &staff.id).await;
-            let first = s.list_staff_passkeys(&staff.id).await.unwrap().remove(0);
-            s.add_staff_passkey(
-                &staff.id,
-                account.credential_version,
-                used(&first, first.sign_count + 1),
-                new,
-                MAX,
-                mins(2),
-            )
-            .await
-            .unwrap()
-            .1
-        };
-        let (read, account) = s
-            .find_staff_passkey(device.credential_id())
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(read, stored_passkey);
-        assert_eq!(read.public_key_cose, device.public_key_cose());
-        assert_eq!(read.alg, device.alg());
-        assert_eq!(read.backup_eligible, tag == "keychain");
-        let challenge = [8u8; 32];
-        let assertion = device.assert(&challenge, "https://example.org");
-        let checked = passkey::verify_assertion(
-            &rp,
-            &challenge,
-            &read.stored_credential(&account),
-            &assertion.response(),
-            true,
+async fn first_sign_in_clears_expiry_and_upgrades_iterations(s: SqlStorage) {
+    let staff = s
+        .create_staff_account(
+            NewStaffAccount {
+                passphrase: stored_at("amber falcon window", 500),
+                ..with_words("signer", StaffRole::Moderator, "unused")
+            },
+            None,
+            t0(),
         )
+        .await
         .unwrap();
-        assert!(
-            s.record_staff_login_success(
-                &staff.id,
-                StaffLoginSuccess {
-                    credential_version: account.credential_version,
-                    passkey: StaffPasskeyUse {
-                        passkey_id: read.id.clone(),
-                        sign_count: checked.sign_count,
-                        backup_state: checked.backup_state,
-                    },
-                },
-                mins(3),
-            )
-            .await
-            .unwrap()
-        );
-        let after = s
-            .find_staff_passkey(device.credential_id())
-            .await
-            .unwrap()
-            .unwrap()
-            .0;
-        assert_eq!(after.sign_count, checked.sign_count);
-        assert_eq!(after.last_used_at, Some(mins(3)));
-    }
-    assert_eq!(reload(&s, &staff.id).await.passkeys, 2);
-}
+    assert!(staff.enrollment_pending());
 
-/// The sign-in reads the account and the passkey, verifies the assertion,
-/// then writes its success: the write holds only if the row is still what
-/// the sign-in decided on and the counter did not go back meanwhile.
-async fn sign_in_success_writes_the_counter_and_rechecks_the_row(s: SqlStorage) {
-    let (staff, key) = enrolled(&s, "signer", StaffRole::Moderator, 1).await;
-    let success = |version: i64, use_: StaffPasskeyUse| StaffLoginSuccess {
-        credential_version: version,
-        passkey: use_,
-    };
-    let v = staff.credential_version;
+    // An expired initial passphrase cannot record a sign-in.
     assert!(
-        s.record_staff_login_success(&staff.id, success(v, used(&key, 5)), mins(2))
-            .await
-            .unwrap()
-    );
-    let passkey_now =
-        |s: SqlStorage| async move { s.find_staff_passkey(&[1; 16]).await.unwrap().unwrap().0 };
-    let after = passkey_now(s.clone()).await;
-    assert_eq!((after.sign_count, after.last_used_at), (5, Some(mins(2))));
-    assert_eq!(reload(&s, &staff.id).await.last_login_at, Some(mins(2)));
-    // A lower counter that is not 0: refused, and nothing at all is written
-    // (the account row of the same transaction neither).
-    assert!(
-        !s.record_staff_login_success(&staff.id, success(v, used(&key, 4)), mins(3))
-            .await
-            .unwrap()
-    );
-    assert_eq!(reload(&s, &staff.id).await.last_login_at, Some(mins(2)));
-    assert_eq!(passkey_now(s.clone()).await, after);
-    // 0 after a non-zero counter and an equal non-zero counter are both
-    // refused (WebAuthn L3 step 22); nothing is written.
-    for (count, at) in [(0, mins(4)), (5, mins(5))] {
-        assert!(
-            !s.record_staff_login_success(&staff.id, success(v, used(&key, count)), at)
-                .await
-                .unwrap(),
-            "{count}"
-        );
-    }
-    assert_eq!(reload(&s, &staff.id).await.last_login_at, Some(mins(2)));
-    assert_eq!(passkey_now(s.clone()).await, after);
-    // Synced passkeys stay at 0: 0 after 0 is accepted and keeps sign_count at 0.
-    let (synced_staff, synced_key) = enrolled(&s, "synced.signer", StaffRole::Moderator, 99).await;
-    assert!(
-        s.record_staff_login_success(
-            &synced_staff.id,
-            success(synced_staff.credential_version, used(&synced_key, 0)),
-            mins(4)
+        !s.record_staff_login_success(
+            &staff.id,
+            StaffLoginSuccess {
+                credential_version: staff.credential_version,
+                upgraded_passphrase: None,
+            },
+            week_after(t0()),
         )
         .await
         .unwrap()
     );
-    let synced_after = s.find_staff_passkey(&[99; 16]).await.unwrap().unwrap().0;
-    assert_eq!(
-        (synced_after.sign_count, synced_after.last_used_at),
-        (0, Some(mins(4)))
-    );
-    // The backup state is written back.
-    let backed_up = StaffPasskeyUse {
-        backup_state: true,
-        ..used(&key, 6)
-    };
+    assert_eq!(reload(&s, &staff.id).await, staff);
+
+    // A stale credential_version is refused.
     assert!(
-        s.record_staff_login_success(&staff.id, success(v, backed_up), mins(6))
-            .await
-            .unwrap()
-    );
-    assert!(passkey_now(s.clone()).await.backup_state);
-    // Another account's passkey, an unknown passkey, an old version.
-    let (other, other_key) = enrolled(&s, "other.signer", StaffRole::Moderator, 2).await;
-    for refused in [
-        success(v, used(&other_key, 9)),
-        success(
-            v,
-            StaffPasskeyUse {
-                passkey_id: "gone".into(),
-                sign_count: 9,
-                backup_state: false,
+        !s.record_staff_login_success(
+            &staff.id,
+            StaffLoginSuccess {
+                credential_version: staff.credential_version + 1,
+                upgraded_passphrase: None,
             },
-        ),
-        success(v + 1, used(&key, 9)),
-    ] {
-        assert!(
-            !s.record_staff_login_success(&staff.id, refused.clone(), mins(7))
-                .await
-                .unwrap(),
-            "{refused:?}"
-        );
-    }
-    assert_eq!(reload(&s, &staff.id).await.last_login_at, Some(mins(6)));
-    assert_eq!(
-        s.find_staff_passkey(&[2; 16])
-            .await
-            .unwrap()
-            .unwrap()
-            .0
-            .sign_count,
-        0,
-        "the other account's passkey is untouched"
+            mins(1),
+        )
+        .await
+        .unwrap()
     );
-    // A disabled account gets no success.
+
+    // First valid sign-in clears `enrollment_expires_at` and upgrades the
+    // iteration count in the same transaction.
+    let upgraded = stored_at("amber falcon window", CHEAP);
+    assert!(
+        s.record_staff_login_success(
+            &staff.id,
+            StaffLoginSuccess {
+                credential_version: staff.credential_version,
+                upgraded_passphrase: Some(upgraded.clone()),
+            },
+            mins(2),
+        )
+        .await
+        .unwrap()
+    );
+    let after = reload(&s, &staff.id).await;
+    assert!(!after.enrollment_pending());
+    assert_eq!(after.enrollment_expires_at, None);
+    assert_eq!(after.last_login_at, Some(mins(2)));
+    assert_eq!(
+        after.passphrase_digest.as_deref(),
+        Some(upgraded.digest.as_str())
+    );
+    assert_eq!(after.passphrase_iterations, Some(i64::from(CHEAP)));
+    assert!(after.has_credential(mins(500_000)));
+
+    // Disabled accounts record no sign-in.
     let admin = active(&s, "signer.admin", StaffRole::Admin).await;
     let disabled = s
         .update_staff_account(
-            &other.id,
+            &staff.id,
             status(StaffAccountStatus::Disabled),
             Some(&admin.actor()),
-            mins(8),
+            mins(3),
         )
         .await
         .unwrap();
     assert!(
         !s.record_staff_login_success(
-            &other.id,
-            success(disabled.credential_version, used(&other_key, 10)),
-            mins(9)
+            &staff.id,
+            StaffLoginSuccess {
+                credential_version: disabled.credential_version,
+                upgraded_passphrase: None,
+            },
+            mins(4),
         )
         .await
         .unwrap()
     );
 }
 
-async fn holders_add_rename_and_remove_their_passkeys(s: SqlStorage) {
-    let (staff, first) = enrolled(&s, "holder", StaffRole::Moderator, 1).await;
-    let (_, stranger_key) = enrolled(&s, "stranger", StaffRole::Moderator, 2).await;
-    let v = staff.credential_version;
-    let add = |version: i64, step_up: StaffPasskeyUse, tag: u8, max: u32, at| {
-        let (s, id) = (s.clone(), staff.id.clone());
-        async move {
-            s.add_staff_passkey(&id, version, step_up, passkey(tag, "Backup key"), max, at)
-                .await
-        }
-    };
-    // An old version, someone else's passkey as the fresh check, or a check
-    // whose counter went back: nothing is added.
+async fn holders_rotate_their_own_passphrase_and_end_sessions(s: SqlStorage) {
+    let admin = signed_in(&s, "holder.admin", StaffRole::Admin).await;
+    let staff = active(&s, "holder", StaffRole::Moderator).await;
+    let current = stored(&words_of("holder")).digest;
+    let next = stored("cobalt lantern meadow");
+
+    // Wrong current digest or unknown account -> InvalidCredentials.
     assert!(matches!(
-        add(v - 1, used(&first, 1), 3, MAX, mins(2)).await,
+        s.rotate_own_staff_passphrase(
+            &staff.id,
+            staff.credential_version,
+            &stored("wrong words here").digest,
+            next.clone(),
+            mins(2),
+        )
+        .await,
+        Err(StorageError::InvalidCredentials)
+    ));
+    assert!(matches!(
+        s.rotate_own_staff_passphrase("nobody", 1, &current, next.clone(), mins(2))
+            .await,
+        Err(StorageError::InvalidCredentials)
+    ));
+
+    // Expired unused words -> EnrollmentExpired.
+    assert!(matches!(
+        s.rotate_own_staff_passphrase(
+            &staff.id,
+            staff.credential_version,
+            &current,
+            next.clone(),
+            week_after(t0()),
+        )
+        .await,
+        Err(StorageError::EnrollmentExpired)
+    ));
+
+    // Stale credential_version -> Conflict.
+    assert!(matches!(
+        s.rotate_own_staff_passphrase(
+            &staff.id,
+            staff.credential_version + 1,
+            &current,
+            next.clone(),
+            mins(2),
+        )
+        .await,
         Err(StorageError::Conflict(_))
     ));
-    assert!(matches!(
-        add(v, used(&stranger_key, 1), 3, MAX, mins(2)).await,
-        Err(StorageError::PasskeyRefused)
-    ));
-    s.record_staff_login_success(
-        &staff.id,
-        StaffLoginSuccess {
-            credential_version: v,
-            passkey: used(&first, 7),
-        },
-        mins(2),
-    )
-    .await
-    .unwrap();
-    assert!(matches!(
-        add(v, used(&first, 6), 3, MAX, mins(3)).await,
-        Err(StorageError::PasskeyRefused)
-    ));
-    assert!(matches!(
-        add(v, used(&first, 7), 3, MAX, mins(3)).await,
-        Err(StorageError::PasskeyRefused)
-    ));
-    assert!(matches!(
-        add(v, used(&first, 0), 3, MAX, mins(3)).await,
-        Err(StorageError::PasskeyRefused)
-    ));
-    // At the cap nothing is added, and the fresh check is not written either.
-    assert!(matches!(
-        add(v, used(&first, 8), 3, 1, mins(3)).await,
-        Err(StorageError::PasskeyLimitReached)
-    ));
-    // A credential id already stored.
-    assert!(matches!(
-        add(v, used(&first, 8), 2, MAX, mins(3)).await,
-        Err(StorageError::PasskeyTaken)
-    ));
-    let unchanged = s.list_staff_passkeys(&staff.id).await.unwrap();
-    assert_eq!(unchanged.len(), 1);
-    assert_eq!(
-        (unchanged[0].sign_count, unchanged[0].last_used_at),
-        (7, Some(mins(2))),
-        "refused additions wrote nothing"
-    );
-    let (account, second) = add(v, used(&first, 8), 3, MAX, mins(4)).await.unwrap();
-    assert_eq!(account.passkeys, 2);
-    assert_eq!(account.credential_version, v, "adding ends no session");
-    assert_eq!(second.nickname, "Backup key");
-    let listed = s.list_staff_passkeys(&staff.id).await.unwrap();
-    assert_eq!(
-        listed.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
-        [first.id.as_str(), second.id.as_str()],
-        "oldest first"
-    );
-    assert_eq!(
-        (listed[0].sign_count, listed[0].last_used_at),
-        (8, Some(mins(4))),
-        "the fresh check counts as a use"
-    );
 
-    // Renaming: `<old>-><new>`; the same name writes nothing; only the
-    // account's own passkeys.
-    let renamed = s
-        .rename_staff_passkey(
+    // Same digest or another account's digest -> PassphraseTaken.
+    assert!(matches!(
+        s.rotate_own_staff_passphrase(
             &staff.id,
-            &second.id,
-            "Office key",
-            Some(&staff.actor()),
-            mins(5),
+            staff.credential_version,
+            &current,
+            stored(&words_of("holder")),
+            mins(2),
+        )
+        .await,
+        Err(StorageError::PassphraseTaken)
+    ));
+    assert!(matches!(
+        s.rotate_own_staff_passphrase(
+            &staff.id,
+            staff.credential_version,
+            &current,
+            stored(&words_of("holder.admin")),
+            mins(2),
+        )
+        .await,
+        Err(StorageError::PassphraseTaken)
+    ));
+
+    // Valid rotation replaces digest, clears expiry, bumps credential_version
+    // and writes PASSPHRASE_CHANGED.
+    let rotated = s
+        .rotate_own_staff_passphrase(
+            &staff.id,
+            staff.credential_version,
+            &current,
+            next.clone(),
+            mins(3),
         )
         .await
         .unwrap();
-    assert_eq!(renamed.nickname, "Office key");
+    assert_eq!(rotated.credential_version, staff.credential_version + 1);
+    assert_eq!(rotated.enrollment_expires_at, None);
+    assert!(!rotated.enrollment_pending());
     assert_eq!(
-        s.rename_staff_passkey(
-            &staff.id,
-            &second.id,
-            "Office key",
-            Some(&staff.actor()),
-            mins(5)
-        )
-        .await
-        .unwrap(),
-        renamed
+        rotated.passphrase_digest.as_deref(),
+        Some(next.digest.as_str())
     );
-    assert!(matches!(
-        s.rename_staff_passkey(
-            &staff.id,
-            &stranger_key.id,
-            "Mine now",
-            Some(&staff.actor()),
-            mins(5)
-        )
-        .await,
-        Err(StorageError::NotFound)
-    ));
-    assert!(matches!(
-        s.rename_staff_passkey("nobody", &second.id, "x", None, mins(5))
-            .await,
-        Err(StorageError::NotFound)
-    ));
-
-    // Removing one of two ends every session; the last one stays.
-    let after_removal = s
-        .remove_staff_passkey(&staff.id, &first.id, Some(v), Some(&staff.actor()), mins(6))
-        .await
-        .unwrap();
-    assert_eq!(after_removal.passkeys, 1);
-    assert_eq!(after_removal.credential_version, v + 1);
-    assert_eq!(s.find_staff_passkey(&[1; 16]).await.unwrap(), None);
-    assert!(matches!(
-        s.remove_staff_passkey(
-            &staff.id,
-            &second.id,
-            Some(after_removal.credential_version),
-            Some(&staff.actor()),
-            mins(7)
-        )
-        .await,
-        Err(StorageError::LastPasskey)
-    ));
-    assert!(matches!(
-        s.remove_staff_passkey(
-            &staff.id,
-            &stranger_key.id,
-            Some(after_removal.credential_version),
-            Some(&staff.actor()),
-            mins(7)
-        )
-        .await,
-        Err(StorageError::NotFound)
-    ));
-    assert!(matches!(
-        s.remove_staff_passkey(
-            &staff.id,
-            &first.id,
-            Some(after_removal.credential_version),
-            Some(&staff.actor()),
-            mins(7)
-        )
-        .await,
-        Err(StorageError::NotFound),
-    ));
-    assert_eq!(reload(&s, &staff.id).await, after_removal);
     assert_eq!(
-        details(&s, &staff.id).await,
+        s.find_staff_account_by_passphrase(&current).await.unwrap(),
+        None
+    );
+    assert_eq!(
+        s.find_staff_account_by_passphrase(&next.digest)
+            .await
+            .unwrap()
+            .map(|a| a.id),
+        Some(staff.id.clone())
+    );
+    assert_eq!(
+        actions(&s, &staff.id).await,
         vec![
-            (StaffEventAction::Created, Some("MODERATOR".into())),
-            (StaffEventAction::Enrolled, Some("holder key".into())),
-            (StaffEventAction::PasskeyAdded, Some("Backup key".into())),
-            (
-                StaffEventAction::PasskeyRenamed,
-                Some("Backup key->Office key".into())
-            ),
-            (StaffEventAction::PasskeyRemoved, Some("holder key".into())),
+            (StaffEventAction::Created, None),
+            (StaffEventAction::PassphraseChanged, Some(staff.id.clone())),
         ]
     );
-    assert!(
-        actions(&s, &staff.id)
-            .await
-            .iter()
-            .skip(1)
-            .all(|(_, actor)| actor.as_deref() == Some(staff.id.as_str())),
-        "the holder acted"
-    );
-    // A disabled holder adds and removes nothing.
-    let admin = active(&s, "holder.admin", StaffRole::Admin).await;
+
+    // A disabled holder cannot rotate.
     let disabled = s
         .update_staff_account(
             &staff.id,
             status(StaffAccountStatus::Disabled),
             Some(&admin.actor()),
-            mins(8),
-        )
-        .await
-        .unwrap();
-    let survivor = s.list_staff_passkeys(&staff.id).await.unwrap().remove(0);
-    assert!(matches!(
-        s.add_staff_passkey(
-            &staff.id,
-            disabled.credential_version,
-            used(&survivor, 20),
-            passkey(4, "late"),
-            MAX,
-            mins(9)
-        )
-        .await,
-        Err(StorageError::NotFound)
-    ));
-    assert!(matches!(
-        s.remove_staff_passkey(
-            &staff.id,
-            &survivor.id,
-            Some(disabled.credential_version),
-            Some(&staff.actor()),
-            mins(9)
-        )
-        .await,
-        Err(StorageError::NotFound)
-    ));
-}
-
-async fn admins_remove_passkeys_of_others(s: SqlStorage) {
-    let admin = active(&s, "keeper", StaffRole::Admin).await;
-    let (staff, only) = enrolled(&s, "lost.phone", StaffRole::Moderator, 1).await;
-    // An admin may take even the last one (a lost device); the account then
-    // holds nothing to sign in with until it is reset.
-    let emptied = s
-        .remove_staff_passkey(&staff.id, &only.id, None, Some(&admin.actor()), mins(2))
-        .await
-        .unwrap();
-    assert_eq!(emptied.passkeys, 0);
-    assert_eq!(emptied.credential_version, staff.credential_version + 1);
-    assert!(emptied.is_active() && !emptied.has_credential(mins(2)));
-    assert_eq!(
-        actions(&s, &staff.id).await.last().unwrap(),
-        &(StaffEventAction::PasskeyRemoved, Some(admin.id.clone()))
-    );
-    // The server console too.
-    let (other, other_key) = enrolled(&s, "console.case", StaffRole::Moderator, 2).await;
-    let by_console = s
-        .remove_staff_passkey(&other.id, &other_key.id, None, None, mins(3))
-        .await
-        .unwrap();
-    assert_eq!(by_console.passkeys, 0);
-    assert_eq!(
-        actions(&s, &other.id).await.last().unwrap(),
-        &(StaffEventAction::PasskeyRemoved, None)
-    );
-    // A reset deletes every passkey and issues new words; the user handle
-    // stays, so the next passkey replaces the stale one on the device.
-    let (holder, _) = enrolled(&s, "reset.me", StaffRole::Moderator, 3).await;
-    let second = s
-        .add_staff_passkey(
-            &holder.id,
-            holder.credential_version,
-            used(&s.list_staff_passkeys(&holder.id).await.unwrap()[0], 1),
-            passkey(4, "spare"),
-            MAX,
             mins(4),
         )
         .await
-        .unwrap()
-        .0;
-    assert_eq!(second.passkeys, 2);
-    let fresh = stored("fresh enrollment words");
-    let reset = s
-        .reset_staff_account(
-            &holder.id,
-            fresh.clone(),
-            week_after(mins(5)),
-            Some(&admin.actor()),
-            mins(5),
-        )
-        .await
         .unwrap();
-    assert_eq!(reset.passkeys, 0);
-    assert!(reset.enrollment_pending());
-    assert_eq!(
-        reset.passphrase_digest.as_deref(),
-        Some(fresh.digest.as_str())
-    );
-    assert_eq!(reset.enrollment_expires_at, Some(week_after(mins(5))));
-    assert_eq!(reset.credential_version, second.credential_version + 1);
-    assert_eq!(reset.webauthn_user_handle, holder.webauthn_user_handle);
-    for tag in [3u8, 4] {
-        assert_eq!(s.find_staff_passkey(&[tag; 16]).await.unwrap(), None);
-    }
-    // The new words enroll again.
-    let (again, _) = s
-        .enroll_staff_passkey(
-            &holder.id,
-            &fresh.digest,
-            passkey(5, "new phone"),
-            MAX,
-            mins(6),
-        )
-        .await
-        .unwrap();
-    assert_eq!(again.passkeys, 1);
-}
-
-async fn remove_staff_passkey_refuses_stale_expected_version(s: SqlStorage) {
-    let admin = active(&s, "version.admin", StaffRole::Admin).await;
-    let (staff, first) = enrolled(&s, "version.holder", StaffRole::Moderator, 1).await;
-    let (staff, second) = s
-        .add_staff_passkey(
-            &staff.id,
-            staff.credential_version,
-            used(&first, 1),
-            passkey(2, "backup"),
-            MAX,
-            mins(2),
-        )
-        .await
-        .unwrap();
-    let (staff, third) = s
-        .add_staff_passkey(
-            &staff.id,
-            staff.credential_version,
-            used(&first, 2),
-            passkey(3, "spare"),
-            MAX,
-            mins(3),
-        )
-        .await
-        .unwrap();
-    let stale_version = staff.credential_version;
-
-    // An admin removes the third passkey, bumping credential_version.
-    let bumped = s
-        .remove_staff_passkey(&staff.id, &third.id, None, Some(&admin.actor()), mins(4))
-        .await
-        .unwrap();
-    assert_eq!(bumped.credential_version, stale_version + 1);
-    let events_before = actions(&s, &staff.id).await.len();
-
-    // A holder request carrying the pre-bump version is refused with Conflict
-    // without deleting the passkey or bumping credential_version again.
     assert!(matches!(
-        s.remove_staff_passkey(
+        s.rotate_own_staff_passphrase(
             &staff.id,
-            &second.id,
-            Some(stale_version),
-            Some(&staff.actor()),
+            disabled.credential_version,
+            &next.digest,
+            stored("velvet harbor quartz"),
             mins(5),
         )
         .await,
-        Err(StorageError::Conflict(_))
+        Err(StorageError::InvalidCredentials)
     ));
-    let keys_after = s.list_staff_passkeys(&staff.id).await.unwrap();
-    assert_eq!(keys_after.len(), 2);
-    assert!(keys_after.iter().any(|k| k.id == second.id));
-    assert_eq!(
-        reload(&s, &staff.id).await.credential_version,
-        stale_version + 1
-    );
-    assert_eq!(actions(&s, &staff.id).await.len(), events_before);
-
-    // Matching the current version succeeds.
-    let ok = s
-        .remove_staff_passkey(
-            &staff.id,
-            &second.id,
-            Some(bumped.credential_version),
-            Some(&staff.actor()),
-            mins(6),
-        )
-        .await
-        .unwrap();
-    assert_eq!(ok.passkeys, 1);
-    assert_eq!(ok.credential_version, stale_version + 2);
 }
 
 async fn console_guards_keep_an_admin_and_refuse_self_changes(s: SqlStorage) {
-    let (a, _) = enrolled(&s, "admin.a", StaffRole::Admin, 1).await;
-    let (b, _) = enrolled(&s, "admin.b", StaffRole::Admin, 2).await;
+    let a = signed_in(&s, "admin.a", StaffRole::Admin).await;
+    let b = signed_in(&s, "admin.b", StaffRole::Admin).await;
     let m = active(&s, "mod.m", StaffRole::Moderator).await;
 
-    // Nobody changes their own role or status, or resets themselves.
     for update in [
         StaffAccountUpdate {
             role: Some(StaffRole::Moderator),
@@ -1077,8 +493,7 @@ async fn console_guards_keep_an_admin_and_refuse_self_changes(s: SqlStorage) {
         .await,
         Err(StorageError::SelfChangeRefused)
     ));
-    // Renaming oneself is fine and ends no session; the same role and
-    // status are no change.
+
     let renamed = s
         .update_staff_account(
             &a.id,
@@ -1095,7 +510,6 @@ async fn console_guards_keep_an_admin_and_refuse_self_changes(s: SqlStorage) {
     assert_eq!(renamed.display_name, "Admin A");
     assert_eq!(renamed.credential_version, a.credential_version);
 
-    // A disables B: B's sessions end (version bump).
     let disabled = s
         .update_staff_account(
             &b.id,
@@ -1107,10 +521,8 @@ async fn console_guards_keep_an_admin_and_refuse_self_changes(s: SqlStorage) {
         .unwrap();
     assert_eq!(disabled.status, StaffAccountStatus::Disabled);
     assert_eq!(disabled.credential_version, b.credential_version + 1);
-    assert_eq!(disabled.passkeys, 1, "a disable keeps the passkeys");
-    // A is now the last ACTIVE ADMIN: the console can neither disable nor
-    // demote it, and no account can reset it (the console can: see
-    // `the_console_resets_the_last_admin`).
+    assert!(disabled.has_passphrase(), "a disable keeps the words");
+
     for update in [
         status(StaffAccountStatus::Disabled),
         StaffAccountUpdate {
@@ -1134,13 +546,7 @@ async fn console_guards_keep_an_admin_and_refuse_self_changes(s: SqlStorage) {
         .await,
         Err(StorageError::LastAdmin)
     ));
-    assert_eq!(
-        reload(&s, &a.id).await.passkeys,
-        1,
-        "the refused reset kept the passkey"
-    );
-    // Enabling B again (its passkey signs it in, its words are long used up)
-    // makes it ACTIVE.
+
     let enabled = s
         .update_staff_account(
             &b.id,
@@ -1152,7 +558,7 @@ async fn console_guards_keep_an_admin_and_refuse_self_changes(s: SqlStorage) {
         .unwrap();
     assert_eq!(enabled.status, StaffAccountStatus::Active);
     assert_eq!(enabled.credential_version, b.credential_version + 2);
-    // Now B may demote A.
+
     let demoted = s
         .update_staff_account(
             &a.id,
@@ -1168,7 +574,6 @@ async fn console_guards_keep_an_admin_and_refuse_self_changes(s: SqlStorage) {
     assert_eq!(demoted.role, StaffRole::Moderator);
     assert_eq!(demoted.credential_version, renamed.credential_version + 1);
 
-    // A reset never takes words another account holds.
     assert!(matches!(
         s.reset_staff_account(
             &a.id,
@@ -1191,18 +596,14 @@ async fn console_guards_keep_an_admin_and_refuse_self_changes(s: SqlStorage) {
         )
         .await
         .unwrap();
-    assert_eq!(
-        reset.status,
-        StaffAccountStatus::Active,
-        "the status is kept"
-    );
+    assert_eq!(reset.status, StaffAccountStatus::Active);
     assert_eq!(
         reset.passphrase_digest.as_deref(),
         Some(fresh.digest.as_str())
     );
-    assert_eq!(reset.passkeys, 0);
+    assert!(reset.enrollment_pending());
     assert_eq!(reset.credential_version, demoted.credential_version + 1);
-    // A reset of a DISABLED account leaves it DISABLED until it is enabled.
+
     let off = s
         .update_staff_account(
             &m.id,
@@ -1228,8 +629,6 @@ async fn console_guards_keep_an_admin_and_refuse_self_changes(s: SqlStorage) {
         details(&s, &a.id).await,
         vec![
             (StaffEventAction::Created, Some("ADMIN".into())),
-            (StaffEventAction::Enrolled, Some("admin.a key".into())),
-            // The trail keeps the old name next to the new one.
             (
                 StaffEventAction::Renamed,
                 Some("admin.a name->Admin A".into())
@@ -1259,11 +658,8 @@ async fn console_guards_keep_an_admin_and_refuse_self_changes(s: SqlStorage) {
     ));
 }
 
-/// `hz-server staff reset` is the recovery path of a console whose only
-/// admin lost every passkey: the server console (no actor) may reset the
-/// last ACTIVE ADMIN, and holds the new enrollment words.
 async fn the_console_resets_the_last_admin(s: SqlStorage) {
-    let (only, _) = enrolled(&s, "only.admin", StaffRole::Admin, 1).await;
+    let only = signed_in(&s, "only.admin", StaffRole::Admin).await;
     let recovered = stored("recovered admin words");
     let reset = s
         .reset_staff_account(
@@ -1277,24 +673,21 @@ async fn the_console_resets_the_last_admin(s: SqlStorage) {
         .expect("the console may reset the last ACTIVE ADMIN");
     assert!(reset.is_active() && reset.role == StaffRole::Admin);
     assert_eq!(reset.credential_version, only.credential_version + 1);
-    assert_eq!(reset.passkeys, 0, "the lost passkeys are gone");
+    assert!(reset.enrollment_pending());
     assert_eq!(
         s.find_staff_account_by_passphrase(&recovered.digest)
             .await
             .unwrap()
             .map(|a| a.id),
-        Some(only.id.clone()),
-        "the console's words enroll the admin's next passkey"
+        Some(only.id.clone())
     );
     assert_eq!(
         actions(&s, &only.id).await,
         vec![
             (StaffEventAction::Created, None),
-            (StaffEventAction::Enrolled, Some(only.id.clone())),
             (StaffEventAction::Reset, None),
         ]
     );
-    // The console still cannot disable or demote the last ACTIVE ADMIN.
     for update in [
         status(StaffAccountStatus::Disabled),
         StaffAccountUpdate {
@@ -1310,8 +703,6 @@ async fn the_console_resets_the_last_admin(s: SqlStorage) {
     }
 }
 
-/// Enabling needs something to sign in with: a passkey (the words of an
-/// enrolled account are long used up) or enrollment words that still work.
 async fn only_an_account_that_can_sign_in_is_enabled(s: SqlStorage) {
     let admin = active(&s, "enabler", StaffRole::Admin).await;
     let disable = |id: String, at| {
@@ -1329,16 +720,18 @@ async fn only_an_account_that_can_sign_in_is_enabled(s: SqlStorage) {
                 .await
         }
     };
-    // Enrolled: no words left, one passkey.
-    let (enrolled_one, _) = enrolled(&s, "enrolled.one", StaffRole::Moderator, 1).await;
-    disable(enrolled_one.id.clone(), mins(2)).await;
+
+    // Signed-in account: permanent words.
+    let permanent = signed_in(&s, "permanent.one", StaffRole::Moderator).await;
+    disable(permanent.id.clone(), mins(2)).await;
     assert!(
-        enable(enrolled_one.id.clone(), mins(3))
+        enable(permanent.id.clone(), week_after(t0()))
             .await
             .unwrap()
             .is_active()
     );
-    // Waiting for its first passkey, words still valid.
+
+    // Unused words still open -> may enable; expired -> needs_reset.
     let waiting = active(&s, "waiting", StaffRole::Moderator).await;
     disable(waiting.id.clone(), mins(2)).await;
     assert!(
@@ -1347,7 +740,6 @@ async fn only_an_account_that_can_sign_in_is_enabled(s: SqlStorage) {
             .unwrap()
             .is_active()
     );
-    // Words expired, no passkey: reset first.
     disable(waiting.id.clone(), mins(4)).await;
     refused_as(
         enable(waiting.id.clone(), week_after(t0())).await,
@@ -1369,21 +761,11 @@ async fn only_an_account_that_can_sign_in_is_enabled(s: SqlStorage) {
             .unwrap()
             .is_active()
     );
-    // Its passkey removed by an admin: reset first.
-    let (emptied, key) = enrolled(&s, "emptied", StaffRole::Moderator, 2).await;
-    s.remove_staff_passkey(&emptied.id, &key.id, None, Some(&admin.actor()), mins(5))
-        .await
-        .unwrap();
-    disable(emptied.id.clone(), mins(6)).await;
-    refused_as(
-        enable(emptied.id.clone(), mins(7)).await,
-        "status",
-        "needs_reset",
-    );
 }
 
 fn dev(login_id: &str, role: StaffRole, words: &str) -> NewStaffAccount {
     NewStaffAccount {
+        enrollment_expires_at: None,
         dev_seeded: true,
         ..with_words(login_id, role, words)
     }
@@ -1398,19 +780,7 @@ async fn development_accounts_are_disabled_for_production(s: SqlStorage) {
         )
         .await
         .unwrap();
-    assert!(dev_admin.dev_seeded && dev_admin.is_active());
-    // It enrolled a passkey with its public words during development.
-    s.enroll_staff_passkey(
-        &dev_admin.id,
-        &stored("local dev admin").digest,
-        passkey(1, "dev laptop"),
-        MAX,
-        mins(1),
-    )
-    .await
-    .unwrap();
-    // A development moderator an admin disabled during development: it still
-    // holds its public words and its passkey.
+    assert!(dev_admin.dev_seeded && dev_admin.is_active() && !dev_admin.enrollment_pending());
     let parked = s
         .create_staff_account(
             dev("moderator", StaffRole::Moderator, "local dev moderator"),
@@ -1419,15 +789,6 @@ async fn development_accounts_are_disabled_for_production(s: SqlStorage) {
         )
         .await
         .unwrap();
-    s.enroll_staff_passkey(
-        &parked.id,
-        &stored("local dev moderator").digest,
-        passkey(2, "dev phone"),
-        MAX,
-        mins(1),
-    )
-    .await
-    .unwrap();
     let real = active(&s, "real.admin", StaffRole::Admin).await;
     let parked = s
         .update_staff_account(
@@ -1438,29 +799,22 @@ async fn development_accounts_are_disabled_for_production(s: SqlStorage) {
         )
         .await
         .unwrap();
-    assert!(parked.has_passphrase() && parked.dev_seeded && parked.passkeys == 1);
+    assert!(parked.has_passphrase() && parked.dev_seeded);
 
     let disabled = s.disable_dev_staff_accounts(mins(2)).await.unwrap();
     assert_eq!(
         disabled.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
-        vec![dev_admin.id.as_str()],
-        "only the ACTIVE one is newly disabled"
+        vec![dev_admin.id.as_str()]
     );
     assert_eq!(disabled[0].status, StaffAccountStatus::Disabled);
     assert_eq!(
         disabled[0].credential_version,
-        dev_admin.credential_version + 1,
-        "its tokens die"
+        dev_admin.credential_version + 1
     );
     assert!(
         disabled[0].passphrase_digest.is_none()
             && disabled[0].passphrase_iterations.is_none()
-            && disabled[0].enrollment_expires_at.is_none(),
-        "the public words are erased with the disable"
-    );
-    assert_eq!(
-        disabled[0].passkeys, 0,
-        "and every passkey enrolled with them"
+            && disabled[0].enrollment_expires_at.is_none()
     );
     assert!(disabled[0].dev_seeded);
     assert!(reload(&s, &real.id).await.is_active());
@@ -1468,23 +822,14 @@ async fn development_accounts_are_disabled_for_production(s: SqlStorage) {
         actions(&s, &dev_admin.id).await,
         vec![
             (StaffEventAction::Created, None),
-            (StaffEventAction::Enrolled, Some(dev_admin.id.clone())),
             (StaffEventAction::DevAccountDisabled, None),
         ]
     );
-    // The one disabled earlier lost its public words and passkey too (no
-    // new event).
+
     let scrubbed = reload(&s, &parked.id).await;
     assert_eq!(scrubbed.status, StaffAccountStatus::Disabled);
-    assert!(!scrubbed.has_passphrase() && scrubbed.passkeys == 0);
+    assert!(!scrubbed.has_passphrase());
     assert_eq!(scrubbed.credential_version, parked.credential_version + 1);
-    assert_eq!(
-        actions(&s, &parked.id).await.last().unwrap(),
-        &(StaffEventAction::Disabled, Some(real.id.clone()))
-    );
-    for tag in [1u8, 2] {
-        assert_eq!(s.find_staff_passkey(&[tag; 16]).await.unwrap(), None);
-    }
     for words in ["local dev admin", "local dev moderator"] {
         assert_eq!(
             s.find_staff_account_by_passphrase(&stored(words).digest)
@@ -1500,9 +845,7 @@ async fn development_accounts_are_disabled_for_production(s: SqlStorage) {
             .unwrap()
             .is_empty()
     );
-    // Enabling a development account that production emptied is refused: it
-    // has nothing to sign in with. A reset issues words (and keeps it
-    // DISABLED); then it can be enabled as an ordinary account.
+
     for id in [&dev_admin.id, &parked.id] {
         refused_as(
             s.update_staff_account(
@@ -1548,108 +891,11 @@ async fn development_accounts_are_disabled_for_production(s: SqlStorage) {
         s.disable_dev_staff_accounts(mins(7))
             .await
             .unwrap()
-            .is_empty(),
-        "a reset account is left alone"
+            .is_empty()
     );
     assert!(reload(&s, &dev_admin.id).await.is_active());
 }
 
-/// A development account's public words enroll again and again (every
-/// development run makes a fresh passkey with them); the account stays a
-/// development account until a reset, so a production start erases all of
-/// it. Never a session from the words alone: enrolling is the only use.
-async fn development_words_are_never_used_up(s: SqlStorage) {
-    let admin = s
-        .create_staff_account(
-            dev("admin", StaffRole::Admin, "local dev admin"),
-            None,
-            t0(),
-        )
-        .await
-        .unwrap();
-    let digest = stored("local dev admin").digest;
-    for (tag, at) in [(1u8, mins(1)), (2, mins(2)), (3, mins(3))] {
-        let (account, _) = s
-            .enroll_staff_passkey(&admin.id, &digest, passkey(tag, "dev run"), MAX, at)
-            .await
-            .unwrap();
-        assert_eq!(account.passphrase_digest.as_deref(), Some(digest.as_str()));
-        assert!(account.dev_seeded);
-        assert_eq!(account.passkeys, i64::from(tag));
-    }
-    // The cap holds for them too.
-    assert!(matches!(
-        s.enroll_staff_passkey(&admin.id, &digest, passkey(4, "dev run"), 3, mins(4))
-            .await,
-        Err(StorageError::PasskeyLimitReached)
-    ));
-    // A passkey a development account adds is a development passkey too.
-    let account = reload(&s, &admin.id).await;
-    let first = s.list_staff_passkeys(&admin.id).await.unwrap().remove(0);
-    s.add_staff_passkey(
-        &admin.id,
-        account.credential_version,
-        used(&first, 1),
-        passkey(5, "added in dev"),
-        MAX,
-        mins(5),
-    )
-    .await
-    .unwrap();
-    assert_eq!(reload(&s, &admin.id).await.passkeys, 4);
-    s.disable_dev_staff_accounts(mins(6)).await.unwrap();
-    assert!(s.list_staff_passkeys(&admin.id).await.unwrap().is_empty());
-    assert_eq!(
-        s.find_staff_account_by_passphrase(&digest).await.unwrap(),
-        None
-    );
-
-    // Reset by the console: an ordinary account from then on, whose words
-    // are used up like anyone's.
-    let moderator = s
-        .create_staff_account(
-            dev("moderator", StaffRole::Moderator, "local dev moderator"),
-            None,
-            t0(),
-        )
-        .await
-        .unwrap();
-    let real = stored("a real moderator's words");
-    let reset = s
-        .reset_staff_account(
-            &moderator.id,
-            real.clone(),
-            week_after(mins(7)),
-            None,
-            mins(7),
-        )
-        .await
-        .unwrap();
-    assert!(reset.is_active() && !reset.dev_seeded);
-    let (enrolled_real, _) = s
-        .enroll_staff_passkey(
-            &moderator.id,
-            &real.digest,
-            passkey(6, "real"),
-            MAX,
-            mins(8),
-        )
-        .await
-        .unwrap();
-    assert_eq!(enrolled_real.passphrase_digest, None);
-    assert!(
-        s.disable_dev_staff_accounts(mins(9))
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(reload(&s, &moderator.id).await.passkeys, 1);
-}
-
-/// A development process without `HZ_SESSION_SECRET` has another staff key
-/// at every start, so it stores the public words of its development
-/// accounts again and re-arms their expiry. Nothing else is ever touched
-/// this way.
 async fn development_words_are_refreshed_only_on_development_accounts(s: SqlStorage) {
     let dev_admin = s
         .create_staff_account(
@@ -1660,7 +906,6 @@ async fn development_words_are_refreshed_only_on_development_accounts(s: SqlStor
         .await
         .unwrap();
     let real = active(&s, "real.staff", StaffRole::Moderator).await;
-    // Another staff key: another digest of the same words.
     let rekeyed = StaffPassphrase {
         digest: passphrase_digest(
             &[47; 32],
@@ -1670,83 +915,42 @@ async fn development_words_are_refreshed_only_on_development_accounts(s: SqlStor
         iterations: CHEAP,
     };
     assert!(
-        s.refresh_dev_staff_passphrase(
-            &dev_admin.id,
-            rekeyed.clone(),
-            week_after(mins(1)),
-            mins(1)
-        )
-        .await
-        .unwrap()
+        s.refresh_dev_staff_passphrase(&dev_admin.id, rekeyed.clone(), mins(1))
+            .await
+            .unwrap()
     );
     let refreshed = reload(&s, &dev_admin.id).await;
     assert_eq!(
         refreshed.passphrase_digest.as_deref(),
         Some(rekeyed.digest.as_str())
     );
-    assert_eq!(refreshed.enrollment_expires_at, Some(week_after(mins(1))));
-    assert_eq!(
-        refreshed.credential_version, dev_admin.credential_version,
-        "no session ends"
-    );
+    assert_eq!(refreshed.enrollment_expires_at, None);
+    assert_eq!(refreshed.credential_version, dev_admin.credential_version);
     assert!(refreshed.dev_seeded && refreshed.is_active());
     assert_eq!(
         actions(&s, &dev_admin.id).await,
-        vec![(StaffEventAction::Created, None)],
-        "no event"
+        vec![(StaffEventAction::Created, None)]
     );
-    // The same digest again re-arms the expiry (a development server that
-    // ran for more than a week).
+
     assert!(
-        s.refresh_dev_staff_passphrase(
-            &dev_admin.id,
-            rekeyed.clone(),
-            week_after(mins(2)),
-            mins(2)
-        )
-        .await
-        .unwrap()
-    );
-    let rearmed = reload(&s, &dev_admin.id).await;
-    assert_eq!(rearmed.enrollment_expires_at, Some(week_after(mins(2))));
-    // Never an ordinary account, never onto another account's digest, never
-    // an unknown id.
-    assert!(
-        !s.refresh_dev_staff_passphrase(
-            &real.id,
-            stored("taken over words"),
-            week_after(mins(3)),
-            mins(3)
-        )
-        .await
-        .unwrap()
+        !s.refresh_dev_staff_passphrase(&real.id, stored("taken over words"), mins(3))
+            .await
+            .unwrap()
     );
     assert_eq!(reload(&s, &real.id).await, real);
     assert!(
-        !s.refresh_dev_staff_passphrase(
-            &dev_admin.id,
-            stored(&words_of("real.staff")),
-            week_after(mins(3)),
-            mins(3)
-        )
-        .await
-        .unwrap()
+        !s.refresh_dev_staff_passphrase(&dev_admin.id, stored(&words_of("real.staff")), mins(3))
+            .await
+            .unwrap()
     );
     assert!(
-        !s.refresh_dev_staff_passphrase(
-            "nobody",
-            stored("nobody's words"),
-            week_after(mins(3)),
-            mins(3)
-        )
-        .await
-        .unwrap()
+        !s.refresh_dev_staff_passphrase("nobody", stored("nobody's words"), mins(3))
+            .await
+            .unwrap()
     );
-    assert_eq!(reload(&s, &dev_admin.id).await, rearmed);
+    assert_eq!(reload(&s, &dev_admin.id).await, refreshed);
 }
 
-/// Migration 0006 keeps every audit row of a v5 database: the old rows have
-/// no actor id, new staff actions name their account.
 async fn upgrade_to_v6_keeps_moderation_events(s: SqlStorage) {
     assert_eq!(s.schema_version().await.unwrap(), 5);
     sqlx::query(
@@ -1758,7 +962,7 @@ async fn upgrade_to_v6_keeps_moderation_events(s: SqlStorage) {
     .execute(s.pool())
     .await
     .unwrap();
-    assert_eq!(s.run_migrations().await.unwrap(), 18);
+    assert_eq!(s.run_migrations().await.unwrap(), 19);
     let events = s
         .list_moderation_events(ModerationLogQuery {
             target_type: Some(ModerationTargetType::User),
@@ -1785,11 +989,7 @@ async fn upgrade_to_v6_keeps_moderation_events(s: SqlStorage) {
         .unwrap();
     let latest = last_event(&s, ModerationTargetType::User, &member.id).await;
     assert_eq!(latest.actor_id.as_deref(), Some(lead.id.as_str()));
-    assert_eq!(
-        latest.actor_name.as_deref(),
-        Some("lead name"),
-        "joined at read time"
-    );
+    assert_eq!(latest.actor_name.as_deref(), Some("lead name"));
     assert!(s.verify_data_contract().await.unwrap().ok);
 }
 
@@ -1815,11 +1015,6 @@ mod upgrade_to_v6_keeps_moderation_events {
     }
 }
 
-/// Migration 0014 on a v13 database: the authenticator and lockout columns
-/// are gone, every account gets its own user handle, every session ends
-/// (credential_version + 1), current words stay as enrollment words for
-/// seven days from the migration, and the event history, retired actions
-/// included, reads in its order.
 async fn upgrade_to_v14_drops_totp_and_keeps_history(s: SqlStorage) {
     assert_eq!(s.schema_version().await.unwrap(), 13);
     let at = t0().timestamp_millis();
@@ -1837,7 +1032,6 @@ async fn upgrade_to_v14_drops_totp_and_keeps_history(s: SqlStorage) {
     .execute(s.pool())
     .await
     .unwrap();
-    // A development account a production start emptied: no words.
     sqlx::query(
         "INSERT INTO staff_accounts (id, login_id, display_name, role, status, credential_version, \
          failed_logins, dev_seeded, created_at, updated_at) \
@@ -1864,19 +1058,9 @@ async fn upgrade_to_v14_drops_totp_and_keeps_history(s: SqlStorage) {
         .await
         .unwrap();
     }
-    // v13 knows no passkey event.
-    assert!(
-        sqlx::query(
-            "INSERT INTO staff_account_events (id, account_id, action, created_at) \
-             VALUES ('e6', 'rep', 'ENROLLED', 0)"
-        )
-        .execute(s.pool())
-        .await
-        .is_err()
-    );
 
     let before = Utc::now();
-    assert_eq!(s.run_migrations().await.unwrap(), 18);
+    assert_eq!(s.run_migrations().await.unwrap(), 19);
     let after = Utc::now();
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
@@ -1887,6 +1071,7 @@ async fn upgrade_to_v14_drops_totp_and_keeps_history(s: SqlStorage) {
         "totp_last_step",
         "failed_logins",
         "locked_until",
+        "webauthn_user_handle",
     ] {
         assert!(
             sqlx::query(&format!("SELECT {column} FROM staff_accounts"))
@@ -1897,35 +1082,25 @@ async fn upgrade_to_v14_drops_totp_and_keeps_history(s: SqlStorage) {
         );
     }
     let rep = reload(&s, "rep").await;
-    assert_eq!(rep.credential_version, 4, "every session ends");
+    // Bumped once by 0014 and once by 0019.
+    assert_eq!(rep.credential_version, 5);
     assert!(rep.is_representative && rep.is_active());
-    assert_eq!(rep.passkeys, 0);
     assert_eq!(
         rep.passphrase_digest.as_deref(),
         Some(words.digest.as_str())
     );
-    let expires = rep.enrollment_expires_at.expect("the words still enroll");
+    let expires = rep.enrollment_expires_at.expect("initial expiry kept");
     assert!(
         expires >= week_after(before) - Duration::seconds(1)
             && expires <= week_after(after) + Duration::seconds(1),
         "{before} .. {expires} .. {after}"
     );
     let emptied = reload(&s, "emptied").await;
-    assert_eq!(emptied.credential_version, 3);
+    assert_eq!(emptied.credential_version, 4);
     assert_eq!(
         (emptied.passphrase_digest, emptied.enrollment_expires_at),
         (None, None)
     );
-    for handle in [&rep.webauthn_user_handle, &emptied.webauthn_user_handle] {
-        assert_eq!(handle.len(), 32, "{handle}");
-        assert!(
-            handle
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        );
-    }
-    assert_ne!(rep.webauthn_user_handle, emptied.webauthn_user_handle);
-    // The history reads, retired actions included, in its order.
     let events = s.list_staff_account_events("rep", 0).await.unwrap();
     assert_eq!(
         events
@@ -1939,25 +1114,6 @@ async fn upgrade_to_v14_drops_totp_and_keeps_history(s: SqlStorage) {
             ("e2", StaffEventAction::TotpEnabled),
             ("e1", StaffEventAction::Created),
         ]
-    );
-    // The representative enrolls a passkey with the words known today.
-    let (enrolled_rep, _) = s
-        .enroll_staff_passkey(
-            "rep",
-            &words.digest,
-            passkey(1, "rep phone"),
-            MAX,
-            Utc::now(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        (enrolled_rep.passkeys, enrolled_rep.passphrase_digest),
-        (1, None)
-    );
-    assert_eq!(
-        s.list_staff_account_events("rep", 1).await.unwrap()[0].action,
-        StaffEventAction::Enrolled
     );
 }
 
@@ -1978,6 +1134,157 @@ mod upgrade_to_v14_drops_totp_and_keeps_history {
             }
             None => eprintln!(
                 "skipped upgrade_to_v14_drops_totp_and_keeps_history::postgres: HZ_TEST_DATABASE_URL is not set"
+            ),
+        }
+    }
+}
+
+/// Migration 0019 on a v18 database: `staff_passkeys` and
+/// `staff_accounts.webauthn_user_handle` are dropped, `credential_version` is
+/// bumped on every account, historical passkey events still read back, an
+/// account with unused words keeps them, and an account whose words were
+/// consumed by passkey enrollment waits for `staff reset`.
+async fn upgrade_to_v19_drops_passkeys_and_invalidates_sessions(s: SqlStorage) {
+    assert_eq!(s.schema_version().await.unwrap(), 18);
+    let at = t0().timestamp_millis();
+    let unused = stored("unused moderator words");
+
+    sqlx::query(
+        "INSERT INTO staff_accounts (id, login_id, display_name, role, status, credential_version, \
+         dev_seeded, created_at, updated_at, webauthn_user_handle, is_representative) \
+         VALUES ('enrolled', 'lead', 'Lead', 'ADMIN', 'ACTIVE', 4, FALSE, $1, $1, 'handle-enrolled', TRUE)",
+    )
+    .bind(at)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO staff_passkeys (id, account_id, credential_id, public_key_cose, alg, sign_count, nickname, created_at) \
+         VALUES ('pk-1', 'enrolled', $1, $2, -7, 3, 'Lead phone', $3)",
+    )
+    .bind(vec![1_u8; 16])
+    .bind(vec![0xa5_u8, 1])
+    .bind(at)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO staff_accounts (id, login_id, display_name, role, status, passphrase_digest, \
+         passphrase_iterations, enrollment_expires_at, credential_version, dev_seeded, created_at, \
+         updated_at, webauthn_user_handle, is_representative) \
+         VALUES ('pending', 'mira', 'Mira', 'MODERATOR', 'ACTIVE', $1, $2, $3, 1, FALSE, $4, $4, 'handle-pending', FALSE)",
+    )
+    .bind(unused.digest.as_str())
+    .bind(i64::from(unused.iterations))
+    .bind(week_after(t0()).timestamp_millis())
+    .bind(at)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    for (id, action, detail) in [
+        ("e1", "CREATED", Some("ADMIN")),
+        ("e2", "ENROLLED", Some("Lead phone")),
+        ("e3", "PASSKEY_ADDED", Some("Backup key")),
+        ("e4", "PASSKEY_RENAMED", Some("Backup key->Office key")),
+        ("e5", "PASSKEY_REMOVED", Some("Office key")),
+    ] {
+        sqlx::query(
+            "INSERT INTO staff_account_events (id, account_id, action, detail, created_at) \
+             VALUES ($1, 'enrolled', $2, $3, $4)",
+        )
+        .bind(id)
+        .bind(action)
+        .bind(detail)
+        .bind(at)
+        .execute(s.pool())
+        .await
+        .unwrap();
+    }
+
+    assert_eq!(s.run_migrations().await.unwrap(), 19);
+    let report = s.verify_data_contract().await.unwrap();
+    assert!(report.ok, "{:?}", report.errors);
+
+    assert!(
+        sqlx::query("SELECT id FROM staff_passkeys")
+            .fetch_all(s.pool())
+            .await
+            .is_err(),
+        "staff_passkeys table is dropped"
+    );
+    assert!(
+        sqlx::query("SELECT webauthn_user_handle FROM staff_accounts")
+            .fetch_all(s.pool())
+            .await
+            .is_err(),
+        "webauthn_user_handle column is dropped"
+    );
+
+    let enrolled = reload(&s, "enrolled").await;
+    assert_eq!(enrolled.credential_version, 5);
+    assert!(!enrolled.has_credential(t0()));
+    assert!(enrolled.is_representative);
+
+    let pending = reload(&s, "pending").await;
+    assert_eq!(pending.credential_version, 2);
+    assert!(pending.has_credential(t0()) && pending.enrollment_pending());
+    assert_eq!(
+        s.find_staff_account_by_passphrase(&unused.digest)
+            .await
+            .unwrap()
+            .map(|a| a.id),
+        Some("pending".into())
+    );
+
+    let history = s.list_staff_account_events("enrolled", 0).await.unwrap();
+    assert_eq!(
+        history
+            .iter()
+            .map(|e| (e.id.as_str(), e.action))
+            .collect::<Vec<_>>(),
+        [
+            ("e5", StaffEventAction::PasskeyRemoved),
+            ("e4", StaffEventAction::PasskeyRenamed),
+            ("e3", StaffEventAction::PasskeyAdded),
+            ("e2", StaffEventAction::Enrolled),
+            ("e1", StaffEventAction::Created),
+        ]
+    );
+
+    // Console recovery resets `enrolled` and makes it usable again.
+    let reset_words = stored("fresh lead words");
+    let reset = s
+        .reset_staff_account(
+            "enrolled",
+            reset_words.clone(),
+            week_after(t0()),
+            None,
+            t0(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reset.credential_version, 6);
+    assert!(reset.has_credential(t0()));
+}
+
+mod upgrade_to_v19_drops_passkeys_and_invalidates_sessions {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn embedded() {
+        let (storage, _dir) = hz_storage::testing::temp_storage_at(18).await;
+        super::upgrade_to_v19_drops_passkeys_and_invalidates_sessions(storage.clone()).await;
+        storage.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn postgres() {
+        match hz_storage::testing::postgres_storage_at(18).await {
+            Some(storage) => {
+                super::upgrade_to_v19_drops_passkeys_and_invalidates_sessions(storage.clone())
+                    .await;
+                storage.close().await;
+            }
+            None => eprintln!(
+                "skipped upgrade_to_v19_drops_passkeys_and_invalidates_sessions::postgres: HZ_TEST_DATABASE_URL is not set"
             ),
         }
     }

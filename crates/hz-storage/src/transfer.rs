@@ -134,13 +134,6 @@ const fn flag(name: &'static str) -> ColumnSpec {
     }
 }
 
-const fn bytes(name: &'static str) -> ColumnSpec {
-    ColumnSpec {
-        name,
-        kind: ColumnKind::Bytes,
-    }
-}
-
 /// A table whose primary key is `id`.
 const fn table(name: &'static str, columns: &'static [ColumnSpec]) -> TableSpec {
     keyed(name, &["id"], columns)
@@ -321,25 +314,8 @@ pub const TABLES: &[TableSpec] = &[
             int("last_login_at"),
             text("created_by"),
             flag("is_representative"),
-            text("webauthn_user_handle"),
             int("enrollment_expires_at"),
             text("counselor_user_id"),
-        ],
-    ),
-    table(
-        "staff_passkeys",
-        &[
-            text("id"),
-            text("account_id"),
-            bytes("credential_id"),
-            bytes("public_key_cose"),
-            int("alg"),
-            int("sign_count"),
-            flag("backup_eligible"),
-            flag("backup_state"),
-            text("nickname"),
-            int("created_at"),
-            int("last_used_at"),
         ],
     ),
     table(
@@ -2438,7 +2414,7 @@ mod tests {
 
     #[test]
     fn the_table_list_is_well_formed() {
-        assert_eq!(TABLES.len(), 24);
+        assert_eq!(TABLES.len(), 23);
         let names: BTreeSet<&str> = TABLES.iter().map(|spec| spec.name).collect();
         assert_eq!(names.len(), TABLES.len(), "a table is listed twice");
         assert!(!names.contains(LEDGER_TABLE), "the ledger is never copied");
@@ -2513,7 +2489,7 @@ mod tests {
             .flat_map(|spec| spec.columns)
             .filter(|column| column.kind == ColumnKind::Flag)
             .count();
-        assert_eq!(flags, 11);
+        assert_eq!(flags, 9);
         for (table, column) in JSON_ARRAY_COLUMNS {
             assert!(
                 spec(table)
@@ -2814,8 +2790,8 @@ mod tests {
         // SQLite has no identity column; PostgreSQL must have it.
         assert_eq!(
             list_differences(&full(Dialect::Sqlite), Dialect::Postgres).len(),
-            4 + 11,
-            "four identity columns and eleven flags of the wrong type"
+            4 + 9,
+            "four identity columns and nine flags of the wrong type"
         );
         let mut live = full(Dialect::Postgres);
         live.remove("matches");

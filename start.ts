@@ -8,9 +8,8 @@
  *   node start.ts --embedded the `--features embed-web` hz-server alone (serves apps/web/out)
  *   node start.ts --verify   scripts/verify_backend.ts (extra arguments are passed through)
  *
- * Everything binds to 127.0.0.1 unless --host says otherwise; the URL to open is printed as http://localhost:<port>/,
- * because staff passkeys need a domain (an IP address can never be a WebAuthn relying party id). The launcher waits
- * for `/api/v1/health`, then for the web server, and stops every child on Ctrl+C or when one of them exits.
+ * Everything binds to 127.0.0.1 unless --host says otherwise; the URL to open is printed as http://localhost:<port>/.
+ * The launcher waits for `/api/v1/health`, then for the web server, and stops every child on Ctrl+C or when one of them exits.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -148,15 +147,12 @@ export function webOrigins(options: LauncherOptions): string[] {
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
-/** Whether `--host` keeps both servers on this machine (where the development relying party `localhost` works). */
+/** Whether `--host` keeps both servers on this machine. */
 export function isLoopbackHost(host: string): boolean {
   return LOOPBACK_HOSTS.has(host.toLowerCase());
 }
 
-/**
- * The URL a person opens for `port`: `localhost` for a loopback bind (a browser runs passkeys there over plain http,
- * and a development hz-server accepts any localhost origin), the bind host otherwise.
- */
+/** The URL a person opens for `port`: `localhost` for a loopback bind, the bind host otherwise. */
 export function browserUrl(options: LauncherOptions, port: number): string {
   const host = isLoopbackHost(options.host) ? "localhost" : options.host.includes(":") ? `[${options.host}]` : options.host;
   return `http://${host}:${port}/`;
@@ -219,16 +215,12 @@ Options:
   --help, -h         this help
 
 Environment for hz-server (HZ_*, DATABASE_URL, …) is passed through; see crates/hz-server/src/config.rs.
-Open the printed http://localhost:<port>/ address: staff sign in with a passkey only, and a passkey
-needs a domain (127.0.0.1 never works). A development server (HZ_ENV unset or development, as --dev
-sets it) uses the relying party localhost and creates the accounts admin / moderator / counselor with
-the public enrollment words "local dev admin" / "local dev moderator" / "local dev counselor": on
-/admin choose to create a passkey and type them to register one, then sign in with it (a development
-server never uses these words up; the counselor answers the letters of people aged 14 to 17).
-With HZ_ENV=production set HZ_WEBAUTHN_RP_ID and HZ_WEBAUTHN_ORIGINS (https only), create the
-first admin with hz-server staff add <loginId> --role admin (it prints one-time enrollment words;
---role moderator and --role counselor create the other staff roles) and register the passkey at
-https://<your domain>/admin.`;
+A development server (HZ_ENV unset or development, as --dev sets it) creates the accounts admin /
+moderator / counselor with the public three-word passphrases "local dev admin" / "local dev moderator" /
+"local dev counselor": open /admin and type the three words directly (no login id; the counselor answers
+the letters of people aged 14 to 17). With HZ_ENV=production, create the first admin with
+hz-server staff add <loginId> --role admin (it prints three sign-in words once; --role moderator and
+--role counselor create the other staff roles) and sign in at https://<your domain>/admin.`;
 
 const color = (code: string, text: string) => (process.stdout.isTTY ? `\x1b[${code}m${text}\x1b[0m` : text);
 const say = (text: string) => console.log(color("36", "[46hz]"), text);
@@ -314,12 +306,6 @@ async function run(options: LauncherOptions): Promise<number> {
   process.once("SIGINT", () => stop(0));
   process.once("SIGTERM", () => stop(0));
 
-  if (!isLoopbackHost(options.host)) {
-    warn(
-      `--host ${options.host}: a browser offers passkeys only on https or localhost, so staff cannot sign in at http://${options.host}; ` +
-        "staff open http://localhost:<port>/ on this machine, or put the server behind https and set HZ_WEBAUTHN_RP_ID / HZ_WEBAUTHN_ORIGINS."
-    );
-  }
   const hz = launch("hz-server", server, serverEnv(options, process.env));
   children.push(hz);
   hz.once("exit", (code) => {

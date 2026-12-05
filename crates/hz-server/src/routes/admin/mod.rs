@@ -2,10 +2,9 @@
 //!
 //! | area | module | guard |
 //! |---|---|---|
-//! | passkey sign-in (options, login) / logout / session | [`session`] | public / optional staff |
-//! | enrolling the first passkey with the enrollment words | [`enroll`] | public |
-//! | my account (passkeys: list, add with a fresh check, rename, remove) | [`account`] | any staff |
-//! | staff accounts (create, rename, role, enable/disable, reset, events, passkeys) | [`staff`] | ADMIN |
+//! | three-word sign-in (login) / logout / session | [`session`] | public / optional staff |
+//! | my account (account details, rotate own three words) | [`account`] | any staff |
+//! | staff accounts (create, rename, role, enable/disable, reset, events) | [`staff`] | ADMIN |
 //! | dashboard (metrics, Emotion Climate Radar, calendar) | [`dashboard`] | ADMIN, MODERATOR |
 //! | letter & reply queues and details | [`content`] | ADMIN, MODERATOR |
 //! | moderation (`/moderate`, `/letters/{id}/risk`) | [`moderation`] | ADMIN, MODERATOR |
@@ -37,7 +36,6 @@ pub mod compliance;
 pub mod content;
 pub mod counsel;
 pub mod dashboard;
-pub mod enroll;
 pub mod moderation;
 pub mod requests;
 pub mod resources;
@@ -60,7 +58,6 @@ use crate::state::AppState;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .merge(session::routes())
-        .merge(enroll::routes())
         .merge(account::routes())
         .merge(staff::routes())
         .merge(dashboard::routes())
@@ -79,7 +76,6 @@ pub fn routes() -> Router<AppState> {
 pub fn openapi() -> utoipa::openapi::OpenApi {
     let mut doc = session::AdminSessionApi::openapi();
     for part in [
-        enroll::EnrollApi::openapi(),
         account::AccountApi::openapi(),
         staff::StaffApi::openapi(),
         dashboard::DashboardApi::openapi(),

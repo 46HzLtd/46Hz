@@ -61,23 +61,13 @@ error_codes! {
     // Only the answer to a retired `{passcode}` login body (an app or page
     // from before personal staff accounts).
     InvalidPasscode => "INVALID_PASSCODE", 401;
-    // Staff sign-in or enrollment refused: an unknown passkey, an assertion
-    // that does not verify, a disabled account, unknown or used-up
-    // enrollment words (one answer for all, so none is revealed).
+    // Staff sign-in or word rotation refused: unknown or replaced words,
+    // a disabled account, a development account in production (one answer for
+    // all, so none is revealed).
     InvalidCredentials => "INVALID_CREDENTIALS", 401;
-    // The enrollment words were right but older than `staffEnrollmentDays`:
-    // an admin or the server console issues new ones.
+    // Newly issued unused words were right but older than
+    // `staffEnrollmentDays`: an admin or the server console issues new ones.
     EnrollmentExpired => "ENROLLMENT_EXPIRED", 401;
-    // A passkey being enrolled or added, or the fresh check of an existing
-    // passkey when adding another one, did not verify (origin, challenge,
-    // user verification, an algorithm other than ES256, EdDSA or RS256, a
-    // signature). A sign-in answers INVALID_CREDENTIALS instead.
-    PasskeyRefused => "PASSKEY_REFUSED", 400;
-    // The account already holds `staffPasskeysMax` passkeys.
-    PasskeyLimitReached => "PASSKEY_LIMIT_REACHED", 409;
-    // A holder may not remove their own last passkey (an admin resets the
-    // account instead).
-    LastPasskey => "LAST_PASSKEY", 409;
     LoginIdTaken => "LOGIN_ID_TAKEN", 409;
     // The change would leave no ACTIVE ADMIN account.
     LastAdmin => "LAST_ADMIN", 409;
@@ -152,14 +142,18 @@ mod tests {
             ErrorCode::Unauthenticated.locale_key(),
             "error.UNAUTHENTICATED"
         );
-        // Passkey sign-in: the authenticator codes are gone.
-        assert!(!ErrorCode::ALL.iter().any(|c| c.as_str() == "OTP_REQUIRED"));
+        // Three-word sign-in: authenticator and passkey codes are gone.
+        for gone in [
+            "OTP_REQUIRED",
+            "PASSKEY_REFUSED",
+            "PASSKEY_LIMIT_REACHED",
+            "LAST_PASSKEY",
+        ] {
+            assert!(!ErrorCode::ALL.iter().any(|c| c.as_str() == gone), "{gone}");
+        }
         for (code, wire, status) in [
             (ErrorCode::InvalidCredentials, "INVALID_CREDENTIALS", 401),
             (ErrorCode::EnrollmentExpired, "ENROLLMENT_EXPIRED", 401),
-            (ErrorCode::PasskeyRefused, "PASSKEY_REFUSED", 400),
-            (ErrorCode::PasskeyLimitReached, "PASSKEY_LIMIT_REACHED", 409),
-            (ErrorCode::LastPasskey, "LAST_PASSKEY", 409),
             (ErrorCode::MinorPeerReply, "MINOR_PEER_REPLY", 403),
         ] {
             assert_eq!((code.as_str(), code.http_status()), (wire, status));

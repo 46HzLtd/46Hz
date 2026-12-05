@@ -70,7 +70,7 @@ export const ADMIN_NAV_LINKS: readonly AdminNavLink[] = [
   { href: "/admin/access-log", labelKey: "admin.navAccessLog", adminOnly: true, scope: "moderate", icon: Eye },
   { href: "/admin/staff", labelKey: "admin.navStaff", adminOnly: true, scope: "moderate", icon: UserCog },
   { href: "/admin/settings", labelKey: "admin.navSettings", adminOnly: true, scope: "moderate", icon: Sliders },
-  // Every staff member's own passkeys.
+  // Every staff member's own account and sign-in words.
   { href: "/admin/account", labelKey: "admin.navAccount", adminOnly: false, scope: "any", icon: KeyRound }
 ];
 

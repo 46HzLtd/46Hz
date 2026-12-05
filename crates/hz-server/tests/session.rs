@@ -567,11 +567,10 @@ async fn ipv6_allocations_share_an_aggregate_budget() {
             .json(&json!({"migrationCode": "46HZ-AAAA-AAAA"}));
         async move { request.send().await }
     };
-    // Staff enrollment words that find no account (the enrollment shares
-    // the staff login limiter).
+    // Staff sign-in words that find no account.
     let staff = |ip: String| {
         let request = app
-            .post("/api/v1/admin/enroll/options")
+            .post("/api/v1/admin/login")
             .ip(&ip)
             .json(&json!({"passphrase": "nobody knows these"}));
         async move { request.send().await }
@@ -657,16 +656,16 @@ async fn non_ascii_forwarded_entries_keep_the_proxy_appended_client() {
         .await
         .assert_error(429, "RATE_LIMITED");
 
-    // Staff enrollment (the login limiter) and recovery use the same keys.
+    // Staff sign-in (the login limiter) and recovery use the same keys.
     for ip in ["é, 203.0.113.62", "203.0.113.62"] {
-        app.post("/api/v1/admin/enroll/options")
+        app.post("/api/v1/admin/login")
             .ip(ip)
             .json(&json!({"passphrase": "nobody knows these"}))
             .send()
             .await
             .assert_error(401, "INVALID_CREDENTIALS");
     }
-    app.post("/api/v1/admin/enroll/options")
+    app.post("/api/v1/admin/login")
         .ip("é, 203.0.113.62")
         .json(&json!({"passphrase": "local dev admin"}))
         .send()

@@ -268,8 +268,8 @@
                 </controls:HzSettingsCard>
             </StackPanel>
 
-            <!-- Staff: this server's staff console ({origin}/admin) in the default browser, where staff sign in with a
-                 passkey (the app holds no staff sign-in), so the card carries the "opens outside the app" icon. -->
+            <!-- Staff: this server's staff console ({origin}/admin) in the default browser, where staff sign in with
+                 their three words (the app holds no staff sign-in), so the card carries the "opens outside the app" icon. -->
             <StackPanel Spacing="4" Visibility="{x:Bind Vm.HasStaffConsole, Mode=OneWay}">
                 <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.SettingsStaffTitle, Mode=OneWay}" />
                 <controls:HzSettingsCard

@@ -4,8 +4,8 @@ namespace Hz46.Core.ViewModels;
 
 /// <summary>
 /// The staff console of the active server: the web app's page <c>{origin}/admin</c>, opened in the system browser.
-/// Staff sign in there with a passkey (WebAuthn, which the browser runs with the platform's own authenticator), so the
-/// apps hold no staff sign-in, no staff token and no staff screen of their own. Every release build of hz-server serves
+/// Staff sign in there with their three words (the apps hold no staff sign-in, no staff token and no staff screen of
+/// their own). Every release build of hz-server serves
 /// the console (the embedded web export), and so does the standalone web server in front of one. Nothing is sent to the
 /// server by building the link; the browser fetches the page itself.
 /// </summary>

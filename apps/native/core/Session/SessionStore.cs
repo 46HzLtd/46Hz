@@ -9,8 +9,8 @@ public sealed class SessionEventArgs(ServerOrigin origin) : EventArgs
 /// <summary>
 /// Credentials per server origin. User session tokens and opt-in migration codes live in
 /// <see cref="ISecureStore"/> under keys derived from the origin, so switching servers never sends one server's
-/// token to another and each server keeps its own session. The apps hold no staff credential: staff sign in with a
-/// passkey in the server's web console, in the system browser. Nothing here is ever logged.
+/// token to another and each server keeps its own session. The apps hold no staff credential: staff sign in with their
+/// three words in the server's web console, in the system browser. Nothing here is ever logged.
 /// </summary>
 public sealed class SessionStore(ISecureStore secureStore)
 {

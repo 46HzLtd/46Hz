@@ -484,8 +484,6 @@ mod tests {
                 "HZ_SEAL_PUBLIC_KEYS",
                 "keys/representative.asc;keys/backup.asc",
             ),
-            ("HZ_WEBAUTHN_RP_ID", "zetin.46hz.kr"),
-            ("HZ_WEBAUTHN_ORIGINS", "https://zetin.46hz.kr"),
         ]
         .into();
         let config = ServerConfig::from_lookup(|k| vars.get(k).map(|v| (*v).to_owned())).unwrap();

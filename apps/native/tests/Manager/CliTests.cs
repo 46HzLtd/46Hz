@@ -78,7 +78,7 @@ public sealed class CliResultTests
     [Fact]
     public void A_parse_error_never_repeats_the_output()
     {
-        // The output of `staff add` holds enrollment words: a broken document must not leak them into a message.
+        // The output of `staff add` holds sign-in words: a broken document must not leak them into a message.
         var output = "{ \"account\": { \"loginId\": \"lead\" }, \"words\": \"abacus river stone\", ";
         var result = CliResult<StaffWordsReport>.From(FakeProcessRunner.Ok(output), "hz-server");
         Assert.Equal(CliOutcome.InvalidOutput, result.Outcome);
@@ -388,22 +388,22 @@ public sealed class HzServerCliTests
     public async Task Staff_documents_parse_and_words_stay_out_of_text()
     {
         var (cli, runner) = Create();
-        runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", 2), ("sol", "MODERATOR", "DISABLED", 1)));
+        runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", true), ("sol", "MODERATOR", "DISABLED", true)));
         runner.OnJson(["staff", "add"], """
             { "account": { "loginId": "mira", "displayName": "Mira", "role": "MODERATOR", "status": "ACTIVE",
-                "representative": false, "devSeeded": false, "passkeys": 0, "enrollmentPending": true,
+                "representative": false, "devSeeded": false, "hasWords": true, "enrollmentPending": true,
                 "enrollmentExpiresAt": "2026-11-23T01:00:00Z", "createdAt": "2026-11-16T01:00:00.000Z", "lastLoginAt": null },
               "words": "abacus river stone" }
             """);
         runner.OnJson(["staff", "disable"], """
             { "account": { "loginId": "sol", "displayName": "sol", "role": "MODERATOR", "status": "DISABLED",
-                "representative": false, "devSeeded": false, "passkeys": 1, "enrollmentPending": false,
+                "representative": false, "devSeeded": false, "hasWords": true, "enrollmentPending": false,
                 "enrollmentExpiresAt": null, "createdAt": "2026-11-16T01:00:00.000Z", "lastLoginAt": null }, "changed": false }
             """);
 
         var list = (await cli.StaffListAsync(null)).Value!;
         Assert.True(list.HasUsableAdminAt(Now));
-        Assert.Equal(2, list.Accounts[0].Passkeys);
+        Assert.True(list.Accounts[0].HasWords);
         Assert.False(list.Accounts[0].EnrollmentPending);
         Assert.Null(list.Accounts[0].EnrollmentExpiresAt);
         Assert.False(list.Accounts[1].IsActive);
@@ -412,7 +412,7 @@ public sealed class HzServerCliTests
         Assert.Equal("abacus river stone", added.Words);
         Assert.DoesNotContain("abacus", added.ToString(), StringComparison.Ordinal);
         Assert.Equal(["staff", "add", "mira", "--role", "moderator", "--json"], runner.RunsOf("staff", "add").Single().Arguments);
-        Assert.Equal(0, added.Account.Passkeys);
+        Assert.True(added.Account.HasWords);
         Assert.True(added.Account.EnrollmentPending);
         Assert.Equal(new DateTimeOffset(2026, 11, 23, 1, 0, 0, TimeSpan.Zero), added.Account.EnrollmentExpiry);
 
@@ -423,59 +423,52 @@ public sealed class HzServerCliTests
 
     private static readonly DateTimeOffset Now = new(2026, 11, 21, 12, 0, 0, TimeSpan.Zero);
 
-    private static StaffAccount Admin(int? passkeys, string? wordsUntil = null, string status = "ACTIVE", string role = "ADMIN") =>
-        new() { Role = role, Status = status, Passkeys = passkeys, EnrollmentPending = passkeys == 0, EnrollmentExpiresAt = wordsUntil };
+    private static StaffAccount Admin(bool? hasWords, string? wordsUntil = null, string status = "ACTIVE", string role = "ADMIN") =>
+        new() { Role = role, Status = status, HasWords = hasWords, EnrollmentPending = hasWords == true && wordsUntil is not null, EnrollmentExpiresAt = wordsUntil };
 
     [Fact]
-    public void A_usable_admin_is_active_and_has_a_passkey_or_enrollment_words_that_still_work()
+    public void A_usable_admin_is_active_and_has_working_sign_in_words()
     {
-        Assert.True(Admin(passkeys: 1).IsUsableAdminAt(Now));
-        // Words waiting for the first passkey count until they expire.
-        Assert.True(Admin(passkeys: 0, wordsUntil: "2026-11-28T12:00:00Z").IsUsableAdminAt(Now));
-        Assert.False(Admin(passkeys: 0, wordsUntil: "2026-11-21T11:59:59Z").IsUsableAdminAt(Now));
-        Assert.False(Admin(passkeys: 0).IsUsableAdminAt(Now));
-        // A development account keeps its public words next to its passkeys.
-        Assert.True(Admin(passkeys: 2, wordsUntil: "2026-11-01T00:00:00Z").IsUsableAdminAt(Now));
-        Assert.False(Admin(passkeys: 1, status: "DISABLED").IsUsableAdminAt(Now));
-        Assert.False(Admin(passkeys: 1, role: "MODERATOR").IsUsableAdminAt(Now));
-        Assert.False(Admin(passkeys: 1, role: "COUNSELOR").IsUsableAdminAt(Now));
+        Assert.True(Admin(hasWords: true).IsUsableAdminAt(Now));
+        // Unused words waiting for first sign-in count until they expire.
+        Assert.True(Admin(hasWords: true, wordsUntil: "2026-11-28T12:00:00Z").IsUsableAdminAt(Now));
+        Assert.False(Admin(hasWords: true, wordsUntil: "2026-11-21T11:59:59Z").IsUsableAdminAt(Now));
+        Assert.False(Admin(hasWords: false).IsUsableAdminAt(Now));
+        Assert.False(Admin(hasWords: true, status: "DISABLED").IsUsableAdminAt(Now));
+        Assert.False(Admin(hasWords: true, role: "MODERATOR").IsUsableAdminAt(Now));
+        Assert.False(Admin(hasWords: true, role: "COUNSELOR").IsUsableAdminAt(Now));
 
-        Assert.False(new StaffListReport { Accounts = [Admin(passkeys: 0), Admin(passkeys: 1, role: "MODERATOR")] }.HasUsableAdminAt(Now));
-        Assert.False(new StaffListReport { Accounts = [Admin(passkeys: 1, role: "COUNSELOR")] }.HasUsableAdminAt(Now));
-        Assert.True(new StaffListReport { Accounts = [Admin(passkeys: 0), Admin(passkeys: 1)] }.HasUsableAdminAt(Now));
+        Assert.False(new StaffListReport { Accounts = [Admin(hasWords: false), Admin(hasWords: true, role: "MODERATOR")] }.HasUsableAdminAt(Now));
+        Assert.False(new StaffListReport { Accounts = [Admin(hasWords: true, role: "COUNSELOR")] }.HasUsableAdminAt(Now));
+        Assert.True(new StaffListReport { Accounts = [Admin(hasWords: false), Admin(hasWords: true)] }.HasUsableAdminAt(Now));
         Assert.False(new StaffListReport().HasUsableAdminAt(Now));
     }
 
     [Fact]
-    public async Task An_older_hz_server_without_passkey_fields_reads_has_words_and_defaults_to_yes_when_absent()
+    public async Task An_unknown_staff_document_without_has_words_defaults_to_usable()
     {
-        // A words-era document (totpEnabled, locked, hasWords; no passkeys): fall back to hasWords when present, and
-        // treat an unknown format (both null) as usable so no false alarm is raised.
         var (cli, runner) = Create();
         runner.OnJson(["staff", "list"], """
-            { "accounts": [ { "loginId": "lead", "displayName": "lead", "role": "ADMIN", "status": "ACTIVE", "totpEnabled": true,
-                "locked": false, "representative": true, "devSeeded": false, "hasWords": true,
+            { "accounts": [ { "loginId": "lead", "displayName": "lead", "role": "ADMIN", "status": "ACTIVE",
+                "representative": true, "devSeeded": false, "hasWords": true,
                 "createdAt": "2026-11-16T01:00:00.000Z", "lastLoginAt": null } ] }
             """);
 
         var withWords = (await cli.StaffListAsync(null)).Value!;
         var lead = Assert.Single(withWords.Accounts);
-        Assert.Null(lead.Passkeys);
         Assert.True(lead.HasWords);
-        Assert.False(lead.KnowsPasskeys);
         Assert.True(lead.CanSignInAt(Now));
         Assert.True(lead.IsUsableAdminAt(Now));
         Assert.True(withWords.HasUsableAdminAt(Now));
 
         runner.OnJson(["staff", "list"], """
-            { "accounts": [ { "loginId": "admin", "displayName": "admin", "role": "ADMIN", "status": "ACTIVE", "totpEnabled": false,
-                "locked": false, "representative": false, "devSeeded": true, "hasWords": false,
+            { "accounts": [ { "loginId": "admin", "displayName": "admin", "role": "ADMIN", "status": "ACTIVE",
+                "representative": false, "devSeeded": true, "hasWords": false,
                 "createdAt": "2026-11-16T01:00:00.000Z", "lastLoginAt": null } ] }
             """);
 
         var withoutWords = (await cli.StaffListAsync(null)).Value!;
         var emptied = Assert.Single(withoutWords.Accounts);
-        Assert.Null(emptied.Passkeys);
         Assert.False(emptied.HasWords);
         Assert.False(emptied.CanSignInAt(Now));
         Assert.False(emptied.IsUsableAdminAt(Now));
@@ -489,7 +482,6 @@ public sealed class HzServerCliTests
 
         var unknownFormat = (await cli.StaffListAsync(null)).Value!;
         var unknown = Assert.Single(unknownFormat.Accounts);
-        Assert.Null(unknown.Passkeys);
         Assert.Null(unknown.HasWords);
         Assert.True(unknown.CanSignInAt(Now));
         Assert.True(unknown.IsUsableAdminAt(Now));

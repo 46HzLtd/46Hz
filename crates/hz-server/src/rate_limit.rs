@@ -8,7 +8,7 @@
 //!
 //! | key | rule (live settings) | where |
 //! |---|---|---|
-//! | `admin_login:<ip>` | [`RateRule::AdminLogin`] | the passkey sign-in `POST /admin/login`, the enrollment `POST /admin/enroll/options` and `/admin/enroll` (both check the enrollment words), and adding a passkey `POST /admin/account/passkeys` (a fresh passkey check); the challenge-only `POST /admin/login/options` and `/admin/account/passkeys/options` are not counted |
+//! | `admin_login:<ip>` | [`RateRule::AdminLogin`] | three-word sign-in `POST /admin/login` and passphrase self-rotation `POST /admin/account/passphrase` (both verify the account's three words) |
 //! | `restore_session:<ip>` | [`RateRule::AdminLogin`] | `POST /session/recover` |
 //! | `onboard:<ip>` | [`RateRule::AdminLogin`] | `POST /session/onboard` |
 //! | `rotate_code:<userId>` | [`RateRule::AdminLogin`] | `POST /session/rotate-code` |

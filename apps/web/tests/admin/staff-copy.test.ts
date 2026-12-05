@@ -12,18 +12,7 @@ describe("staff account copy", () => {
       "admin.accountSessionEnds": ["time"],
       "admin.signedInAs": ["displayName", "loginId"],
       "admin.staffPassphraseTitle": ["loginId"],
-      "admin.enrollReadyFor": ["displayName", "loginId"],
-      "admin.accountPasskeysUsage": ["count", "max"],
-      "admin.passkeyNicknameHint": ["max", "min"],
-      "admin.passkeyCreated": ["time"],
-      "admin.passkeyLastUsed": ["time"],
-      "admin.passkeyRemoveConfirm": ["name"],
-      "admin.passkeyDefaultNickname": ["number"],
-      "admin.staffEnrollmentExpires": ["time"],
-      "admin.staffPasskeysBadge": ["count"],
-      "admin.staffPasskeysTitle": ["name"],
-      "admin.staffPasskeyRemoveAria": ["passkey"],
-      "admin.staffPasskeyRemoveConfirm": ["name", "passkey"]
+      "admin.staffEnrollmentExpires": ["time"]
     };
     for (const locale of locales) {
       for (const [key, names] of Object.entries(expected)) {
@@ -32,48 +21,49 @@ describe("staff account copy", () => {
         expect(placeholders, `${locale} ${key}`).toEqual(names);
         expect(template.replace(/\{\w+\}/g, ""), `${locale} ${key}: a number by hand`).not.toMatch(/\d/);
       }
-      // Credential, passkey and enrollment copy states no configurable number (days, counts) by hand.
+      // Credential and passphrase copy states no configurable number (days, counts) by hand.
       for (const key of [
         "error.INVALID_CREDENTIALS",
         "error.ENROLLMENT_EXPIRED",
-        "error.PASSKEY_LIMIT_REACHED",
-        "error.LAST_PASSKEY",
         "admin.loginPassphraseHint",
-        "admin.passkeySignInHint",
-        "admin.enrollDesc",
-        "admin.passkeyAddDesc",
-        "admin.passkeyAddStepUp",
-        "admin.passkeyAddCreateStep",
-        "admin.passkeyLastNote",
         "admin.staffPassphraseBody",
-        "admin.accountPasskeysDesc"
+        "admin.accountPassphraseDesc",
+        "admin.accountPassphraseCurrentHint",
+        "admin.accountPassphraseRotatedBody",
+        "admin.accountPassphraseRotatedWarning"
       ]) {
         expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/\d/);
       }
       // Staff copy uses 운영진 / 工作人员 rather than 직원 / 员工 / employee.
       for (const key of [
         "admin.loginSubtitle",
-        "admin.enrollDesc",
-        "admin.passkeyUnsupported",
+        "admin.accountSubtitle",
+        "admin.accountPassphraseDesc",
         "admin.settingsStaffEnrollmentDaysLabel",
         "admin.settingsStaffEnrollmentDaysDesc",
-        "admin.settingsStaffPasskeysMaxDesc",
         "privacy.securityStaff"
       ]) {
         expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/직원|员工|employee/i);
       }
-      // Nothing speaks of sign-in words or authenticator codes any more: the words only enroll a passkey.
-      for (const key of ["admin.loginSubtitle", "admin.accountSubtitle", "admin.staffSelfNote", "admin.staffResetConfirm", "license.libEffWordlistDesc"]) {
-        expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/sign-in words|authenticator|로그인 단어|인증 앱|登录词语|验证器/i);
+      // Nothing speaks of passkeys or authenticator codes any more: staff sign in with three words.
+      for (const key of [
+        "admin.loginSubtitle",
+        "admin.accountSubtitle",
+        "admin.staffSelfNote",
+        "admin.staffResetConfirm",
+        "license.libEffWordlistDesc",
+        "privacy.securityStaff"
+      ]) {
+        expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/passkey|authenticator|패스키|인증 앱|通行密钥|验证器/i);
       }
     }
   });
 
   it("maps the server's field codes", () => {
-    const refused = new ApiError(422, "VALIDATION_FAILED", [{ field: "nickname", code: "length_1_40" }]);
-    expect(fieldErrorCode(refused, "nickname")).toBe("length_1_40");
+    const refused = new ApiError(422, "VALIDATION_FAILED", [{ field: "currentPassphrase", code: "type" }]);
+    expect(fieldErrorCode(refused, "currentPassphrase")).toBe("type");
     expect(fieldErrorCode(refused, "passphrase")).toBeNull();
-    expect(fieldErrorCode(new ApiError(401, "UNAUTHENTICATED"), "nickname")).toBeNull();
+    expect(fieldErrorCode(new ApiError(401, "UNAUTHENTICATED"), "currentPassphrase")).toBeNull();
   });
 
   it("counts characters as the server does, not UTF-16 units", () => {
