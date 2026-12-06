@@ -1110,13 +1110,14 @@ async fn cli_migrate_dry_run_reads_only() {
     assert_eq!(dry.status.code(), Some(0), "{dry:?}");
     let plan: serde_json::Value = serde_json::from_slice(&dry.stdout).unwrap();
     assert_eq!(plan["schemaVersion"], 16);
-    assert_eq!(plan["latestVersion"], 19);
+    assert_eq!(plan["latestVersion"], 20);
     assert_eq!(
         plan["pending"],
         serde_json::json!([
             { "version": 17, "name": "seal_reset" },
             { "version": 18, "name": "raw_text_sealing" },
-            { "version": 19, "name": "staff_passphrases" }
+            { "version": 19, "name": "staff_passphrases" },
+            { "version": 20, "name": "unify_counselor_moderator" }
         ])
     );
     assert_eq!(plan["sealReset"]["sealedOriginsDeleted"], 0);
@@ -1148,7 +1149,7 @@ async fn cli_migrate_dry_run_reads_only() {
     // `migrate` applies it; the dry run then has nothing to do.
     let migrated = run(&["migrate"], &path);
     assert_eq!(migrated.status.code(), Some(0), "{migrated:?}");
-    assert!(String::from_utf8_lossy(&migrated.stdout).contains("schema version 19"));
+    assert!(String::from_utf8_lossy(&migrated.stdout).contains("schema version 20"));
     let current = run(&["migrate", "--dry-run"], &path);
     assert_eq!(current.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&current.stdout).contains("up to date"));
