@@ -90,11 +90,11 @@
   - 문의처가 비어 있을 때는 문제 편지 삭제 안내와 "내 기록"에서도 연결돼요.
   - Android·Windows 앱은 설정, 가입 화면, "내 기록"에서 연결된 서버의 `/privacy`를 브라우저로 열어요.
 - **본문과 숫자**
-  - 본문은 `shared/locales`의 `privacy.*` 키(한국어, 영어, 중국어)에만 있어요.
+  - 본문은 `shared/locales`의 `privacy.*` 키(한국어, 영어, 중국어, 제1조~제24조)에만 있어요.
   - 기간과 숫자는 문구에 적지 않고 `GET /api/v1/config/public`의 `privacy`(`originRetentionMonths`, `troublingRetentionMonths`, `staffAccessLogRetentionMonths`, `expiredMailboxLetterDays`, `backupRetentionDays`, `preservationHoldDays`, `preservationExtensionDays`, `disclosureNoticeDelayDays`)와 `session.cookieMaxAgeDays`에서 채워요.
   - "국외 이전 없음"이나 "제로 PII" 같은 고정 주장은 어느 언어에도 없어요.
 - **담는 내용**
-  - 글을 보낼 때(편지 확정, 답장, 구절 댓글) 봉인해서만 보관하는 것: 접속 주소와 출발 포트, User-Agent, 기기가 알린 모델과 OS, 요청이 도착한 서버 주소와 포트
+  - 글을 보낼 때(편지 확정, 답장, 구절 댓글) 봉인해서만 보관하는 것: 원문(`46hz-raw-v1`), 접속 주소와 출발 포트, User-Agent, 기기가 알린 모델과 OS, 요청이 도착한 서버 주소와 포트
   - 봉인하지 않는 것: 시각, 앱 종류, OS 계열, 글의 SHA-256 지문(통신망 ASN은 `/diagnosis`에서 본인에게 보여 줄 때만 찾아보고 저장하지 않아요)
   - `/diagnosis` 자기 반향 예외: 이용자가 진단 페이지를 열 때만 그 한 번의 요청이 실어 보낸 연결 정보와 로그인 시 편지함 요약을 본인에게만 되돌려 보여 줘요(저장·봉인·로그 기록은 하지 않고 저장된 봉인은 열지 못해요)
   - User-Agent·모델·OS는 기기가 스스로 알린 값이라는 점
@@ -115,7 +115,7 @@
 | `privacyOperatorName` | `operator_name` | 0~100자 | 개인정보처리자(운영 회사) |
 | `privacyOfficerName` | `officer_name` | 0~100자 | 개인정보 보호책임자(이름이나 직함) |
 | `privacyContact` | `contact` | 0~200자 | 개인정보 문의처(메일, 전화번호, 주소) |
-| `privacyAiProcessorName` | `ai_processor_name` | 0~200자 | 편지 원문을 위탁받는 AI 업체와 연락처 |
+| `privacyAiProcessorName` | `ai_processor_name` | 0~200자 | 개인정보를 가린 글을 처리하는 AI 업체와 연락처 |
 | `privacyAiProcessingRegion` | `ai_processing_region` | `domestic` · `overseas` · 빈 값 | AI가 글을 처리하는 곳(공개 설정에서는 `DOMESTIC` · `OVERSEAS`) |
 | `privacyAiProcessingCountry` | `ai_processing_country` | 0~80자 | 국외라면 처리 국가 |
 | `privacyPolicyEffectiveDate` | `policy_effective_date` | 빈 값 또는 `YYYY-MM-DD` | 시행일 |

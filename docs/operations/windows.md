@@ -54,7 +54,7 @@ Start-Service hz-server
 
 | 화면 | 하는 일 |
 | :--- | :--- |
-| Overview | 서비스 상태와 시작·중지·다시 시작(확인 대화상자), 이 PC 주소로의 응답 확인, 버전, 켜진 시간. 운영 검사 실패, 봉인 실패·주소 없음 건수, 곧 만료되는 열쇠, 시계 동기화 안 됨(`w32tm /query /status`), 디스크 부족, 로그인할 수 있는 관리자 없음(ACTIVE ADMIN 중 로그인할 수 있는 세 단어를 가진 계정이 하나도 없음)을 맨 위 경고로 보여 줘요. 시험용 "Run in this window"(창을 닫으면 같이 끝나는 자식 프로세스) |
+| Overview | 서비스 상태와 시작·중지·다시 시작(확인 대화상자), 이 PC 주소로의 응답 확인, 버전, 켜진 시간. 운영 검사 실패, 봉인 실패·주소 없음·가림 대기 건수, 곧 만료되는 열쇠, 시계 동기화 안 됨(`w32tm /query /status`), 디스크 부족, 로그인할 수 있는 관리자 없음(ACTIVE ADMIN 중 로그인할 수 있는 세 단어를 가진 계정이 하나도 없음)을 맨 위 경고로 보여 줘요. 시험용 "Run in this window"(창을 닫으면 같이 끝나는 자식 프로세스) |
 | Settings | `config describe`로 만든 환경 파일 편집. 비밀 값은 "set/not set"과 쓰기 전용 칸뿐이고, 저장 전 `config check`, 저장 뒤 "다시 시작해야 적용" 안내, `HZ_SESSION_SECRET` 교체와 `HZ_DB_ENGINE` 전환 경고 |
 | Staff | 운영진 목록(세 단어 상태와 첫 로그인 대기), 만들기, 새 세 단어 발급(`staff reset`: 기존 세 단어와 모든 세션 종료, 대화상자에 한 번만 표시), 끄기·켜기 |
 | Seal and records | 서명 열쇠·대표 공개 열쇠의 지문과 만료일, 봉인 상태별 건수(24시간, 30일, 전체), 보관 개월 수. **봉인을 여는 기능은 없어요** |
@@ -110,7 +110,7 @@ Get-Content servers.new.toml -Raw | .\hz-indexer.exe --config C:\46Hz\indexer\in
 ```
 
 - **비밀 값**
-  - 세션 비밀, 페퍼, 설정 암호화 열쇠, MCP 토큰, AI 키, `DATABASE_URL`은 명령줄 인자로 받지 않아요.
+  - 세션 비밀, 페퍼, 설정 암호화 열쇠, 대기 본문 암호화 열쇠(`HZ_PENDING_TEXT_KEY`), MCP 토큰, 로컬·외부 AI 키, `DATABASE_URL`은 명령줄 인자로 받지 않아요.
   - `config set`은 표준 입력의 JSON 객체(`{"이름": "값", "지울 이름": null}`)로 받고, `config generate-secret`은 서버가 직접 만들어 넣어요.
   - `config show`는 설정 여부만, 기록은 지문만 남기고, 어떤 출력과 로그에도 값이 나오지 않아요.
   - `config describe`에 없는 변수도 비밀로 취급해 값을 보여 주지 않아요.

@@ -14,11 +14,11 @@
 46Hz 是一个不需要账号的匿名信箱软件。名字取自舒曼共振的第 7 阶模态（约 45.9Hz）。
 
 - **没有账号**：只凭设备会话和 `46HZ-XXXX-XXXX` 迁移码使用，不收集邮箱，也没有密码。
-- **送达之前先检查**：信和回信都由 AI 中间件遮蔽个人信息，并检查危机和威胁信号；之后由工作人员（审核员）审核，只有批准的才会送达。
+- **送达之前先检查**：信、回信和段落评论在收到的瞬间就会封存原文，经离线规则和可选的本地个人信息模型遮蔽后，才交由工作人员和外部 AI 查看。只有工作人员（审核员）审核批准的信和回信才会送达。
 - **慢慢送达**：信经过延迟投递后才会让其他人看到；决定回信的人在 15 分钟的保留时间内写回信。
-- **没有 AI 时由人来看**：如果没有配置 AI 服务商，或者调用失败，系统不会猜测，而是把所有信和回信都标为 `SENSITIVE` 暂缓，由人审核。离线的个人信息清除器和危机扫描器始终运行。
+- **没有 AI 时由人来看**：如果没有配置 AI 服务商，或者调用失败，系统不会猜测，而是把所有信和回信都标为 `SENSITIVE` 暂缓，由人审核。本地个人信息模型暂时不可用时，不会调用任何外部 AI，而是把待遮蔽文本加密暂存在队列里。离线的个人信息清除器和危机扫描器始终运行。
 - **按年龄区别对待**：未满 14 岁的人不会得到信箱，而是看到援助信息。自己选择 14~17 岁的人写的信只由担任咨询师（COUNSELOR）的工作人员回信；他们也不会给同伴的信写回信。
-- **尽量不留下能读取的个人信息**：第一次创建信箱时，会就敏感信息的处理单独征得同意。法律要求的连接记录（发送信、回信和段落评论时）用代表人的离线密钥封存，服务器和工作人员都无法打开。
+- **尽量不留下能读取的个人信息**：第一次创建信箱时，会就敏感信息的处理单独征得同意。信、回信和段落评论的原文以及法律要求的连接记录，在收到时就用代表人的离线纯抗量子密钥封存，服务器和工作人员都无法打开。
 - **它不是什么**：不是医疗服务、诊断工具，也不是实时危机咨询聊天。危机援助信息只提供韩国和中国大陆的号码。
 
 ## 快速开始
@@ -42,12 +42,12 @@ npm run dev
 | :--- | :--- |
 | `crates/hz-core` | 领域模型、设置、凭据、保留规则 |
 | `crates/hz-storage` | 存储（内置 SQLite WAL · PostgreSQL）和迁移 |
-| `crates/hz-ai` | AI 服务商的传输层，离线的个人信息清除器和危机扫描器 |
-| `crates/hz-scheduler` | 延迟投递、保留到期、清理到期的记录 |
+| `crates/hz-ai` | 外部 AI 服务商传输层、可选的第一阶段本地个人信息模型、离线个人信息清除器和危机扫描器 |
+| `crates/hz-scheduler` | 延迟投递、保留到期、待遮蔽文本队列处理、清理到期的记录 |
 | `crates/hz-server` | REST + SSE API 服务器、工作人员认证、可选的内嵌网页界面 |
 | `crates/hz-indexer` | 给原生应用用的签名服务器目录 |
 | `crates/hz-platform` | 操作系统集成（私有文件、日志、Windows 服务） |
-| `crates/hz-seal` · `crates/hz-unseal` | 来源封存的写入端 · 在离线密钥电脑上打开的一端 |
+| `crates/hz-seal` · `crates/hz-unseal` | 来源与原文封存的写入端 · 在离线密钥电脑上打开的一端 |
 | `apps/web` | Next.js 网页应用（纯前端） |
 | `apps/native` | Android（.NET MAUI）和 Windows（WinUI 3）应用、服务器管理应用、密钥电脑应用 |
 | `shared/` | 语言文件、设计令牌、OpenAPI 契约 |
@@ -63,9 +63,9 @@ npm run dev
 | [开发环境与验证](docs/development.md) | 各平台的准备（x86_64 · Arm64）、开发服务器、开发用账号、验证关卡、CI |
 | [结构](docs/architecture.md) | 各个 crate 和应用的职责 |
 | [设置与环境变量](docs/operations/configuration.md) | 设置的来源、运营所需的环境变量、服务名称、源代码链接 |
-| [工作人员账号与通行密钥](docs/operations/staff.md) | 第一位管理员、注册通行密钥、角色 |
-| [来源封存与密钥电脑](docs/operations/origin-seal.md) | 封存密钥、保留等级、密钥电脑应用和套件 |
-| [安全审核](docs/operations/safety.md) | 回信自动检查、危机提醒、14~17 岁的咨询师回信 |
+| [工作人员账号与三词登录](docs/operations/staff.md) | 第一位管理员、三词登录与自行更换、角色 |
+| [来源封存与密钥电脑](docs/operations/origin-seal.md) | 封存密钥、原文与来源封存、保留等级、密钥电脑应用和套件 |
+| [安全审核](docs/operations/safety.md) | 本地个人信息遮蔽、回信自动检查、危机提醒、14~17 岁的咨询师回信 |
 | [记录与个人信息](docs/operations/compliance.md) | 工作人员访问记录、执法机关的请求、同意和“我的记录”、隐私政策 |
 | [Docker 与 Compose](docs/operations/docker.md) | 用容器运行、备份、迁入 |
 | [Windows 服务器运维](docs/operations/windows.md) | Windows 服务、服务器管理应用、服务器管理命令 |
@@ -89,4 +89,4 @@ npm run dev
 
 Copyright (C) 2026 46Hz authors
 
-46Hz 核心软件以 **AGPL-3.0-or-later** 许可证（[`LICENSE`](LICENSE)）发布。该许可证不授予把名称和标志用作商标的权利（[`TRADEMARK.md`](TRADEMARK.md)）。直接依赖的库、随附的字体（NanumSquareRound、MaruBuri、Resource Han Rounded SC）、图标（Material Symbols Rounded），以及生成工作人员通行密钥注册词语时使用的 EFF Large Wordlist（CC BY 3.0 US，[`crates/hz-core/src/staff_words.txt`](crates/hz-core/src/staff_words.txt)）的版权和许可证声明，见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+46Hz 核心软件以 **AGPL-3.0-or-later** 许可证（[`LICENSE`](LICENSE)）发布。该许可证不授予把名称和标志用作商标的权利（[`TRADEMARK.md`](TRADEMARK.md)）。直接依赖的库、随附的字体（NanumSquareRound、MaruBuri、Resource Han Rounded SC）、图标（Material Symbols Rounded），以及生成工作人员三词登录短语时使用的 EFF Large Wordlist（CC BY 3.0 US，[`crates/hz-core/src/staff_words.txt`](crates/hz-core/src/staff_words.txt)）的版权和许可证声明，见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。

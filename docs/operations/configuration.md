@@ -19,8 +19,10 @@
   - 교체한 뒤에는 활성 운영진 계정마다 `hz-server staff reset <아이디>`로 새 세 단어를 발급해야 해요.
 - `HZ_MIGRATION_CODE_PEPPER`: 32바이트 이상 무작위 값(`46HZ-XXXX-XXXX` 이전 코드 HMAC-SHA256 다이제스트 키).
   - DB에 저장하지 않으며 바꾸면 기존 이전 코드가 모두 무효가 돼요.
-- `HZ_SEAL_SIGNING_KEY`, `HZ_SEAL_PUBLIC_KEYS`: 출처 봉인 열쇠 파일 경로(공개 열쇠 1~2개는 `;`로 구분).
+- `HZ_SEAL_SIGNING_KEY`, `HZ_SEAL_PUBLIC_KEYS`: 출처·원문 봉인 열쇠 파일 경로(공개 열쇠 1~2개는 `;`로 구분).
   - 대표 공개 열쇠는 열쇠 PC의 `hz-unseal`이 만든 `public.asc`이고, 고전(재설정 전) 열쇠는 거부해요([출처 봉인과 열쇠 PC](origin-seal.md)).
+- `HZ_PENDING_TEXT_KEY`: 32바이트 base64 AES-256-GCM 열쇠(`HZ_AI_PII_ENABLED=true`인 운영 환경에서 필수, `hz-server config generate-secret HZ_PENDING_TEXT_KEY`로 생성).
+  - 로컬 PII 모델이 잠시 응답하지 않을 때 대기열(`mask_state = PENDING`)에 보관하는 본문을 암호화해요([안전 검토](safety.md)).
 
 ## 그 밖의 주요 변수
 
@@ -56,8 +58,9 @@
 
 ### AI (선택 기능)
 
-- `AI_PROVIDER`(`gemini` | `openai`), `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`
-- 고른 공급자에 함께 쓰는 이름: `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`
+- **1단계 로컬 PII 모델**: `HZ_AI_PII_ENABLED`, `HZ_AI_PII_REQUIRED`, `HZ_AI_PII_BASE_URL`(운영 환경에서는 루프백 전용, 기본 `http://127.0.0.1:9931`), `HZ_AI_PII_API_KEY`, `HZ_AI_PII_MODEL`, `HZ_AI_PII_TIMEOUT_MS`, `HZ_AI_PII_MAX_CONCURRENCY` ([안전 검토](safety.md)).
+- **외부 AI 공급자**: `AI_PROVIDER`(`gemini` | `openai`), `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` (개인정보를 가린 글만 전송해요).
+- 고른 외부 AI 공급자에 함께 쓰는 이름: `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`
 
 ### 웹과 Compose 보조
 
