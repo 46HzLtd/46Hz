@@ -34,6 +34,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const commit = pathname === "/" ? runningCommit(publicConfig) : null;
   // Where the source of the running version is published: every page offers it, as the licence asks of a service.
   const source = sourceUrl(publicConfig);
+  const isSupportActive = isActivePath(pathname, "/support-resources", false);
   useNavigationFocus(pathname);
 
   return (
@@ -65,8 +66,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </Link>
 
-          {/* Preferences (a form, not navigation), then the desktop navigation links */}
+          {/* Quick EXIT link, preferences (a form, not navigation), then the desktop navigation links */}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+            <Link
+              href="/support-resources"
+              title={t("shell.crisisLink")}
+              aria-label={t("shell.crisisLink")}
+              aria-current={isSupportActive ? "page" : undefined}
+              data-testid="header-exit-link"
+              className={`relative inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border transition-all duration-150 select-none shadow-2xs active:scale-95 ${
+                isSupportActive
+                  ? "border-exit bg-exit/22 ring-2 ring-success/35 dark:border-success dark:bg-emerald-500/25"
+                  : "border-exit/75 bg-exit/12 hover:border-exit hover:bg-exit/20 dark:border-success/75 dark:bg-emerald-500/15 dark:hover:border-success dark:hover:bg-emerald-500/25"
+              }`}
+            >
+              <ExitIsoIcon className="h-[22px] w-[22px] shrink-0" />
+              {/* Current-page marker as a shape in addition to color (WCAG 1.4.1). */}
+              {isSupportActive ? (
+                <span className="absolute bottom-1 h-1 w-1 rounded-full bg-exit dark:bg-success" aria-hidden="true" />
+              ) : null}
+            </Link>
+
             <PreferenceForm
               locale={locale}
               theme={theme}
@@ -186,13 +206,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {t("shell.sourceLink")}
               </a>
             ) : null}
+            {commit ? (
+              <>
+                <span className="text-border" aria-hidden="true">
+                  ·
+                </span>
+                <span
+                  className="inline-flex min-h-[44px] items-center text-2xs text-muted-foreground"
+                  data-testid="home-running-version"
+                >
+                  {t("home.runningVersion", { commit })}
+                </span>
+              </>
+            ) : null}
           </div>
         </div>
-        {commit ? (
-          <p className="mt-6 text-center text-2xs text-muted-foreground" data-testid="home-running-version">
-            {t("home.runningVersion", { commit })}
-          </p>
-        ) : null}
       </footer>
     </div>
   );

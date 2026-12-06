@@ -144,16 +144,58 @@ describe("app shell footer", () => {
     expect(link?.className).not.toContain("font-bold");
   });
 
+  it("places a round EXIT link immediately to the left of the language picker in the header", async () => {
+    await render(<AppShell>page</AppShell>);
+    const exitLink = container.querySelector('header [data-testid="header-exit-link"]') as HTMLAnchorElement | null;
+    const langButton = container.querySelector(`header button[aria-label="${t("language.label")}"]`) as HTMLButtonElement | null;
+    expect(exitLink).not.toBeNull();
+    expect(langButton).not.toBeNull();
+    expect(exitLink?.getAttribute("href")).toBe("/support-resources");
+    // Same accessible name as the footer link pointing to /support-resources.
+    expect(exitLink?.getAttribute("aria-label")).toBe(t("shell.crisisLink"));
+    expect(exitLink?.className).toContain("rounded-full");
+    expect(exitLink?.className).toContain("min-h-[44px]");
+    expect(exitLink?.className).toContain("min-w-[44px]");
+    expect(exitLink?.querySelector("svg")).not.toBeNull();
+    expect(exitLink?.getAttribute("aria-current")).toBeNull();
+    // Appears directly before the language button in DOM order.
+    expect(exitLink!.compareDocumentPosition(langButton!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    act(() => root?.unmount());
+    container.remove();
+    navigation.pathname = "/support-resources";
+    await render(<AppShell>page</AppShell>);
+    const activeExitLink = container.querySelector('header [data-testid="header-exit-link"]');
+    expect(activeExitLink?.getAttribute("aria-current")).toBe("page");
+  });
+
   const withCommit = (commit: unknown) =>
     ({ ...LIVE, brand: { name: "Zetin", title: "Zetin", tagline: "t", version: "1.0.0", commit } }) as unknown as PublicConfig;
   const versionLine = () => container.querySelector('[data-testid="home-running-version"]');
 
-  it("ends the home page with the commit the server runs, as the last line of the footer", async () => {
-    await render(<AppShell>page</AppShell>, { live: true, config: withCommit("211b085") });
-    expect(versionLine()?.textContent).toBe(t("home.runningVersion", { commit: "211b085" }));
-    expect(versionLine()?.textContent).toBe("Version 211b085 in service");
-    // Nothing comes after it on the page.
-    expect(container.querySelector("footer")?.lastElementChild).toBe(versionLine());
+  it("places the running commit inline at the end of the footer link row next to the source link on the home page", async () => {
+    await render(<AppShell>page</AppShell>, {
+      live: true,
+      config: {
+        ...LIVE,
+        brand: {
+          name: "Zetin",
+          title: "Zetin",
+          tagline: "t",
+          version: "1.0.0",
+          commit: "211b085",
+          sourceUrl: "https://github.com/46HzLtd/46Hz/tree/211b085"
+        }
+      } as unknown as PublicConfig
+    });
+    const version = versionLine();
+    const source = sourceLink();
+    expect(version?.textContent).toBe(t("home.runningVersion", { commit: "211b085" }));
+    expect(version?.textContent).toBe("Version 211b085 in service");
+    expect(source).not.toBeNull();
+    // Same inline flex container as the source link, right at the end of the footer row.
+    expect(version?.parentElement).toBe(source?.parentElement);
+    expect(version?.parentElement?.lastElementChild).toBe(version);
   });
 
   it("states the version on the home page only", async () => {

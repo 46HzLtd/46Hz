@@ -109,10 +109,10 @@ export function PreferenceForm({
           onChange={(next) => handlePreferenceChange(localeValue, next as ThemePreference)}
         />
 
-        {/* Loader Status Overlay */}
+        {/* Loader Status Overlay (corner badge so it never overlaps the EXIT button to the left) */}
         {isPending && (
-          <div className="absolute -left-6 top-1/2 -translate-y-1/2 flex items-center justify-center">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
+          <div className="pointer-events-none absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-surface shadow-2xs ring-1 ring-border">
+            <Loader2 className="h-3 w-3 animate-spin text-accent" aria-hidden="true" />
           </div>
         )}
       </div>

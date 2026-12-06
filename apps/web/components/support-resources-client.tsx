@@ -15,6 +15,7 @@ import {
   Sparkles
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { BreathingGuide } from "@/components/breathing-guide";
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import type { CrisisHotline, SupportResourceDto as SupportResource } from "@/lib/api/types.gen";
 import { useI18n, createTranslator, type Locale } from "@/lib/i18n";
@@ -53,6 +54,7 @@ export function SupportResourcesClient({
   const [countAnnouncement, setCountAnnouncement] = useState("");
   const settled = useRef(false);
   const fieldId = useId();
+  const breathingPanelId = `${fieldId}-breathing-guide`;
   const searchId = `${fieldId}-search`;
   const searchHintId = `${fieldId}-search-hint`;
   const regionName = `${fieldId}-region`;
@@ -178,6 +180,7 @@ export function SupportResourcesClient({
             type="button"
             onClick={() => setBreathingOpen((prev) => !prev)}
             aria-expanded={breathingOpen}
+            aria-controls={breathingPanelId}
             className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl border border-success/35 bg-surface px-4 py-2 text-xs font-bold text-success transition-all hover:bg-success/10 active:scale-[0.98]"
           >
             <Wind className="h-3.5 w-3.5" aria-hidden="true" />
@@ -187,23 +190,10 @@ export function SupportResourcesClient({
           </button>
         </div>
 
-        {breathingOpen ? (
-          <div className="animate-entry mt-4 flex flex-col items-center justify-center rounded-2xl border border-emerald-500/30 bg-gradient-to-b from-emerald-500/10 to-transparent p-6 text-center">
-            {/* Paced by the breathing tokens (inhale, hold, exhale), until the person stops it with the button above. */}
-            <div className="breathing-glow grid h-20 w-20 place-items-center rounded-2xl bg-exit text-exit-foreground shadow-md">
-              <ExitIsoIcon className="h-12 w-12" />
-            </div>
-            <p className="mt-3 text-sm font-bold text-foreground">
-              {t("resources.exitBreathPattern")}
-            </p>
-            <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-              {t("resources.exitBreathPrompt")}
-            </p>
-          </div>
-        ) : null}
+        {breathingOpen ? <BreathingGuide id={breathingPanelId} t={t} /> : null}
       </section>
 
-      {/* 24/7 Immediate Emergency EXIT Hotlines Section */}
+      {/* Immediate Emergency EXIT Hotlines Section */}
       <section
         aria-labelledby="emergency-hotlines-title"
         className="animate-entry rounded-3xl border border-emerald-600/30 bg-gradient-to-b from-emerald-500/10 via-surface to-surface p-5 sm:p-8 shadow-tactile dark:border-emerald-500/30"
@@ -213,15 +203,12 @@ export function SupportResourcesClient({
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-exit/15 p-1.5 shadow-2xs">
               <ExitIsoIcon className="h-8 w-8" />
             </span>
-            <div>
-              <h2 id="emergency-hotlines-title" className="text-lg sm:text-xl font-extrabold tracking-tight text-foreground">
-                {t("resources.emergencyBannerTitle")}
-              </h2>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                <Clock className="h-3.5 w-3.5 text-success" aria-hidden="true" />
-                <span>{t("resources.emergency247Badge")}</span>
-              </div>
-            </div>
+            <h2
+              id="emergency-hotlines-title"
+              className="text-lg sm:text-xl font-extrabold leading-none tracking-tight text-foreground"
+            >
+              <span className="text-box-trim">{t("resources.emergencyBannerTitle")}</span>
+            </h2>
           </div>
           <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/30 bg-emerald-500/12 px-3.5 py-1.5 text-xs font-bold text-success dark:border-emerald-400/30">
             <Heart className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
@@ -277,17 +264,20 @@ export function SupportResourcesClient({
                 <div className="mt-4 pt-3 border-t border-border/50">
                   <a
                     href={`tel:${hotline.tel}`}
-                    className={`inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold shadow-soft transition-all active:scale-[0.98] ${
+                    className={`inline-flex min-h-[48px] w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-1 rounded-xl px-3.5 py-3 text-sm font-extrabold shadow-soft transition-all active:scale-[0.98] ${
                       hotline.primary
                         ? "bg-exit text-exit-foreground hover:brightness-90"
                         : "bg-accent text-accent-foreground hover:opacity-95"
                     }`}
-                    aria-label={`${hotlineTitle} ${hotline.number} ${t("resources.callDirectly")}`}
+                    aria-label={`${hotlineTitle} ${hotline.number} ${t("resources.callAction")}`}
                   >
                     <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span className="text-box-trim">{hotline.number}</span>
-                    <span className="text-xs font-medium text-box-trim">
-                      ({t("resources.callDirectly")})
+                    <span className="text-box-trim tabular-nums">{hotline.number}</span>
+                    <span className="text-xs font-medium opacity-85" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-xs font-semibold text-box-trim">
+                      {t("resources.callAction")}
                     </span>
                   </a>
                 </div>

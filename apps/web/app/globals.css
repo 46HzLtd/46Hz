@@ -335,26 +335,84 @@ html.theme-dark body {
   }
 }
 
-/* The 4-5-4 breathing panel, started and stopped by the person: one breath is inhale, hold, exhale
-   (--hz-motion-breathing-*: 4 s, 5 s, 4 s), so the glow grows until 4/13 of the cycle, holds until 9/13 and fades. */
-@keyframes breathing-glow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.15);
-    scale: 1;
-  }
-  30.77%,
-  69.23% {
-    box-shadow: 0 0 0 10px rgba(16, 185, 129, 0.12), 0 0 32px 4px rgba(16, 185, 129, 0.45);
-    scale: 1.06;
+/* Modern Web Guidance: progress-ring + motion. Registered numeric custom property for the 4-5-4 breathing ring
+   (components/breathing-guide.tsx). Native <progress> carries the semantic value; conic-gradient + border-area
+   draws the ring, with a radial mask-image fallback for Firefox and forced-colors system colors. */
+@property --value {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.breathing-ring-wrapper {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+progress.breathing-progress-ring {
+  --ring-size: 12.5rem;
+  --ring-thickness: 10px;
+  --ring-track: hsl(var(--border) / 0.55);
+  --ring-fill: hsl(var(--success));
+  appearance: none;
+  width: var(--ring-size);
+  height: var(--ring-size);
+  border-radius: 50%;
+  border: var(--ring-thickness) solid transparent;
+  background: conic-gradient(
+    var(--ring-fill) calc(var(--value) * 1%),
+    var(--ring-track) 0
+  );
+  background-origin: border-box;
+  background-clip: border-area;
+  transition: --value 0s linear;
+}
+
+progress.breathing-progress-ring[data-phase="hold"] {
+  --ring-fill: color-mix(in oklch, hsl(var(--success)) 72%, hsl(var(--accent)));
+}
+
+progress.breathing-progress-ring[data-phase="exhale"] {
+  --ring-fill: hsl(var(--accent));
+}
+
+progress.breathing-progress-ring[value="100"] {
+  --ring-fill: hsl(var(--success));
+}
+
+/* Keep vendor pseudo-elements in separate rules so an unrecognized prefix never drops the whole selector list. */
+progress.breathing-progress-ring::-webkit-progress-bar {
+  display: none;
+  background: none;
+}
+
+progress.breathing-progress-ring::-webkit-progress-value {
+  display: none;
+  background: none;
+}
+
+progress.breathing-progress-ring::-moz-progress-bar {
+  display: none;
+  background: none;
+}
+
+/* Declarations inside a top-level @supports need a selector, or the parser drops them. */
+@supports not (background-clip: border-area) {
+  progress.breathing-progress-ring {
+    border: 0;
+    mask-image: radial-gradient(
+      transparent calc(50% - var(--ring-thickness)),
+      black calc(50% - var(--ring-thickness) + 0.5px)
+    );
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .breathing-glow {
-    animation: breathing-glow
-      calc(var(--hz-motion-breathing-inhale) + var(--hz-motion-breathing-hold) + var(--hz-motion-breathing-exhale))
-      ease-in-out infinite;
+@media (forced-colors: active) {
+  progress.breathing-progress-ring {
+    forced-color-adjust: none;
+    --ring-fill: CanvasText;
+    --ring-track: Canvas;
   }
 }
 
@@ -385,6 +443,7 @@ dialog::backdrop {
       [role="tab"][aria-selected="true"],
       [aria-pressed="true"],
       [aria-current="page"],
+      [aria-current="step"],
       [aria-current="true"],
       [role="menuitemradio"][aria-checked="true"],
       [role="option"][aria-selected="true"],
