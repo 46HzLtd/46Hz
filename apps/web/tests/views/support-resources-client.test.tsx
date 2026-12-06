@@ -85,4 +85,99 @@ describe("SupportResourcesClient", () => {
       expect(p.className).not.toContain("line-clamp");
     }
   });
+
+  it("omits the 24/7 subtitle, centers the emergency heading beside the EXIT icon, and keeps hotline call buttons concise", async () => {
+    await render();
+    expect(container.textContent).not.toContain(en("resources.emergency247Badge"));
+
+    const heading = container.querySelector("#emergency-hotlines-title") as HTMLElement;
+    expect(heading).not.toBeNull();
+    expect(heading.textContent).toBe(en("resources.emergencyBannerTitle"));
+    // Heading sits directly in the vertically centered flex row alongside the EXIT icon box.
+    expect(heading.parentElement?.className).toContain("items-center");
+    expect(heading.parentElement?.querySelector("svg")).not.toBeNull();
+
+    const hotlineLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('section[aria-labelledby="emergency-hotlines-title"] a[href^="tel:"]'));
+    expect(hotlineLinks.length).toBeGreaterThan(0);
+    for (const link of hotlineLinks) {
+      expect(link.textContent).toContain(en("resources.callAction"));
+      expect(link.textContent).not.toContain(en("resources.callDirectly"));
+      // WCAG 2.5.3 Label in Name: accessible name contains the visible action text.
+      expect(link.getAttribute("aria-label")).toContain(en("resources.callAction"));
+    }
+  });
+
+  it("runs the interactive 4-5-4 breathing guide through inhale, hold, exhale and completion with a semantic progress ring", async () => {
+    vi.useFakeTimers();
+    let now = 1_000;
+    const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const rafCallbacks = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    const cancelSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      rafCallbacks.delete(id);
+    });
+    const stepTo = async (elapsedMs: number) => {
+      now = 1_000 + elapsedMs;
+      const pending = Array.from(rafCallbacks.values());
+      rafCallbacks.clear();
+      await act(async () => {
+        for (const cb of pending) cb(now);
+      });
+    };
+
+    try {
+      await render();
+      // Closed by default (does not auto-start on page load).
+      expect(container.querySelector('[data-testid="breathing-guide"]')).toBeNull();
+
+      const toggle = Array.from(container.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes(en("resources.exitBreathStart"))
+      ) as HTMLButtonElement;
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(toggle.hasAttribute("aria-pressed")).toBe(false);
+
+      await act(async () => toggle.click());
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(toggle.textContent).toContain(en("resources.exitBreathStop"));
+
+      const guide = () => container.querySelector('[data-testid="breathing-guide"]') as HTMLElement;
+      const progress = () => guide().querySelector("progress") as HTMLProgressElement;
+      expect(guide().dataset.phase).toBe("inhale");
+      expect(progress().getAttribute("aria-label")).toBe(en("resources.breathingRingAria"));
+      expect(guide().querySelector('[data-testid="breathing-phase-label"]')?.textContent).toBe(en("resources.breathInhale"));
+      expect(guide().querySelector('[data-testid="breathing-countdown"]')?.textContent).toBe(en("resources.breathSecondsLeft", { seconds: "4" }));
+      expect(guide().querySelector('[data-testid="breathing-cycle-label"]')?.textContent).toBe(en("resources.breathCycle", { current: "1", total: "4" }));
+
+      // 4s -> hold (5s remaining)
+      await stepTo(4_000);
+      expect(guide().dataset.phase).toBe("hold");
+      expect(guide().querySelector('[data-testid="breathing-phase-label"]')?.textContent).toBe(en("resources.breathHold"));
+      expect(guide().querySelector('[data-testid="breathing-countdown"]')?.textContent).toBe(en("resources.breathSecondsLeft", { seconds: "5" }));
+
+      // 9s -> exhale (4s remaining)
+      await stepTo(9_000);
+      expect(guide().dataset.phase).toBe("exhale");
+      expect(guide().querySelector('[data-testid="breathing-phase-label"]')?.textContent).toBe(en("resources.breathExhale"));
+      expect(guide().querySelector('[data-testid="breathing-countdown"]')?.textContent).toBe(en("resources.breathSecondsLeft", { seconds: "4" }));
+
+      // 52s (4 cycles × 13s) -> complete
+      await stepTo(52_000);
+      expect(guide().dataset.phase).toBe("complete");
+      expect(progress().value).toBe(100);
+      expect(guide().querySelector('[data-testid="breathing-phase-label"]')?.textContent).toBe(en("resources.breathComplete"));
+
+      // Closing stops and removes the guide.
+      await act(async () => toggle.click());
+      expect(container.querySelector('[data-testid="breathing-guide"]')).toBeNull();
+    } finally {
+      perfSpy.mockRestore();
+      rafSpy.mockRestore();
+      cancelSpy.mockRestore();
+    }
+  });
 });
