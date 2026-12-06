@@ -286,6 +286,170 @@ html.theme-dark body {
   display: block;
 }
 
+/* Modern Web Guidance: branded-select-styling + animated-select-picker + forms.
+   Native <select> keeps form semantics, keyboard navigation, and screen reader bindings.
+   Browsers supporting `appearance: base-select` (Chrome/Edge 135+, Safari 27+) render a
+   warm stationery top-layer picker with smooth allow-discrete transitions; unsupported
+   browsers (Firefox) gracefully fall back to `appearance: none` with a crisp brand chevron. */
+.hz-select {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 0.75rem;
+  border: 1px solid hsl(var(--input));
+  background-color: hsl(var(--background) / 0.85);
+  color: hsl(var(--foreground));
+  font-size: 0.875rem;
+  line-height: 1.4;
+  padding-block: 0.625rem;
+  padding-inline: 0.875rem;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.hz-select:hover:not(:disabled) {
+  border-color: hsl(var(--accent) / 0.55);
+  background-color: hsl(var(--surface));
+}
+
+.hz-select:focus-visible {
+  border-color: hsl(var(--accent));
+  background-color: hsl(var(--surface));
+}
+
+.hz-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.hz-select option {
+  background-color: hsl(var(--surface));
+  color: hsl(var(--foreground));
+}
+
+@supports (appearance: base-select) {
+  .hz-select,
+  .hz-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .hz-select {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .hz-select::picker-icon {
+    color: hsl(var(--muted-foreground));
+    flex-shrink: 0;
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), color 0.2s ease;
+  }
+
+  .hz-select:open {
+    border-color: hsl(var(--accent));
+    background-color: hsl(var(--surface));
+  }
+
+  .hz-select:open::picker-icon {
+    transform: rotate(180deg);
+    color: hsl(var(--accent));
+  }
+
+  /* Keep picker scrollable (never overflow: hidden) so tall lists remain reachable at high zoom. */
+  .hz-select::picker(select) {
+    background-color: hsl(var(--surface));
+    color: hsl(var(--foreground));
+    border: 1px solid hsl(var(--border));
+    border-radius: 0.875rem;
+    box-shadow: var(--shadow-tactile);
+    padding: 0.375rem;
+    margin-block-start: 0.375rem;
+    min-inline-size: anchor-size(width);
+    max-block-size: min(20rem, 50dvb);
+    opacity: 0;
+    transform: translateY(-4px);
+    transition:
+      display 0.18s ease,
+      overlay 0.18s ease,
+      opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+      transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    transition-behavior: allow-discrete;
+  }
+
+  .hz-select:open::picker(select) {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  @starting-style {
+    .hz-select:open::picker(select) {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+
+  .hz-select option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  .hz-select option:hover,
+  .hz-select option:focus-visible {
+    background-color: hsl(var(--muted) / 0.8);
+  }
+
+  /* Multiple visual indicators (bold weight + surface tint + checkmark) so checked state never relies on color alone. */
+  .hz-select option:checked {
+    font-weight: 700;
+    background-color: hsl(var(--accent) / 0.12);
+    color: hsl(var(--foreground));
+  }
+
+  .hz-select option::checkmark {
+    color: hsl(var(--accent));
+    font-weight: 700;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hz-select::picker(select),
+    .hz-select::picker-icon {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .hz-select::picker(select) {
+      background-color: Canvas;
+      color: CanvasText;
+      border: 1px solid CanvasText;
+    }
+
+    .hz-select option:checked {
+      background-color: Highlight;
+      color: HighlightText;
+    }
+  }
+}
+
+@supports not (appearance: base-select) {
+  .hz-select {
+    appearance: none;
+    padding-inline-end: 2.5rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.875rem center;
+    background-size: 1rem 1rem;
+  }
+}
+
 /* Schumann Frequency Pulse Glow */
 @keyframes schumann-glow {
   0%, 100% {

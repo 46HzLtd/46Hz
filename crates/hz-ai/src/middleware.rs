@@ -362,7 +362,7 @@ impl LlmMiddleware {
         input: &RiskClassificationInput,
         reply: bool,
     ) -> Result<RiskClassificationResult, AiError> {
-        let prompt = prompts::classify_risk(cfg, &input.text, &input.language);
+        let prompt = prompts::classify_risk(cfg, &input.text, &input.language, reply);
         let parsed = self.ask_with(cfg, &prompt, JsonMode::Strict).await?;
         let screened = if reply {
             screen_reply_risk_offline(&input.text, &input.language)

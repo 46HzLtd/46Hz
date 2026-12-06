@@ -200,12 +200,15 @@ async fn g6_gemini_request_shape_and_thought_filtering() {
     assert!(body.get("contents").is_none());
     assert_eq!(
         body["input"],
-        "Language: en_US\nPreferred Reply Type: COMFORT\nRaw Letter:\nFeeling anxious about the upcoming exam."
+        "Language: en_US\nPreferred Reply Type: COMFORT\n<letter>\nFeeling anxious about the upcoming exam.\n</letter>"
     );
     let system = body["system_instruction"].as_str().unwrap();
     assert!(system.contains("CUSTOM_RISK_PROMPT_MARKER"));
     assert!(system.contains("CUSTOM_ANON_PROMPT_MARKER"));
-    assert!(system.starts_with("[System Initial Prompt]\nYou are an empathetic"));
+    assert!(
+        system
+            .starts_with("[System Initial Prompt]\nYou are the quiet safety and empathy assistant")
+    );
     assert_eq!(body["response_format"]["type"], "text");
     assert_eq!(body["response_format"]["mime_type"], "application/json");
     assert_eq!(
@@ -292,11 +295,11 @@ async fn openai_request_shape_and_fenced_json() {
         "\n\nRespond with a single JSON object matching this JSON Schema:\n{}",
         CLASSIFY_RISK_SCHEMA.compact
     )));
-    assert!(system.contains("Classify incoming text into: NORMAL, SENSITIVE, HIGH, or BLOCKED."));
+    assert!(system.contains("Classify incoming text inside <text>...</text>"));
     assert_eq!(body["messages"][1]["role"], "user");
     assert_eq!(
         body["messages"][1]["content"],
-        "Language: en_US\nText:\nA calm day."
+        "Language: en_US\n<text>\nA calm day.\n</text>"
     );
 }
 
@@ -968,7 +971,7 @@ async fn sparks_success_and_coercion() {
     let body = body_of(&requests(&server).await[0]);
     assert_eq!(
         body["input"],
-        "Language: ko_KR\nMood hint: burnout\nSeed text if any: "
+        "Language: ko_KR\nMood hint: burnout\n<seed_text>\n\n</seed_text>"
     );
 }
 
