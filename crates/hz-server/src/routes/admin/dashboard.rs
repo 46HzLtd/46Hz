@@ -60,7 +60,7 @@ fn rates(m: &DashboardMetrics) -> DashboardRates {
     responses(
         (status = 200, description = "Moderation metrics and the letter calendar", body = DashboardResponse),
         (status = 401, description = "UNAUTHENTICATED (no staff session)", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`tz` timezone)", body = ErrorBody)
     )
 )]

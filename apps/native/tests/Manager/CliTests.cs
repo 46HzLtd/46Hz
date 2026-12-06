@@ -160,7 +160,6 @@ public sealed class HzServerCliTests
     [Theory]
     [InlineData(StaffRole.Admin, "admin")]
     [InlineData(StaffRole.Moderator, "moderator")]
-    [InlineData(StaffRole.Counselor, "counselor")]
     public async Task Staff_add_names_each_role_as_hz_server_spells_it(StaffRole role, string spelled)
     {
         var (cli, runner) = Create();

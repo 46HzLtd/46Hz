@@ -236,7 +236,7 @@ public sealed class HzServerCli
         return RunAsync<StaffListReport>(args, CommandTimeout, null, ct);
     }
 
-    /// <summary><c>staff add &lt;loginId&gt; --role admin|moderator|counselor [--name] [--env-file] --json</c>: the sign-in words, once.</summary>
+    /// <summary><c>staff add &lt;loginId&gt; --role admin|moderator [--name] [--env-file] --json</c>: the sign-in words, once.</summary>
     public Task<CliResult<StaffWordsReport>> StaffAddAsync(string loginId, StaffRole role, string? displayName, string? envFile,
         CancellationToken ct = default)
     {
@@ -246,7 +246,6 @@ public sealed class HzServerCli
         {
             StaffRole.Admin => "admin",
             StaffRole.Moderator => "moderator",
-            StaffRole.Counselor => "counselor",
             _ => throw new ArgumentOutOfRangeException(nameof(role), role, null),
         };
         var args = new List<string> { "staff", "add", loginId, "--role", roleArg };

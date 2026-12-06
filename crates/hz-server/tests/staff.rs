@@ -898,9 +898,6 @@ async fn production_disables_and_empties_the_development_accounts() {
     let moderator = app.passphrase_login("local dev moderator").await;
     moderator.assert_status(200);
     assert_eq!(moderator.json()["account"]["loginId"], "moderator");
-    let counselor = app.passphrase_login("local dev counselor").await;
-    counselor.assert_status(200);
-    assert_eq!(counselor.json()["account"]["loginId"], "counselor");
 
     // A real admin next to them.
     let real_words = "real admin lantern";
@@ -928,7 +925,7 @@ async fn production_disables_and_empties_the_development_accounts() {
     .await
     .expect("a production start over the development database");
     let mut emptied = Vec::new();
-    for login_id in ["admin", "moderator", "counselor"] {
+    for login_id in ["admin", "moderator"] {
         let account = production
             .storage
             .find_staff_account_by_login(login_id)
@@ -961,11 +958,7 @@ async fn production_disables_and_empties_the_development_accounts() {
         "its tokens died"
     );
     assert_eq!(role_of(&app, &old_token).await, Value::Null);
-    for words in [
-        "local dev admin",
-        "local dev moderator",
-        "local dev counselor",
-    ] {
+    for words in ["local dev admin", "local dev moderator"] {
         app.passphrase_login(words)
             .await
             .assert_error(401, "INVALID_CREDENTIALS");
@@ -1055,7 +1048,7 @@ async fn production_refuses_a_development_account_at_every_request() {
         .build()
         .await;
     // A database that starts as production never gets them.
-    for login_id in ["admin", "moderator", "counselor"] {
+    for login_id in ["admin", "moderator"] {
         assert!(
             app.storage()
                 .find_staff_account_by_login(login_id)

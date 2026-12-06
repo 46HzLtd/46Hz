@@ -499,11 +499,12 @@ mod tests {
             schemas["AgeRange"]["enum"],
             serde_json::json!(["UNDER_18", "ADULT"])
         );
-        // The counselor pool: a third staff role and actor, and the pool a
-        // letter is answered from.
+        // Staff roles (ADMIN, MODERATOR — COUNSELOR was unified into MODERATOR
+        // in schema 20), actor roles (keeps COUNSELOR for historical audit
+        // rows) and letter pools.
         assert_eq!(
             schemas["StaffRole"]["enum"],
-            serde_json::json!(["ADMIN", "MODERATOR", "COUNSELOR"])
+            serde_json::json!(["ADMIN", "MODERATOR"])
         );
         assert_eq!(
             schemas["ActorRole"]["enum"],

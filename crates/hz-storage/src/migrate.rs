@@ -119,6 +119,11 @@ const SQLITE_MIGRATIONS: &[Migration] = &[
         name: "staff_passphrases",
         sql: include_str!("../migrations/sqlite/0019_staff_passphrases.sql"),
     },
+    Migration {
+        version: 20,
+        name: "unify_counselor_moderator",
+        sql: include_str!("../migrations/sqlite/0020_unify_counselor_moderator.sql"),
+    },
 ];
 
 const POSTGRES_MIGRATIONS: &[Migration] = &[
@@ -216,6 +221,11 @@ const POSTGRES_MIGRATIONS: &[Migration] = &[
         version: 19,
         name: "staff_passphrases",
         sql: include_str!("../migrations/postgres/0019_staff_passphrases.sql"),
+    },
+    Migration {
+        version: 20,
+        name: "unify_counselor_moderator",
+        sql: include_str!("../migrations/postgres/0020_unify_counselor_moderator.sql"),
     },
 ];
 
@@ -612,6 +622,10 @@ mod tests {
             19,
             "10fcf705cbd1deed6683be200542c957e217009c50de315e25732dc209ee5bfd",
         ),
+        (
+            20,
+            "2a48ff20063629abee098610538dd09f842048676bb01878df4489984d3295fc",
+        ),
     ];
     const FROZEN_POSTGRES: &[(i64, &str)] = &[
         (
@@ -689,6 +703,10 @@ mod tests {
         (
             19,
             "f0221f0c60baae4437e83b19a9ba707b9679d4e8e0b1e364f242e3e7e2d4a66c",
+        ),
+        (
+            20,
+            "d89f22d08a26940fdac5627bf7e98cec453af2f9ef80b618bdc9098c0560edb1",
         ),
     ];
 

@@ -337,7 +337,7 @@ impl SqlStorage {
              (SELECT COUNT(*) FROM users WHERE kind = 'PERSON') AS total_users, \
              (SELECT COUNT(*) FROM letters l WHERE l.pool = 'COUNSELOR' AND l.mask_state = 'FULL' \
               AND l.status IN {QUEUE_STATUSES} AND NOT {ANSWERED}) AS counselor_queue, \
-             (SELECT COUNT(*) FROM staff_accounts WHERE role = 'COUNSELOR' AND status = 'ACTIVE') AS active_counselors, \
+             (SELECT COUNT(*) FROM staff_accounts WHERE role IN ('ADMIN', 'MODERATOR') AND status = 'ACTIVE') AS active_counselors, \
              ((SELECT COUNT(*) FROM letters WHERE mask_state = 'PENDING') + \
               (SELECT COUNT(*) FROM replies WHERE mask_state = 'PENDING') + \
               (SELECT COUNT(*) FROM letter_comments WHERE mask_state = 'PENDING')) AS pending_masking_count",

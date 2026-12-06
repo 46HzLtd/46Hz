@@ -1,7 +1,7 @@
-//! The counselor console (`/api/v1/admin/counsel/*`): counselors (and ADMIN)
-//! answer the letters of people who said they are 14 to 17. Those letters
-//! never enter the peer pool. Guard: [`Counselor`] (COUNSELOR | ADMIN; a
-//! MODERATOR gets `403`); every call is recorded in the staff access log.
+//! The counselor console (`/api/v1/admin/counsel/*`): staff (MODERATOR and
+//! ADMIN) answer the letters of people who said they are 14 to 17. Those
+//! letters never enter the peer pool. Guard: [`Counselor`] (ADMIN | MODERATOR);
+//! every call is recorded in the staff access log.
 //!
 //! | route | notes |
 //! |---|---|
@@ -77,7 +77,7 @@ fn state_param(pairs: &BTreeMap<String, String>, errors: &mut Vec<FieldError>) -
     responses(
         (status = 200, description = "The counselor queue: letters of people aged 14 to 17 (PENDING, APPROVED, ROUTED_TO_SUPPORT); `unanswered` HIGH first, then oldest first, `answered` and `all` newest first; processed-text excerpts only", body = CounselLetterListResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`state` enum)", body = ErrorBody)
     )
 )]
@@ -115,7 +115,7 @@ pub async fn list_letters(
     responses(
         (status = 200, description = "The letter's processed (masked) text and the counselors' replies (never its raw text, author or origin)", body = CounselLetterDetailResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 404, description = "NOT_FOUND (unknown, a peer letter, a DRAFT or a REJECTED letter)", body = ErrorBody)
     )
 )]
@@ -161,7 +161,7 @@ pub async fn letter_detail(
     responses(
         (status = 201, description = "Stored APPROVED and delivered to the writer's inbox after the live `deliveryDelaySeconds` (no coaching, screening or masking); a PENDING letter becomes APPROVED", body = CounselReplyResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 404, description = "NOT_FOUND (not a letter of the counselor queue)", body = ErrorBody),
         (status = 409, description = "ALREADY_REPLIED (one reply per counselor per letter, a reply a moderator rejected included) | CONFLICT (the account's first reply was being written at the same time: send again)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`letterId` length_1_128, `text` length_20_3000)", body = ErrorBody)

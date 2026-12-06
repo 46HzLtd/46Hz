@@ -315,27 +315,29 @@ fn admin_request_body(method: &str, path: &str) -> Option<Value> {
     }
 }
 
-/// Routes a COUNSELOR reaches: its own account, the counselor console, and
-/// the public sign-in routes (any caller).
-fn counselor_may(path: &str) -> bool {
-    path.starts_with("/api/v1/admin/account")
-        || path.starts_with("/api/v1/admin/counsel/")
-        || [
-            "/api/v1/admin/session",
-            "/api/v1/admin/login",
-            "/api/v1/admin/logout",
-        ]
-        .contains(&path)
+/// Routes a MODERATOR reaches: moderation, the counselor console, its own
+/// account, and the public sign-in routes (any caller). ADMIN-only and
+/// representative-only routes (`users`, `staff`, `settings`, `resources`,
+/// `access-log`, `requests`, `compliance-packet`) stay `403 FORBIDDEN`.
+fn moderator_may(path: &str) -> bool {
+    !(path.starts_with("/api/v1/admin/users")
+        || path.starts_with("/api/v1/admin/staff")
+        || path.starts_with("/api/v1/admin/settings")
+        || path.starts_with("/api/v1/admin/ai/")
+        || path.starts_with("/api/v1/admin/support-resources")
+        || path.starts_with("/api/v1/admin/access-log")
+        || path.starts_with("/api/v1/admin/requests")
+        || path == "/api/v1/admin/compliance-packet")
 }
 
-/// The role matrix for COUNSELOR on every mounted admin route: `403
-/// FORBIDDEN` everywhere except its own account and the counselor console;
-/// and a MODERATOR is refused the counselor console.
+/// The role matrix for MODERATOR on every mounted admin route: reaches
+/// moderation, the counselor console and its own account; `403 FORBIDDEN` on
+/// every ADMIN-only and representative-only route.
 #[tokio::test]
-async fn a_counselor_reaches_only_its_account_and_the_counselor_console() {
+async fn a_moderator_reaches_moderation_and_counsel_and_no_admin_route() {
     let app = TestApp::new().await;
-    let counselor = app.counselor_token();
-    let mut reached = BTreeSet::new();
+    let moderator = app.moderator_token();
+    let mut reached_counsel = BTreeSet::new();
     for (method, path) in mounted_operations()
         .into_iter()
         .filter(|(_, p)| p.starts_with("/api/v1/admin/"))
@@ -350,41 +352,28 @@ async fn a_counselor_reaches_only_its_account_and_the_counselor_console() {
                 &concrete_path(&path),
             )
             .ip(&app.next_ip())
-            .staff(&counselor);
+            .staff(&moderator);
         if let Some(body) = admin_request_body(&method, &path) {
             req = req.json(&body);
         }
         let res = req.send().await;
-        if counselor_may(&path) {
+        if moderator_may(&path) {
             assert_ne!(res.status, 403, "{method} {path}: {}", res.text());
             if path.starts_with("/api/v1/admin/counsel/") {
-                reached.insert(format!("{method} {path}"));
+                reached_counsel.insert(format!("{method} {path}"));
             }
         } else {
             res.assert_error(403, "FORBIDDEN");
         }
     }
     assert_eq!(
-        reached.into_iter().collect::<Vec<_>>(),
+        reached_counsel.into_iter().collect::<Vec<_>>(),
         [
             "GET /api/v1/admin/counsel/letters",
             "GET /api/v1/admin/counsel/letters/{id}",
             "POST /api/v1/admin/counsel/replies"
         ]
     );
-    for (method, path) in [
-        (Method::GET, "/api/v1/admin/counsel/letters"),
-        (Method::GET, "/api/v1/admin/counsel/letters/probe-id"),
-        (Method::POST, "/api/v1/admin/counsel/replies"),
-    ] {
-        app.request(method, path)
-            .ip(&app.next_ip())
-            .moderator()
-            .json(&json!({}))
-            .send()
-            .await
-            .assert_error(403, "FORBIDDEN");
-    }
     app.close().await;
 }
 

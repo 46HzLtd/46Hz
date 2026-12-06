@@ -26,23 +26,23 @@ vi.mock("@/lib/api/endpoints", () => ({
 }));
 vi.mock("@/lib/events/provider", () => ({ useHzEvent: vi.fn() }));
 
-type Role = "ADMIN" | "MODERATOR" | "COUNSELOR";
+type Role = "ADMIN" | "MODERATOR";
 const caps = (role: Role) => ({
-  canCounsel: role === "COUNSELOR" || role === "ADMIN",
+  canCounsel: true,
   canExportCompliancePacket: false,
   canManageResources: role === "ADMIN",
   canManageSettings: role === "ADMIN",
   canManageUsers: role === "ADMIN",
-  canModerateContent: role !== "COUNSELOR"
+  canModerateContent: true
 });
 
 const session = {
   status: "ready" as const,
   me: null,
   user: null,
-  staffRole: "COUNSELOR" as Role | null,
-  staff: { id: "acc-sora", loginId: "sora", displayName: "Sora", role: "COUNSELOR" as Role },
-  staffCapabilities: caps("COUNSELOR") as ReturnType<typeof caps> | null,
+  staffRole: "MODERATOR" as Role | null,
+  staff: { id: "acc-sora", loginId: "sora", displayName: "Sora", role: "MODERATOR" as Role },
+  staffCapabilities: caps("MODERATOR") as ReturnType<typeof caps> | null,
   isSysAdmin: false,
   localeOptions: [
     { value: "ko_KR", label: "한국어" },
@@ -159,7 +159,7 @@ const DETAIL = (overrides: Partial<CounselLetterDetailResponse> = {}): CounselLe
 });
 
 beforeEach(() => {
-  useRole("COUNSELOR");
+  useRole("MODERATOR");
   nav.pathname = "/admin/counsel";
   nav.search = new URLSearchParams();
 });
@@ -172,34 +172,35 @@ afterEach(() => {
 });
 
 describe("staff roles", () => {
-  it("parses and labels every role, and reads a newer one as unknown", () => {
-    expect(parseStaffRole("COUNSELOR")).toBe("COUNSELOR");
+  it("parses and labels every role, and reads a retired or newer one as unknown", () => {
+    expect(parseStaffRole("MODERATOR")).toBe("MODERATOR");
+    expect(parseStaffRole("ADMIN")).toBe("ADMIN");
+    expect(parseStaffRole("COUNSELOR")).toBeNull();
     expect(parseStaffRole("SUPERVISOR")).toBeNull();
     expect(parseStaffRole(null)).toBeNull();
-    expect(staffRoleKey("COUNSELOR")).toBe("admin.roleCounselor");
     expect(staffRoleKey("MODERATOR")).toBe("admin.roleModerator");
+    expect(staffRoleKey("ADMIN")).toBe("admin.roleAdmin");
     expect(staffRoleKey("SUPERVISOR")).toBe("status.unrecognized");
   });
 
-  it("lets ADMIN do both, a MODERATOR moderate and a COUNSELOR counsel", () => {
+  it("lets both ADMIN and MODERATOR moderate and counsel", () => {
     expect(staffCanModerate("ADMIN", caps("ADMIN"))).toBe(true);
     expect(staffCanCounsel("ADMIN", caps("ADMIN"))).toBe(true);
     expect(staffCanModerate("MODERATOR", caps("MODERATOR"))).toBe(true);
-    expect(staffCanCounsel("MODERATOR", caps("MODERATOR"))).toBe(false);
-    expect(staffCanModerate("COUNSELOR", caps("COUNSELOR"))).toBe(false);
-    expect(staffCanCounsel("COUNSELOR", caps("COUNSELOR"))).toBe(true);
-    // Without the capability read the role decides; an older server (no `canCounsel`) has no counselors.
-    expect(staffCanCounsel("COUNSELOR", null)).toBe(true);
-    expect(staffCanModerate("COUNSELOR", null)).toBe(false);
+    expect(staffCanCounsel("MODERATOR", caps("MODERATOR"))).toBe(true);
+    // Without the capability read the role decides; an older server (no `canCounsel`) has no counselor console.
+    expect(staffCanCounsel("MODERATOR", null)).toBe(true);
+    expect(staffCanModerate("MODERATOR", null)).toBe(true);
     const { canCounsel: _absent, ...older } = caps("ADMIN");
     expect(staffCanCounsel("ADMIN", older as never)).toBe(false);
+    // Explicit false from an older server where moderators could not counsel is still honored.
+    expect(staffCanCounsel("MODERATOR", { ...caps("MODERATOR"), canCounsel: false })).toBe(false);
     expect(staffCanModerate(null, null)).toBe(false);
   });
 
-  it("shows a counselor only the counsel and account links, a moderator no counsel link", () => {
+  it("shows both ADMIN and MODERATOR the counsel and moderation links", () => {
     const hrefs = (role: Role) => visibleAdminNavLinks(role, caps(role), false).map((link) => link.href);
-    expect(hrefs("COUNSELOR")).toEqual(["/admin/counsel", "/admin/account"]);
-    expect(hrefs("MODERATOR")).not.toContain("/admin/counsel");
+    expect(hrefs("MODERATOR")).toContain("/admin/counsel");
     expect(hrefs("MODERATOR")).toContain("/admin/letters");
     expect(hrefs("ADMIN")).toContain("/admin/counsel");
     expect(hrefs("ADMIN")).toContain("/admin/letters");
@@ -209,8 +210,9 @@ describe("staff roles", () => {
     );
   });
 
-  it("renders the counselor's navigation without moderation links or admin badges", async () => {
-    await render(<AdminNav role="COUNSELOR" />);
+  it("renders a counsel-only older-server session without moderation links or admin badges", async () => {
+    session.staffCapabilities = { ...caps("MODERATOR"), canModerateContent: false, canCounsel: true };
+    await render(<AdminNav role="MODERATOR" />);
     const links = Array.from(container.querySelectorAll("nav a")).map((a) => a.getAttribute("href"));
     expect(links).toEqual(["/admin/counsel", "/admin/account"]);
     expect(container.textContent).not.toContain(en("admin.adminOnlyBadge"));
@@ -363,8 +365,9 @@ describe("AdminCounselView", () => {
     expect(container.querySelector("textarea")).toBeNull();
   });
 
-  it("asks nothing of the server for a moderator and shows the role panel", async () => {
+  it("asks nothing of the server when capabilities forbid counseling (older server) and shows the role panel", async () => {
     useRole("MODERATOR");
+    session.staffCapabilities = { ...caps("MODERATOR"), canCounsel: false };
     const text = await render(<AdminCounselView />);
     expect(text).toContain(en("admin.roleRequiredTitle"));
     expect(container.querySelector('a[href="/admin"]')).not.toBeNull();
@@ -392,7 +395,11 @@ describe("AdminCounselView", () => {
   });
 });
 
-describe("a counselor elsewhere in the console", () => {
+describe("a counsel-only capability session elsewhere in the console", () => {
+  beforeEach(() => {
+    session.staffCapabilities = { ...caps("MODERATOR"), canModerateContent: false, canCounsel: true };
+  });
+
   it("is refused the moderation pages without a request", async () => {
     nav.pathname = "/admin/letters";
     const text = await render(<AdminLettersView />);
@@ -405,7 +412,6 @@ describe("a counselor elsewhere in the console", () => {
     const text = await render(<AdminView />);
     expect(getAdminDashboard).not.toHaveBeenCalled();
     expect(text).toContain(en("admin.counselTitle"));
-    expect(text).toContain(en("admin.roleCounselor"));
     expect(text).toContain(en("admin.counselHomeDesc"));
     expect(text).not.toContain(en("admin.logout"));
     expect(container.querySelector('[role="switch"]')).toBeNull();
@@ -457,15 +463,22 @@ describe("the dashboard's counselor numbers", () => {
     expect(getAdminDashboard).toHaveBeenCalledTimes(2);
   });
 
-  it("sends a moderator to the admin list of that pool, and says nothing for an older server", async () => {
+  it("sends a moderator to the counselor console, or the pool list on an older server", async () => {
     useRole("MODERATOR");
     nav.pathname = "/admin";
     vi.mocked(getAdminDashboard).mockResolvedValueOnce({ ...DASHBOARD, role: "MODERATOR", counselorQueue: 1, activeCounselors: 2 });
     await render(<AdminView />);
-    expect(container.querySelector('a[href="/admin/letters?pool=COUNSELOR"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/admin/counsel"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="no-counselor-warning"]')).toBeNull();
     unmount();
 
+    session.staffCapabilities = { ...caps("MODERATOR"), canCounsel: false };
+    vi.mocked(getAdminDashboard).mockResolvedValueOnce({ ...DASHBOARD, role: "MODERATOR", counselorQueue: 1, activeCounselors: 2 });
+    await render(<AdminView />);
+    expect(container.querySelector('a[href="/admin/letters?pool=COUNSELOR"]')).not.toBeNull();
+    unmount();
+
+    useRole("MODERATOR");
     vi.mocked(getAdminDashboard).mockResolvedValueOnce({ ...DASHBOARD, role: "MODERATOR" });
     const text = await render(<AdminView />);
     expect(text).not.toContain(en("admin.metricsCounselQueue"));
@@ -536,8 +549,9 @@ describe("counselor alerts in the browser", () => {
     expect(counselTargetPath({ letterId: "" })).toBe("/admin/counsel");
   });
 
-  it("notifies a counselor of a new queue letter, and never of moderation alerts", async () => {
+  it("notifies staff of a new queue letter without leaking text", async () => {
     setAlertsEnabled(true);
+    session.staffCapabilities = { ...caps("MODERATOR"), canModerateContent: false, canCounsel: true };
     vi.spyOn(window, "focus").mockImplementation(() => undefined);
     await render(<CrisisAlertNotifier />);
     expect(subscription("moderation.alert").enabled).toBe(false);
@@ -577,7 +591,7 @@ describe("counselor alerts in the browser", () => {
     expect(new Set(tags)).toEqual(new Set(["hz-alert-LETTER-l-9"]));
   });
 
-  it("listens to counselor letters for ADMIN, and not for a moderator", async () => {
+  it("listens to both counselor letters and moderation alerts for ADMIN and MODERATOR", async () => {
     setAlertsEnabled(true);
     useRole("ADMIN");
     await render(<CrisisAlertNotifier />);
@@ -587,11 +601,12 @@ describe("counselor alerts in the browser", () => {
 
     useRole("MODERATOR");
     await render(<CrisisAlertNotifier />);
-    expect(subscription("counsel.letter").enabled).toBe(false);
+    expect(subscription("counsel.letter").enabled).toBe(true);
     expect(subscription("moderation.alert").enabled).toBe(true);
   });
 
-  it("words the switch for the counselor queue for a counselor", async () => {
+  it("words the switch for moderation + counseling for MODERATOR, and counsel-only for legacy capability", async () => {
+    session.staffCapabilities = { ...caps("MODERATOR"), canModerateContent: false, canCounsel: true };
     await render(<CrisisAlertToggle />);
     expect(container.textContent).toContain(en("admin.alertNotifyLabelCounsel"));
     expect(container.textContent).toContain(en("admin.alertNotifyHintCounsel"));

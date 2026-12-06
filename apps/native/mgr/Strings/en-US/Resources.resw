@@ -1340,9 +1340,6 @@
   <data name="StaffRoleModerator" xml:space="preserve">
     <value>Moderator</value>
   </data>
-  <data name="StaffRoleCounselor" xml:space="preserve">
-    <value>Counselor</value>
-  </data>
   <data name="StaffStatusActive" xml:space="preserve">
     <value>Active</value>
   </data>

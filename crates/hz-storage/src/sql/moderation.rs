@@ -27,23 +27,22 @@ use super::{
 use crate::engine::{ModerateLetter, ModerateReply, OverrideLetterRisk, delivery_delay};
 use crate::error::{StorageError, StorageResult};
 
-/// The audit action of a moderation (a COUNSELOR never gets this far:
-/// [`may_moderate`] refuses first).
+/// The audit action of a moderation.
 const fn moderated_action(actor: &StaffActor) -> &'static str {
     match actor.role {
         StaffRole::Admin => action::ADMIN_MODERATED,
-        StaffRole::Moderator | StaffRole::Counselor => action::MODERATOR_MODERATED,
+        StaffRole::Moderator => action::MODERATOR_MODERATED,
     }
 }
 
 const fn risk_override_action(actor: &StaffActor) -> &'static str {
     match actor.role {
         StaffRole::Admin => action::RISK_OVERRIDDEN,
-        StaffRole::Moderator | StaffRole::Counselor => action::MODERATOR_RISK_OVERRIDDEN,
+        StaffRole::Moderator => action::MODERATOR_RISK_OVERRIDDEN,
     }
 }
 
-/// Only ADMIN and MODERATOR moderate (`Forbidden` for a COUNSELOR).
+/// Only ADMIN and MODERATOR moderate.
 fn may_moderate(actor: &StaffActor) -> StorageResult<()> {
     if actor.role.can_moderate() {
         Ok(())

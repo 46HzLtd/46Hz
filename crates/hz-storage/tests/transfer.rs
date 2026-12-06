@@ -276,7 +276,7 @@ async fn fill(s: &SqlStorage) -> Filled {
         .unwrap();
     let rep = rep_account.register_actor();
     let moderator = staff(s, "moderator", StaffRole::Moderator).await;
-    let counselor = staff(s, "counselor", StaffRole::Counselor).await;
+    let counselor = staff(s, "counselor", StaffRole::Moderator).await;
     assert!(
         s.record_staff_login_success(
             &moderator.id,

@@ -30,7 +30,7 @@ async fn health_reports_engine_schema_and_server_id() {
         assert_eq!(body["serverId"], "kr-seoul-1");
         assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(body["dbEngine"], app.engine.as_str());
-        assert_eq!(body["schemaVersion"], 19);
+        assert_eq!(body["schemaVersion"], 20);
         assert!(body["uptimeSeconds"].as_u64().is_some());
         assert_eq!(res.header("cache-control"), Some("no-store"));
         let alias = app.get("/api/health").send().await;

@@ -98,7 +98,7 @@ fn display_name_field(f: &mut Fields<'_>, required: bool) -> Option<String> {
     responses(
         (status = 200, description = "Every staff account (never deleted, so disabled ones too), by login id, with the form rules", body = StaffListResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody)
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody)
     )
 )]
 pub async fn list(
@@ -122,7 +122,7 @@ pub async fn list(
     responses(
         (status = 201, description = "The new account (ACTIVE at once) and its three-word passphrase, shown this once (`Cache-Control: no-store`): unused words expire at `account.enrollmentExpiresAt` (`staffEnrollmentDays`), and stay valid once used to sign in", body = StaffPassphraseResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 409, description = "LOGIN_ID_TAKEN", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`loginId`: `pattern`; `displayName`: `length_{min}_{max}`, `control_chars`; `role`: `enum`)", body = ErrorBody)
     )
@@ -192,7 +192,7 @@ pub async fn create(
     responses(
         (status = 200, description = "The account after the change (a role or status change ends its sessions)", body = StaffAccountSummary),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "SELF_CHANGE_REFUSED (your own role or status), LAST_ADMIN (no ACTIVE ADMIN would remain)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`displayName`: `length_{min}_{max}`, `control_chars`; `role`: `enum`; `status`: `enum`, or `needs_reset` when an account with no working three-word passphrase is enabled: reset it first)", body = ErrorBody)
@@ -253,7 +253,7 @@ pub async fn update(
     responses(
         (status = 200, description = "Three new words for the account, shown this once (`Cache-Control: no-store`): older words stop working and every live session ends; unused words expire at `account.enrollmentExpiresAt` and stay valid once used to sign in. The status is kept: a DISABLED account stays DISABLED until it is enabled", body = StaffPassphraseResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "SELF_CHANGE_REFUSED (yourself), LAST_ADMIN (the last ACTIVE ADMIN)", body = ErrorBody)
     )
@@ -294,7 +294,7 @@ pub async fn reset(
     responses(
         (status = 200, description = "The account's events, newest first (at most 100)", body = StaffEventListResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody)
     )
 )]

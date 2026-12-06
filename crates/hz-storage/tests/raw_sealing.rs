@@ -368,7 +368,7 @@ async fn seal_existing_methods_and_vacuum_work_on_both_engines(s: SqlStorage) {
             NewStaffAccount {
                 login_id: format!("counselor-{}", new_id()),
                 display_name: "Counselor".into(),
-                role: StaffRole::Counselor,
+                role: StaffRole::Moderator,
                 passphrase: StaffPassphrase {
                     digest: sha256_hex(new_id()),
                     iterations: 1_000,

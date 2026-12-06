@@ -1368,8 +1368,8 @@ async fn data_contract_verifies(s: SqlStorage) {
             hz_storage::Dialect::Postgres => EngineKind::Postgres,
         }
     );
-    assert_eq!(report.schema_version, "19");
-    assert_eq!(s.schema_version().await.unwrap(), 19);
+    assert_eq!(report.schema_version, "20");
+    assert_eq!(s.schema_version().await.unwrap(), 20);
     assert_eq!(report.profile_hash, migrate::profile_hash(s.dialect()));
     assert_eq!(
         report.models,

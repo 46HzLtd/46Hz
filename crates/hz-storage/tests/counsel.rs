@@ -34,7 +34,7 @@ dual!(
     a_counselor_reply_is_delivered_to_the_minor,
     a_counselor_pool_letter_is_its_writers_alone,
     counselor_rows_count_as_nobody,
-    only_counselors_answer_and_only_moderators_moderate,
+    moderators_answer_counselor_pool_and_disabled_staff_refused,
     the_representative_mark_goes_with_any_other_role,
 );
 
@@ -316,7 +316,7 @@ async fn minors_answer_no_peer_letter(s: SqlStorage) {
 }
 
 async fn the_counselor_queue_lists_high_first_and_masked_text_only(s: SqlStorage) {
-    let counselor = staff(&s, "hana", StaffRole::Counselor).await;
+    let counselor = staff(&s, "hana", StaffRole::Moderator).await;
     let young = minor(&s).await;
     let other = minor(&s).await;
     let normal = testing::create_submitted_letter(&s, &young.id, RiskLevel::Normal, t0()).await;
@@ -393,7 +393,7 @@ async fn the_counselor_queue_lists_high_first_and_masked_text_only(s: SqlStorage
 /// and `all` list newest first, so a capped list drops the oldest and a
 /// counselor finds what was just answered.
 async fn answered_and_all_list_newest_first(s: SqlStorage) {
-    let counselor = staff(&s, "hana", StaffRole::Counselor).await;
+    let counselor = staff(&s, "hana", StaffRole::Moderator).await;
     let young = minor(&s).await;
     let oldest = testing::create_submitted_letter(&s, &young.id, RiskLevel::Normal, t0()).await;
     let high = testing::create_submitted_letter(&s, &young.id, RiskLevel::High, mins(1)).await;
@@ -438,8 +438,8 @@ async fn answered_and_all_list_newest_first(s: SqlStorage) {
 }
 
 async fn a_counselor_reply_is_delivered_to_the_minor(s: SqlStorage) {
-    let counselor = staff(&s, "hana", StaffRole::Counselor).await;
-    let second = staff(&s, "jun", StaffRole::Counselor).await;
+    let counselor = staff(&s, "hana", StaffRole::Moderator).await;
+    let second = staff(&s, "jun", StaffRole::Moderator).await;
     let lead = staff(&s, "lead", StaffRole::Admin).await;
     let young = minor(&s).await;
     let letter = testing::create_submitted_letter(&s, &young.id, RiskLevel::Normal, t0()).await;
@@ -479,7 +479,7 @@ async fn a_counselor_reply_is_delivered_to_the_minor(s: SqlStorage) {
     );
     let on_reply = last_event(&s, ModerationTargetType::Reply, &reply.id).await;
     assert_eq!(on_reply.action, "COUNSELOR_REPLIED");
-    assert_eq!(on_reply.actor_role, ActorRole::Counselor);
+    assert_eq!(on_reply.actor_role, ActorRole::Moderator);
     assert_eq!(on_reply.actor_id.as_deref(), Some(counselor.id.as_str()));
     assert_eq!(on_reply.new_status.as_deref(), Some("APPROVED"));
     let on_letter = last_event(&s, ModerationTargetType::Letter, &letter.id).await;
@@ -594,7 +594,7 @@ async fn a_counselor_reply_is_delivered_to_the_minor(s: SqlStorage) {
 /// no longer comment on it (`MinorResponder`), while its writer and other
 /// adults still may, and a minor with no relation to it learns nothing.
 async fn a_counselor_pool_letter_is_its_writers_alone(s: SqlStorage) {
-    let counselor = staff(&s, "hana", StaffRole::Counselor).await;
+    let counselor = staff(&s, "hana", StaffRole::Moderator).await;
     // Before the upgrade the writer was an adult like everyone else.
     let writer = user(&s).await;
     let adult = user(&s).await;
@@ -683,7 +683,7 @@ async fn a_counselor_pool_letter_is_its_writers_alone(s: SqlStorage) {
 }
 
 async fn counselor_rows_count_as_nobody(s: SqlStorage) {
-    let counselor = staff(&s, "hana", StaffRole::Counselor).await;
+    let counselor = staff(&s, "hana", StaffRole::Moderator).await;
     let young = minor(&s).await;
     let letter = testing::create_submitted_letter(&s, &young.id, RiskLevel::Normal, t0()).await;
     let reply = counselor_reply(&s, &counselor, &letter.id, mins(1)).await;
@@ -746,29 +746,18 @@ async fn counselor_rows_count_as_nobody(s: SqlStorage) {
     );
 }
 
-async fn only_counselors_answer_and_only_moderators_moderate(s: SqlStorage) {
+async fn moderators_answer_counselor_pool_and_disabled_staff_refused(s: SqlStorage) {
     let moderator = staff(&s, "mod", StaffRole::Moderator).await;
-    let counselor = staff(&s, "hana", StaffRole::Counselor).await;
+    let disabled = staff(&s, "hana", StaffRole::Moderator).await;
     let young = minor(&s).await;
     let letter = testing::create_submitted_letter(&s, &young.id, RiskLevel::Normal, t0()).await;
 
-    let refused = s
-        .submit_counselor_reply(
-            counselor_input(&moderator, &letter.id, &new_id(), t0()),
-            t0(),
-            DELAY,
-        )
-        .await;
-    assert!(
-        matches!(refused, Err(StorageError::Forbidden)),
-        "{refused:?}"
-    );
-    // A peer letter is nobody's to answer from the console.
+    // A peer letter is nobody's to answer from the counsel console.
     let adult = user(&s).await;
     let peer = approved(&s, &adult.id).await;
     let refused = s
         .submit_counselor_reply(
-            counselor_input(&counselor, &peer.id, &new_id(), t0()),
+            counselor_input(&moderator, &peer.id, &new_id(), t0()),
             t0(),
             DELAY,
         )
@@ -777,9 +766,9 @@ async fn only_counselors_answer_and_only_moderators_moderate(s: SqlStorage) {
         matches!(refused, Err(StorageError::NotFound)),
         "{refused:?}"
     );
-    // A disabled counselor answers nothing.
+    // A disabled staff account answers nothing.
     s.update_staff_account(
-        &counselor.id,
+        &disabled.id,
         StaffAccountUpdate {
             status: Some(StaffAccountStatus::Disabled),
             ..StaffAccountUpdate::default()
@@ -791,7 +780,7 @@ async fn only_counselors_answer_and_only_moderators_moderate(s: SqlStorage) {
     .unwrap();
     let refused = s
         .submit_counselor_reply(
-            counselor_input(&counselor, &letter.id, &new_id(), mins(2)),
+            counselor_input(&disabled, &letter.id, &new_id(), mins(2)),
             mins(2),
             DELAY,
         )
@@ -806,53 +795,49 @@ async fn only_counselors_answer_and_only_moderators_moderate(s: SqlStorage) {
         "nothing was written"
     );
 
-    // A counselor moderates nothing.
-    let actor = testing::test_actor(StaffRole::Counselor);
-    assert!(matches!(
-        s.moderate_letter(
-            ModerateLetter {
-                letter_id: letter.id.clone(),
-                status: LetterStatus::Approved,
-                risk_level: RiskLevel::Normal,
-                reason: None,
-                actor: actor.clone(),
-            },
-            mins(3),
-            0,
-        )
-        .await,
-        Err(StorageError::Forbidden)
-    ));
-    assert!(matches!(
-        s.override_letter_risk(
-            OverrideLetterRisk {
-                letter_id: letter.id.clone(),
-                risk_level: RiskLevel::High,
-                reason: None,
-                actor: actor.clone(),
-            },
-            mins(3),
-        )
-        .await,
-        Err(StorageError::Forbidden)
-    ));
+    // An active MODERATOR answers the counselor pool and moderates peer content.
+    let answered = counselor_reply(&s, &moderator, &letter.id, mins(3)).await;
+    assert_eq!(answered.status, ReplyStatus::Approved);
+    let actor = testing::test_actor(StaffRole::Moderator);
+    s.moderate_letter(
+        ModerateLetter {
+            letter_id: peer.id.clone(),
+            status: LetterStatus::Approved,
+            risk_level: RiskLevel::Normal,
+            reason: None,
+            actor: actor.clone(),
+        },
+        mins(4),
+        0,
+    )
+    .await
+    .unwrap();
+    s.override_letter_risk(
+        OverrideLetterRisk {
+            letter_id: peer.id.clone(),
+            risk_level: RiskLevel::Sensitive,
+            reason: None,
+            actor: actor.clone(),
+        },
+        mins(5),
+    )
+    .await
+    .unwrap();
     let responder = user(&s).await;
-    let pending = reply_as(&s, &peer.id, &responder.id, mins(4)).await;
-    assert!(matches!(
-        s.moderate_reply(
-            ModerateReply {
-                reply_id: pending.id.clone(),
-                status: ReplyStatus::Approved,
-                risk_level: None,
-                reason: None,
-                actor,
-            },
-            mins(5),
-            0,
-        )
-        .await,
-        Err(StorageError::Forbidden)
-    ));
+    let pending = reply_as(&s, &peer.id, &responder.id, mins(6)).await;
+    s.moderate_reply(
+        ModerateReply {
+            reply_id: pending.id.clone(),
+            status: ReplyStatus::Approved,
+            risk_level: None,
+            reason: None,
+            actor,
+        },
+        mins(7),
+        0,
+    )
+    .await
+    .unwrap();
 }
 
 async fn the_representative_mark_goes_with_any_other_role(s: SqlStorage) {
@@ -867,7 +852,7 @@ async fn the_representative_mark_goes_with_any_other_role(s: SqlStorage) {
         .update_staff_account(
             &rep.id,
             StaffAccountUpdate {
-                role: Some(StaffRole::Counselor),
+                role: Some(StaffRole::Moderator),
                 ..StaffAccountUpdate::default()
             },
             Some(&lead.actor()),
@@ -875,7 +860,7 @@ async fn the_representative_mark_goes_with_any_other_role(s: SqlStorage) {
         )
         .await
         .unwrap();
-    assert_eq!(changed.role, StaffRole::Counselor);
+    assert_eq!(changed.role, StaffRole::Moderator);
     assert!(!changed.is_representative, "the mark goes with the role");
     let events = s.list_staff_account_events(&rep.id, 0).await.unwrap();
     assert!(
@@ -887,7 +872,7 @@ async fn the_representative_mark_goes_with_any_other_role(s: SqlStorage) {
         events
             .iter()
             .any(|e| e.action == StaffEventAction::RoleChanged
-                && e.detail.as_deref() == Some("ADMIN->COUNSELOR"))
+                && e.detail.as_deref() == Some("ADMIN->MODERATOR"))
     );
 }
 
@@ -1015,7 +1000,7 @@ async fn upgrade_to_v16_keeps_passkeys_and_moves_minors_letters(s: SqlStorage) {
             .unwrap();
     assert_eq!(passkey_rows, 1);
 
-    assert_eq!(s.run_migrations().await.unwrap(), 19);
+    assert_eq!(s.run_migrations().await.unwrap(), 20);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 
@@ -1030,7 +1015,7 @@ async fn upgrade_to_v16_keeps_passkeys_and_moves_minors_letters(s: SqlStorage) {
         ("lead", StaffRole::Admin, 4, true)
     );
     assert_eq!(s.counselor_user_id("staff-1").await.unwrap(), None);
-    // The audit rows, in their order, and a counselor may act now.
+    // The audit rows, in their order, and a moderator may counsel now.
     let events_after: Vec<String> = s
         .list_moderation_events(Default::default())
         .await
@@ -1046,8 +1031,8 @@ async fn upgrade_to_v16_keeps_passkeys_and_moves_minors_letters(s: SqlStorage) {
         Some("Lead"),
         "the actor still joins"
     );
-    let counselor = staff(&s, "hana", StaffRole::Counselor).await;
-    assert_eq!(counselor.role, StaffRole::Counselor);
+    let counselor = staff(&s, "hana", StaffRole::Moderator).await;
+    assert_eq!(counselor.role, StaffRole::Moderator);
 
     // The minor's letter is a counselor letter, its open lease ended; the
     // rest stays as it was.
@@ -1121,6 +1106,126 @@ mod upgrade_to_v16_keeps_passkeys_and_moves_minors_letters {
             }
             None => eprintln!(
                 "skipped upgrade_to_v16_keeps_passkeys_and_moves_minors_letters::postgres: HZ_TEST_DATABASE_URL is not set"
+            ),
+        }
+    }
+}
+
+/// Migration 0020 on a v19 database: existing COUNSELOR accounts become
+/// MODERATOR (keeping their three words and linked `counselor_user_id`, with
+/// `credential_version + 1`), the retired development `counselor` account is
+/// disabled and emptied, `ck_staff_accounts_role` refuses COUNSELOR, and
+/// historical `moderation_events` rows with `actor_role = 'COUNSELOR'` still
+/// read.
+async fn upgrade_to_v20_unifies_counselor_into_moderator(s: SqlStorage) {
+    assert_eq!(s.schema_version().await.unwrap(), 19);
+    let at = t0().timestamp_millis();
+    sqlx::query(
+        "INSERT INTO users (id, anonymous_handle, language, age_range, preferred_reply_type, kind, created_at) \
+         VALUES ('u-counsel-row', 'Counselor u-counsel-row', 'ko_KR', 'ADULT', 'COMFORT', 'COUNSELOR', $1)",
+    )
+    .bind(at)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO staff_accounts (id, login_id, display_name, role, status, passphrase_digest, \
+         passphrase_iterations, credential_version, dev_seeded, created_at, updated_at, is_representative, counselor_user_id) \
+         VALUES \
+         ('st-rep', 'rep', 'Representative', 'ADMIN', 'ACTIVE', 'digest-rep', 600000, 3, FALSE, $1, $1, TRUE, NULL), \
+         ('st-coun', 'tstcounseol', 'Hana', 'COUNSELOR', 'ACTIVE', 'digest-hana', 600000, 2, FALSE, $1, $1, FALSE, 'u-counsel-row'), \
+         ('st-dev', 'counselor', 'Dev counselor', 'COUNSELOR', 'ACTIVE', 'digest-dev', 1, 1, TRUE, $1, $1, FALSE, NULL)",
+    )
+    .bind(at)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO moderation_events (id, target_type, target_id, actor_role, actor_id, action, created_at) \
+         VALUES ('ev-hist', 'REPLY', 'r-old', 'COUNSELOR', 'st-coun', 'COUNSELOR_REPLIED', $1)",
+    )
+    .bind(at)
+    .execute(s.pool())
+    .await
+    .unwrap();
+
+    assert_eq!(s.run_migrations().await.unwrap(), 20);
+    let report = s.verify_data_contract().await.unwrap();
+    assert!(report.ok, "{:?}", report.errors);
+
+    let rep = s.get_staff_account("st-rep").await.unwrap().unwrap();
+    assert_eq!(
+        (
+            rep.role,
+            rep.status,
+            rep.credential_version,
+            rep.is_representative
+        ),
+        (StaffRole::Admin, StaffAccountStatus::Active, 3, true)
+    );
+
+    let hana = s.get_staff_account("st-coun").await.unwrap().unwrap();
+    assert_eq!(
+        (hana.role, hana.status, hana.credential_version),
+        (StaffRole::Moderator, StaffAccountStatus::Active, 3)
+    );
+    assert_eq!(hana.passphrase_digest.as_deref(), Some("digest-hana"));
+    assert_eq!(
+        s.counselor_user_id("st-coun").await.unwrap().as_deref(),
+        Some("u-counsel-row")
+    );
+
+    let dev = s.get_staff_account("st-dev").await.unwrap().unwrap();
+    assert_eq!(
+        (dev.role, dev.status, dev.has_passphrase()),
+        (StaffRole::Moderator, StaffAccountStatus::Disabled, false)
+    );
+
+    // CHECK constraint now refuses COUNSELOR in staff_accounts.role.
+    assert!(
+        sqlx::query(
+            "INSERT INTO staff_accounts (id, login_id, display_name, role, status, credential_version, dev_seeded, created_at, updated_at, is_representative) \
+             VALUES ('st-bad', 'bad', 'Bad', 'COUNSELOR', 'ACTIVE', 1, FALSE, 0, 0, FALSE)"
+        )
+        .execute(s.pool())
+        .await
+        .is_err()
+    );
+
+    // Historical COUNSELOR moderation event still reads cleanly.
+    let hist = s.list_moderation_events(Default::default()).await.unwrap();
+    assert_eq!(hist.len(), 1);
+    assert_eq!(hist[0].actor_role, ActorRole::Counselor);
+    assert_eq!(hist[0].actor_name.as_deref(), Some("Hana"));
+
+    // Migrated moderator answers a minor's letter using its preserved link.
+    let young = minor(&s).await;
+    let letter = testing::create_submitted_letter(&s, &young.id, RiskLevel::Normal, mins(1)).await;
+    let reply = counselor_reply(&s, &hana, &letter.id, mins(2)).await;
+    assert_eq!(reply.responder_id, "u-counsel-row");
+    assert_eq!(
+        s.dashboard_metrics(t0()).await.unwrap().active_counselors,
+        2
+    );
+}
+
+mod upgrade_to_v20_unifies_counselor_into_moderator {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn embedded() {
+        let (storage, _dir) = hz_storage::testing::temp_storage_at(19).await;
+        super::upgrade_to_v20_unifies_counselor_into_moderator(storage.clone()).await;
+        storage.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn postgres() {
+        match hz_storage::testing::postgres_storage_at(19).await {
+            Some(storage) => {
+                super::upgrade_to_v20_unifies_counselor_into_moderator(storage.clone()).await;
+                storage.close().await;
+            }
+            None => eprintln!(
+                "skipped upgrade_to_v20_unifies_counselor_into_moderator::postgres: HZ_TEST_DATABASE_URL is not set"
             ),
         }
     }

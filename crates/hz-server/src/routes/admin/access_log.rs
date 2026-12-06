@@ -70,7 +70,7 @@ fn rfc3339_param(
     responses(
         (status = 200, description = "Paged staff access log entries, recent review marks and the live retention window", body = AccessLogListResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`from` / `to` datetime, `pageSize` range_1_100)", body = ErrorBody)
     )
 )]
@@ -139,7 +139,7 @@ pub async fn list(
     responses(
         (status = 201, description = "Append-only dated review mark saved", body = AccessLogReviewItem),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`note` length_0_800)", body = ErrorBody)
     )
 )]

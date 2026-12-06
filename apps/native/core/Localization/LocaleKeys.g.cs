@@ -397,7 +397,7 @@ public static class LocaleKeys
     /// <summary>읽을 수 있는 개인정보 최소화</summary>
     public const string AdminComplianceZeroPiiTitle = "admin.complianceZeroPiiTitle";
 
-    /// <summary>이 편지에는 이미 답장했어요. 상담가마다 한 편지에 한 번만 답장할 수 있어요.</summary>
+    /// <summary>이 편지에는 이미 답장했어요. 운영진마다 한 편지에 한 번만 답장할 수 있어요.</summary>
     public const string AdminCounselAlreadyReplied = "admin.counselAlreadyReplied";
 
     /// <summary>내가 답장함</summary>
@@ -406,7 +406,7 @@ public static class LocaleKeys
     /// <summary>상담 목록으로</summary>
     public const string AdminCounselBack = "admin.counselBack";
 
-    /// <summary>상담가의 답장은 AI 코칭이나 가림 없이 쓴 그대로 전해지고, 누가 썼는지 기록돼요. 다른 답장처럼 접속 기록도 봉인되어 보관 기간 동안 남아요. 이름, 연락처, 외부 링크는 적…</summary>
+    /// <summary>이 답장은 AI 코칭이나 가림 없이 쓴 그대로 전해지고, 누가 썼는지 기록돼요. 다른 답장처럼 접속 기록도 봉인되어 보관 기간 동안 남아요. 이름, 연락처, 외부 링크는 적지 말…</summary>
     public const string AdminCounselComposeHint = "admin.counselComposeHint";
 
     /// <summary>답장 쓰기</summary>
@@ -445,13 +445,13 @@ public static class LocaleKeys
     /// <summary>상담 목록에 새 편지가 들어왔어요 ({riskLevel}).</summary>
     public const string AdminCounselLiveNew = "admin.counselLiveNew";
 
-    /// <summary>개인정보를 가린 글이에요. 상담가에게는 가린 글과 그 언어, 바라는 답장 유형, 위기 신호가 보이는지, 쓴 시각만 보여요. 원문, 편지함의 표시 이름, 신뢰도, 접속 기록, 쓴…</summary>
+    /// <summary>개인정보를 가린 글이에요. 여기서는 가린 글과 그 언어, 바라는 답장 유형, 위기 신호가 보이는지, 쓴 시각만 보여요. 원문, 편지함의 표시 이름, 신뢰도, 접속 기록, 쓴 사람…</summary>
     public const string AdminCounselMaskedNote = "admin.counselMaskedNote";
 
     /// <summary>내 답장</summary>
     public const string AdminCounselMine = "admin.counselMine";
 
-    /// <summary>아직 상담가의 답장이 없어요.</summary>
+    /// <summary>아직 운영진의 답장이 없어요.</summary>
     public const string AdminCounselNoReplies = "admin.counselNoReplies";
 
     /// <summary>이 편지는 상담 목록에 없어요. 지워졌거나 다른 처리가 되었을 수 있어요.</summary>
@@ -460,13 +460,13 @@ public static class LocaleKeys
     /// <summary>읽고 답장하기</summary>
     public const string AdminCounselOpen = "admin.counselOpen";
 
-    /// <summary>다른 상담가의 답장</summary>
+    /// <summary>다른 운영진의 답장</summary>
     public const string AdminCounselOtherCounselor = "admin.counselOtherCounselor";
 
-    /// <summary>보낸 상담가 답장</summary>
+    /// <summary>보낸 운영진 답장</summary>
     public const string AdminCounselRepliesTitle = "admin.counselRepliesTitle";
 
-    /// <summary>상담가 답장 {count}통</summary>
+    /// <summary>운영진 답장 {count}통</summary>
     public const string AdminCounselReplyCount = "admin.counselReplyCount";
 
     /// <summary>답장 보내기</summary>
@@ -610,7 +610,7 @@ public static class LocaleKeys
     /// <summary>상담 대기</summary>
     public const string AdminMetricsCounselQueue = "admin.metricsCounselQueue";
 
-    /// <summary>답장 기다리는 청소년 편지 {count}통 · 상담가 {counselors}명</summary>
+    /// <summary>답장 기다리는 청소년 편지 {count}통 · 활동 운영진 {counselors}명</summary>
     public const string AdminMetricsCounselQueueDetail = "admin.metricsCounselQueueDetail";
 
     /// <summary>위기 안심 보호 편지</summary>
@@ -706,7 +706,7 @@ public static class LocaleKeys
     /// <summary>다음 달</summary>
     public const string AdminNextMonth = "admin.nextMonth";
 
-    /// <summary>활동 중인 상담가 계정이 없어요. 청소년의 편지는 상담가가 답장할 때까지 기다려요. 운영진 계정에서 상담가를 추가해 주세요.</summary>
+    /// <summary>활동 중인 운영진 계정이 없어요. 청소년의 편지는 운영진이 답장할 때까지 기다려요. 운영진 계정에서 계정을 추가하거나 활성화해 주세요.</summary>
     public const string AdminNoCounselorWarning = "admin.noCounselorWarning";
 
     /// <summary>선택한 날짜에 등록된 편지가 없어요.</summary>
@@ -877,7 +877,7 @@ public static class LocaleKeys
     /// <summary>{count}명</summary>
     public const string AdminPersonUnit = "admin.personUnit";
 
-    /// <summary>청소년 편지 (상담가)</summary>
+    /// <summary>청소년 편지 (상담)</summary>
     public const string AdminPoolCounselor = "admin.pool.COUNSELOR";
 
     /// <summary>또래 편지</summary>
@@ -3280,19 +3280,19 @@ public static class LocaleKeys
     /// <summary>가린 원문 복사</summary>
     public const string LetterCopyRaw = "letter.copyRaw";
 
-    /// <summary>상담가가 답장해요</summary>
+    /// <summary>운영진이 답장해요</summary>
     public const string LetterCounselorPoolBadge = "letter.counselorPoolBadge";
 
-    /// <summary>이 편지는 다른 이용자에게 가지 않고, 운영진 가운데 상담가가 답해요.</summary>
+    /// <summary>이 편지는 다른 이용자에게 가지 않고, 운영진이 답해요.</summary>
     public const string LetterCounselorPoolNote = "letter.counselorPoolNote";
 
-    /// <summary>상담가 답장</summary>
+    /// <summary>운영진 답장</summary>
     public const string LetterCounselorReplyBadge = "letter.counselorReplyBadge";
 
-    /// <summary>상담가의 답장</summary>
+    /// <summary>운영진의 답장</summary>
     public const string LetterCounselorReplyTitle = "letter.counselorReplyTitle";
 
-    /// <summary>편지를 보냈어요. 이 편지는 다른 이용자에게 가지 않고, 운영진 가운데 상담가가 읽고 답해요.</summary>
+    /// <summary>편지를 보냈어요. 이 편지는 다른 이용자에게 가지 않고, 운영진이 읽고 답해요.</summary>
     public const string LetterCounselorSubmitSuccess = "letter.counselorSubmitSuccess";
 
     /// <summary>편지 삭제</summary>
@@ -3340,7 +3340,7 @@ public static class LocaleKeys
     /// <summary>이 편지의 내용은 여기서 가려 두었고, 다른 이용자에게는 보여 주지 않아요. 마음이 무거울 때는 언제든 지원 정보를 이용할 수 있어요.</summary>
     public const string LetterMaskedCounselor = "letter.maskedCounselor";
 
-    /// <summary>이 편지는 운영진 가운데 상담가가 읽어요. 확인하는 동안에는 여기서 내용을 가려 두어요. 지금 마음이 무겁다면 지원 정보를 이용할 수 있어요.</summary>
+    /// <summary>이 편지는 운영진이 읽어요. 확인하는 동안에는 여기서 내용을 가려 두어요. 지금 마음이 무겁다면 지원 정보를 이용할 수 있어요.</summary>
     public const string LetterMaskedCounselorPending = "letter.maskedCounselorPending";
 
     /// <summary>이 편지는 운영진의 확인을 기다리고 있어요. 확인하는 동안에는 내용을 가려 두어요. 지금 마음이 무겁다면 지원 정보를 이용할 수 있어요.</summary>
@@ -3793,7 +3793,7 @@ public static class LocaleKeys
     /// <summary>청소년이라면 청소년 상담전화가 가까이에 있어요.</summary>
     public const string OnboardingUnder14Youth = "onboarding.under14Youth";
 
-    /// <summary>18세 미만을 고르면 내 편지는 다른 이용자에게 가지 않고, 운영진 가운데 상담가가 답해요. 다른 사람의 편지에는 답장할 수 없고, 나이대는 나중에 바꿀 수 없어요.</summary>
+    /// <summary>18세 미만을 고르면 내 편지는 다른 이용자에게 가지 않고, 운영진이 답해요. 다른 사람의 편지에는 답장할 수 없고, 나이대는 나중에 바꿀 수 없어요.</summary>
     public const string OnboardingUnder18CounselorNote = "onboarding.under18CounselorNote";
 
     /// <summary>보관해 둔 코드로 복구하기</summary>
@@ -4024,16 +4024,16 @@ public static class LocaleKeys
     /// <summary>편지 확정·답장·구절 댓글 제출 시 자동 생성 및 즉시 봉인</summary>
     public const string PrivacyCollectRowOriginPath = "privacy.collectRowOriginPath";
 
-    /// <summary>운영진·상담가의 기록 열람 시각, 대상 기록, 운영진 접속 주소</summary>
+    /// <summary>운영진의 기록 열람 시각, 대상 기록, 운영진 접속 주소</summary>
     public const string PrivacyCollectRowStaffItems = "privacy.collectRowStaffItems";
 
-    /// <summary>운영진·상담가가 안전 검토·상담을 위해 기록을 열람할 때 자동 생성</summary>
+    /// <summary>운영진이 안전 검토·상담을 위해 기록을 열람할 때 자동 생성</summary>
     public const string PrivacyCollectRowStaffPath = "privacy.collectRowStaffPath";
 
     /// <summary>브라우저 정보, 기기 모델, 운영체제는 기기가 스스로 알려 준 값이라 바뀌거나 꾸며질 수 있어요. 믿을 수 있는 값은 IP 주소, 포트, 시각이에요.</summary>
     public const string PrivacyCollectSelfReported = "privacy.collectSelfReported";
 
-    /// <summary>운영진이나 상담가가 언제 어떤 기록을 어느 접속 주소에서 봤는지 운영진 접속 기록에 남겨요. 이 기록의 접속 주소는 운영진의 것이고, 감사할 수 있도록 봉인하지 않아요.</summary>
+    /// <summary>운영진이 언제 어떤 기록을 어느 접속 주소에서 봤는지 운영진 접속 기록에 남겨요. 이 기록의 접속 주소는 운영진의 것이고, 감사할 수 있도록 봉인하지 않아요.</summary>
     public const string PrivacyCollectStaff = "privacy.collectStaff";
 
     /// <summary>운영진이 기록을 볼 때</summary>
@@ -4642,7 +4642,7 @@ public static class LocaleKeys
     /// <summary>지금은 AI 답장 코칭을 쓸 수 없어요. 쓰신 답장은 그대로 두었으니 이대로 검토로 보내도 괜찮아요.</summary>
     public const string ReplyCoachUnavailable = "reply.coachUnavailable";
 
-    /// <summary>18세 미만으로 시작한 편지함에서는 다른 사람의 편지에 답장할 수 없어요. 내 편지는 다른 이용자에게 가지 않고, 운영진 가운데 상담가가 답해요.</summary>
+    /// <summary>18세 미만으로 시작한 편지함에서는 다른 사람의 편지에 답장할 수 없어요. 내 편지는 다른 이용자에게 가지 않고, 운영진이 답해요.</summary>
     public const string ReplyCounselorOnlyBody = "reply.counselorOnlyBody";
 
     /// <summary>이곳은 성인의 편지에 답장하는 곳이에요</summary>

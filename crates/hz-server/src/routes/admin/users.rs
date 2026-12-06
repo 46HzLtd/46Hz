@@ -69,7 +69,7 @@ fn limit(uri: &Uri, default: u32, max: u32) -> ApiResult<u32> {
     responses(
         (status = 200, description = "Newest users with trust scores, activity counts and the summary of their newest origin record (never an address)", body = AdminUserListResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`limit` range_1_200)", body = ErrorBody)
     )
 )]
@@ -113,7 +113,7 @@ fn suspension_reason(body: &crate::extract::JsonObject) -> ApiResult<Option<Stri
     responses(
         (status = 200, description = "Suspended; audit `SUSPENDED` (ACTIVE → SUSPENDED)", body = SuspensionResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "CONFLICT (already suspended)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`reason` length_0_800)", body = ErrorBody)
@@ -161,7 +161,7 @@ pub async fn suspend(
     responses(
         (status = 200, description = "Active again; audit `UNSUSPENDED` (SUSPENDED → ACTIVE)", body = SuspensionResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "CONFLICT (not suspended)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`reason` length_0_800)", body = ErrorBody)
@@ -207,7 +207,7 @@ pub async fn unsuspend(
     responses(
         (status = 200, description = "Feedback rows carrying a report reason, newest first", body = ReportListResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`limit` range_1_200)", body = ErrorBody)
     )
 )]
@@ -233,7 +233,7 @@ pub async fn list_reports(
     responses(
         (status = 200, description = "Audit rows, newest first", body = ModerationLogResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`limit` range_1_500, `targetType` enum, `targetId` length_1_128)", body = ErrorBody)
     )
 )]

@@ -38,13 +38,13 @@ docker compose exec hz-server hz-server staff add <아이디> --role admin --nam
 - 추가 계정 관리는 `/admin/staff`에서, 콘솔 관리는 `hz-server staff list | disable <아이디> | enable <아이디> | reset <아이디> | representative <아이디> [--clear]`를 사용하세요(`representative`는 [수사기관 요청과 제공 대장](compliance.md)).
 
 - **역할**
-  - `staff add`의 `--role admin | moderator | counselor`(웹 콘솔 `/admin/staff`의 역할 선택도 같아요).
-  - ADMIN은 모든 화면, MODERATOR는 편지·답장 검토와 신고·검토 기록·컴플라이언스·대시보드, COUNSELOR는 상담가 화면(`/admin/counsel`)과 내 계정만 열 수 있어요.
-  - 상담가가 다른 관리 경로를 부르면 `403 FORBIDDEN`이고 MCP도 거절돼요(`-32003`).
+  - `staff add`의 `--role admin | moderator`(웹 콘솔 `/admin/staff`의 역할 선택도 같아요).
+  - ADMIN은 모든 화면, MODERATOR는 편지·답장 검토, 14~17세 상담 화면(`/admin/counsel`), 신고·검토 기록·컴플라이언스·대시보드와 내 계정을 열 수 있어요.
+  - MODERATOR가 사용자·운영진·설정·접근 기록·지원 정보 관리 경로를 부르면 `403 FORBIDDEN`이고 MCP도 거절돼요(`-32003`).
   - ADMIN이 아닌 역할로 바꾸면 대표 표시는 함께 떨어져요.
 
 ```bash
-hz-server staff add <아이디> --role counselor --name "<표시 이름>"
+hz-server staff add <아이디> --role moderator --name "<표시 이름>"
 ```
 
 네이티브 앱(Android, Windows)에는 운영진 로그인이 없고, 설정 화면에서 브라우저로 `{서버 주소}/admin`을 열어요.

@@ -1,7 +1,7 @@
 //! `hz-server staff …`: staff accounts from the server console.
 //!
 //! ```text
-//! hz-server staff add <loginId> --role admin|moderator|counselor [--name <display name>] [--env-file <path>]
+//! hz-server staff add <loginId> --role admin|moderator [--name <display name>] [--env-file <path>]
 //! hz-server staff list [--env-file <path>]
 //! hz-server staff disable <loginId> [--env-file <path>]
 //! hz-server staff enable <loginId> [--env-file <path>]
@@ -60,7 +60,7 @@ use crate::service::{service_environment, service_home};
 use crate::settings_store::{SettingsPaths, SettingsStore};
 use crate::staff::{IssueError, StaffCrypto, enrollment_expiry, issue_passphrase};
 
-pub const USAGE: &str = "hz-server staff add <loginId> --role admin|moderator|counselor [--name <display name>] [--env-file <path>] [--json]
+pub const USAGE: &str = "hz-server staff add <loginId> --role admin|moderator [--name <display name>] [--env-file <path>] [--json]
        hz-server staff list | disable <loginId> | enable <loginId> | reset <loginId>   [--env-file <path>] [--json]
        hz-server staff representative <loginId> [--clear] [--env-file <path>] [--json]   mark (or unmark) the one ADMIN account that may receive requests from authorities";
 
@@ -103,13 +103,13 @@ pub struct StaffArgs {
 pub struct StaffAccountJson {
     pub login_id: String,
     pub display_name: String,
-    /// `ADMIN` | `MODERATOR` | `COUNSELOR`.
+    /// `ADMIN` | `MODERATOR`.
     pub role: String,
     /// `ACTIVE` | `DISABLED`.
     pub status: String,
     /// The representative's account (requests from authorities).
     pub representative: bool,
-    /// A development account (`admin` / `moderator` / `counselor` with public words).
+    /// A development account (`admin` / `moderator` with public words).
     pub dev_seeded: bool,
     /// Whether the account holds a set of sign-in words (active or waiting for
     /// first sign-in).
@@ -175,15 +175,12 @@ pub fn parse_args(args: &[String]) -> Result<StaffArgs, String> {
             "--clear" if inline.is_none() => clear = true,
             "--json" if inline.is_none() => json = true,
             "--role" => {
-                let raw = value("admin, moderator or counselor")?;
+                let raw = value("admin or moderator")?;
                 role = Some(match raw.to_ascii_lowercase().as_str() {
                     "admin" => StaffRole::Admin,
                     "moderator" => StaffRole::Moderator,
-                    "counselor" => StaffRole::Counselor,
                     _ => {
-                        return Err(format!(
-                            "--role must be admin, moderator or counselor, not `{raw}`"
-                        ));
+                        return Err(format!("--role must be admin or moderator, not `{raw}`"));
                     }
                 });
             }
@@ -208,7 +205,7 @@ pub fn parse_args(args: &[String]) -> Result<StaffArgs, String> {
     let command = match action.as_str() {
         "add" => StaffCommand::Add {
             login_id: needs_id(login_id)?,
-            role: role.ok_or("staff add needs --role admin, moderator or counselor")?,
+            role: role.ok_or("staff add needs --role admin or moderator")?,
             name,
         },
         "list" if login_id.is_none() => StaffCommand::List,
@@ -744,9 +741,9 @@ mod tests {
             }
         );
         for (raw, role) in [
-            ("counselor", StaffRole::Counselor),
-            ("Counselor", StaffRole::Counselor),
             ("moderator", StaffRole::Moderator),
+            ("Moderator", StaffRole::Moderator),
+            ("admin", StaffRole::Admin),
         ] {
             assert_eq!(
                 args(&["add", "hana", "--role", raw]).unwrap().command,
@@ -758,11 +755,8 @@ mod tests {
                 "{raw}"
             );
         }
-        let refused = args(&["add", "hana", "--role", "auditor"]).unwrap_err();
-        assert!(
-            refused.contains("admin, moderator or counselor"),
-            "{refused}"
-        );
+        let refused = args(&["add", "hana", "--role", "counselor"]).unwrap_err();
+        assert!(refused.contains("admin or moderator"), "{refused}");
         let listed = args(&["list", "--json"]).unwrap();
         assert!(listed.json);
         assert!(args(&["list", "--json=yes"]).is_err());

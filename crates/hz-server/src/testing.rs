@@ -742,10 +742,6 @@ impl TestApp {
         self.staff_token(StaffRole::Moderator)
     }
 
-    pub fn counselor_token(&self) -> String {
-        self.staff_token(StaffRole::Counselor)
-    }
-
     /// Onboards a `COMFORT` user who said they are 14 to 17 (`UNDER_18`):
     /// counselors answer their letters.
     pub async fn onboard_minor(&self) -> TestUser {
@@ -842,11 +838,6 @@ impl TestRequest<'_> {
 
     pub fn moderator(self) -> Self {
         let token = self.app.moderator_token();
-        self.staff(&token)
-    }
-
-    pub fn counselor(self) -> Self {
-        let token = self.app.counselor_token();
         self.staff(&token)
     }
 

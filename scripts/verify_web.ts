@@ -202,10 +202,9 @@ interface StaffLogin {
 
 interface Hz {
   url: string;
-  /** The development accounts a development start seeds (`admin` / `moderator` / `counselor`). */
+  /** The development accounts a development start seeds (`admin` / `moderator`). */
   admin: StaffLogin;
   moderator: StaffLogin;
-  counselor: StaffLogin;
   proc: Proc;
   /** The binary, environment and folder of the running server: console commands (`hz-server staff …`) use them. */
   bin: string;
@@ -216,7 +215,6 @@ interface Hz {
 /** Seeded by every development start of hz-server (disabled at a production start). */
 const devAdmin = (): StaffLogin => ({ loginId: "admin", passphrase: "local dev admin" });
 const devModerator = (): StaffLogin => ({ loginId: "moderator", passphrase: "local dev moderator" });
-const devCounselor = (): StaffLogin => ({ loginId: "counselor", passphrase: "local dev counselor" });
 
 function ensureServerBin(options: Options, features: string[] = []): string {
   if (options.serverBin && features.length === 0) return resolve(options.serverBin);
@@ -264,7 +262,7 @@ async function startHz(bin: string, port: number, corsOrigins: string[], label: 
   const proc = startProcess(`hz-server-${label}`, bin, ["serve"], dir, env, dir);
   const url = `http://127.0.0.1:${port}`;
   await waitHttp(proc, `${url}/api/v1/health`, (status) => status === 200, 60_000);
-  return { url, admin: devAdmin(), moderator: devModerator(), counselor: devCounselor(), proc, bin, env, dir };
+  return { url, admin: devAdmin(), moderator: devModerator(), proc, bin, env, dir };
 }
 
 interface CliResult {
@@ -1265,23 +1263,23 @@ async function counselorFlow(origin: string, hz: Hz, admin: Browser, adultLetter
   const config = await new Browser(origin).json("GET", "/api/v1/config/public", 200, "public config (counselor pool)");
   check(config.json?.counselorPool === true, "public config says the server has the counselor pool");
 
-  const counselor = new Browser(origin);
-  const login = await staffLogin(counselor, hz.counselor.passphrase, "the development counselor signs in with its words");
+  const moderator = new Browser(origin);
+  const login = await staffLogin(moderator, hz.moderator.passphrase, "the development moderator signs in with its words");
   check(
-    login.json?.role === "COUNSELOR" && login.json?.account?.loginId === hz.counselor.loginId,
-    "three-word sign-in answers with the development counselor account"
+    login.json?.role === "MODERATOR" && login.json?.account?.loginId === hz.moderator.loginId,
+    "three-word sign-in answers with the development moderator account"
   );
-  const session = await counselor.json("GET", "/api/v1/admin/session", 200, "counselor /admin/session");
+  const session = await moderator.json("GET", "/api/v1/admin/session", 200, "moderator /admin/session");
   const capabilities = session.json?.capabilities ?? {};
   check(
-    capabilities.canCounsel === true && capabilities.canModerateContent === false && capabilities.canManageUsers === false,
-    "a counselor counsels and moderates nothing (capabilities)"
+    capabilities.canCounsel === true && capabilities.canModerateContent === true && capabilities.canManageUsers === false,
+    "a moderator moderates and counsels, without admin powers (capabilities)"
   );
-  await counselor.json("GET", "/api/v1/admin/dashboard", 403, "a counselor cannot open the moderation dashboard");
-  await counselor.json("GET", "/api/v1/admin/letters", 403, "a counselor cannot list letters for moderation");
-  await counselor.json("GET", "/api/v1/admin/staff", 403, "a counselor cannot open account management");
-  await counselor.json("GET", "/api/v1/admin/account", 200, "a counselor opens My account");
-  const stream = await openStream(counselor, "counselor");
+  await moderator.json("GET", "/api/v1/admin/dashboard", 200, "a moderator opens the moderation dashboard");
+  await moderator.json("GET", "/api/v1/admin/letters", 200, "a moderator lists letters for moderation");
+  await moderator.json("GET", "/api/v1/admin/staff", 403, "a moderator cannot open account management");
+  await moderator.json("GET", "/api/v1/admin/account", 200, "a moderator opens My account");
+  const stream = await openStream(moderator, "moderator");
 
   const minor = new Browser(origin);
   const onboarded = await minor.json("POST", "/api/v1/session/onboard", 201, "onboarding as 14 to 17", {
@@ -1338,7 +1336,7 @@ async function counselorFlow(origin: string, hz: Hz, admin: Browser, adultLetter
     "an adult's pool never lists the letter of someone aged 14 to 17"
   );
 
-  const queue = await counselor.json("GET", "/api/v1/admin/counsel/letters", 200, "the counselor queue");
+  const queue = await moderator.json("GET", "/api/v1/admin/counsel/letters", 200, "the counselor queue");
   const queueText = JSON.stringify(queue.json ?? {});
   const item = (queue.json?.items ?? []).find((entry: { id?: string }) => entry.id === minorLetterId);
   check(
@@ -1348,28 +1346,28 @@ async function counselorFlow(origin: string, hz: Hz, admin: Browser, adultLetter
   );
   check(!/"(rawText|authorId|authorHandle|anonymousHandle|trustScore|origin)"\s*:/.test(queueText), "the queue carries nothing about the writer");
   const letterPath = `/api/v1/admin/counsel/letters/${encodeURIComponent(minorLetterId)}`;
-  const detail = await counselor.json("GET", letterPath, 200, "the counselor opens the letter");
+  const detail = await moderator.json("GET", letterPath, 200, "the moderator opens the counselor-pool letter");
   check(
     Object.keys(detail.json ?? {}).sort().join(",") === COUNSEL_DETAIL_KEYS && typeof detail.json?.processedText === "string",
-    "the counselor reads the processed (masked) text only"
+    "the staff member reads the processed (masked) text only"
   );
-  const sent = await counselor.json("POST", "/api/v1/admin/counsel/replies", 201, "the counselor replies", {
+  const sent = await moderator.json("POST", "/api/v1/admin/counsel/replies", 201, "the moderator replies", {
     letterId: minorLetterId,
     text: COUNSELOR_REPLY
   });
   check(
     sent.json?.reply?.status === "APPROVED" && sent.json?.reply?.mine === true && sent.json?.reply?.letterId === minorLetterId,
-    "the counselor's reply is stored APPROVED and marked as theirs"
+    "the staff reply is stored APPROVED and marked as theirs"
   );
-  const again = await counselor.json("POST", "/api/v1/admin/counsel/replies", 409, "a second reply to the same letter is refused", {
+  const again = await moderator.json("POST", "/api/v1/admin/counsel/replies", 409, "a second reply to the same letter is refused", {
     letterId: minorLetterId,
     text: COUNSELOR_REPLY
   });
-  check(again.json?.error?.code === "ALREADY_REPLIED", "one reply per counselor per letter (ALREADY_REPLIED)");
-  const answered = await counselor.json("GET", "/api/v1/admin/counsel/letters?state=answered", 200, "the answered part of the queue");
+  check(again.json?.error?.code === "ALREADY_REPLIED", "one reply per staff member per letter (ALREADY_REPLIED)");
+  const answered = await moderator.json("GET", "/api/v1/admin/counsel/letters?state=answered", 200, "the answered part of the queue");
   check(
     (answered.json?.items ?? []).some((entry: { id?: string; answeredByMe?: boolean }) => entry.id === minorLetterId && entry.answeredByMe === true),
-    "the letter moves to the answered part, answered by this counselor"
+    "the letter moves to the answered part, answered by this staff member"
   );
 
   // Delivery to the writer's inbox (this run delivers at once).
@@ -1400,9 +1398,6 @@ async function counselorFlow(origin: string, hz: Hz, admin: Browser, adultLetter
     (counselList.json?.items ?? []).some((letter: { id?: string; pool?: string }) => letter.id === minorLetterId && letter.pool === "COUNSELOR"),
     "pool=COUNSELOR lists it, marked as the counselor pool"
   );
-  const moderator = new Browser(origin);
-  await staffLogin(moderator, hz.moderator.passphrase, "the development moderator signs in");
-  await moderator.json("GET", "/api/v1/admin/counsel/letters", 403, "a moderator cannot open the counselor console");
 }
 /** `field:code` of every field error in an error envelope. */
 function fieldCodesOf(json: any): string[] {

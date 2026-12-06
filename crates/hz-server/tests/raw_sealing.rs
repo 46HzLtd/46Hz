@@ -743,7 +743,7 @@ async fn seal_existing_upgrades_unsealed_rows_and_preserves_counselor_replies() 
             "안녕하세요 상담사입니다. 도움이 필요하면 010-8888-9999 대신 1388 로 편히 연락 주세요.";
         let counsel_res = app
             .post("/api/v1/admin/counsel/replies")
-            .counselor()
+            .moderator()
             .json(&json!({ "letterId": minor_id, "text": counselor_text }))
             .send()
             .await;

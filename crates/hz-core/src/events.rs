@@ -20,11 +20,8 @@ pub enum Audience {
     },
     /// An ADMIN: every event, the counselor pool's included.
     Admin,
-    /// A MODERATOR: every event except the counselor pool's.
+    /// A MODERATOR: every event, the counselor pool's included.
     Moderator,
-    /// A COUNSELOR: only the counselor pool's events (`counsel.letter`); no
-    /// moderation alert, lease or arrival of peer letters.
-    Counselor,
 }
 
 impl Audience {
@@ -33,7 +30,6 @@ impl Audience {
         match role {
             StaffRole::Admin => Audience::Admin,
             StaffRole::Moderator => Audience::Moderator,
-            StaffRole::Counselor => Audience::Counselor,
         }
     }
 
@@ -57,7 +53,7 @@ pub enum HzEvent {
     /// Staff-only alert (e.g. a HIGH/BLOCKED letter was just routed).
     #[serde(rename = "moderation.alert")]
     ModerationAlert(ModerationAlert),
-    /// Counselors (and ADMIN) only: a letter of someone aged 14 to 17 was
+    /// Staff (ADMIN and MODERATOR) only: a letter of someone aged 14 to 17 was
     /// confirmed into the counselor pool.
     #[serde(rename = "counsel.letter")]
     CounselLetter(CounselLetter),
@@ -139,15 +135,12 @@ impl HzEvent {
 
     /// Visibility rules: lease updates go to every user (peers need to know a
     /// letter became free or locked) but carry no responder identity; arrivals
-    /// go to the owning author; moderation alerts go to ADMIN and MODERATOR
-    /// only; the counselor pool's events go to ADMIN and COUNSELOR only.
+    /// go to the owning author; moderation alerts and counselor pool events go
+    /// to ADMIN and MODERATOR only.
     pub fn is_visible_to(&self, audience: &Audience) -> bool {
         match (self, audience) {
-            (_, Audience::Admin) => true,
-            (HzEvent::CounselLetter(_), Audience::Counselor) => true,
-            (_, Audience::Counselor) => false,
-            (HzEvent::CounselLetter(_), _) => false,
-            (_, Audience::Moderator) => true,
+            (_, Audience::Admin | Audience::Moderator) => true,
+            (HzEvent::CounselLetter(_), Audience::User { .. }) => false,
             (HzEvent::ModerationAlert(_), Audience::User { .. }) => false,
             (HzEvent::LeaseUpdated(_), Audience::User { .. }) => true,
             (HzEvent::LetterAvailable(_), Audience::User { .. }) => true,
@@ -224,7 +217,6 @@ mod tests {
         assert!(!delivered("u1").is_visible_to(&other));
         assert!(delivered("u1").is_visible_to(&Audience::Admin));
         assert!(delivered("u1").is_visible_to(&Audience::Moderator));
-        assert!(!delivered("u1").is_visible_to(&Audience::Counselor));
         let alert = HzEvent::ModerationAlert(ModerationAlert {
             target_type: "LETTER".into(),
             target_id: "l1".into(),
@@ -235,7 +227,6 @@ mod tests {
         assert!(!alert.is_visible_to(&me));
         assert!(alert.is_visible_to(&Audience::Admin));
         assert!(alert.is_visible_to(&Audience::Moderator));
-        assert!(!alert.is_visible_to(&Audience::Counselor));
         assert_eq!(alert.letter_id(), Some("l1"));
         let lease = HzEvent::LeaseUpdated(LeaseUpdated {
             letter_id: "l1".into(),
@@ -244,11 +235,10 @@ mod tests {
             responder_id: "u2".into(),
         });
         assert!(lease.is_visible_to(&me));
-        assert!(!lease.is_visible_to(&Audience::Counselor));
     }
 
     #[test]
-    fn counsel_letters_reach_counselors_and_admins_only() {
+    fn counsel_letters_reach_staff_only() {
         let counsel = HzEvent::CounselLetter(CounselLetter {
             letter_id: "l9".into(),
             risk_level: RiskLevel::High,
@@ -257,8 +247,7 @@ mod tests {
         assert_eq!(counsel.name(), "counsel.letter");
         assert_eq!(counsel.letter_id(), Some("l9"));
         assert!(counsel.is_visible_to(&Audience::Admin));
-        assert!(counsel.is_visible_to(&Audience::Counselor));
-        assert!(!counsel.is_visible_to(&Audience::Moderator));
+        assert!(counsel.is_visible_to(&Audience::Moderator));
         assert!(!counsel.is_visible_to(&Audience::User {
             user_id: "u1".into()
         }));
@@ -274,7 +263,6 @@ mod tests {
         for (role, audience) in [
             (StaffRole::Admin, Audience::Admin),
             (StaffRole::Moderator, Audience::Moderator),
-            (StaffRole::Counselor, Audience::Counselor),
         ] {
             assert_eq!(Audience::staff(role), audience);
             assert!(audience.is_staff());

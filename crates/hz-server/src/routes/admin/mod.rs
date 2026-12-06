@@ -10,21 +10,19 @@
 //! | moderation (`/moderate`, `/letters/{id}/risk`) | [`moderation`] | ADMIN, MODERATOR |
 //! | users + suspension | [`users`] | ADMIN |
 //! | reports, moderation log | [`users`] | ADMIN, MODERATOR |
-//! | the counselor console (letters of people aged 14 to 17, counselor replies) | [`counsel`] | COUNSELOR, ADMIN |
+//! | the counselor console (letters of people aged 14 to 17, staff replies) | [`counsel`] | ADMIN, MODERATOR |
 //! | crisis support directory | [`resources`] | ADMIN |
 //! | settings, reset, AI connection test | [`settings`] | ADMIN |
 //! | compliance candidates / packet | [`compliance`] | ADMIN, MODERATOR / disabled |
 //! | staff access log and review marks | [`access_log`] | ADMIN |
 //! | requests from authorities (preservation, provisions, register) | [`requests`] | the representative's account only |
 //!
-//! Role matrix (spec-domain §7.3): ADMIN ⊇ MODERATOR and ADMIN ⊇ COUNSELOR;
-//! no staff token is `401 UNAUTHENTICATED`, a MODERATOR or COUNSELOR on an
-//! ADMIN route `403 FORBIDDEN`, a COUNSELOR on a moderation route and a
-//! MODERATOR on a counselor route `403 FORBIDDEN`. A COUNSELOR reaches only
-//! its own account and the counselor console. The requests routes are
-//! narrower than a role: only the one ADMIN account the server console
-//! marked as the representative's passes, every other ADMIN gets `403
-//! FORBIDDEN` too.
+//! Role matrix (spec-domain §7.3): ADMIN ⊇ MODERATOR; both ADMIN and MODERATOR
+//! moderate peer content and answer the counselor pool (`/admin/counsel`).
+//! No staff token is `401 UNAUTHENTICATED`, and a MODERATOR on an ADMIN route
+//! gets `403 FORBIDDEN`. The requests routes are narrower than a role: only the
+//! one ADMIN account the server console marked as the representative's passes,
+//! every other ADMIN gets `403 FORBIDDEN` too.
 //! Guards are the first extractor of every handler, so nothing is parsed or
 //! read before authorization. Audit rows are written by storage in the same
 //! transaction as each change; handlers only publish SSE side effects.
