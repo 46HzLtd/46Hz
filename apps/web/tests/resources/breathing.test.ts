@@ -1,5 +1,5 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import tokens from "../../../../shared/tokens/design-tokens.json";
 import {
   BREATHING_CYCLE_MS,
   BREATHING_DEFAULT_CYCLES,
@@ -12,10 +12,11 @@ import {
 } from "@/lib/resources/breathing";
 
 describe("4-5-4 breathing cadence", () => {
-  it("stays in sync with the shared motion.breathing design tokens", () => {
-    expect(`${BREATHING_INHALE_MS}ms`).toBe(tokens.motion.breathing.inhale.$value);
-    expect(`${BREATHING_HOLD_MS}ms`).toBe(tokens.motion.breathing.hold.$value);
-    expect(`${BREATHING_EXHALE_MS}ms`).toBe(tokens.motion.breathing.exhale.$value);
+  it("stays in sync with the generated motion.breathing design tokens", () => {
+    const css = readFileSync(new URL("../../app/tokens.gen.css", import.meta.url), "utf8");
+    expect(css).toContain(`--hz-motion-breathing-inhale: ${BREATHING_INHALE_MS}ms;`);
+    expect(css).toContain(`--hz-motion-breathing-hold: ${BREATHING_HOLD_MS}ms;`);
+    expect(css).toContain(`--hz-motion-breathing-exhale: ${BREATHING_EXHALE_MS}ms;`);
     expect(BREATHING_CYCLE_MS).toBe(13_000);
     expect(BREATHING_DEFAULT_CYCLES).toBe(4);
   });
