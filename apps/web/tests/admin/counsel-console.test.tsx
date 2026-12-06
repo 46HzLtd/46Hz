@@ -407,7 +407,8 @@ describe("a counselor elsewhere in the console", () => {
     expect(text).toContain(en("admin.counselTitle"));
     expect(text).toContain(en("admin.roleCounselor"));
     expect(text).toContain(en("admin.counselHomeDesc"));
-    expect(text).toContain(en("admin.logout"));
+    expect(text).not.toContain(en("admin.logout"));
+    expect(container.querySelector('[role="switch"]')).toBeNull();
     expect(container.querySelector('main a[href="/admin/counsel"], section a[href="/admin/counsel"]')).not.toBeNull();
     const navLinks = Array.from(container.querySelectorAll("nav a")).map((a) => a.getAttribute("href"));
     expect(navLinks).toEqual(["/admin/counsel", "/admin/account"]);

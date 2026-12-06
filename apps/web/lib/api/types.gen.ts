@@ -1494,9 +1494,9 @@ export interface EditableSystemSettings {
   writeLetterWindowSeconds?: number;
 }
 
-/** Emotion Climate Radar over the 100 most recent letters. */
+/** Retired Emotion Climate Radar compatibility placeholder (always empty: `sampleSize = 0`, `items = []`). */
 export interface EmotionRadar {
-  /** Always the four keys, in order lonely, anxious, overwhelmed, sad. */
+  /** Always empty; retained for wire compatibility with earlier clients. */
   items: EmotionRadarItem[];
   /** @format int64 */
   sampleSize: number;

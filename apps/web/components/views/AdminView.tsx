@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Activity,
   AlertTriangle,
   ArrowUpRight,
   Clock,
@@ -14,12 +13,9 @@ import {
   MessageCircleHeart,
   MessageSquare,
   ShieldAlert,
-  ShieldX,
-  Sparkles
+  ShieldX
 } from "lucide-react";
 import { AdminNav } from "@/components/admin-nav";
-import { RequestsConfirm } from "@/components/admin-requests-fields";
-import { CrisisAlertToggle } from "@/components/crisis-alert-toggle";
 import { PasswordInput, fieldErrorCode } from "@/components/staff-form-fields";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
@@ -27,7 +23,7 @@ import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { StatusBadge, type StatusBadgeTone } from "@/components/ui/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ApiError, errorKey } from "@/lib/api/client";
-import { adminLogin, adminLogout, getAdminDashboard } from "@/lib/api/endpoints";
+import { adminLogin, getAdminDashboard } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
 import type { StaffRole } from "@/lib/api/types.gen";
 import { liveAlertText } from "@/lib/crisis-alerts";
@@ -36,16 +32,8 @@ import { useHzEvent } from "@/lib/events/provider";
 import { brandReplacements, useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { useHeadingFocus, usePageTitle } from "@/lib/use-page-title";
-import { dropPendingBundle, hasUnconfirmedBundle, usePendingBundle } from "@/lib/pending-bundle";
 import { useSession } from "@/lib/session/provider";
 import { staffCanCounsel, staffCanModerate, staffRoleKey } from "@/lib/staff-roles";
-
-const RADAR = [
-  { key: "lonely", labelKey: "admin.emotionRadarLonely", color: "bg-blue-500" },
-  { key: "anxious", labelKey: "admin.emotionRadarAnxious", color: "bg-amber-500" },
-  { key: "overwhelmed", labelKey: "admin.emotionRadarOverwhelmed", color: "bg-rose-500" },
-  { key: "sad", labelKey: "admin.emotionRadarSad", color: "bg-indigo-500" }
-] as const;
 
 /** What the sign-in page shows for a refused attempt, and whether it is about the sign-in words. */
 export interface LoginFailure {
@@ -191,86 +179,29 @@ function StaffLogin() {
 const percent = (value: number | null, fallback: string) => (value === null ? fallback : `${value}%`);
 
 /**
- * The console home's header for every role: the title, the role, who is signed in, the browser alert switch and the
- * sign-out (with the question about a requests bundle not yet confirmed as saved), then the role's navigation.
+ * The console home's header for every role: the title, the role, who is signed in, then the role's navigation.
+ * Browser alert controls and sign-out live under `/admin/account` so the dashboard header stays uncluttered.
  */
 function StaffHeader({ role, title, subtitle }: { role: StaffRole; title: string; subtitle: string }) {
   const { t } = useI18n();
-  const { clear, staff } = useSession();
-  const [logoutError, setLogoutError] = useState<unknown>(null);
-  const [confirmingLogout, setConfirmingLogout] = useState(false);
-  const pendingBundle = usePendingBundle();
+  const { staff } = useSession();
   const headingRef = useHeadingFocus();
-
-  async function logout() {
-    setLogoutError(null);
-    try {
-      await adminLogout();
-      // Signed out on purpose: a bundle still in memory goes (an unconfirmed one only after the question below).
-      dropPendingBundle();
-      clear("staff");
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        dropPendingBundle();
-        clear("staff");
-        return;
-      }
-      setLogoutError(error);
-    }
-  }
-
-  async function handleLogout() {
-    if (hasUnconfirmedBundle()) {
-      setConfirmingLogout(true);
-      return;
-    }
-    await logout();
-  }
 
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 ref={headingRef} tabIndex={-1} className="text-3xl font-bold tracking-tight text-foreground">
-              {title}
-            </h1>
-            <StatusBadge tone={role === "ADMIN" ? "good" : "neutral"}>{t(staffRoleKey(role))}</StatusBadge>
-          </div>
-          <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{subtitle}</p>
-          {staff ? (
-            <p className="mt-1 text-xs font-medium text-muted-foreground">
-              {t("admin.signedInAs", { displayName: staff.displayName, loginId: staff.loginId })}
-            </p>
-          ) : null}
+      <div className="mb-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 ref={headingRef} tabIndex={-1} className="text-3xl font-bold tracking-tight text-foreground">
+            {title}
+          </h1>
+          <StatusBadge tone={role === "ADMIN" ? "good" : "neutral"}>{t(staffRoleKey(role))}</StatusBadge>
         </div>
-        <div className="flex max-w-sm flex-col items-start gap-2">
-          <CrisisAlertToggle compact />
-          <form action={handleLogout}>
-            <SubmitButton variant="secondary">{t("admin.logout")}</SubmitButton>
-            {logoutError ? (
-              <p role="alert" className="mt-2 text-xs font-semibold text-danger">
-                {t(errorKey(logoutError))}
-              </p>
-            ) : null}
-            {confirmingLogout && pendingBundle && !pendingBundle.confirmed ? (
-              <div className="mt-2">
-                <RequestsConfirm
-                  id="admin-logout-bundle-confirm"
-                  prompt={t("admin.requestsBundleSignOutConfirm")}
-                  actionLabel={t("admin.logout")}
-                  onConfirm={() => {
-                    setConfirmingLogout(false);
-                    void logout();
-                  }}
-                  onCancel={() => setConfirmingLogout(false)}
-                  pending={false}
-                  danger
-                />
-              </div>
-            ) : null}
-          </form>
-        </div>
+        <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{subtitle}</p>
+        {staff ? (
+          <p className="mt-1 text-xs font-medium text-muted-foreground">
+            {t("admin.signedInAs", { displayName: staff.displayName, loginId: staff.loginId })}
+          </p>
+        ) : null}
       </div>
       <AdminNav role={role} />
     </>
@@ -279,7 +210,7 @@ function StaffHeader({ role, title, subtitle }: { role: StaffRole; title: string
 
 /**
  * `/admin` for a COUNSELOR: no moderation dashboard (the server refuses it), only what the role is for and the way
- * into the counselor queue, under the same header (sign-out, alert switch, navigation).
+ * into the counselor queue, under the same header (navigation to the counselor queue and My account).
  */
 function CounselorHome({ role }: { role: StaffRole }) {
   const { t } = useI18n();
@@ -431,11 +362,6 @@ function Dashboard({ role }: { role: StaffRole }) {
     });
   }
 
-  const radarItems = RADAR.map((entry) => {
-    const item = data.emotionRadar.items.find((candidate) => candidate.key === entry.key);
-    return { ...entry, label: t(entry.labelKey), count: item?.count ?? 0, percent: item?.percent ?? 0 };
-  });
-
   return (
     <section className="mx-auto max-w-5xl py-2 sm:py-4">
       {header}
@@ -477,50 +403,6 @@ function Dashboard({ role }: { role: StaffRole }) {
             </p>
           </Link>
         ))}
-      </div>
-
-      <div className="mt-6 rounded-2xl border border-border/80 bg-surface p-5 sm:p-6 shadow-soft">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
-          <div className="flex items-center gap-2">
-            <Activity className="h-4.5 w-4.5 text-accent" aria-hidden="true" />
-            <h2 className="text-sm font-bold tracking-tight text-foreground">{t("admin.emotionRadarTitle")}</h2>
-          </div>
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-            <span>
-              {t("admin.emotionRadarTotalAnalyzed")}: <strong className="text-foreground">{data.emotionRadar.sampleSize}</strong>
-            </span>
-          </div>
-        </div>
-
-        <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{t("admin.emotionRadarDesc")}</p>
-
-        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {radarItems.map((item) => (
-            <Link
-              key={item.key}
-              href={`/admin/letters?tag=${item.key}`}
-              className="group rounded-xl border border-border/70 bg-background/60 p-3.5 shadow-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/60 hover:bg-surface hover:shadow-tactile active:scale-[0.99]"
-              title={t("admin.viewTagLettersTitle", { tag: item.label })}
-            >
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-foreground group-hover:text-accent transition-colors flex items-center gap-1">
-                  {item.label}
-                  <ArrowUpRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" aria-hidden="true" />
-                </span>
-                <span className="font-mono text-muted-foreground">
-                  {t("admin.radarCountFormat", { count: String(item.count), percent: String(item.percent) })}
-                </span>
-              </div>
-              <div className="mt-2.5 h-2 w-full rounded-full bg-muted overflow-hidden" aria-hidden="true">
-                <div
-                  className={`h-full rounded-full ${item.color} transition-all duration-500`}
-                  style={{ width: `${Math.min(100, item.percent)}%` }}
-                />
-              </div>
-            </Link>
-          ))}
-        </div>
       </div>
 
       <div className="mt-6 flex flex-wrap gap-2.5">

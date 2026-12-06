@@ -29,7 +29,6 @@ const DEFAULT_REPORTS: u32 = 50;
 const DEFAULT_EVENTS: u32 = 100;
 const DEFAULT_COMPLIANCE: u32 = 10;
 const MAX_LIST: u32 = 1000;
-const RECENT_EMOTION_LETTERS: i64 = 100;
 const ALL: &str = "ALL";
 
 pub(super) fn page_window(page: u32, page_size: u32) -> (i64, i64) {
@@ -346,21 +345,6 @@ impl SqlStorage {
         .bind(ms(today_start))
         .fetch_one(&self.pool)
         .await?;
-        let tag_rows = sqlx::query(
-            "SELECT emotion_tags FROM letters ORDER BY created_at DESC, id DESC LIMIT $1",
-        )
-        .bind(RECENT_EMOTION_LETTERS)
-        .fetch_all(&self.pool)
-        .await?;
-        let recent_emotion_tags = tag_rows
-            .iter()
-            .map(|r| {
-                Ok(r.tags("emotion_tags")?
-                    .into_iter()
-                    .map(|t| t.to_lowercase())
-                    .collect())
-            })
-            .collect::<StorageResult<Vec<Vec<String>>>>()?;
         Ok(DashboardMetrics {
             letters_today: row.int("letters_today")?,
             pending_letters: row.int("pending_letters")?,
@@ -373,7 +357,7 @@ impl SqlStorage {
             pending_replies: row.int("pending_replies")?,
             rejected_replies: row.int("rejected_replies")?,
             total_users: row.int("total_users")?,
-            recent_emotion_tags,
+            recent_emotion_tags: Vec::new(),
             counselor_queue: row.int("counselor_queue")?,
             active_counselors: row.int("active_counselors")?,
             pending_masking_count: row.int("pending_masking_count")?,

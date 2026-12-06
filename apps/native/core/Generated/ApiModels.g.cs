@@ -3061,12 +3061,12 @@ public sealed record EditableSystemSettings
 }
 
 /// <summary>
-/// Emotion Climate Radar over the 100 most recent letters.
+/// Retired Emotion Climate Radar compatibility placeholder (always empty: `sampleSize = 0`, `items = []`).
 /// </summary>
 public sealed record EmotionRadar
 {
     /// <summary>
-    /// Always the four keys, in order lonely, anxious, overwhelmed, sad.
+    /// Always empty; retained for wire compatibility with earlier clients.
     /// </summary>
     [JsonPropertyName("items")]
     public required IReadOnlyList<EmotionRadarItem> Items { get; init; }

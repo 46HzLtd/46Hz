@@ -1,5 +1,5 @@
-//! `GET /api/v1/admin/dashboard` (spec-api §7.21): moderation metrics, the
-//! Emotion Climate Radar and the letter calendar. Staff (ADMIN | MODERATOR).
+//! `GET /api/v1/admin/dashboard` (spec-api §7.21): moderation metrics and the
+//! letter calendar. Staff (ADMIN | MODERATOR).
 
 use axum::extract::State;
 use axum::http::Uri;
@@ -21,9 +21,6 @@ use crate::extract::query_pairs;
 use crate::routes::admin::calendar::{letter_calendar, month_param, today_start, zone_param};
 use crate::state::AppState;
 
-/// Emotion Climate Radar axes, in display order.
-pub const RADAR_KEYS: [&str; 4] = ["lonely", "anxious", "overwhelmed", "sad"];
-
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/v1/admin/dashboard", get(dashboard))
 }
@@ -37,26 +34,12 @@ pub fn percent(part: i64, whole: i64) -> i64 {
     (200 * part + whole) / (2 * whole)
 }
 
-/// Counts of the radar tags (duplicates within one letter count twice).
-pub fn emotion_radar(recent_tags: &[Vec<String>]) -> EmotionRadar {
-    let sample_size = i64::try_from(recent_tags.len()).unwrap_or(i64::MAX);
-    let items = RADAR_KEYS
-        .iter()
-        .map(|key| {
-            let count = recent_tags
-                .iter()
-                .flatten()
-                .filter(|tag| tag.to_lowercase() == *key)
-                .count();
-            let count = i64::try_from(count).unwrap_or(i64::MAX);
-            EmotionRadarItem {
-                key: (*key).to_owned(),
-                count,
-                percent: percent(count, sample_size.max(1)),
-            }
-        })
-        .collect();
-    EmotionRadar { sample_size, items }
+/// Retired Emotion Climate Radar placeholder kept empty for wire compatibility.
+pub fn retired_emotion_radar() -> EmotionRadar {
+    EmotionRadar {
+        sample_size: 0,
+        items: Vec::new(),
+    }
 }
 
 fn rates(m: &DashboardMetrics) -> DashboardRates {
@@ -75,7 +58,7 @@ fn rates(m: &DashboardMetrics) -> DashboardRates {
     params(DashboardQuery),
     security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
     responses(
-        (status = 200, description = "Moderation metrics, Emotion Climate Radar and the letter calendar", body = DashboardResponse),
+        (status = 200, description = "Moderation metrics and the letter calendar", body = DashboardResponse),
         (status = 401, description = "UNAUTHENTICATED (no staff session)", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`tz` timezone)", body = ErrorBody)
@@ -129,7 +112,7 @@ pub async fn dashboard(
         counselor_queue: Some(metrics.counselor_queue),
         active_counselors: Some(metrics.active_counselors),
         pending_masking_count: Some(metrics.pending_masking_count),
-        emotion_radar: emotion_radar(&metrics.recent_emotion_tags),
+        emotion_radar: retired_emotion_radar(),
         calendar,
         generated_at: rfc3339(now),
     }))
@@ -166,20 +149,9 @@ mod tests {
     }
 
     #[test]
-    fn radar_counts_duplicates_and_keeps_axis_order() {
-        let tags = vec![
-            vec!["lonely".to_owned(), "Lonely".to_owned()],
-            vec!["sad".to_owned(), "hopeful".to_owned()],
-            vec![],
-        ];
-        let radar = emotion_radar(&tags);
-        assert_eq!(radar.sample_size, 3);
-        let keys: Vec<_> = radar.items.iter().map(|i| i.key.as_str()).collect();
-        assert_eq!(keys, RADAR_KEYS);
-        assert_eq!((radar.items[0].count, radar.items[0].percent), (2, 67));
-        assert_eq!((radar.items[3].count, radar.items[3].percent), (1, 33));
-        let empty = emotion_radar(&[]);
-        assert_eq!(empty.sample_size, 0);
-        assert!(empty.items.iter().all(|i| i.percent == 0));
+    fn retired_radar_is_always_empty() {
+        let radar = retired_emotion_radar();
+        assert_eq!(radar.sample_size, 0);
+        assert!(radar.items.is_empty());
     }
 }

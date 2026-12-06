@@ -464,12 +464,12 @@ pub struct EmotionRadarItem {
     pub percent: i64,
 }
 
-/// Emotion Climate Radar over the 100 most recent letters.
+/// Retired Emotion Climate Radar compatibility placeholder (always empty: `sampleSize = 0`, `items = []`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EmotionRadar {
     pub sample_size: i64,
-    /// Always the four keys, in order lonely, anxious, overwhelmed, sad.
+    /// Always empty; retained for wire compatibility with earlier clients.
     pub items: Vec<EmotionRadarItem>,
 }
 

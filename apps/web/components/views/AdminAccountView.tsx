@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { AdminNav } from "@/components/admin-nav";
+import { RequestsConfirm } from "@/components/admin-requests-fields";
 import { CrisisAlertToggle } from "@/components/crisis-alert-toggle";
 import { PassphraseReveal, PasswordInput, fieldErrorCode } from "@/components/staff-form-fields";
 import { ErrorPanel } from "@/components/ui/error-panel";
@@ -11,11 +12,12 @@ import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ApiError, errorKey } from "@/lib/api/client";
-import { getStaffAccount, rotateOwnStaffPassphrase } from "@/lib/api/endpoints";
+import { adminLogout, getStaffAccount, rotateOwnStaffPassphrase } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
 import type { StaffOwnAccountResponse } from "@/lib/api/types.gen";
 import { useAuthErrorHandler, useRequireStaff } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
+import { dropPendingBundle, hasUnconfirmedBundle, usePendingBundle } from "@/lib/pending-bundle";
 import { usePageTitle } from "@/lib/use-page-title";
 import { useSession } from "@/lib/session/provider";
 import { staffRoleKey } from "@/lib/staff-roles";
@@ -206,34 +208,88 @@ function AccountSummary({ data }: { data: StaffOwnAccountResponse }) {
 }
 
 /**
- * `/admin/account` ("My account", every staff role): the caller's account details and self-service rotation of their
- * three sign-in words. Rotating checks the current words, shows the new words once, ends the account's other sessions
- * and keeps this session signed in with a fresh cookie. Staff who moderate or counsel also find the browser's alert
- * switch here (the console home's header has it too).
+ * `/admin/account` ("My account", every staff role): the caller's account details, sign-out (with the warning when a
+ * requests bundle is still unconfirmed in memory), self-service rotation of their three sign-in words, and (for roles
+ * that moderate or counsel) the browser's crisis alert switch.
  */
 export function AdminAccountView() {
   const guard = useRequireStaff();
   const { t } = useI18n();
   const headingRef = usePageTitle(t("admin.accountTitle"));
-  const { refresh } = useSession();
+  const { clear, refresh } = useSession();
+  const [logoutError, setLogoutError] = useState<unknown>(null);
+  const [confirmingLogout, setConfirmingLogout] = useState(false);
+  const pendingBundle = usePendingBundle();
   const ready = guard.status === "ready";
   const account = useApiQuery(ready ? "admin-account" : null, (signal) => getStaffAccount({ signal }), { auth: "staff" });
+
+  async function logout() {
+    setLogoutError(null);
+    try {
+      await adminLogout();
+      // Signed out on purpose: a bundle still in memory goes (an unconfirmed one only after the question below).
+      dropPendingBundle();
+      clear("staff");
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        dropPendingBundle();
+        clear("staff");
+        return;
+      }
+      setLogoutError(error);
+    }
+  }
+
+  async function handleLogout() {
+    if (hasUnconfirmedBundle()) {
+      setConfirmingLogout(true);
+      return;
+    }
+    await logout();
+  }
 
   if (!ready) return <GuardFallback guard={guard} />;
 
   return (
     <section className="mx-auto max-w-5xl py-2 sm:py-4">
-      <div className="mb-6 flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent/15 text-accent">
-          <KeyRound className="h-5 w-5" aria-hidden="true" />
-        </span>
-        <div>
-          <h1 ref={headingRef} tabIndex={-1} className="text-3xl font-bold tracking-tight text-foreground">
-            {t("admin.accountTitle")}
-          </h1>
-          <p className="mt-1 text-xs text-muted-foreground">{t("admin.accountSubtitle")}</p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent/15 text-accent">
+            <KeyRound className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div>
+            <h1 ref={headingRef} tabIndex={-1} className="text-3xl font-bold tracking-tight text-foreground">
+              {t("admin.accountTitle")}
+            </h1>
+            <p className="mt-1 text-xs text-muted-foreground">{t("admin.accountSubtitle")}</p>
+          </div>
         </div>
+        <form action={handleLogout}>
+          <SubmitButton variant="secondary">{t("admin.logout")}</SubmitButton>
+        </form>
       </div>
+
+      {logoutError ? (
+        <p role="alert" className="mb-4 text-xs font-semibold text-danger">
+          {t(errorKey(logoutError))}
+        </p>
+      ) : null}
+      {confirmingLogout && pendingBundle && !pendingBundle.confirmed ? (
+        <div className="mb-4">
+          <RequestsConfirm
+            id="admin-logout-bundle-confirm"
+            prompt={t("admin.requestsBundleSignOutConfirm")}
+            actionLabel={t("admin.logout")}
+            onConfirm={() => {
+              setConfirmingLogout(false);
+              void logout();
+            }}
+            onCancel={() => setConfirmingLogout(false)}
+            pending={false}
+            danger
+          />
+        </div>
+      ) : null}
 
       <AdminNav role={guard.role} />
 

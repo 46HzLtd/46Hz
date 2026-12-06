@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Logging out from the staff console while a provision's bundle waits in memory unconfirmed: the button asks first
+// Logging out from `/admin/account` while a provision's bundle waits in memory unconfirmed: the button asks first
 // and drops the bundle only after that answer; without a pending bundle (or with a confirmed one) it logs out at once.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
@@ -10,15 +10,12 @@ import { createRoot, type Root } from "react-dom/client";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
-  usePathname: () => "/admin"
+  usePathname: () => "/admin/account"
 }));
 vi.mock("@/lib/api/endpoints", () => ({
-  adminLogin: vi.fn(),
   adminLogout: vi.fn(),
-  getAdminDashboard: vi.fn()
-}));
-vi.mock("@/lib/events/provider", () => ({
-  useHzEvent: vi.fn()
+  getStaffAccount: vi.fn(),
+  rotateOwnStaffPassphrase: vi.fn()
 }));
 
 const session = {
@@ -36,9 +33,9 @@ const session = {
 };
 vi.mock("@/lib/session/provider", () => ({ useSession: () => session }));
 
-import { AdminView } from "@/components/views/AdminView";
+import { AdminAccountView } from "@/components/views/AdminAccountView";
 import { ApiError } from "@/lib/api/client";
-import { adminLogout, getAdminDashboard } from "@/lib/api/endpoints";
+import { adminLogout, getStaffAccount } from "@/lib/api/endpoints";
 import type { ProvisionResponse } from "@/lib/api/types.gen";
 import { I18nProvider, translate } from "@/lib/i18n";
 import {
@@ -61,8 +58,8 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 
 beforeEach(() => {
-  // Never resolves: the header (with the logout button) is all these tests need.
-  vi.mocked(getAdminDashboard).mockReturnValue(new Promise(() => undefined));
+  // Never resolves: the account header (with the logout button) is all these tests need.
+  vi.mocked(getStaffAccount).mockReturnValue(new Promise(() => undefined));
   Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:bundle"), configurable: true, writable: true });
   Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true, writable: true });
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
@@ -92,7 +89,7 @@ async function renderAdmin() {
   await act(async () => {
     root?.render(
       <I18nProvider locale="en_US">
-        <AdminView />
+        <AdminAccountView />
       </I18nProvider>
     );
   });
