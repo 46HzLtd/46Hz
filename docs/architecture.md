@@ -14,12 +14,12 @@
 | :--- | :--- |
 | `crates/hz-core` | 도메인 모델, 계층형 실시간 설정(`settings.toml`), 이메일·비밀번호 없는 자격 증명(이전 코드 다이제스트), 공명·리스 규칙 |
 | `crates/hz-storage` | `StorageEngine` 트레이트(내장 SQLite WAL · PostgreSQL), 양쪽 엔진 SQL 마이그레이션(`migrations/`) |
-| `crates/hz-ai` | Gemini(Interactions API) · OpenAI 호환 전송, 오프라인 PII 스크러버와 위기 스캐너 |
-| `crates/hz-scheduler` | 지연 배달, 답장 리스 만료, 등급별 출처 기록·봉인 보관 사본·세션·폐기 토큰 정리(보존 요청이 걸린 것은 건너뜀), 기한이 지난 보존 요청 종료 |
+| `crates/hz-ai` | Gemini(Interactions API) · OpenAI 호환 전송, 선택적 1단계 로컬 PII 모델(`HZ_AI_PII_*`), 오프라인 PII 스크러버와 위기 스캐너 |
+| `crates/hz-scheduler` | 지연 배달, 답장 리스 만료, 대기 중인 로컬 가림 처리(`mask_state = PENDING`), 등급별 출처 기록·봉인 보관 사본·세션·폐기 토큰 정리(보존 요청이 걸린 것은 건너뜀), 기한이 지난 보존 요청 종료 |
 | `crates/hz-server` | `axum` REST + SSE API, 운영진 인증, 레이트 리밋, MCP 엔드포인트(`/api/v1/mcp`), OpenAPI 생성, 선택형 내장 웹 UI(`embed-web`) |
 | `crates/hz-indexer` | 네이티브 클라이언트용 Ed25519 서명 서버 디렉터리(사용자 데이터 비저장, [`crates/hz-indexer/README.md`](../crates/hz-indexer/README.md)) |
 | `crates/hz-platform` | OS 연동(비공개 파일/폴더 권한, 환경 파일, 일별 로그 파일, Windows 서비스 호스트) |
-| `crates/hz-seal` | 출처·삭제 사본·제공 묶음 봉인의 쓰는 쪽(서버 서명 + 대표의 순수 양자 내성 v4 공개 열쇠로 암호화), 공개 키·서버 서명·묶음 검사. 봉인을 열지는 않아요 ([`crates/hz-seal/README.md`](../crates/hz-seal/README.md)) |
+| `crates/hz-seal` | 출처·원문(`46hz-raw-v1`)·삭제 사본·제공 묶음 봉인의 쓰는 쪽(서버 서명 + 대표의 순수 양자 내성 v4 공개 열쇠로 암호화), 공개 키·서버 서명·묶음 검사. 봉인을 열지는 않아요 ([`crates/hz-seal/README.md`](../crates/hz-seal/README.md)) |
 | `crates/hz-unseal` | 대표의 오프라인 열쇠 PC 전용 통합 봉인 해제 도구 `hz-unseal`: 봉인 열쇠를 만들고 봉인값과 묶음을 메모리에서 열어 확인해요. 바이너리 전용이라 어떤 크레이트도 의존하지 않고, 서버 zip·컨테이너 이미지·Linux tarball에 들어가지 않으며 열쇠 PC 키트로만 나가요 ([`crates/hz-unseal/README.md`](../crates/hz-unseal/README.md)) |
 
 ## 웹 앱

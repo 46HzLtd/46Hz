@@ -33,7 +33,7 @@
   - 다른 파일과 하위 폴더는 건드리지 않고, 백업이 실패하면 아무것도 지우지 않아요.
   - 종료 코드는 0 성공, 1 백업 실패, 2 설정 문제, 3 옛 사본 일부를 못 지움이에요.
   - Windows PowerShell 5.1과 PowerShell 7에서 돌아요.
-- **보관**: 사본에는 편지 원문, 봉인값, 다이제스트가 모두 들어 있어요. 데이터베이스만큼 비공개로 두고, 정해진 삭제가 백업에서도 끝나도록 `backupRetentionDays`(처리방침이 알리는 기간, 기본 30일)가 지나면 지워요(서버 밖에 둔 사본도 같아요). 열쇠와 환경 파일은 사본에 들어가지 않아요.
+- **보관**: 사본에는 가린 본문, 원문·출처 봉인값, 다이제스트가 모두 들어 있어요. 데이터베이스만큼 비공개로 두고, 정해진 삭제가 백업에서도 끝나도록 `backupRetentionDays`(처리방침이 알리는 기간, 기본 30일)가 지나면 지워요(서버 밖에 둔 사본도 같아요). 열쇠와 환경 파일은 사본에 들어가지 않아요.
 - **PostgreSQL**: `hz-server backup`은 거절하고(종료 코드 2, 연결 주소는 출력하지 않아요) `pg_dump`를 안내해요. Compose에서는 [Docker와 Compose](docker.md)의 명령을 써요. 내장 데이터베이스를 PostgreSQL로 옮기는 방법은 바로 아래 "PostgreSQL로 옮기기"에 있어요.
 - **운영 점검표**
   - [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md)에 서버 PC 점검(BIOS·마이크로코드, 인텔 기본 전력 설정, 랜카드 Server 드라이버, OEM 라이선스, ECC 없음 대비, TPM), 서비스 폴더 잠금, 방화벽 80·443(UDP 443은 HTTP/3를 켤 때만), Cloudflare DNS only, Caddy 2.8.0 이상(ECH 헤더는 2.10.0 이상)·접속 로그 끄기·`/diagnosis` 연결 확인, 시각 동기화, DDNS, 봉인 열쇠, 첫 관리자, `HZ_SESSION_SECRET` 교체의 결과, 매일 백업 예약 작업과 복원 연습, 유출 대응(72시간, 30일 게시), 정기 점검 표가 있어요.
@@ -48,6 +48,8 @@
   - 지금 스키마 버전과 적용할 마이그레이션을 보여 줘요.
   - `migrate`가 끝까지 가지 못할 때는 이유를 알리고 종료 코드 1로 끝나요.
 - **없어진 환경 변수**: 프로그램을 바꾸기 전에 옛 `hz-server`로 지워요([설정과 환경 변수](configuration.md)).
+- **원문 봉인과 로컬 가림 (스키마 18)**: 스키마 17 이하에서 올리면 기존 미봉인 원문은 `hz-server seal-existing [--env-file <경로>] [--dry-run] [--json]`으로 일괄 봉인·가리기할 수 있어요([출처 봉인과 열쇠 PC](origin-seal.md)).
+- **운영진 세 단어 로그인 (스키마 19)**: 패스키 기반 판(스키마 18 이하)에서 올리면 `staff_passkeys` 표가 제거되고, 활성 운영진 계정마다 `hz-server staff reset <아이디>`로 세 단어를 새로 발급해야 해요. 없어진 `HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`는 환경 파일에서 지워요.
 - **Windows Server에서의 순서**: [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 2절의 "업그레이드"를 따라요.
 
 ### 공개 전 판의 데이터베이스 (스키마 16 이하)
@@ -92,7 +94,7 @@
      - 옮기기 전에 서버를 그 데이터베이스로 시작하지 마세요: 서버는 시작하면서 지원 기관 목록 같은 줄을 넣어서, 그 뒤에는 비어 있지 않다고 거절해요(데이터베이스를 다시 만들어야 해요).
      - 다른 PC의 PostgreSQL이면 주소에 `sslmode=verify-full`을 써요(이 연결로 모든 편지가 지나가요).
      - 다른 회사나 다른 나라의 PostgreSQL을 쓰면 처리자와 처리 국가가 바뀌므로 옮기기 **전에** 개인정보 처리방침을 먼저 고쳐야 하고, 권장 구성은 이 서버 PC에 두는 거예요.
-     - PostgreSQL 자체 서버 로그에 편지 원문이나 키 값이 남지 않도록 하는 설정(`log_error_verbosity = terse`, `log_statement = 'none'`)과 데이터·로그 폴더 권한 점검은 [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 9절을 따르세요.
+     - PostgreSQL 자체 서버 로그에 편지 본문이나 키 값이 남지 않도록 하는 설정(`log_error_verbosity = terse`, `log_statement = 'none'`)과 데이터·로그 폴더 권한 점검은 [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 9절을 따르세요.
   3. `HZ_DB_ENGINE`은 `embedded`인 채로 `DATABASE_URL`만 `config set --stdin`(또는 서버 관리 앱 Settings의 쓰기 전용 칸)으로 넣어요. 내장 엔진은 이 값을 쓰지 않아서 도는 서버는 달라지지 않아요.
   4. `transfer --dry-run`으로 미리 봐요. 원본(스키마 버전, 무결성, 외래 키, 제공 대장)과 대상(인코딩, 스키마, 비어 있는지)을 검사하고, 원본을 한 번 다 읽어 테이블별 줄 수와 PostgreSQL이 받지 않을 값(U+0000이 든 글 등)이 있는지 알려 줘요.
   5. 서비스를 멈추고 `transfer`를 실행해요. 서버가 응답하는 동안에는 거절해요(복사한 뒤에 쓰인 줄을 잃으니까요).

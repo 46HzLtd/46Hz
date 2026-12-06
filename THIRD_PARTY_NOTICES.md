@@ -272,4 +272,4 @@ SUCH DAMAGE.
 
 | 자료 | 포함 위치 | 라이선스 |
 | :--- | :--- | :--- |
-| EFF Large Wordlist for Passphrases (Electronic Frontier Foundation, 2016) | `crates/hz-core/src/staff_words.txt`: 원본 7,776개 가운데 영문 소문자 3~8자인 6,216개만 골라 넣었습니다(운영진이 첫 패스키를 등록할 때 쓰는 등록 단어를 만드는 데 씁니다). `hz-server`에 포함됩니다. | CC BY 3.0 US (<https://creativecommons.org/licenses/by/3.0/us/>), 원본 <https://www.eff.org/dice>. 파일 옆의 [`staff_words.LICENSE.md`](./crates/hz-core/src/staff_words.LICENSE.md)에도 적었습니다. 이 단어 목록에는 코드의 AGPL이 아니라 CC BY 3.0 US가 적용됩니다. |
+| EFF Large Wordlist for Passphrases (Electronic Frontier Foundation, 2016) | `crates/hz-core/src/staff_words.txt`: 원본 7,776개 가운데 영문 소문자 3~8자인 6,216개만 골라 넣었습니다(운영진이 로그인할 때 쓰는 세 단어 문구를 만드는 데 씁니다). `hz-server`에 포함됩니다. | CC BY 3.0 US (<https://creativecommons.org/licenses/by/3.0/us/>), 원본 <https://www.eff.org/dice>. 파일 옆의 [`staff_words.LICENSE.md`](./crates/hz-core/src/staff_words.LICENSE.md)에도 적었습니다. 이 단어 목록에는 코드의 AGPL이 아니라 CC BY 3.0 US가 적용됩니다. |

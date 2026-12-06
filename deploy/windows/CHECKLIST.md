@@ -227,7 +227,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
 
 ## 9. 백업과 복원 연습
 
-내장 데이터베이스는 WAL 모드라서 `data\46hz.db` 파일(과 `-wal`)을 복사하는 것은 백업이 아니에요. `hz-server backup`이 서버가 도는 중에도 일관된 사본을 뜨고, `Backup-Hz46.ps1`이 그 명령을 부른 뒤 사본을 다시 읽어 확인하고, 개인정보 처리방침이 알리는 보관 기간(`backupRetentionDays`, 기본 30일, `/admin/settings`에서 7~90일)이 지난 사본을 지워요. 스크립트는 그 값을 실행 중인 서버(`http://127.0.0.1:4646/api/v1/config/public`)에서 읽고, 읽지 못하면 경고와 함께 30일을 써요(`-KeepDays`로 따로 정할 수 있어요). 가장 새 사본 7개(`-KeepCount`)는 날짜와 상관없이 남겨요. 시계가 뛰거나 예약 작업이 오래 멈췄을 때 마지막 좋은 사본까지 지우지 않게요. 사본에는 편지 원문, 봉인값, 다이제스트가 모두 들어 있어요. 데이터베이스만큼 비공개로 두고, 정해진 삭제가 백업에서도 끝나도록 그 보관 기간이 지나면 지워요.
+내장 데이터베이스는 WAL 모드라서 `data\46hz.db` 파일(과 `-wal`)을 복사하는 것은 백업이 아니에요. `hz-server backup`이 서버가 도는 중에도 일관된 사본을 뜨고, `Backup-Hz46.ps1`이 그 명령을 부른 뒤 사본을 다시 읽어 확인하고, 개인정보 처리방침이 알리는 보관 기간(`backupRetentionDays`, 기본 30일, `/admin/settings`에서 7~90일)이 지난 사본을 지워요. 스크립트는 그 값을 실행 중인 서버(`http://127.0.0.1:4646/api/v1/config/public`)에서 읽고, 읽지 못하면 경고와 함께 30일을 써요(`-KeepDays`로 따로 정할 수 있어요). 가장 새 사본 7개(`-KeepCount`)는 날짜와 상관없이 남겨요. 시계가 뛰거나 예약 작업이 오래 멈췄을 때 마지막 좋은 사본까지 지우지 않게요. 사본에는 가린 본문, 원문·출처 봉인값, 다이제스트가 모두 들어 있어요. 데이터베이스만큼 비공개로 두고, 정해진 삭제가 백업에서도 끝나도록 그 보관 기간이 지나면 지워요.
 
 - [ ] 한 번 손으로 백업했어요. 데이터베이스와 다른 디스크에 써요.
   ```powershell
@@ -313,7 +313,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
 2. [ ] 미리 봐요: `C:\46Hz\hz-server.exe transfer --dry-run --env-file C:\46Hz\hz-server.env`. 아무것도 쓰지 않고 서비스가 도는 중에도 돼요. 첫 줄이 `dry run: every check passed; nothing was written`이어야 하고, `source:`의 크기(`bytes`)는 `46hz.db`와 `-wal`을 합한 값, `target:`은 주소를 비추지 않고 `DATABASE_URL from the environment file`을 보여 줘요. `FAIL` 줄이 있으면 그 줄에 적힌 대로 고친 뒤 다시 해요.
 3. [ ] 서비스를 멈춰요: `C:\46Hz\hz-server.exe service stop`. 서버 관리 앱은 닫아요(앱의 확인이 내장 데이터베이스를 열어 그사이 쓰기가 일어나면 `SOURCE_UNCHANGED`에서 막혀요). 이때부터 다시 시작할 때까지 이용자는 서비스를 쓸 수 없어요.
 4. [ ] 옮겨요: `C:\46Hz\hz-server.exe transfer --env-file C:\46Hz\hz-server.env`. 서버가 응답하는 동안에는 거절해요. 첫 줄이 `transferred <줄 수> rows in 23 tables to PostgreSQL: verified and committed`인지, `register:` 줄의 `head: entry <번호> <해시>`가 1단계에서 적은 것과 같은지 봐요(대장이 비어 있었다면 `register: empty (0 entries)`라고 나와요). 종료 코드 1이면 보통 검사 거절이나 커밋 전 오류라 아무것도 커밋하지 않은 것이니, 출력의 `FAIL` 줄이나 오류를 고친 뒤 다시 실행해요(`HZ_DB_ENGINE`은 아직 `embedded`라서, 그동안 `service start`로 내장 데이터베이스를 다시 열어 두어도 돼요). **단**, 표준 오류에 `the commit of the copy failed ... it is not known whether the copy was committed`라고 나오면 `COMMIT` 자체가 오류로 끝나 커밋 여부를 알 수 없는 경우예요: 다시 시도하기 전에 PostgreSQL 데이터베이스를 먼저 확인하고, 줄이 들어 있으면(편지를 포함한 전체 사본이 들어간 상태) 데이터베이스를 지우고 다시 만든 뒤 실행해요.
-5. [ ] 엔진만 바꿔요: `'{"HZ_DB_ENGINE": "postgres"}' | C:\46Hz\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin`(또는 서버 관리 앱을 다시 열어 "Settings"에서 바꿔요). 이때 `config set`이 이 전환만으로는 내장 데이터베이스가 옮겨지지 않는다는 경고를 내는 것은 정상이에요. **다른 값은 건드리지 않아요.** 페퍼(`HZ_MIGRATION_CODE_PEPPER`), `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 이동 코드, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
+5. [ ] 엔진만 바꿔요: `'{"HZ_DB_ENGINE": "postgres"}' | C:\46Hz\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin`(또는 서버 관리 앱을 다시 열어 "Settings"에서 바꿔요). 이때 `config set`이 이 전환만으로는 내장 데이터베이스가 옮겨지지 않는다는 경고를 내는 것은 정상이에요. **다른 값은 건드리지 않아요.** 페퍼(`HZ_MIGRATION_CODE_PEPPER`), `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, `HZ_PENDING_TEXT_KEY`(로컬 PII 모델 사용 시), 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 이동 코드, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
 6. [ ] 시작해요: `C:\46Hz\hz-server.exe service start`.
 7. [ ] 확인해요: `Invoke-RestMethod http://127.0.0.1:4646/api/v1/health`의 `dbEngine`이 `postgres`이고 `schemaVersion`이 그대로인지, `verify-register`의 `head:` 줄이 1단계와 같은지(대장이 비어 있으면 비어 있다고 나와요), `origin stats`의 건수가 옮기기 전과 같은지, 관리자 화면에 세 단어로 들어가지는지, 관리 앱 "Overview"의 경고가 비어 있는지.
 8. [ ] 문제가 있으면 되돌려요: 서비스를 멈추고 `HZ_DB_ENGINE`을 `embedded`로 되돌린 뒤 시작해요. `data\46hz.db`는 옮기기 전 그대로예요. 바꾼 뒤 PostgreSQL에 쓰인 편지와 기록은 잃고, 그사이 PostgreSQL에서 지운 편지·편지함, 스케줄러가 보관 기한 만료로 지운 기록, 비활성화한 운영진 계정, 바꾼 세 단어, 폐기된 운영진 토큰은 옛 파일에서 다시 살아나요: 운영진 비활성화와 단어 초기화는 손으로 바로 다시 적용하고(기한이 지난 기록은 스케줄러가 다시 지워요), 되돌린 사실을 운영 기록에 남기며 되돌리기 창은 짧게 유지해요.
@@ -329,7 +329,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
   ```
 - [ ] 복원 연습을 PostgreSQL로 다시 했어요. 빈 연습 데이터베이스에 `pg_restore`로 덤프를 복원하고, 그 데이터베이스를 가리키는 연습용 환경 파일로 `verify-register`와 `origin stats`를 확인한 뒤 연습 데이터베이스를 지워요. 12절의 매주·매달 점검은 새 작업과 덤프에 그대로 적용해요.
 - [ ] 서버 PC를 처음 다시 시작한 뒤 서비스를 확인했어요. `hz-server` 서비스는 PostgreSQL 서비스에 의존하지 않아요. 부팅할 때 PostgreSQL보다 먼저 뜨면 시작에 실패하고 10초, 30초, 60초 뒤에 다시 시도해요. 재부팅한 뒤 `C:\46Hz\hz-server.exe service status`와 `/api/v1/health`를 봐요.
-- [ ] 옛 내장 파일을 지웠어요. `data\46hz.db`, `data\46hz.db-wal`, `data\46hz.db-shm`과 옛 `46hz-backup-*.db`, `.db.sha256`(서버 밖에 둔 사본 포함)에는 편지 원문과 봉인값이 그대로 들어 있어요. 새 데이터베이스를 믿게 될 때까지만 되돌아갈 길로 두고, `backupRetentionDays`(기본 30일) 안에 지워요.
+- [ ] 옛 내장 파일을 지웠어요. `data\46hz.db`, `data\46hz.db-wal`, `data\46hz.db-shm`과 옛 `46hz-backup-*.db`, `.db.sha256`(서버 밖에 둔 사본 포함)에는 가린 본문과 원문·출처 봉인값이 그대로 들어 있어요. 새 데이터베이스를 믿게 될 때까지만 되돌아갈 길로 두고, `backupRetentionDays`(기본 30일) 안에 지워요.
 
 ## 10. ASN 표 (`/diagnosis` 전용, 선택)
 
@@ -363,7 +363,7 @@ ASN 표는 `/diagnosis`("내 연결 진단")에서 방문자에게 자기 연결
    - AI 공급자 키, Cloudflare 토큰, 그 밖에 `hz-server.env`의 비밀 값.
    - 페퍼는 바꾸면 모든 이동 코드가 무효가 되니 대표가 판단해요.
 3. [ ] 증거를 남겨요. 서버 로그(`C:\46Hz\logs`), Windows 이벤트 로그, Caddy 실행 로그, `/admin/access-log`의 스태프 접속 기록을 관리자만 여는 곳에 복사해요. 지우거나 덮어쓰기 전에 해요.
-4. [ ] 무엇이 나갔는지 정리해요. 데이터베이스나 백업이 나갔다면 편지와 답장 원문, 운영진이 보는 평문(시각, 앱 종류, OS 계열, 봉인 상태), 다이제스트가 포함돼요. 통신망(ASN)은 스키마 15부터 저장하지 않아요. 그 전에 뜬 백업이 나갔다면 그 백업에는 통신망 번호와 이름도 들어 있어요. 봉인값은 대표의 여는 열쇠 없이는 열리지 않아요. 여는 열쇠가 서버에 없었다는 점도 기록해요.
+4. [ ] 무엇이 나갔는지 정리해요. 데이터베이스나 백업이 나갔다면 개인정보를 가린 편지·답장 본문, 운영진이 보는 평문(시각, 앱 종류, OS 계열, 봉인 상태), 다이제스트가 포함돼요. 통신망(ASN)은 스키마 15부터 저장하지 않아요. 그 전에 뜬 백업이 나갔다면 그 백업에는 통신망 번호와 이름도, 스키마 18 전 백업에는 미봉인 원문도 들어 있을 수 있어요. 원문·출처 봉인값은 대표의 여는 열쇠 없이는 열리지 않아요. 여는 열쇠가 서버에 없었다는 점도 기록해요.
 5. [ ] 72시간 안에 알리고 신고해요. 개인정보 보호법 제34조와 시행령에 따라 알게 된 때부터 72시간 안에 정보주체에게 알리고, 신고 요건(예: 1천 명 이상, 민감정보, 외부의 불법 접근)에 해당하면 개인정보보호위원회나 한국인터넷진흥원(KISA)에 신고해요. 알릴 내용은 유출된 항목, 시점과 경위, 피해를 줄이는 방법, 우리가 한 조치와 피해 구제 절차, 피해 신고를 받는 연락처예요.
 6. [ ] 연락처를 모르는 이용자(익명 서비스라 거의 모두)를 위해 홈페이지에 30일 이상 게시해요. 아직 사이트 공지 설정은 없으니, 게시 방법(예: Caddy로 공지 페이지 띄우기)을 미리 정해 두세요.
 7. [ ] 끝나면 경위, 조치, 재발 방지 대책을 기록해요.
@@ -372,7 +372,7 @@ ASN 표는 `/diagnosis`("내 연결 진단")에서 방문자에게 자기 연결
 
 | 주기 | 할 일 |
 | :--- | :--- |
-| 매일 | 백업 예약 작업(자동), 서버 관리 앱 "Overview"의 경고(운영 검사, 봉인 실패·주소 없음, 시계, 디스크, 로그인할 수 있는 ACTIVE ADMIN 없음) |
+| 매일 | 백업 예약 작업(자동), 서버 관리 앱 "Overview"의 경고(운영 검사, 봉인 실패·주소 없음·가림 대기 건수, 시계, 디스크, 로그인할 수 있는 ACTIVE ADMIN 없음) |
 | 매주 | 백업 작업 결과(`LastTaskResult` 0), 가장 새 사본을 서버 밖으로, "Configuration history"에서 모르는 설정 변경이 없는지 |
 | 매달 | Windows 업데이트와 재시작, Caddy 판 확인(업그레이드 뒤에는 `https://<도메인>/diagnosis`에서 HTTP·TLS·키 교환·ECH·도착 주소 확인), HTTP/3를 켰다면 주소 감시 작업과 검사 작업의 결과(`LastTaskResult`)와 `C:\Caddy\bind-watch.log`, ASN 작업 결과(쓴다면), 복원 연습, `verify-register`, `origin stats`(봉인 실패, 열쇠 만료일), 스태프 접속 기록 점검 표시(`/admin/access-log`) |
 | 반기 | `.\hz-server.exe compliance report --half <연도>-H1` 또는 `H2`, 그때 `verify-register`가 출력한 대장 사슬의 끝(줄 번호와 해시)을 집계와 함께 서버 밖 오프라인에 보관(대장의 유일한 바깥 기준점), 열쇠 PC 앱의 "연습"으로 두 USB 사본의 복원 확인(대표) |
