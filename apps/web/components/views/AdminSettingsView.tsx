@@ -1,10 +1,11 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, CheckCircle2, RotateCcw, Sliders } from "lucide-react";
 import { AdminRequiredPanel } from "@/components/admin-list";
 import { AdminNav } from "@/components/admin-nav";
-import { AdminSettingsForm } from "@/components/admin-settings-form";
+import { AdminSettingsForm, settingsTabParam, type SettingsTab } from "@/components/admin-settings-form";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
@@ -27,6 +28,14 @@ export function AdminSettingsView() {
   const { config, refresh: refreshConfig } = useConfig();
   const router = useRouter();
   const params = useSearchParams();
+  const tabParam = params.get("tab");
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => settingsTabParam(tabParam));
+  const seenTabParam = useRef(tabParam);
+  useEffect(() => {
+    if (seenTabParam.current === tabParam) return;
+    seenTabParam.current = tabParam;
+    setActiveTab(settingsTabParam(tabParam));
+  }, [tabParam]);
   const ready = guard.status === "ready";
   const settings = useApiQuery(ready ? "admin-settings" : null, (signal) => getAdminSettings({ signal }), {
     auth: "staff"
@@ -37,8 +46,11 @@ export function AdminSettingsView() {
   // The live lease: the settings response's once it answers, `/config/public`'s before then or when it fails.
   const leaseDurationMinutes = settings.data?.settings.leaseDurationMinutes ?? config.claiming.leaseDurationMinutes;
 
+  const settingsUrl = (query: string, tab: SettingsTab = activeTab) =>
+    tab === "general" ? `/admin/settings?${query}` : `/admin/settings?tab=${tab}&${query}`;
+
   const after = (banner: "saved" | "reset") => {
-    router.replace(`/admin/settings?${banner}=1`);
+    router.replace(settingsUrl(`${banner}=1`));
     void settings.refetch();
     void refreshConfig();
   };
@@ -110,9 +122,11 @@ export function AdminSettingsView() {
         <AdminSettingsForm
           initial={settings.data}
           canEdit={canEdit}
+          initialTab={activeTab}
+          onTabChange={setActiveTab}
           onSaved={() => after("saved")}
           onReset={() => after("reset")}
-          onValidationError={() => router.replace("/admin/settings?error=validation")}
+          onValidationError={(tab) => router.replace(settingsUrl("error=validation", tab))}
         />
       )}
     </section>
