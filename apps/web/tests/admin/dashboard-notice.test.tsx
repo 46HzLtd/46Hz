@@ -64,12 +64,7 @@ const BASE_DASHBOARD: DashboardResponse = {
     year: 2026
   },
   emotionRadar: {
-    items: [
-      { key: "lonely", count: 0, percent: 0 },
-      { key: "anxious", count: 0, percent: 0 },
-      { key: "overwhelmed", count: 0, percent: 0 },
-      { key: "sad", count: 0, percent: 0 }
-    ],
+    items: [],
     sampleSize: 0
   },
   feedback: {
@@ -179,10 +174,12 @@ describe("AdminView dashboard notices", () => {
     expect(getAdminDashboard).toHaveBeenCalledTimes(4);
   });
 
-  it("puts the crisis alert switch in the header for staff who can moderate", async () => {
+  it("hides logout, the browser alert switch, and the retired emotion radar on /admin", async () => {
     vi.mocked(getAdminDashboard).mockResolvedValue(BASE_DASHBOARD);
     await renderAdmin("en_US");
     expect(container.querySelector('[role="switch"]')).toBeNull();
+    expect(container.textContent).not.toContain(translate("en_US", "admin.logout"));
+    expect(container.textContent).not.toContain("Emotion Climate Radar");
     act(() => root?.unmount());
     root = undefined;
     container?.remove();
@@ -190,12 +187,10 @@ describe("AdminView dashboard notices", () => {
     session.staffRole = "MODERATOR";
     session.staffCapabilities = CAN_MODERATE;
     await renderAdmin("en_US");
-    const toggle = container.querySelector('[role="switch"]');
-    expect(toggle?.textContent).toContain(translate("en_US", "admin.alertNotifyLabel"));
-    // jsdom has no Notification API: the switch says so and stays off.
-    expect(toggle?.getAttribute("aria-checked")).toBe("false");
-    expect(toggle?.getAttribute("aria-disabled")).toBe("true");
-    expect(container.textContent).toContain(translate("en_US", "admin.alertNotifyUnsupported"));
+    expect(container.querySelector('[role="switch"]')).toBeNull();
+    expect(container.textContent).not.toContain(translate("en_US", "admin.logout"));
+    expect(container.textContent).not.toContain(translate("en_US", "admin.alertNotifyLabel"));
+    expect(container.textContent).not.toContain("Emotion Climate Radar");
   });
 
   it("shows a pending-masking warning banner only when pendingMaskingCount > 0", async () => {

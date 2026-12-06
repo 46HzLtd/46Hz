@@ -1059,11 +1059,9 @@ async fn dashboard_users_and_calendar(s: SqlStorage) {
         (1, 1, 0, 0)
     );
     assert_eq!(m.total_users, 2);
-    assert_eq!(m.recent_emotion_tags.len(), 4);
-    assert_eq!(
-        m.recent_emotion_tags.last().unwrap(),
-        &vec!["lonely".to_owned(), "sad".to_owned()],
-        "lowercased"
+    assert!(
+        m.recent_emotion_tags.is_empty(),
+        "collective emotion tag aggregation is retired"
     );
 
     let users = s.list_users(0).await.unwrap();

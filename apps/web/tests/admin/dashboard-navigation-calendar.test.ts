@@ -38,7 +38,6 @@ describe("Admin Dashboard Metrics, Correlated Details & Calendar Navigation", ()
       "admin.calendarDayThu",
       "admin.calendarDayFri",
       "admin.calendarDaySat",
-      "admin.viewTagLettersTitle",
       "admin.navAccessLog",
       "admin.liveAlertReply",
       "admin.liveAlertOther",

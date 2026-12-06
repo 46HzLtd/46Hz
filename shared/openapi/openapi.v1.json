@@ -791,7 +791,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Moderation metrics, Emotion Climate Radar and the letter calendar",
+            "description": "Moderation metrics and the letter calendar",
             "content": {
               "application/json": {
                 "schema": {
@@ -9736,7 +9736,7 @@
       },
       "EmotionRadar": {
         "type": "object",
-        "description": "Emotion Climate Radar over the 100 most recent letters.",
+        "description": "Retired Emotion Climate Radar compatibility placeholder (always empty: `sampleSize = 0`, `items = []`).",
         "required": [
           "sampleSize",
           "items"
@@ -9747,7 +9747,7 @@
             "items": {
               "$ref": "#/components/schemas/EmotionRadarItem"
             },
-            "description": "Always the four keys, in order lonely, anxious, overwhelmed, sad."
+            "description": "Always empty; retained for wire compatibility with earlier clients."
           },
           "sampleSize": {
             "type": "integer",

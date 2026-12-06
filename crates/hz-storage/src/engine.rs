@@ -1706,7 +1706,7 @@ pub struct DashboardMetrics {
     pub rejected_replies: i64,
     /// People (a counselor's row is not one).
     pub total_users: i64,
-    /// Lowercased emotion tags of the 100 most recent letters (Emotion Climate Radar input).
+    /// Retired collective Emotion Climate Radar input (always empty; kept for API wire compatibility).
     pub recent_emotion_tags: Vec<Vec<String>>,
     /// Counselor-pool letters waiting in the counselor queue that no
     /// counselor has answered yet.

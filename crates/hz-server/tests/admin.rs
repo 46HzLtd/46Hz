@@ -808,18 +808,8 @@ async fn dashboard_metrics_radar_and_calendar() {
         assert_eq!(d["pendingModeration"], 1);
         assert_eq!(d["totalUsers"], 2);
         let radar = &d["emotionRadar"];
-        assert_eq!(radar["sampleSize"], 3);
-        let keys: Vec<_> = radar["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|i| i["key"].as_str().unwrap().to_owned())
-            .collect();
-        assert_eq!(keys, ["lonely", "anxious", "overwhelmed", "sad"]);
-        assert_eq!(radar["items"][0]["count"], 1);
-        assert_eq!(radar["items"][0]["percent"], 33);
-        assert_eq!(radar["items"][1]["count"], 1);
-        assert_eq!(radar["items"][2]["percent"], 0);
+        assert_eq!(radar["sampleSize"], 0);
+        assert_eq!(radar["items"], json!([]));
         let calendar = &d["calendar"];
         assert_eq!(calendar["key"], "2026-03");
         assert_eq!(calendar["daysInMonth"], 31);

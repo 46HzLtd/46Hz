@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/admin/account"
 }));
 vi.mock("@/lib/api/endpoints", () => ({
+  adminLogout: vi.fn(),
   getStaffAccount: vi.fn(),
   rotateOwnStaffPassphrase: vi.fn()
 }));
@@ -107,6 +108,7 @@ describe("AdminAccountView", () => {
     expect(container.textContent).toContain(tr("admin.roleModerator"));
     expect(container.textContent).toContain(tr("admin.accountPassphraseTitle"));
     expect(container.textContent).toContain(tr("admin.accountPassphraseDesc"));
+    expect(button(tr("admin.logout"))).toBeDefined();
     const input = field();
     expect(input.type).toBe("password");
     expect(input.autocomplete).toBe("current-password");
