@@ -1430,10 +1430,7 @@ async fn data_contract_verifies(s: SqlStorage) {
     );
     assert_eq!(report.enums["LetterPool"], vec!["PEER", "COUNSELOR"]);
     assert_eq!(report.enums["UserKind"], vec!["PERSON", "COUNSELOR"]);
-    assert_eq!(
-        report.enums["StaffRole"],
-        vec!["ADMIN", "MODERATOR", "COUNSELOR"]
-    );
+    assert_eq!(report.enums["StaffRole"], vec!["ADMIN", "MODERATOR"]);
     assert_eq!(
         report.enums["ActorRole"],
         vec!["ADMIN", "MODERATOR", "SYSTEM", "COUNSELOR"]

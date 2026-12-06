@@ -812,29 +812,29 @@ async fn moderators_answer_counselor_pool_and_disabled_staff_refused(s: SqlStora
     )
     .await
     .unwrap();
-    s.override_letter_risk(
-        OverrideLetterRisk {
-            letter_id: peer.id.clone(),
-            risk_level: RiskLevel::Sensitive,
-            reason: None,
-            actor: actor.clone(),
-        },
-        mins(5),
-    )
-    .await
-    .unwrap();
     let responder = user(&s).await;
-    let pending = reply_as(&s, &peer.id, &responder.id, mins(6)).await;
+    let pending = reply_as(&s, &peer.id, &responder.id, mins(5)).await;
     s.moderate_reply(
         ModerateReply {
             reply_id: pending.id.clone(),
             status: ReplyStatus::Approved,
             risk_level: None,
             reason: None,
+            actor: actor.clone(),
+        },
+        mins(6),
+        0,
+    )
+    .await
+    .unwrap();
+    s.override_letter_risk(
+        OverrideLetterRisk {
+            letter_id: peer.id.clone(),
+            risk_level: RiskLevel::Sensitive,
+            reason: None,
             actor,
         },
         mins(7),
-        0,
     )
     .await
     .unwrap();
