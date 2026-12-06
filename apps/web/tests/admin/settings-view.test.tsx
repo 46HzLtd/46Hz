@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+const mockReplace = vi.fn();
+let mockSearch = "";
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), replace: mockReplace, refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(mockSearch),
   usePathname: () => "/admin/settings"
 }));
 vi.mock("@/lib/api/endpoints", () => ({
@@ -30,7 +32,8 @@ const session = {
 vi.mock("@/lib/session/provider", () => ({ useSession: () => session }));
 
 import { AdminSettingsView } from "@/components/views/AdminSettingsView";
-import { getAdminSettings, getPublicConfig } from "@/lib/api/endpoints";
+import { ApiError } from "@/lib/api/client";
+import { getAdminSettings, getPublicConfig, updateAdminSettings } from "@/lib/api/endpoints";
 import type { PublicConfig } from "@/lib/api/types.gen";
 import { ConfigProvider } from "@/lib/config/provider";
 import { I18nProvider, locales, translate, type StandardLocale } from "@/lib/i18n";
@@ -69,6 +72,8 @@ function unmount() {
 
 afterEach(() => {
   unmount();
+  mockSearch = "";
+  window.history.replaceState(null, "", "/admin/settings");
   vi.clearAllMocks();
 });
 
@@ -96,5 +101,29 @@ describe("AdminSettingsView", () => {
     await render();
     expect(container.textContent).toContain(subtitle("en_US", RESPONSE_LEASE));
     expect((container.querySelector('input[name="leaseDurationMinutes"]') as HTMLInputElement).value).toBe(String(RESPONSE_LEASE));
+  });
+
+  it("opens the sub-tab requested by ?tab= and preserves the owning tab on 422 validation errors", async () => {
+    mockSearch = "tab=ai";
+    vi.mocked(getPublicConfig).mockResolvedValue({ claiming: { leaseDurationMinutes: PUBLIC_LEASE } } as unknown as PublicConfig);
+    vi.mocked(getAdminSettings).mockResolvedValue(RESPONSE);
+    vi.mocked(updateAdminSettings).mockRejectedValueOnce(
+      new ApiError(422, "VALIDATION_FAILED", [{ field: "privacyPolicyEffectiveDate", code: "pattern" }])
+    );
+
+    await render();
+    expect(container.querySelector("#settings-tab-ai")?.getAttribute("aria-selected")).toBe("true");
+    expect((container.querySelector("#settings-panel-ai") as HTMLElement).hidden).toBe(false);
+
+    const form = container.querySelector("form") as HTMLFormElement;
+    await act(async () => {
+      form.requestSubmit();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockReplace).toHaveBeenCalledWith("/admin/settings?tab=privacy&error=validation");
+    expect(container.querySelector("#settings-tab-privacy")?.getAttribute("aria-selected")).toBe("true");
   });
 });

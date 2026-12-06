@@ -12,11 +12,15 @@ vi.mock("@/lib/api/endpoints", () => ({
 import {
   AdminSettingsForm,
   REDACTED_KEY,
+  SETTINGS_TABS,
   aiTestMessage,
   boundReplacements,
   buildSettingsPayload,
   buildTestConnectionPayload,
-  factoryReplacements
+  factoryReplacements,
+  fieldTab,
+  settingsTabParam,
+  type SettingsTab
 } from "@/components/admin-settings-form";
 import { ApiError } from "@/lib/api/client";
 import { updateAdminSettings } from "@/lib/api/endpoints";
@@ -29,9 +33,15 @@ let container: HTMLDivElement;
 
 async function renderForm(
   canEdit: boolean,
-  handlers: Partial<Record<"onSaved" | "onReset" | "onValidationError", () => void>> = {},
+  handlers: Partial<{
+    onSaved: () => void;
+    onReset: () => void;
+    onValidationError: (tab?: SettingsTab) => void;
+    onTabChange: (tab: SettingsTab) => void;
+  }> = {},
   initial: AdminSettingsResponse = RESPONSE,
-  locale: StandardLocale = "en_US"
+  locale: StandardLocale = "en_US",
+  initialTab?: SettingsTab
 ) {
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -42,6 +52,8 @@ async function renderForm(
         <AdminSettingsForm
           initial={initial}
           canEdit={canEdit}
+          initialTab={initialTab}
+          onTabChange={handlers.onTabChange}
           onSaved={handlers.onSaved ?? vi.fn()}
           onReset={handlers.onReset ?? vi.fn()}
           onValidationError={handlers.onValidationError ?? vi.fn()}
@@ -68,6 +80,7 @@ function unmountForm() {
 
 afterEach(() => {
   unmountForm();
+  window.history.replaceState(null, "", "/admin/settings");
   vi.clearAllMocks();
 });
 
@@ -461,5 +474,102 @@ describe("AdminSettingsForm", () => {
       provider: "bedrock",
       model: "amazon.nova-lite-v1:0"
     });
+  });
+
+  it("organizes settings into six accessible sub-tabs and switches panels cleanly", async () => {
+    for (const key of Object.keys(SETTINGS)) {
+      const owner = fieldTab(key);
+      expect(owner, key).not.toBeNull();
+      expect(SETTINGS_TABS).toContain(owner!);
+    }
+    expect(fieldTab("nonexistent")).toBeNull();
+    expect(settingsTabParam("ai")).toBe("ai");
+    expect(settingsTabParam("unknown")).toBe("general");
+    expect(settingsTabParam(null)).toBe("general");
+
+    const onTabChange = vi.fn();
+    await renderForm(true, { onTabChange });
+    const tablist = container.querySelector('[role="tablist"]');
+    expect(tablist).not.toBeNull();
+    const tabs = Array.from(container.querySelectorAll('[role="tab"]')) as HTMLButtonElement[];
+    expect(tabs.map((tab) => tab.id)).toEqual(SETTINGS_TABS.map((id) => `settings-tab-${id}`));
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+    expect((container.querySelector("#settings-panel-general") as HTMLElement).hidden).toBe(false);
+    expect((container.querySelector("#settings-panel-ai") as HTMLElement).hidden).toBe(true);
+
+    const aiTab = container.querySelector("#settings-tab-ai") as HTMLButtonElement;
+    await act(async () => {
+      aiTab.click();
+    });
+    expect(aiTab.getAttribute("aria-selected")).toBe("true");
+    expect((container.querySelector("#settings-panel-ai") as HTMLElement).hidden).toBe(false);
+    expect((container.querySelector("#settings-panel-general") as HTMLElement).hidden).toBe(true);
+    expect(onTabChange).toHaveBeenCalledWith("ai");
+    expect(window.location.search).toBe("?tab=ai");
+  });
+
+  it("shows unsaved change counts on tabs and discards edits back to baseline", async () => {
+    await renderForm(true);
+    expect(container.textContent).not.toContain(translate("en_US", "admin.settingsDiscardButton"));
+
+    const brand = container.querySelector('input[name="brandName"]') as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setValue?.call(brand, "Zetin Studio");
+      brand.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const generalTab = container.querySelector("#settings-tab-general") as HTMLButtonElement;
+    expect(generalTab.textContent).toContain("1");
+    expect(container.textContent).toContain(translate("en_US", "admin.settingsUnsavedCount", { count: "1" }));
+
+    const discardBtn = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes(translate("en_US", "admin.settingsDiscardButton"))
+    ) as HTMLButtonElement;
+    expect(discardBtn).toBeDefined();
+
+    await act(async () => {
+      discardBtn.click();
+    });
+    expect(brand.value).toBe(SETTINGS.brandName);
+    expect(container.textContent).not.toContain(translate("en_US", "admin.settingsDiscardButton"));
+  });
+
+  it("switches to the owning sub-tab and reports it when server 422 marks a hidden-tab field invalid", async () => {
+    const onValidationError = vi.fn();
+    vi.mocked(updateAdminSettings).mockRejectedValueOnce(
+      new ApiError(422, "VALIDATION_FAILED", [{ field: "privacyPolicyEffectiveDate", code: "pattern" }])
+    );
+    await renderForm(true, { onValidationError });
+    expect((container.querySelector("#settings-panel-general") as HTMLElement).hidden).toBe(false);
+    expect((container.querySelector("#settings-panel-privacy") as HTMLElement).hidden).toBe(true);
+
+    await submitForm();
+
+    expect(onValidationError).toHaveBeenCalledWith("privacy");
+    expect((container.querySelector("#settings-panel-privacy") as HTMLElement).hidden).toBe(false);
+    const privacyTab = container.querySelector("#settings-tab-privacy") as HTMLButtonElement;
+    expect(privacyTab.getAttribute("aria-selected")).toBe("true");
+    expect(privacyTab.textContent).toContain("1");
+    expect(document.activeElement).toBe(container.querySelector('input[name="privacyPolicyEffectiveDate"]'));
+  });
+
+  it("copies the settings.toml preview to the clipboard from the preview sub-tab", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    await renderForm(true, {}, RESPONSE, "en_US", "preview");
+    expect((container.querySelector("#settings-panel-preview") as HTMLElement).hidden).toBe(false);
+
+    const copyBtn = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes(translate("en_US", "admin.settingsCodePreviewCopy"))
+    ) as HTMLButtonElement;
+    expect(copyBtn).toBeDefined();
+
+    await act(async () => {
+      copyBtn.click();
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0][0]).toContain("[brand]");
+    expect(copyBtn.textContent).toContain(translate("en_US", "admin.settingsCodePreviewCopied"));
   });
 });
