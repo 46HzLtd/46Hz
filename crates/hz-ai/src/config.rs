@@ -967,13 +967,15 @@ mod tests {
             "Encourage slow, non-judgmental reflection."
         );
         assert!(cfg.is_configured());
-        // FACTORY prompts.
+        // FACTORY prompts and optimized defaults.
         let f = ResolvedConfig::resolve(&factory(), &AiEnv::new(), None);
-        assert!(f.system_prompt.contains("empathetic") && f.system_prompt.contains("Zero PII"));
+        assert_eq!(f.system_prompt, DEFAULT_AI_SYSTEM_PROMPT);
         assert_eq!(f.prompt_risk_safety, DEFAULT_AI_PROMPT_RISK_SAFETY);
         assert_eq!(f.prompt_anonymization, DEFAULT_AI_PROMPT_ANONYMIZATION);
         assert_eq!(f.prompt_writing_sparks, DEFAULT_AI_PROMPT_WRITING_SPARKS);
         assert_eq!(f.prompt_resonance_match, DEFAULT_AI_PROMPT_RESONANCE_MATCH);
+        assert_eq!(f.timeout_ms, 20_000);
+        assert!((f.temperature - 0.4).abs() < f64::EPSILON);
     }
 
     #[test]

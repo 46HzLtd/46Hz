@@ -140,11 +140,15 @@ enable_writing_sparks = true
 enable_resonance_match = true
 default_provider = "gemini"   # gemini | openai | bedrock
 model = "gemini-3.8-flash"
-timeout_ms = 10000
-temperature = 0.7
+# 20s gives structured JSON calls (long letters, 3 reframings, cross-region Bedrock/Gemini)
+# headroom without triggering premature fail-safe holds.
+timeout_ms = 20000
+# Balanced temperature (0.4): steady JSON & faithful voice preservation while keeping empathy natural.
+temperature = 0.4
+# Safe within both Gemini and Amazon Bedrock Nova (5,120 output cap); gemini-4-argon raises its own floor.
 max_tokens = 4096
-thinking_level = "low"        # minimal | low | medium | high
-store_interactions = false
+thinking_level = "low"        # minimal | low | medium | high (Gemini only)
+store_interactions = false    # Gemini only; off by default to minimize external retention
 
 [support_resources]
 # Show Mainland China (CN) hotlines on the EXIT screen.

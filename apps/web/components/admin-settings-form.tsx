@@ -66,11 +66,14 @@ interface NumberField {
   descKey?: string;
 }
 
-const RESONANCE_FIELDS: NumberField[] = [
+const RESONANCE_CAP_FIELDS: NumberField[] = [
   { name: "defaultMaxReplies", labelKey: "admin.settingsDefaultMaxRepliesLabel" },
   { name: "expandedMaxReplies", labelKey: "admin.settingsExpandedMaxRepliesLabel" },
   { name: "leaseDurationMinutes", labelKey: "admin.settingsLeaseDurationLabel" },
-  { name: "claimMaxActivePerResponder", labelKey: "admin.settingsClaimActiveLimitLabel" },
+  { name: "claimMaxActivePerResponder", labelKey: "admin.settingsClaimActiveLimitLabel" }
+];
+
+const RESONANCE_DELIVERY_FIELDS: NumberField[] = [
   { name: "deliveryDelaySeconds", labelKey: "admin.settingsDeliveryDelayLabel", descKey: "admin.settingsDeliveryDelayDesc" },
   {
     name: "commentMaxPerUser",
@@ -321,6 +324,22 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 const CUSTOM_MODEL = "custom";
 
+const PROVIDER_DEFAULT_MODELS: Record<string, string> = {
+  gemini: "gemini-3.8-flash",
+  openai: "gpt-4o-mini",
+  bedrock: "amazon.nova-lite-v1:0"
+};
+
+const BEDROCK_MODEL_SUGGESTIONS = [
+  "amazon.nova-lite-v1:0",
+  "amazon.nova-micro-v1:0",
+  "amazon.nova-pro-v1:0",
+  "google.gemma-3-27b-it",
+  "apac.anthropic.claude-sonnet-4-20250514-v1:0"
+] as const;
+
+const OPENAI_MODEL_SUGGESTIONS = ["gpt-4o-mini", "gpt-4.1-mini"] as const;
+
 /**
  * `privacyAiProcessingRegion`: the values `PUT /admin/settings` accepts (hz-core `SUPPORTED_PRIVACY_AI_REGIONS`; empty
  * = not published) and their labels. The public policy states the region from it, never from fixed copy.
@@ -466,20 +485,37 @@ export function settingsPreview(draft: SystemSettings): string {
 }
 
 const INPUT =
-  "mt-1.5 w-full min-h-[44px] rounded-xl border border-input bg-background/80 px-3.5 py-2.5 text-sm text-foreground transition-colors focus:border-accent focus:bg-surface disabled:cursor-not-allowed disabled:opacity-60 validated-field";
+  "w-full min-h-[44px] rounded-xl border border-input bg-background/85 px-3.5 py-2.5 text-sm text-foreground transition-colors hover:border-accent/55 hover:bg-surface focus:border-accent focus:bg-surface disabled:cursor-not-allowed disabled:opacity-60 validated-field";
+
+const SELECT = "hz-select validated-field";
+
+const LEGEND = "text-xs font-bold tracking-wide text-muted-foreground";
 
 type FieldElement = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
-function SectionHeader({ icon: Icon, title, desc }: { icon: typeof Waves; title: string; desc: string }) {
+function SectionHeader({
+  icon: Icon,
+  title,
+  desc,
+  action
+}: {
+  icon: typeof Waves;
+  title: string;
+  desc: string;
+  action?: React.ReactNode;
+}) {
   return (
-    <div className="flex items-start gap-3 border-b border-border/60 pb-4">
-      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent">
-        <Icon className="h-5 w-5" aria-hidden="true" />
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-4">
+      <div className="flex items-start gap-3 min-w-0">
+        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent">
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </div>
+        <div className="min-w-0">
+          <h2 className="text-base font-bold text-foreground">{title}</h2>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{desc}</p>
+        </div>
       </div>
-      <div>
-        <h2 className="text-base font-bold text-foreground">{title}</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">{desc}</p>
-      </div>
+      {action ? <div className="shrink-0">{action}</div> : null}
     </div>
   );
 }
@@ -594,13 +630,13 @@ export function AdminSettingsForm({
     });
 
   // Required-field feedback bridge: blur validates, input re-validates only fields already marked invalid.
-  const fieldEvents = (name: string) => ({
+  const fieldEvents = (name: string, kind: "input" | "select" = "input") => ({
     onBlur: (event: React.FocusEvent<FieldElement>) => markInvalid(name, blocksSave(event.currentTarget.validity)),
     onInput: (event: React.FormEvent<FieldElement>) => {
       if (invalid.has(name)) markInvalid(name, blocksSave(event.currentTarget.validity));
     },
     "aria-invalid": invalid.has(name) ? true : undefined,
-    className: cn(INPUT, invalid.has(name) && "user-invalid-fallback")
+    className: cn(kind === "select" ? SELECT : INPUT, invalid.has(name) && "user-invalid-fallback")
   });
 
   const focusField = (name: string) => {
@@ -724,8 +760,8 @@ export function AdminSettingsForm({
   const numberInput = (field: NumberField) => {
     const range = bound(field.name);
     return (
-      <div key={field.name}>
-        <label htmlFor={field.name} className="block text-xs font-semibold text-foreground">
+      <div key={field.name} className="flex flex-col gap-1.5">
+        <label htmlFor={field.name} className="block text-xs font-semibold leading-snug text-foreground">
           {t(field.labelKey, boundReplacements(range, field.step))} <span className="text-danger" aria-hidden="true">*</span>
         </label>
         <input
@@ -743,11 +779,11 @@ export function AdminSettingsForm({
           {...fieldEvents(field.name)}
         />
         {/* Right after the input: the stylesheet shows `.field-error-msg` only as the invalid field's next sibling. */}
-        <p id={`${field.name}-error`} className="field-error-msg mt-1 text-2xs text-danger">
+        <p id={`${field.name}-error`} className="field-error-msg text-2xs text-danger">
           {range ? t("admin.settingsNumberRangeError", boundReplacements(range, field.step)) : t("admin.settingsValidationError")}
         </p>
         {field.descKey ? (
-          <p id={`${field.name}-desc`} className="mt-1 text-2xs text-muted-foreground">
+          <p id={`${field.name}-desc`} className="text-2xs leading-relaxed text-muted-foreground">
             {t(field.descKey, factory)}
           </p>
         ) : null}
@@ -769,8 +805,8 @@ export function AdminSettingsForm({
   ) => {
     const length = bound(name);
     return (
-      <div key={name} className={opts.wide ? "sm:col-span-2" : undefined}>
-        <label htmlFor={name} className="block text-xs font-semibold text-foreground">
+      <div key={name} className={cn("flex flex-col gap-1.5", opts.wide && "sm:col-span-2")}>
+        <label htmlFor={name} className="block text-xs font-semibold leading-snug text-foreground">
           {t(labelKey)} {opts.required === false ? null : <span className="text-danger" aria-hidden="true">*</span>}
         </label>
         <input
@@ -790,12 +826,12 @@ export function AdminSettingsForm({
         />
         {/* Right after the input: the stylesheet shows `.field-error-msg` only as the invalid field's next sibling. */}
         {opts.errorKey ? (
-          <p id={`${name}-error`} className="field-error-msg mt-1 text-2xs text-danger">
+          <p id={`${name}-error`} className="field-error-msg text-2xs text-danger">
             {t(opts.errorKey, boundReplacements(length))}
           </p>
         ) : null}
         {opts.descKey ? (
-          <p id={`${name}-desc`} className="mt-1 text-2xs text-muted-foreground">
+          <p id={`${name}-desc`} className="text-2xs leading-relaxed text-muted-foreground">
             {t(opts.descKey, factory)}
           </p>
         ) : null}
@@ -820,22 +856,40 @@ export function AdminSettingsForm({
   const aiMessage = aiTest ? aiTestMessage(aiTest.message) : null;
   const selectValue = customModel ? CUSTOM_MODEL : draft.aiModel;
   const panel = (id: SettingsTab) => ({ idPrefix: SETTINGS_TAB_PREFIX, id, selected: activeTab === id });
+  const isGemini = draft.aiDefaultProvider === "gemini";
+  const isBedrock = draft.aiDefaultProvider === "bedrock";
+  const isOpenAi = draft.aiDefaultProvider === "openai";
+  const modelSuggestions = isBedrock ? BEDROCK_MODEL_SUGGESTIONS : isOpenAi ? OPENAI_MODEL_SUGGESTIONS : [];
+
+  function handleProviderChange(provider: string) {
+    const builtInDefaults = new Set([...models, ...Object.values(PROVIDER_DEFAULT_MODELS)]);
+    const suggested = PROVIDER_DEFAULT_MODELS[provider];
+    const current = draft.aiModel.trim();
+    const nextModel = suggested && (!current || builtInDefaults.has(current)) ? suggested : draft.aiModel;
+    setDraft((previous) => ({
+      ...previous,
+      aiDefaultProvider: provider,
+      aiModel: nextModel
+    }));
+    setCustomModel(provider === "gemini" ? !models.includes(nextModel) : true);
+  }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <SubTabs
         idPrefix={SETTINGS_TAB_PREFIX}
         label={t("admin.settingsTabsLabel")}
         tabs={tabList}
         selected={activeTab}
         onSelect={(id) => selectTab(settingsTabParam(id))}
+        className="w-full sm:w-auto"
       />
 
-      <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-6">
-        <SubTabPanel {...panel("general")} className="space-y-6">
+      <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-5">
+        <SubTabPanel {...panel("general")} className="space-y-5">
           <section className="stationery-card p-6 animate-entry">
             <SectionHeader icon={Waves} title={t("admin.settingsSecBrandTitle")} desc={t("admin.settingsSecBrandDesc")} />
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <div className="mt-5 grid gap-x-6 gap-y-5 sm:grid-cols-2">
               {textInput("brandName", "admin.settingsBrandNameLabel", { errorKey: "admin.settingsBrandNameError" })}
               {textInput("brandReading", "admin.settingsBrandReadingLabel", {
                 errorKey: "admin.settingsBrandReadingError",
@@ -843,16 +897,16 @@ export function AdminSettingsForm({
                 required: false
               })}
               {textInput("brandVersion", "admin.settingsBrandVersionLabel", { errorKey: "admin.settingsBrandVersionError" })}
-              {textInput("brandTitle", "admin.settingsBrandTitleLabel", { errorKey: "admin.settingsBrandTitleError", wide: true })}
+              {textInput("brandTitle", "admin.settingsBrandTitleLabel", { errorKey: "admin.settingsBrandTitleError" })}
               {textInput("brandTagline", "admin.settingsBrandTaglineLabel", { errorKey: "admin.settingsBrandTaglineError", wide: true })}
             </div>
           </section>
 
           <section className="stationery-card p-6 animate-entry">
             <SectionHeader icon={Globe} title={t("admin.settingsSecI18nTitle")} desc={t("admin.settingsSecI18nDesc")} />
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="defaultLocale" className="block text-xs font-semibold text-foreground">
+            <div className="mt-5 grid gap-x-6 gap-y-5 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="defaultLocale" className="block text-xs font-semibold leading-snug text-foreground">
                   {t("admin.settingsDefaultLocaleLabel")}
                 </label>
                 <select
@@ -861,7 +915,7 @@ export function AdminSettingsForm({
                   disabled={disabled}
                   value={draft.defaultLocale}
                   onChange={(event) => set("defaultLocale", event.target.value)}
-                  {...fieldEvents("defaultLocale")}
+                  {...fieldEvents("defaultLocale", "select")}
                 >
                   {options.locales.map((value) => (
                     <option key={value} value={value}>
@@ -870,8 +924,8 @@ export function AdminSettingsForm({
                   ))}
                 </select>
               </div>
-              <div>
-                <label htmlFor="defaultTheme" className="block text-xs font-semibold text-foreground">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="defaultTheme" className="block text-xs font-semibold leading-snug text-foreground">
                   {t("admin.settingsDefaultThemeLabel")}
                 </label>
                 <select
@@ -880,7 +934,7 @@ export function AdminSettingsForm({
                   disabled={disabled}
                   value={draft.defaultTheme}
                   onChange={(event) => set("defaultTheme", event.target.value)}
-                  {...fieldEvents("defaultTheme")}
+                  {...fieldEvents("defaultTheme", "select")}
                 >
                   {options.themes.map((value) => (
                     <option key={value} value={value}>
@@ -891,17 +945,20 @@ export function AdminSettingsForm({
               </div>
               {numberInput({ name: "cookieMaxAgeDays", labelKey: "admin.settingsCookieDaysLabel" })}
               {textInput("migrationCodePrefix", "admin.settingsMigrationPrefixLabel", { pattern: "[A-Z0-9\\-]+" })}
+            </div>
+
+            <div className="mt-5 border-t border-border/50 pt-5">
               <label
                 htmlFor="enableChinaSupportInfo"
-                className="brand-checkbox-label sm:col-span-2 flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/80 bg-background/60 p-4"
+                className="brand-checkbox-label flex min-h-[44px] cursor-pointer items-center justify-between gap-4 rounded-xl border border-border/70 bg-background/60 p-4 transition-colors hover:border-accent/40"
               >
-                <span className="flex items-center gap-3">
+                <span className="flex items-center gap-3 min-w-0">
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-exit/15 p-1.5">
                     <ExitIsoIcon className="h-7 w-7" />
                   </span>
-                  <span>
+                  <span className="min-w-0">
                     <span className="block text-sm font-semibold text-foreground">{t("admin.settingsChinaSupportTitle")}</span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{t("admin.settingsChinaSupportDesc")}</span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{t("admin.settingsChinaSupportDesc")}</span>
                   </span>
                 </span>
                 <input
@@ -919,44 +976,50 @@ export function AdminSettingsForm({
           </section>
         </SubTabPanel>
 
-        <SubTabPanel {...panel("letters")} className="space-y-6">
+        <SubTabPanel {...panel("letters")} className="space-y-5">
           <section className="stationery-card p-6 animate-entry">
             <SectionHeader
               icon={Mail}
               title={t("admin.settingsSecResonanceTitle")}
               desc={t("admin.settingsSecResonanceDesc", factory)}
             />
-            <div className="mt-5 grid gap-4 sm:grid-cols-3">{RESONANCE_FIELDS.map(numberInput)}</div>
+            <div className="mt-5 space-y-6">
+              <fieldset className="space-y-3 border-0 p-0">
+                <legend className={LEGEND}>{t("admin.settingsLettersResonanceGroup")}</legend>
+                <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">{RESONANCE_CAP_FIELDS.map(numberInput)}</div>
+              </fieldset>
+
+              <fieldset className="space-y-3 border-0 border-t border-border/50 p-0 pt-5">
+                <legend className={LEGEND}>{t("admin.settingsLettersDeliveryGroup")}</legend>
+                <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">{RESONANCE_DELIVERY_FIELDS.map(numberInput)}</div>
+              </fieldset>
+            </div>
           </section>
         </SubTabPanel>
 
-        <SubTabPanel {...panel("ai")} className="space-y-6">
+        <SubTabPanel {...panel("ai")} className="space-y-5">
           <section className="stationery-card p-6 animate-entry">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-4">
-              <div className="flex items-start gap-3">
-                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent">
-                  <Bot className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-foreground">{t("admin.settingsSecAiTitle")}</h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{t("admin.settingsSecAiDesc")}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleTestAi()}
-                disabled={testingAi || disabled}
-                aria-busy={testingAi}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-xs font-bold text-accent transition-colors hover:bg-accent/15 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {testingAi ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>{testingAi ? t("admin.settingsAiTestingConnection") : t("admin.settingsAiTestConnectionBtn")}</span>
-              </button>
-            </div>
+            <SectionHeader
+              icon={Bot}
+              title={t("admin.settingsSecAiTitle")}
+              desc={t("admin.settingsSecAiDesc")}
+              action={
+                <button
+                  type="button"
+                  onClick={() => void handleTestAi()}
+                  disabled={testingAi || disabled}
+                  aria-busy={testingAi}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-accent/35 bg-accent/10 px-3.5 py-2 text-xs font-bold text-accent transition-colors hover:bg-accent/15 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {testingAi ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{testingAi ? t("admin.settingsAiTestingConnection") : t("admin.settingsAiTestConnectionBtn")}</span>
+                </button>
+              }
+            />
 
             <div role="status" aria-live="polite">
               {aiTest && aiMessage ? (
@@ -993,10 +1056,10 @@ export function AdminSettingsForm({
               ) : null}
             </div>
 
-            <div className="mt-5 flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border/80 bg-background/60 p-4">
+            <div className="mt-5 flex min-h-[44px] items-center justify-between gap-4 rounded-xl border border-border/70 bg-background/60 p-4">
               <label htmlFor="enableAi" className="flex-1 cursor-pointer">
                 <span className="block text-sm font-semibold text-foreground">{t("admin.settingsAiEnabledLabel")}</span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">{t("admin.settingsAiEnabledDesc")}</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{t("admin.settingsAiEnabledDesc")}</span>
               </label>
               <input
                 id="enableAi"
@@ -1009,227 +1072,277 @@ export function AdminSettingsForm({
               />
             </div>
 
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="aiDefaultProvider" className="block text-xs font-semibold text-foreground">
-                  {t("admin.settingsAiProviderLabel")}
-                </label>
-                <select
-                  id="aiDefaultProvider"
-                  name="aiDefaultProvider"
-                  disabled={disabled}
-                  value={draft.aiDefaultProvider}
-                  onChange={(event) => {
-                    const provider = event.target.value;
-                    set("aiDefaultProvider", provider);
-                    if (provider !== "gemini") setCustomModel(true);
-                  }}
-                  aria-describedby="aiDefaultProvider-desc"
-                  {...fieldEvents("aiDefaultProvider")}
-                >
-                  {(options.aiProviders.length > 0 ? options.aiProviders : ["gemini"]).map((value) => (
-                    <option key={value} value={value}>
-                      {PROVIDER_LABELS[value] ? t(PROVIDER_LABELS[value]) : value}
-                    </option>
-                  ))}
-                </select>
-                <p id="aiDefaultProvider-desc" className="mt-1 text-2xs text-muted-foreground">
-                  {draft.aiDefaultProvider === "bedrock"
-                    ? t("admin.settingsAiBedrockHint")
-                    : t("admin.settingsAiEngineDesc", brand)}
-                </p>
-              </div>
-
-              <div>
-                <label htmlFor="aiModelSelect" className="block text-xs font-semibold text-foreground">
-                  {t("admin.settingsAiModelLabel")}
-                </label>
-                <select
-                  id="aiModelSelect"
-                  disabled={disabled}
-                  value={selectValue}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (value === CUSTOM_MODEL) {
-                      setCustomModel(true);
-                      return;
-                    }
-                    setCustomModel(false);
-                    setDraft((previous) => ({
-                      ...previous,
-                      aiModel: value,
-                      // v0.2.2: the large model needs a bigger budget and at least `low` thinking.
-                      ...(value === "gemini-4-argon"
-                        ? {
-                            aiMaxTokens: Math.max(32768, previous.aiMaxTokens),
-                            aiThinkingLevel: previous.aiThinkingLevel === "minimal" ? "low" : previous.aiThinkingLevel
-                          }
-                        : {})
-                    }));
-                  }}
-                  className={INPUT}
-                >
-                  {draft.aiDefaultProvider === "gemini"
-                    ? models.map((value) => (
-                        <option key={value} value={value}>
-                          {MODEL_LABELS[value] ? t(MODEL_LABELS[value]) : value}
-                        </option>
-                      ))
-                    : null}
-                  <option value={CUSTOM_MODEL}>{t("admin.settingsAiModelCustom")}</option>
-                </select>
-                {customModel || draft.aiDefaultProvider !== "gemini" ? (
-                  <input
-                    id="aiModel"
-                    name="aiModel"
-                    type="text"
-                    required
-                    minLength={bound("aiModel")?.min}
-                    maxLength={bound("aiModel")?.max}
+            <fieldset className="mt-6 space-y-3 border-0 p-0">
+              <legend className={LEGEND}>{t("admin.settingsAiConnectionGroup")}</legend>
+              <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="aiDefaultProvider" className="block text-xs font-semibold leading-snug text-foreground">
+                    {t("admin.settingsAiProviderLabel")}
+                  </label>
+                  <select
+                    id="aiDefaultProvider"
+                    name="aiDefaultProvider"
                     disabled={disabled}
-                    value={draft.aiModel}
-                    aria-label={t("admin.settingsAiModelLabel")}
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    placeholder={
-                      draft.aiDefaultProvider === "bedrock"
-                        ? t("admin.settingsAiBedrockModelPlaceholder")
-                        : t("admin.settingsAiCustomModelPlaceholder")
-                    }
-                    onChange={(event) => set("aiModel", event.target.value)}
-                    {...fieldEvents("aiModel")}
-                  />
-                ) : (
-                  <input type="hidden" name="aiModel" value={draft.aiModel} />
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="aiApiKey" className="block text-xs font-semibold text-foreground">
-                  {draft.aiDefaultProvider === "bedrock"
-                    ? t("admin.settingsAiBedrockApiKeyLabel")
-                    : t("admin.settingsAiApiKeyLabel")}
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="aiApiKey"
-                    name="aiApiKey"
-                    type={showApiKey ? "text" : "password"}
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    maxLength={bound("aiApiKey")?.max}
-                    disabled={disabled}
-                    value={draft.aiApiKey}
-                    placeholder={draft.aiDefaultProvider === "bedrock" ? "ABSK..." : t("admin.aiApiKeyPlaceholder")}
-                    onFocus={(event) => {
-                      // Typing replaces the selected mask; leaving it untouched keeps the stored key.
-                      if (draft.aiApiKey === REDACTED_KEY) event.currentTarget.select();
-                    }}
-                    onChange={(event) => set("aiApiKey", event.target.value)}
-                    aria-describedby="aiApiKey-desc"
-                    {...fieldEvents("aiApiKey")}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowApiKey((value) => !value)}
-                    disabled={disabled}
-                    aria-pressed={showApiKey}
-                    aria-label={showApiKey ? t("admin.settingsAiHideKey") : t("admin.settingsAiShowKey")}
-                    className="mt-1.5 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border bg-surface text-muted-foreground hover:text-foreground disabled:opacity-50"
+                    value={draft.aiDefaultProvider}
+                    onChange={(event) => handleProviderChange(event.target.value)}
+                    aria-describedby="aiDefaultProvider-desc"
+                    {...fieldEvents("aiDefaultProvider", "select")}
                   >
-                    {showApiKey ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
-                  </button>
+                    {(options.aiProviders.length > 0 ? options.aiProviders : ["gemini"]).map((value) => (
+                      <option key={value} value={value}>
+                        {PROVIDER_LABELS[value] ? t(PROVIDER_LABELS[value]) : value}
+                      </option>
+                    ))}
+                  </select>
+                  <p id="aiDefaultProvider-desc" className="text-2xs leading-relaxed text-muted-foreground">
+                    {isBedrock
+                      ? t("admin.settingsAiBedrockHint")
+                      : isOpenAi
+                        ? t("admin.settingsAiOpenAiHint")
+                        : t("admin.settingsAiEngineDesc", brand)}
+                  </p>
                 </div>
-                <p id="aiApiKey-desc" className="mt-1 text-2xs text-muted-foreground">
-                  {initial.aiApiKeyConfigured && draft.aiApiKey === REDACTED_KEY
-                    ? t("admin.settingsAiKeyStored")
-                    : draft.aiDefaultProvider === "bedrock"
-                      ? t("admin.settingsAiBedrockApiKeyDesc")
-                      : t("admin.settingsAiApiKeyDesc")}
-                </p>
-              </div>
 
-              <div>
-                <label htmlFor="aiBaseUrl" className="block text-xs font-semibold text-foreground">
-                  {draft.aiDefaultProvider === "bedrock"
-                    ? t("admin.settingsAiBedrockBaseUrlLabel")
-                    : t("admin.settingsAiBaseUrlLabel")}
-                </label>
-                <input
-                  id="aiBaseUrl"
-                  name="aiBaseUrl"
-                  type="url"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  maxLength={bound("aiBaseUrl")?.max}
-                  disabled={disabled}
-                  value={draft.aiBaseUrl}
-                  placeholder={
-                    draft.aiDefaultProvider === "bedrock"
-                      ? "https://bedrock-runtime.ap-northeast-2.amazonaws.com"
-                      : draft.aiDefaultProvider === "openai"
-                        ? "https://api.openai.com/v1"
-                        : "https://generativelanguage.googleapis.com/v1beta"
-                  }
-                  onChange={(event) => set("aiBaseUrl", event.target.value)}
-                  aria-describedby="aiBaseUrl-desc"
-                  {...fieldEvents("aiBaseUrl")}
-                />
-                <p id="aiBaseUrl-desc" className="mt-1 text-2xs text-muted-foreground">
-                  {draft.aiDefaultProvider === "bedrock"
-                    ? t("admin.settingsAiBedrockBaseUrlDesc")
-                    : t("admin.settingsAiBaseUrlDesc")}
-                </p>
-              </div>
-            </div>
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor={isGemini ? "aiModelSelect" : "aiModel"}
+                    className="block text-xs font-semibold leading-snug text-foreground"
+                  >
+                    {t("admin.settingsAiModelLabel")}
+                  </label>
+                  {isGemini ? (
+                    <>
+                      <select
+                        id="aiModelSelect"
+                        disabled={disabled}
+                        value={selectValue}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          if (value === CUSTOM_MODEL) {
+                            setCustomModel(true);
+                            return;
+                          }
+                          setCustomModel(false);
+                          setDraft((previous) => ({
+                            ...previous,
+                            aiModel: value,
+                            // v0.2.2: the large model needs a bigger budget and at least `low` thinking.
+                            ...(value === "gemini-4-argon"
+                              ? {
+                                  aiMaxTokens: Math.max(32768, previous.aiMaxTokens),
+                                  aiThinkingLevel: previous.aiThinkingLevel === "minimal" ? "low" : previous.aiThinkingLevel
+                                }
+                              : {})
+                          }));
+                        }}
+                        className={SELECT}
+                      >
+                        {models.map((value) => (
+                          <option key={value} value={value}>
+                            {MODEL_LABELS[value] ? t(MODEL_LABELS[value]) : value}
+                          </option>
+                        ))}
+                        <option value={CUSTOM_MODEL}>{t("admin.settingsAiModelCustom")}</option>
+                      </select>
+                      {customModel ? (
+                        <input
+                          id="aiModel"
+                          name="aiModel"
+                          type="text"
+                          required
+                          minLength={bound("aiModel")?.min}
+                          maxLength={bound("aiModel")?.max}
+                          disabled={disabled}
+                          value={draft.aiModel}
+                          aria-label={t("admin.settingsAiModelLabel")}
+                          autoCorrect="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          placeholder={t("admin.settingsAiCustomModelPlaceholder")}
+                          onChange={(event) => set("aiModel", event.target.value)}
+                          {...fieldEvents("aiModel")}
+                        />
+                      ) : (
+                        <input type="hidden" name="aiModel" value={draft.aiModel} />
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <input
+                        id="aiModel"
+                        name="aiModel"
+                        type="text"
+                        required
+                        list="ai-model-suggestions"
+                        minLength={bound("aiModel")?.min}
+                        maxLength={bound("aiModel")?.max}
+                        disabled={disabled}
+                        value={draft.aiModel}
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        placeholder={
+                          isBedrock
+                            ? t("admin.settingsAiBedrockModelPlaceholder")
+                            : t("admin.settingsAiOpenAiModelPlaceholder")
+                        }
+                        onChange={(event) => set("aiModel", event.target.value)}
+                        {...fieldEvents("aiModel")}
+                      />
+                      <datalist id="ai-model-suggestions">
+                        {modelSuggestions.map((modelId) => (
+                          <option key={modelId} value={modelId} />
+                        ))}
+                      </datalist>
+                    </>
+                  )}
+                </div>
 
-            <div className="mt-5 grid gap-4 border-t border-border/50 pt-5 sm:grid-cols-3">
-              {numberInput({ name: "aiTemperature", labelKey: "admin.settingsAiTemperatureLabel", step: 0.1 })}
-              {numberInput({ name: "aiMaxTokens", labelKey: "admin.settingsAiMaxTokensLabel" })}
-              {numberInput({ name: "aiTimeoutMs", labelKey: "admin.settingsAiTimeoutLabel", step: 500 })}
-            </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="aiApiKey" className="block text-xs font-semibold leading-snug text-foreground">
+                    {isBedrock
+                      ? t("admin.settingsAiBedrockApiKeyLabel")
+                      : isOpenAi
+                        ? t("admin.settingsAiOpenAiApiKeyLabel")
+                        : t("admin.settingsAiApiKeyLabel")}
+                  </label>
+                  <div className="flex items-stretch gap-2">
+                    <input
+                      id="aiApiKey"
+                      name="aiApiKey"
+                      type={showApiKey ? "text" : "password"}
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      maxLength={bound("aiApiKey")?.max}
+                      disabled={disabled}
+                      value={draft.aiApiKey}
+                      placeholder={
+                        isBedrock ? "ABSK..." : isOpenAi ? "sk-..." : t("admin.aiApiKeyPlaceholder")
+                      }
+                      onFocus={(event) => {
+                        // Typing replaces the selected mask; leaving it untouched keeps the stored key.
+                        if (draft.aiApiKey === REDACTED_KEY) event.currentTarget.select();
+                      }}
+                      onChange={(event) => set("aiApiKey", event.target.value)}
+                      aria-describedby="aiApiKey-desc"
+                      {...fieldEvents("aiApiKey")}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowApiKey((value) => !value)}
+                      disabled={disabled}
+                      aria-pressed={showApiKey}
+                      aria-label={showApiKey ? t("admin.settingsAiHideKey") : t("admin.settingsAiShowKey")}
+                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-input bg-background/85 text-muted-foreground transition-colors hover:border-accent/55 hover:bg-surface hover:text-foreground disabled:opacity-50"
+                    >
+                      {showApiKey ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                    </button>
+                  </div>
+                  <p id="aiApiKey-desc" className="text-2xs leading-relaxed text-muted-foreground">
+                    {initial.aiApiKeyConfigured && draft.aiApiKey === REDACTED_KEY
+                      ? t("admin.settingsAiKeyStored")
+                      : isBedrock
+                        ? t("admin.settingsAiBedrockApiKeyDesc")
+                        : isOpenAi
+                          ? t("admin.settingsAiOpenAiApiKeyDesc")
+                          : t("admin.settingsAiApiKeyDesc")}
+                  </p>
+                </div>
 
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="aiThinkingLevel" className="block text-xs font-semibold text-foreground">
-                  {t("admin.settingsAiThinkingLevelLabel")}
-                </label>
-                <select
-                  id="aiThinkingLevel"
-                  name="aiThinkingLevel"
-                  disabled={disabled}
-                  value={draft.aiThinkingLevel}
-                  onChange={(event) => set("aiThinkingLevel", event.target.value)}
-                  {...fieldEvents("aiThinkingLevel")}
-                >
-                  {(options.thinkingLevels.length > 0 ? options.thinkingLevels : Object.keys(THINKING_LABELS)).map((value) => (
-                    <option key={value} value={value}>
-                      {THINKING_LABELS[value] ? t(THINKING_LABELS[value]) : value}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="aiBaseUrl" className="block text-xs font-semibold leading-snug text-foreground">
+                    {isBedrock
+                      ? t("admin.settingsAiBedrockBaseUrlLabel")
+                      : isOpenAi
+                        ? t("admin.settingsAiOpenAiBaseUrlLabel")
+                        : t("admin.settingsAiBaseUrlLabel")}
+                  </label>
+                  <input
+                    id="aiBaseUrl"
+                    name="aiBaseUrl"
+                    type="url"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={bound("aiBaseUrl")?.max}
+                    disabled={disabled}
+                    value={draft.aiBaseUrl}
+                    placeholder={
+                      isBedrock
+                        ? "https://bedrock-runtime.ap-northeast-2.amazonaws.com"
+                        : isOpenAi
+                          ? "https://api.openai.com/v1"
+                          : "https://generativelanguage.googleapis.com/v1beta"
+                    }
+                    onChange={(event) => set("aiBaseUrl", event.target.value)}
+                    aria-describedby="aiBaseUrl-desc"
+                    {...fieldEvents("aiBaseUrl")}
+                  />
+                  <p id="aiBaseUrl-desc" className="text-2xs leading-relaxed text-muted-foreground">
+                    {isBedrock
+                      ? t("admin.settingsAiBedrockBaseUrlDesc")
+                      : isOpenAi
+                        ? t("admin.settingsAiOpenAiBaseUrlDesc")
+                        : t("admin.settingsAiBaseUrlDesc")}
+                  </p>
+                </div>
               </div>
+            </fieldset>
 
-              <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border/80 bg-background/60 p-4">
-                <label htmlFor="aiStoreInteractions" className="flex-1 cursor-pointer">
-                  <span className="block text-xs font-semibold text-foreground">{t("admin.settingsAiStoreInteractionsLabel")}</span>
-                  <span className="mt-0.5 block text-2xs text-muted-foreground">{t("admin.settingsAiStoreInteractionsDesc", brand)}</span>
-                </label>
-                <input
-                  id="aiStoreInteractions"
-                  name="aiStoreInteractions"
-                  type="checkbox"
-                  disabled={disabled}
-                  checked={draft.aiStoreInteractions}
-                  onChange={(event) => set("aiStoreInteractions", event.target.checked)}
-                  className="h-5 w-5 shrink-0 rounded border-border text-accent"
-                />
+            <fieldset className="mt-6 space-y-3 border-0 border-t border-border/50 p-0 pt-5">
+              <legend className={LEGEND}>{t("admin.settingsAiGenerationGroup")}</legend>
+              <div className="grid gap-x-6 gap-y-5 sm:grid-cols-3">
+                {numberInput({ name: "aiTemperature", labelKey: "admin.settingsAiTemperatureLabel", step: 0.1 })}
+                {numberInput({ name: "aiMaxTokens", labelKey: "admin.settingsAiMaxTokensLabel" })}
+                {numberInput({ name: "aiTimeoutMs", labelKey: "admin.settingsAiTimeoutLabel", step: 500 })}
               </div>
-            </div>
+            </fieldset>
+
+            <fieldset
+              hidden={!isGemini}
+              className="mt-6 space-y-3 border-0 border-t border-border/50 p-0 pt-5"
+            >
+              <legend className={LEGEND}>{t("admin.settingsAiGeminiOptionsGroup")}</legend>
+              <div className="grid items-start gap-x-6 gap-y-5 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="aiThinkingLevel" className="block text-xs font-semibold leading-snug text-foreground">
+                    {t("admin.settingsAiThinkingLevelLabel")}
+                  </label>
+                  <select
+                    id="aiThinkingLevel"
+                    name="aiThinkingLevel"
+                    disabled={disabled}
+                    value={draft.aiThinkingLevel}
+                    onChange={(event) => set("aiThinkingLevel", event.target.value)}
+                    {...fieldEvents("aiThinkingLevel", "select")}
+                  >
+                    {(options.thinkingLevels.length > 0 ? options.thinkingLevels : Object.keys(THINKING_LABELS)).map((value) => (
+                      <option key={value} value={value}>
+                        {THINKING_LABELS[value] ? t(THINKING_LABELS[value]) : value}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border/70 bg-background/60 p-3.5 sm:mt-5">
+                  <label htmlFor="aiStoreInteractions" className="flex-1 cursor-pointer">
+                    <span className="block text-xs font-semibold text-foreground">{t("admin.settingsAiStoreInteractionsLabel")}</span>
+                    <span className="mt-0.5 block text-2xs leading-relaxed text-muted-foreground">{t("admin.settingsAiStoreInteractionsDesc", brand)}</span>
+                  </label>
+                  <input
+                    id="aiStoreInteractions"
+                    name="aiStoreInteractions"
+                    type="checkbox"
+                    disabled={disabled}
+                    checked={draft.aiStoreInteractions}
+                    onChange={(event) => set("aiStoreInteractions", event.target.checked)}
+                    className="h-5 w-5 shrink-0 rounded border-border text-accent"
+                  />
+                </div>
+              </div>
+            </fieldset>
           </section>
 
           <section className="stationery-card p-6 animate-entry space-y-5">
@@ -1239,11 +1352,16 @@ export function AdminSettingsForm({
               desc={t("admin.settingsAiFunctionPromptsDesc")}
             />
 
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="aiSystemPrompt" className="block text-xs font-semibold text-foreground">
-                  {t("admin.settingsAiSystemPromptLabel")}
-                </label>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <label htmlFor="aiSystemPrompt" className="block text-xs font-semibold text-foreground">
+                    {t("admin.settingsAiSystemPromptLabel")}
+                  </label>
+                  <span className="rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground tabular-nums">
+                    {t("common.characterCount", { count: String(draft.aiSystemPrompt.length) })}
+                  </span>
+                </div>
                 <button
                   type="button"
                   disabled={disabled}
@@ -1253,17 +1371,17 @@ export function AdminSettingsForm({
                   {t("admin.settingsAiResetPrompt")}
                 </button>
               </div>
-              <p className="text-2xs text-muted-foreground">{t("admin.settingsAiSystemPromptDesc", brand)}</p>
+              <p className="text-2xs leading-relaxed text-muted-foreground">{t("admin.settingsAiSystemPromptDesc", brand)}</p>
               {promptEditor("aiSystemPrompt", 4)}
             </div>
 
-            <div className="space-y-3">
+            <div className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-background/50">
               {AI_FUNCTIONS.map(({ flag, prompt, labelKey, descKey }) => (
-                <div key={flag} className="rounded-xl border border-border/70 bg-background/70 p-3.5">
-                  <div className="flex min-h-[44px] items-center justify-between gap-3">
-                    <label htmlFor={flag} className="flex-1 cursor-pointer text-xs font-semibold text-foreground">
-                      <span className="block">{t(labelKey)}</span>
-                      <span className="mt-0.5 block text-2xs font-normal text-muted-foreground">{t(descKey)}</span>
+                <div key={flag} className="p-4">
+                  <div className="flex min-h-[44px] items-center justify-between gap-4">
+                    <label htmlFor={flag} className="flex-1 cursor-pointer">
+                      <span className="block text-xs font-semibold text-foreground">{t(labelKey)}</span>
+                      <span className="mt-0.5 block text-2xs leading-relaxed text-muted-foreground">{t(descKey)}</span>
                     </label>
                     <input
                       id={flag}
@@ -1275,14 +1393,14 @@ export function AdminSettingsForm({
                       className="h-5 w-5 shrink-0 rounded border-border text-accent"
                     />
                   </div>
-                  <details name="ai-function-prompt-accordion" className="group mt-2.5 border-t border-border/50 pt-2">
-                    <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between text-2xs font-semibold text-accent hover:underline">
+                  <details name="ai-function-prompt-accordion" className="group mt-2">
+                    <summary className="inline-flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 text-2xs font-semibold text-accent hover:underline">
                       <span>{t("admin.settingsAiEditFunctionPrompt")}</span>
                       <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
                     </summary>
-                    <div className="mt-2.5 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <label htmlFor={prompt} className="font-mono text-3xs text-muted-foreground">
+                    <div className="mt-2 space-y-1.5 border-t border-border/40 pt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor={prompt} className="font-mono text-3xs text-muted-foreground tabular-nums">
                           {t("common.characterCount", { count: String(draft[prompt].length) })}
                         </label>
                         <button
@@ -1294,7 +1412,7 @@ export function AdminSettingsForm({
                           {t("admin.settingsAiResetPrompt")}
                         </button>
                       </div>
-                      {promptEditor(prompt, 3)}
+                      {promptEditor(prompt, 4)}
                     </div>
                   </details>
                 </div>
@@ -1303,30 +1421,24 @@ export function AdminSettingsForm({
           </section>
         </SubTabPanel>
 
-        <SubTabPanel {...panel("security")} className="space-y-6">
+        <SubTabPanel {...panel("security")} className="space-y-5">
           <section className="stationery-card p-6 animate-entry">
             <SectionHeader icon={ShieldCheck} title={t("admin.settingsSecSecurityTitle")} desc={t("admin.settingsSecSecurityDesc")} />
 
             <div className="mt-5 space-y-6">
-              <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  {t("admin.settingsSecSecurityRatesGroup")}
-                </h3>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">{SECURITY_RATE_FIELDS.map(numberInput)}</div>
-              </div>
+              <fieldset className="space-y-3 border-0 p-0">
+                <legend className={LEGEND}>{t("admin.settingsSecSecurityRatesGroup")}</legend>
+                <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">{SECURITY_RATE_FIELDS.map(numberInput)}</div>
+              </fieldset>
 
-              <div className="border-t border-border/50 pt-5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  {t("admin.settingsSecSecurityRetentionGroup")}
-                </h3>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">{SECURITY_RETENTION_FIELDS.map(numberInput)}</div>
-              </div>
+              <fieldset className="space-y-3 border-0 border-t border-border/50 p-0 pt-5">
+                <legend className={LEGEND}>{t("admin.settingsSecSecurityRetentionGroup")}</legend>
+                <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">{SECURITY_RETENTION_FIELDS.map(numberInput)}</div>
+              </fieldset>
 
-              <div className="border-t border-border/50 pt-5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  {t("admin.settingsSecSecurityComplianceGroup")}
-                </h3>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <fieldset className="space-y-3 border-0 border-t border-border/50 p-0 pt-5">
+                <legend className={LEGEND}>{t("admin.settingsSecSecurityComplianceGroup")}</legend>
+                <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
                   {SECURITY_COMPLIANCE_FIELDS.map(numberInput)}
                   {textInput("retentionAppealContact", "admin.settingsRetentionAppealContactLabel", {
                     wide: true,
@@ -1335,8 +1447,8 @@ export function AdminSettingsForm({
                     descKey: "admin.settingsRetentionAppealContactDesc"
                   })}
                   {textInput("legalBasis", "admin.settingsLegalBasisLabel", { wide: true })}
-                  <div className="sm:col-span-2">
-                    <label htmlFor="dataMinimizationNotice" className="block text-xs font-semibold text-foreground">
+                  <div className="flex flex-col gap-1.5 sm:col-span-2">
+                    <label htmlFor="dataMinimizationNotice" className="block text-xs font-semibold leading-snug text-foreground">
                       {t("admin.settingsDataMinimizationLabel")} <span className="text-danger" aria-hidden="true">*</span>
                     </label>
                     <textarea
@@ -1353,16 +1465,29 @@ export function AdminSettingsForm({
                     />
                   </div>
                 </div>
-              </div>
+              </fieldset>
             </div>
           </section>
         </SubTabPanel>
 
         {/* Company facts printed on the public privacy policy (/privacy); a blank one reads "not published yet" there. */}
-        <SubTabPanel {...panel("privacy")} className="space-y-6">
+        <SubTabPanel {...panel("privacy")} className="space-y-5">
           <section className="stationery-card p-6 animate-entry">
-            <SectionHeader icon={Scale} title={t("admin.settingsSecPrivacyTitle")} desc={t("admin.settingsSecPrivacyDesc")} />
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <SectionHeader
+              icon={Scale}
+              title={t("admin.settingsSecPrivacyTitle")}
+              desc={t("admin.settingsSecPrivacyDesc")}
+              action={
+                <Link
+                  href="/privacy"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border/80 bg-background/70 px-3 py-2 text-xs font-semibold text-accent transition-colors hover:border-accent/40 hover:bg-accent/5"
+                >
+                  <span>{t("privacy.link")}</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              }
+            />
+            <div className="mt-5 grid gap-x-6 gap-y-5 sm:grid-cols-2">
               {textInput("privacyOperatorName", "admin.settingsPrivacyOperatorNameLabel", {
                 required: false,
                 descKey: "admin.settingsPrivacyOperatorNameDesc"
@@ -1382,8 +1507,8 @@ export function AdminSettingsForm({
                 required: false,
                 descKey: "admin.settingsPrivacyAiProcessorNameDesc"
               })}
-              <div>
-                <label htmlFor="privacyAiProcessingRegion" className="block text-xs font-semibold text-foreground">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="privacyAiProcessingRegion" className="block text-xs font-semibold leading-snug text-foreground">
                   {t("admin.settingsPrivacyAiProcessingRegionLabel")}
                 </label>
                 <select
@@ -1393,7 +1518,7 @@ export function AdminSettingsForm({
                   value={draft.privacyAiProcessingRegion}
                   onChange={(event) => set("privacyAiProcessingRegion", event.target.value)}
                   aria-describedby="privacyAiProcessingRegion-desc"
-                  {...fieldEvents("privacyAiProcessingRegion")}
+                  {...fieldEvents("privacyAiProcessingRegion", "select")}
                 >
                   {PRIVACY_AI_REGIONS.map(({ value, labelKey }) => (
                     <option key={value || "unset"} value={value}>
@@ -1401,7 +1526,7 @@ export function AdminSettingsForm({
                     </option>
                   ))}
                 </select>
-                <p id="privacyAiProcessingRegion-desc" className="mt-1 text-2xs text-muted-foreground">
+                <p id="privacyAiProcessingRegion-desc" className="text-2xs leading-relaxed text-muted-foreground">
                   {t("admin.settingsPrivacyAiProcessingRegionDesc")}
                 </p>
               </div>
@@ -1416,21 +1541,12 @@ export function AdminSettingsForm({
                 descKey: "admin.settingsPrivacyPolicyEffectiveDateDesc"
               })}
             </div>
-            <div className="mt-4 flex justify-end">
-              <Link
-                href="/privacy"
-                className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-accent underline-offset-4 hover:underline"
-              >
-                <span>{t("privacy.link")}</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Link>
-            </div>
           </section>
         </SubTabPanel>
 
-        <SubTabPanel {...panel("preview")} className="space-y-6">
+        <SubTabPanel {...panel("preview")} className="space-y-5">
           <section className="stationery-card p-6 animate-entry" aria-labelledby="settings-preview-title">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3.5">
               <div className="flex items-center gap-2">
                 <FileCode2 className="h-4.5 w-4.5 text-accent" aria-hidden="true" />
                 <h2 id="settings-preview-title" className="text-sm font-bold text-foreground">
@@ -1451,12 +1567,12 @@ export function AdminSettingsForm({
                 <span>{copiedPreview ? t("admin.settingsCodePreviewCopied") : t("admin.settingsCodePreviewCopy")}</span>
               </button>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">{t("admin.settingsCodePreviewDesc")}</p>
+            <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">{t("admin.settingsCodePreviewDesc")}</p>
             <pre className="mt-3 max-h-[540px] overflow-auto rounded-xl border border-border/60 bg-background p-4 text-2xs leading-5 text-foreground font-mono">
               <code>{preview}</code>
             </pre>
             <p className="mt-3 flex items-center gap-1.5 text-2xs text-muted-foreground">
-              <Database className="h-3.5 w-3.5" aria-hidden="true" />
+              <Database className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{t("admin.settingsSyncNote")}</span>
             </p>
           </section>
@@ -1469,7 +1585,7 @@ export function AdminSettingsForm({
         ) : null}
 
         {canEdit ? (
-          <div className="stationery-card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div className="sticky bottom-20 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface/95 px-5 py-3.5 shadow-tactile backdrop-blur-md sm:bottom-4">
             <div className="flex flex-wrap items-center gap-3">
               <button type="submit" disabled={saving} aria-busy={saving} className={buttonVariants("primary")}>
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
@@ -1477,7 +1593,7 @@ export function AdminSettingsForm({
               </button>
               {dirtyFields.size > 0 ? (
                 <>
-                  <span role="status" className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                  <span role="status" className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300 tabular-nums">
                     {t("admin.settingsUnsavedCount", { count: String(dirtyFields.size) })}
                   </span>
                   <button

@@ -57,19 +57,19 @@ export function AdminSettingsView() {
 
   return (
     <section className="mx-auto max-w-5xl py-2 sm:py-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent/15 text-accent">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-accent/15 text-accent">
             <Sliders className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 ref={headingRef} tabIndex={-1} className="text-3xl font-bold tracking-tight text-foreground">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
                 {t("admin.settingsTitle")}
               </h1>
               <StatusBadge tone="good">{t("admin.settingsCodePreviewBadge")}</StatusBadge>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               {t("admin.settingsSubtitle", { leaseDurationMinutes: String(leaseDurationMinutes) })}
             </p>
           </div>

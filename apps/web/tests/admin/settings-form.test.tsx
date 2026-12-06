@@ -449,22 +449,32 @@ describe("AdminSettingsForm", () => {
     expect(body.disclosureNoticeDelayDays).toBe(0);
   });
 
-  it("offers Amazon Bedrock with regional endpoint guidance and custom model input", async () => {
+  it("offers Amazon Bedrock and OpenAI with branded selects, provider-specific fields, and hidden Gemini-only options", async () => {
     await renderForm(true);
+    const selects = Array.from(container.querySelectorAll("select"));
+    expect(selects.length).toBeGreaterThanOrEqual(5);
+    expect(selects.every((select) => select.classList.contains("hz-select"))).toBe(true);
+
     const provider = container.querySelector('select[name="aiDefaultProvider"]') as HTMLSelectElement;
     expect(Array.from(provider.options).map((option) => option.value)).toEqual(["gemini", "openai", "bedrock"]);
+    const geminiFieldset = container.querySelector('select[name="aiThinkingLevel"]')?.closest("fieldset") as HTMLFieldSetElement;
+    expect(geminiFieldset.hidden).toBe(false);
 
     await act(async () => {
       provider.value = "bedrock";
       provider.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
+    expect(container.querySelector("#aiModelSelect")).toBeNull();
+    expect(geminiFieldset.hidden).toBe(true);
     expect(container.querySelector("#aiDefaultProvider-desc")?.textContent).toBe(
       translate("en_US", "admin.settingsAiBedrockHint")
     );
     const model = container.querySelector('input[name="aiModel"]') as HTMLInputElement;
     expect(model.type).toBe("text");
+    expect(model.value).toBe("amazon.nova-lite-v1:0");
     expect(model.placeholder).toBe(translate("en_US", "admin.settingsAiBedrockModelPlaceholder"));
+    expect(container.querySelectorAll("#ai-model-suggestions option").length).toBeGreaterThanOrEqual(4);
     const baseUrl = container.querySelector('input[name="aiBaseUrl"]') as HTMLInputElement;
     expect(baseUrl.placeholder).toBe("https://bedrock-runtime.ap-northeast-2.amazonaws.com");
     expect(container.querySelector("#aiBaseUrl-desc")?.textContent).toBe(
@@ -474,6 +484,28 @@ describe("AdminSettingsForm", () => {
       provider: "bedrock",
       model: "amazon.nova-lite-v1:0"
     });
+
+    await act(async () => {
+      provider.value = "openai";
+      provider.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector("#aiModelSelect")).toBeNull();
+    expect(geminiFieldset.hidden).toBe(true);
+    expect((container.querySelector('input[name="aiModel"]') as HTMLInputElement).value).toBe("gpt-4o-mini");
+    expect(container.querySelector('label[for="aiApiKey"]')?.textContent).toBe(
+      translate("en_US", "admin.settingsAiOpenAiApiKeyLabel")
+    );
+    expect(container.querySelector("#aiBaseUrl-desc")?.textContent).toBe(
+      translate("en_US", "admin.settingsAiOpenAiBaseUrlDesc")
+    );
+
+    await act(async () => {
+      provider.value = "gemini";
+      provider.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector("#aiModelSelect")).not.toBeNull();
+    expect(geminiFieldset.hidden).toBe(false);
+    expect((container.querySelector('input[name="aiModel"]') as HTMLInputElement).value).toBe("gemini-3.8-flash");
   });
 
   it("organizes settings into six accessible sub-tabs and switches panels cleanly", async () => {
