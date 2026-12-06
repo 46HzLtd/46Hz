@@ -115,6 +115,7 @@ impl fmt::Display for AiError {
                 let api = match provider {
                     Provider::Gemini => "Gemini Interactions API",
                     Provider::OpenAi => "OpenAI-compatible API",
+                    Provider::Bedrock => "Amazon Bedrock Converse API",
                 };
                 write!(f, "{api} responded with {status}")
             }
@@ -182,6 +183,32 @@ struct ChatRequest<'a> {
     temperature: f64,
     max_tokens: u32,
     response_format: ChatResponseFormat,
+}
+
+#[derive(Serialize)]
+struct BedrockTextBlock<'a> {
+    text: &'a str,
+}
+
+#[derive(Serialize)]
+struct BedrockMessage<'a> {
+    role: &'static str,
+    content: [BedrockTextBlock<'a>; 1],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BedrockInferenceConfig {
+    max_tokens: u32,
+    temperature: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BedrockConverseRequest<'a> {
+    system: [BedrockTextBlock<'a>; 1],
+    messages: [BedrockMessage<'a>; 1],
+    inference_config: BedrockInferenceConfig,
 }
 
 fn secret_header(value: String) -> Result<HeaderValue, AiError> {
@@ -258,6 +285,38 @@ pub(crate) async fn call(
                 .body(bytes);
             (req, Provider::OpenAi)
         }
+        Provider::Bedrock => {
+            let system = format!(
+                "{system_instruction}\n\nRespond with a single JSON object matching this JSON Schema:\n{}",
+                schema.compact
+            );
+            let body = BedrockConverseRequest {
+                system: [BedrockTextBlock { text: &system }],
+                messages: [BedrockMessage {
+                    role: "user",
+                    content: [BedrockTextBlock { text: user_input }],
+                }],
+                inference_config: BedrockInferenceConfig {
+                    // Always send `maxTokens` explicitly so Bedrock never
+                    // reserves an oversized default output quota, and clamp
+                    // `temperature` to Bedrock's `[0.0, 1.0]` contract.
+                    max_tokens: cfg.max_tokens.max(50),
+                    temperature: cfg.temperature.clamp(0.0, 1.0),
+                },
+            };
+            let bytes = serde_json::to_vec(&body)
+                .map_err(|e| AiError::InvalidResponse(format!("request encoding: {e}")))?;
+            let req = http
+                .post(cfg.endpoint())
+                .timeout(timeout)
+                .header(CONTENT_TYPE, "application/json")
+                .header(
+                    AUTHORIZATION,
+                    secret_header(format!("Bearer {}", cfg.api_key()))?,
+                )
+                .body(bytes);
+            (req, Provider::Bedrock)
+        }
     };
 
     let mut response = request.send().await.map_err(|e| network_error(&e))?;
@@ -280,6 +339,7 @@ pub(crate) async fn call(
     match provider {
         Provider::Gemini => extract_interaction_output_text(&data),
         Provider::OpenAi => extract_chat_output_text(&data),
+        Provider::Bedrock => extract_converse_output_text(&data),
     }
 }
 
@@ -493,6 +553,44 @@ pub fn extract_chat_output_text(data: &Value) -> Result<String, AiError> {
     Ok(text)
 }
 
+/// Amazon Bedrock Converse `stopReason`: absent / null, `end_turn`, or
+/// `stop_sequence`. Truncated (`max_tokens`, `model_context_window_exceeded`),
+/// filtered (`content_filtered`, `guardrail_intervened`), malformed, or
+/// tool-use outputs are rejected so incomplete text is never parsed.
+fn check_converse_finished(data: &Value) -> Result<(), AiError> {
+    const NATURAL_END: &[&str] = &["end_turn", "stop_sequence"];
+    match data.get("stopReason") {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::String(s)) if NATURAL_END.iter().any(|n| s.eq_ignore_ascii_case(n)) => Ok(()),
+        Some(_) => Err(unfinished("stopReason")),
+    }
+}
+
+/// Amazon Bedrock Converse `output.message.content[]`: joins only `text`
+/// blocks (`reasoningContent`, `toolUse`, etc. are ignored) from a response
+/// that finished normally.
+pub fn extract_converse_output_text(data: &Value) -> Result<String, AiError> {
+    check_converse_finished(data)?;
+    if let Some(blocks) = data
+        .get("output")
+        .and_then(|o| o.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_array)
+    {
+        let joined: String = blocks
+            .iter()
+            .filter_map(|block| block.get("text").and_then(Value::as_str))
+            .collect();
+        let joined = js_trim(&joined);
+        if !joined.is_empty() {
+            return Ok(joined.to_owned());
+        }
+    }
+    Err(AiError::InvalidResponse(
+        "No output text returned from Amazon Bedrock Converse API.".into(),
+    ))
+}
+
 /// A reasoning block; an unclosed `<think>` (output cut off mid-reasoning)
 /// runs to the end of the text.
 static THINK_BLOCK: LazyLock<Regex> =
@@ -610,6 +708,33 @@ mod tests {
                 .unwrap(),
             "{}"
         );
+        // Amazon Bedrock Converse: reasoningContent blocks are skipped; text blocks join.
+        let bedrock = json!({
+            "stopReason": "end_turn",
+            "output": {
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {"reasoningContent": {"reasoningText": {"text": "internal thought"}}},
+                        {"text": " {\"a\":"},
+                        {"text": "1} "}
+                    ]
+                }
+            }
+        });
+        assert_eq!(extract_converse_output_text(&bedrock).unwrap(), "{\"a\":1}");
+        let only_reasoning = json!({
+            "stopReason": "end_turn",
+            "output": {
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {"reasoningContent": {"reasoningText": {"text": "{\"a\":1}"}}}
+                    ]
+                }
+            }
+        });
+        assert!(extract_converse_output_text(&only_reasoning).is_err());
     }
 
     #[test]
@@ -713,6 +838,27 @@ mod tests {
                 json!({"choices": [{"finish_reason": good, "message": {"content": normal}}]});
             assert!(extract_chat_output_text(&data).is_ok(), "{good}");
         }
+        for bad in [
+            "max_tokens",
+            "content_filtered",
+            "guardrail_intervened",
+            "malformed_model_output",
+            "model_context_window_exceeded",
+            "tool_use",
+        ] {
+            let data = json!({
+                "stopReason": bad,
+                "output": {"message": {"role": "assistant", "content": [{"text": normal}]}}
+            });
+            assert!(extract_converse_output_text(&data).is_err(), "{bad}");
+        }
+        for good in [json!("end_turn"), json!("stop_sequence"), Value::Null] {
+            let data = json!({
+                "stopReason": good,
+                "output": {"message": {"role": "assistant", "content": [{"text": normal}]}}
+            });
+            assert!(extract_converse_output_text(&data).is_ok(), "{good}");
+        }
     }
 
     #[test]
@@ -756,6 +902,20 @@ mod tests {
             AiError::Unconfigured(Provider::OpenAi)
                 .to_string()
                 .starts_with("OPENAI_API_KEY is not configured")
+        );
+        assert!(
+            AiError::Unconfigured(Provider::Bedrock)
+                .to_string()
+                .starts_with("BEDROCK_API_KEY is not configured")
+        );
+        assert_eq!(
+            AiError::Http {
+                provider: Provider::Bedrock,
+                status: 403,
+                body: "secret".into()
+            }
+            .to_string(),
+            "Amazon Bedrock Converse API responded with 403"
         );
         assert_eq!(truncate("abcdef", 3), "abc…");
     }

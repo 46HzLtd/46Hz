@@ -88,7 +88,7 @@ export const RESPONSE: AdminSettingsResponse = {
   encryptsAtRest: false,
   factoryDefaults: { ...SETTINGS, aiApiKey: "" },
   options: {
-    aiProviders: ["gemini", "openai"],
+    aiProviders: ["gemini", "openai", "bedrock"],
     geminiModels: ["gemini-3.8-flash", "gemini-4-argon"],
     locales: ["ko_KR", "en_US", "zh_CN"],
     themes: ["system", "light", "dark"],

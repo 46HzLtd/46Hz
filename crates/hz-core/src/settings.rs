@@ -15,7 +15,7 @@ use utoipa::ToSchema;
 use crate::domain::{is_supported_locale, is_supported_theme};
 
 pub const LE_PROTOCOL_VERSION: &str = "46HZ-LE-PACKET-V1";
-pub const SUPPORTED_AI_PROVIDERS: &[&str] = &["gemini", "openai"];
+pub const SUPPORTED_AI_PROVIDERS: &[&str] = &["gemini", "openai", "bedrock"];
 pub const SUPPORTED_THINKING_LEVELS: &[&str] = &["minimal", "low", "medium", "high"];
 pub const SUPPORTED_GEMINI_MODELS: &[&str] = &[
     "gemini-3.8-flash",
@@ -98,8 +98,8 @@ pub const TEXT_BOUNDS: &[(&str, Bounds)] = &[
     ("privacyAiProcessorName", Bounds::new(0, 200)),
     ("privacyAiProcessingCountry", Bounds::new(0, 80)),
     ("privacyPolicyEffectiveDate", Bounds::new(0, 10)),
-    ("aiModel", Bounds::new(1, 80)),
-    ("aiApiKey", Bounds::new(0, 500)),
+    ("aiModel", Bounds::new(1, 200)),
+    ("aiApiKey", Bounds::new(0, 2048)),
     ("aiBaseUrl", Bounds::new(0, 500)),
     ("aiSystemPrompt", Bounds::new(0, 8000)),
     ("aiPromptRiskSafety", Bounds::new(0, 8000)),

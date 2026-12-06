@@ -4,8 +4,10 @@
 //! [`hz_core::ai::AiMiddleware`]:
 //!
 //! - **Transports**: the Native Gemini Interactions API (`POST
-//!   {base}/interactions`, `Api-Revision: 2026-05-20`) and any
-//!   OpenAI-compatible `chat/completions` endpoint. One request per call, no
+//!   {base}/interactions`, `Api-Revision: 2026-05-20`), any OpenAI-compatible
+//!   `chat/completions` endpoint, and the Native Amazon Bedrock Converse API
+//!   (`POST {base}/model/{modelId}/converse`, authenticated with an Amazon
+//!   Bedrock API key via `Authorization: Bearer`). One request per call, no
 //!   retries, timeout = `aiTimeoutMs`.
 //! - **Configuration**: live settings are read at the start of every call;
 //!   key / base URL / model resolve settings → provider env → `AI_*` env →

@@ -201,7 +201,8 @@ const LOCALE_LABELS: Record<string, string> = { ko_KR: "common.langKo", en_US: "
 const THEME_LABELS: Record<string, string> = { system: "theme.system", light: "theme.light", dark: "theme.dark" };
 const PROVIDER_LABELS: Record<string, string> = {
   gemini: "admin.settingsAiProviderGemini",
-  openai: "admin.settingsAiProviderOpenAi"
+  openai: "admin.settingsAiProviderOpenAi",
+  bedrock: "admin.settingsAiProviderBedrock"
 };
 const CUSTOM_MODEL = "custom";
 
@@ -956,7 +957,9 @@ export function AdminSettingsForm({
                 ))}
               </select>
               <p id="aiDefaultProvider-desc" className="mt-1 text-2xs text-muted-foreground">
-                {t("admin.settingsAiEngineDesc", brand)}
+                {draft.aiDefaultProvider === "bedrock"
+                  ? t("admin.settingsAiBedrockHint")
+                  : t("admin.settingsAiEngineDesc", brand)}
               </p>
             </div>
 
@@ -1009,7 +1012,14 @@ export function AdminSettingsForm({
                   disabled={disabled}
                   value={draft.aiModel}
                   aria-label={t("admin.settingsAiModelLabel")}
-                  placeholder={t("admin.settingsAiCustomModelPlaceholder")}
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder={
+                    draft.aiDefaultProvider === "bedrock"
+                      ? t("admin.settingsAiBedrockModelPlaceholder")
+                      : t("admin.settingsAiCustomModelPlaceholder")
+                  }
                   onChange={(event) => set("aiModel", event.target.value)}
                   {...fieldEvents("aiModel")}
                 />
@@ -1086,7 +1096,9 @@ export function AdminSettingsForm({
             <div className="mt-4 grid gap-4">
               <div>
                 <label htmlFor="aiApiKey" className="block text-xs font-semibold text-foreground">
-                  {t("admin.settingsAiApiKeyLabel")}
+                  {draft.aiDefaultProvider === "bedrock"
+                    ? t("admin.settingsAiBedrockApiKeyLabel")
+                    : t("admin.settingsAiApiKeyLabel")}
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -1094,10 +1106,13 @@ export function AdminSettingsForm({
                     name="aiApiKey"
                     type={showApiKey ? "text" : "password"}
                     autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     maxLength={bound("aiApiKey")?.max}
                     disabled={disabled}
                     value={draft.aiApiKey}
-                    placeholder={t("admin.aiApiKeyPlaceholder")}
+                    placeholder={draft.aiDefaultProvider === "bedrock" ? "ABSK..." : t("admin.aiApiKeyPlaceholder")}
                     onFocus={(event) => {
                       // Typing replaces the selected mask; leaving it untouched keeps the stored key.
                       if (draft.aiApiKey === REDACTED_KEY) event.currentTarget.select();
@@ -1120,27 +1135,42 @@ export function AdminSettingsForm({
                 <p id="aiApiKey-desc" className="mt-1 text-2xs text-muted-foreground">
                   {initial.aiApiKeyConfigured && draft.aiApiKey === REDACTED_KEY
                     ? t("admin.settingsAiKeyStored")
-                    : t("admin.settingsAiApiKeyDesc")}
+                    : draft.aiDefaultProvider === "bedrock"
+                      ? t("admin.settingsAiBedrockApiKeyDesc")
+                      : t("admin.settingsAiApiKeyDesc")}
                 </p>
               </div>
               <div>
                 <label htmlFor="aiBaseUrl" className="block text-xs font-semibold text-foreground">
-                  {t("admin.settingsAiBaseUrlLabel")}
+                  {draft.aiDefaultProvider === "bedrock"
+                    ? t("admin.settingsAiBedrockBaseUrlLabel")
+                    : t("admin.settingsAiBaseUrlLabel")}
                 </label>
                 <input
                   id="aiBaseUrl"
                   name="aiBaseUrl"
                   type="url"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   maxLength={bound("aiBaseUrl")?.max}
                   disabled={disabled}
                   value={draft.aiBaseUrl}
-                  placeholder="https://generativelanguage.googleapis.com/v1beta"
+                  placeholder={
+                    draft.aiDefaultProvider === "bedrock"
+                      ? "https://bedrock-runtime.ap-northeast-2.amazonaws.com"
+                      : draft.aiDefaultProvider === "openai"
+                        ? "https://api.openai.com/v1"
+                        : "https://generativelanguage.googleapis.com/v1beta"
+                  }
                   onChange={(event) => set("aiBaseUrl", event.target.value)}
                   aria-describedby="aiBaseUrl-desc"
                   {...fieldEvents("aiBaseUrl")}
                 />
                 <p id="aiBaseUrl-desc" className="mt-1 text-2xs text-muted-foreground">
-                  {t("admin.settingsAiBaseUrlDesc")}
+                  {draft.aiDefaultProvider === "bedrock"
+                    ? t("admin.settingsAiBedrockBaseUrlDesc")
+                    : t("admin.settingsAiBaseUrlDesc")}
                 </p>
               </div>
             </div>

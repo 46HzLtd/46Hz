@@ -7117,7 +7117,7 @@
               "string",
               "null"
             ],
-            "description": "`openai`; anything else is `gemini`."
+            "description": "`openai` or `bedrock`; anything else is `gemini`."
           },
           "storeInteractions": {
             "type": [

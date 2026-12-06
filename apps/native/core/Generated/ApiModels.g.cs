@@ -753,7 +753,7 @@ public sealed record AiTestConnectionRequest
     public string? Model { get; init; }
 
     /// <summary>
-    /// `openai`; anything else is `gemini`.
+    /// `openai` or `bedrock`; anything else is `gemini`.
     /// </summary>
     [JsonPropertyName("provider")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

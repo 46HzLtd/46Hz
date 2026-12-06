@@ -435,4 +435,31 @@ describe("AdminSettingsForm", () => {
     // Zero is a valid notice delay (the person may see an emergency provision at once), not "empty".
     expect(body.disclosureNoticeDelayDays).toBe(0);
   });
+
+  it("offers Amazon Bedrock with regional endpoint guidance and custom model input", async () => {
+    await renderForm(true);
+    const provider = container.querySelector('select[name="aiDefaultProvider"]') as HTMLSelectElement;
+    expect(Array.from(provider.options).map((option) => option.value)).toEqual(["gemini", "openai", "bedrock"]);
+
+    await act(async () => {
+      provider.value = "bedrock";
+      provider.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(container.querySelector("#aiDefaultProvider-desc")?.textContent).toBe(
+      translate("en_US", "admin.settingsAiBedrockHint")
+    );
+    const model = container.querySelector('input[name="aiModel"]') as HTMLInputElement;
+    expect(model.type).toBe("text");
+    expect(model.placeholder).toBe(translate("en_US", "admin.settingsAiBedrockModelPlaceholder"));
+    const baseUrl = container.querySelector('input[name="aiBaseUrl"]') as HTMLInputElement;
+    expect(baseUrl.placeholder).toBe("https://bedrock-runtime.ap-northeast-2.amazonaws.com");
+    expect(container.querySelector("#aiBaseUrl-desc")?.textContent).toBe(
+      translate("en_US", "admin.settingsAiBedrockBaseUrlDesc")
+    );
+    expect(buildTestConnectionPayload({ ...SETTINGS, aiDefaultProvider: "bedrock", aiModel: "amazon.nova-lite-v1:0" })).toMatchObject({
+      provider: "bedrock",
+      model: "amazon.nova-lite-v1:0"
+    });
+  });
 });
