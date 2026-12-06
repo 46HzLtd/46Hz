@@ -1711,7 +1711,8 @@ pub struct DashboardMetrics {
     /// Counselor-pool letters waiting in the counselor queue that no
     /// counselor has answered yet.
     pub counselor_queue: i64,
-    /// ACTIVE COUNSELOR accounts (0: nobody answers the counselor pool).
+    /// ACTIVE staff accounts able to answer the counselor pool (ADMIN and
+    /// MODERATOR; 0 means nobody answers the counselor pool).
     pub active_counselors: i64,
     /// Total letters, replies and comments waiting in the local PII masking
     /// queue (`mask_state = 'PENDING'`).

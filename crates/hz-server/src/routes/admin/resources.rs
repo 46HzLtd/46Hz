@@ -137,7 +137,7 @@ fn parse_resource(
     responses(
         (status = 200, description = "Every directory row (inactive included), active first, and the form length rules", body = SupportResourceListResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody)
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody)
     )
 )]
 pub async fn list_resources(
@@ -167,7 +167,7 @@ pub async fn list_resources(
     responses(
         (status = 201, description = "Created (server-generated id); audit `RESOURCE_SAVED`", body = SupportResourceAdmin),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`region` region, `url` url, length rules)", body = ErrorBody)
     )
 )]
@@ -200,7 +200,7 @@ pub async fn create_resource(
     responses(
         (status = 200, description = "Replaced; audit `RESOURCE_SAVED`", body = SupportResourceAdmin),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED", body = ErrorBody)
     )
@@ -238,7 +238,7 @@ pub async fn update_resource(
     responses(
         (status = 204, description = "Deleted; audit `RESOURCE_DELETED` with the previous state"),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody)
     )
 )]

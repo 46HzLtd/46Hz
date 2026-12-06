@@ -15,7 +15,7 @@
 //! same-host reverse proxy that adds no header at all (for example a default
 //! `proxy_pass`, which also rewrites `Host`) cannot be told from a local
 //! tool: keep `HZ_MCP_ALLOW_LOOPBACK` off behind any reverse proxy. Otherwise
-//! `401 -32001` (`403 -32003` for a MODERATOR or COUNSELOR account's token).
+//! `401 -32001` (`403 -32003` for a MODERATOR account's token).
 //!
 //! **Idle SSE stream** (`GET` with `Accept: text/event-stream`): counts
 //! against the event-stream caps ([`SSE_MAX_STREAMS_PER_CREDENTIAL`] per
@@ -935,7 +935,7 @@ async fn idle_stream(
     responses(
         (status = 200, description = "Discovery document; with `Accept: text/event-stream` an idle SSE stream (`: ping` comments)", body = McpDiscovery),
         (status = 401, description = "-32001 Unauthorized", body = JsonRpcResponse),
-        (status = 403, description = "-32003 Forbidden (a MODERATOR or COUNSELOR account's token)", body = JsonRpcResponse),
+        (status = 403, description = "-32003 Forbidden (a MODERATOR account's token)", body = JsonRpcResponse),
         (status = 429, description = "-32000 Too many concurrent streams (idle stream only, with `Retry-After`): more than 4 open streams for this staff token / `HZ_MCP_TOKEN`, or, for the credential-less loopback grant, more than `sseMaxStreamsPerIp` for this client IP", body = JsonRpcResponse)
     )
 )]
@@ -993,7 +993,7 @@ pub async fn discover(
         (status = 202, description = "Notification accepted (empty body)"),
         (status = 400, description = "-32700 parse error, -32600 missing method, -32602 missing tool name / resource uri", body = JsonRpcResponse),
         (status = 401, description = "-32001 Unauthorized", body = JsonRpcResponse),
-        (status = 403, description = "-32003 Forbidden (a MODERATOR or COUNSELOR account's token)", body = JsonRpcResponse),
+        (status = 403, description = "-32003 Forbidden (a MODERATOR account's token)", body = JsonRpcResponse),
         (status = 404, description = "-32601 method not found", body = JsonRpcResponse)
     )
 )]
@@ -1046,7 +1046,7 @@ pub async fn rpc(
     responses(
         (status = 204, description = "Session forgotten (`Mcp-Session-Id` echoed)"),
         (status = 401, description = "-32001 Unauthorized", body = JsonRpcResponse),
-        (status = 403, description = "-32003 Forbidden (a MODERATOR or COUNSELOR account's token)", body = JsonRpcResponse)
+        (status = 403, description = "-32003 Forbidden (a MODERATOR account's token)", body = JsonRpcResponse)
     )
 )]
 pub async fn end_session(

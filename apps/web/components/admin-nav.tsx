@@ -29,9 +29,9 @@ import { staffCanCounsel, staffCanModerate } from "@/lib/staff-roles";
 export type AdminRole = StaffRole;
 
 /**
- * Who a link is for: `moderate` (ADMIN | MODERATOR, the moderation and admin pages), `counsel` (COUNSELOR | ADMIN, the
- * counselor console) or `any` (every staff role: the own account). A COUNSELOR is shown the counsel and account links
- * only, so the console never leads them to a page that answers 403.
+ * Who a link is for: `moderate` (ADMIN | MODERATOR, the moderation and admin pages), `counsel` (ADMIN | MODERATOR, the
+ * counselor console) or `any` (every staff role: the own account). Capability flags from `/admin/session` still decide
+ * for older servers where those scopes differed.
  */
 export type AdminNavScope = "moderate" | "counsel" | "any";
 
@@ -53,7 +53,7 @@ export const ADMIN_NAV_LINKS: readonly AdminNavLink[] = [
   { href: "/admin/letters", labelKey: "admin.navLetters", adminOnly: false, scope: "moderate", icon: Mail },
   { href: "/admin/replies", labelKey: "admin.navReplies", adminOnly: false, scope: "moderate", icon: MessageSquare },
   { href: "/admin/reports", labelKey: "admin.navReports", adminOnly: false, scope: "moderate", icon: AlertTriangle },
-  // The letters of people aged 14 to 17 (COUNSELOR | ADMIN).
+  // The letters of people aged 14 to 17 (ADMIN | MODERATOR).
   { href: "/admin/counsel", labelKey: "admin.navCounsel", adminOnly: false, scope: "counsel", icon: MessageCircleHeart },
   { href: "/admin/users", labelKey: "admin.navUsers", adminOnly: true, scope: "moderate", icon: Users },
   { href: "/admin/resources", labelKey: "admin.navResources", adminOnly: true, scope: "moderate", icon: HeartHandshake },

@@ -169,7 +169,7 @@ impl ListWindow {
     responses(
         (status = 200, description = "Filtered page, status counts and the month calendar", body = AdminLetterListResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`pool` / `status` / `risk` enum, `pageSize` range_1_100, `tz` timezone)", body = ErrorBody)
     )
 )]
@@ -245,7 +245,7 @@ pub async fn list_letters(
     responses(
         (status = 200, description = "The full letter (masked original and processed text) and its legal next statuses", body = AdminLetterDetail),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody)
     )
 )]
@@ -298,7 +298,7 @@ pub async fn letter_detail(
     responses(
         (status = 200, description = "Filtered page, status counts and the month calendar", body = AdminReplyListResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`status` / `risk` enum, `pageSize` range_1_100, `tz` timezone)", body = ErrorBody)
     )
 )]
@@ -365,7 +365,7 @@ pub async fn list_replies(
     responses(
         (status = 200, description = "The full reply (masked original and coached text) and its legal next statuses", body = AdminReplyDetail),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody)
     )
 )]

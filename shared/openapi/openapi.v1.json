@@ -104,7 +104,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -176,7 +176,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -370,7 +370,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -434,7 +434,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (COUNSELOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -567,7 +567,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -639,7 +639,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -710,7 +710,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -811,7 +811,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (COUNSELOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -977,7 +977,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (COUNSELOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -1049,7 +1049,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (COUNSELOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -1131,7 +1131,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (COUNSELOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -1297,7 +1297,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (COUNSELOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -1408,7 +1408,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (COUNSELOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -1556,7 +1556,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (COUNSELOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -1628,7 +1628,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (COUNSELOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -1702,7 +1702,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (COUNSELOR)",
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -2595,7 +2595,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2665,7 +2665,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2726,7 +2726,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2777,7 +2777,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2836,7 +2836,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2928,7 +2928,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3020,7 +3020,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3092,7 +3092,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3163,7 +3163,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3222,7 +3222,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3304,7 +3304,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3377,7 +3377,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3451,7 +3451,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3534,7 +3534,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3637,7 +3637,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN (MODERATOR, COUNSELOR)",
+            "description": "FORBIDDEN (MODERATOR)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4100,7 +4100,7 @@
         "operationId": "streamEvents",
         "responses": {
           "200": {
-            "description": "text/event-stream: `: connected`, then `event: lease.updated | letter.available | reply.delivered | moderation.alert (ADMIN, MODERATOR) | counsel.letter (ADMIN, COUNSELOR) | heartbeat (15 s) | resync` (a COUNSELOR gets only `counsel.letter`, heartbeats and resyncs)",
+            "description": "text/event-stream: `: connected`, then `event: lease.updated | letter.available | reply.delivered | moderation.alert (ADMIN, MODERATOR) | counsel.letter (ADMIN, MODERATOR) | heartbeat (15 s) | resync`",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -5217,7 +5217,7 @@
             }
           },
           "403": {
-            "description": "-32003 Forbidden (a MODERATOR or COUNSELOR account's token)",
+            "description": "-32003 Forbidden (a MODERATOR account's token)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5297,7 +5297,7 @@
             }
           },
           "403": {
-            "description": "-32003 Forbidden (a MODERATOR or COUNSELOR account's token)",
+            "description": "-32003 Forbidden (a MODERATOR account's token)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5347,7 +5347,7 @@
             }
           },
           "403": {
-            "description": "-32003 Forbidden (a MODERATOR or COUNSELOR account's token)",
+            "description": "-32003 Forbidden (a MODERATOR account's token)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8710,7 +8710,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "ACTIVE COUNSELOR accounts: 0 means nobody answers the counselor\nqueue. Absent from older servers."
+            "description": "ACTIVE staff accounts able to answer the counselor queue (ADMIN and\nMODERATOR): 0 means nobody answers the counselor queue. Absent from\nolder servers."
           },
           "calendar": {
             "$ref": "#/components/schemas/CalendarMonth",
@@ -13269,7 +13269,7 @@
         "properties": {
           "canCounsel": {
             "type": "boolean",
-            "description": "The counselor console (`/admin/counsel`: the letters of people aged\n14 to 17 and counselor replies; COUNSELOR | ADMIN). Absent from older\nservers, which have no counselors."
+            "description": "The counselor console (`/admin/counsel`: the letters of people aged\n14 to 17 and staff replies; ADMIN | MODERATOR). Absent from older\nservers, which have no counselor pool."
           },
           "canExportCompliancePacket": {
             "type": "boolean",
@@ -13404,11 +13404,10 @@
       },
       "StaffRole": {
         "type": "string",
-        "description": "Privileged console role. `Admin` implies every `Moderator` and every\n`Counselor` capability. A `Counselor` answers the letters of people\nwho said they are 14 to 17 (the counselor pool) and moderates nothing\n([`StaffRole::can_moderate`], [`StaffRole::can_counsel`]).",
+        "description": "Privileged console role. `Admin` has every `Moderator` capability plus\nsystem administration (staff accounts, settings, resources, users,\naccess log). Both `Admin` and `Moderator` moderate peer content and\nanswer the counselor pool (letters of people aged 14 to 17 on\n`/admin/counsel`) ([`StaffRole::can_moderate`], [`StaffRole::can_counsel`]).",
         "enum": [
           "ADMIN",
-          "MODERATOR",
-          "COUNSELOR"
+          "MODERATOR"
         ]
       },
       "StaffSessionAccount": {

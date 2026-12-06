@@ -2028,8 +2028,9 @@ public sealed record DashboardReplies
 public sealed record DashboardResponse
 {
     /// <summary>
-    /// ACTIVE COUNSELOR accounts: 0 means nobody answers the counselor
-    /// queue. Absent from older servers.
+    /// ACTIVE staff accounts able to answer the counselor queue (ADMIN and
+    /// MODERATOR): 0 means nobody answers the counselor queue. Absent from
+    /// older servers.
     /// </summary>
     [JsonPropertyName("activeCounselors")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -6386,8 +6387,8 @@ public sealed record StaffCapabilities
 {
     /// <summary>
     /// The counselor console (`/admin/counsel`: the letters of people aged
-    /// 14 to 17 and counselor replies; COUNSELOR | ADMIN). Absent from older
-    /// servers, which have no counselors.
+    /// 14 to 17 and staff replies; ADMIN | MODERATOR). Absent from older
+    /// servers, which have no counselor pool.
     /// </summary>
     [JsonPropertyName("canCounsel")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -6573,17 +6574,17 @@ public sealed record StaffPassphraseResponse
 }
 
 /// <summary>
-/// Privileged console role. `Admin` implies every `Moderator` and every
-/// `Counselor` capability. A `Counselor` answers the letters of people
-/// who said they are 14 to 17 (the counselor pool) and moderates nothing
-/// ([`StaffRole::can_moderate`], [`StaffRole::can_counsel`]).
+/// Privileged console role. `Admin` has every `Moderator` capability plus
+/// system administration (staff accounts, settings, resources, users,
+/// access log). Both `Admin` and `Moderator` moderate peer content and
+/// answer the counselor pool (letters of people aged 14 to 17 on
+/// `/admin/counsel`) ([`StaffRole::can_moderate`], [`StaffRole::can_counsel`]).
 /// </summary>
 [JsonConverter(typeof(StaffRoleJsonConverter))]
 public enum StaffRole
 {
     Admin,
     Moderator,
-    Counselor,
     /// <summary>A value this build does not know: a newer server sent it. Writing it throws.</summary>
     Unrecognized = -1
 }
@@ -6591,8 +6592,7 @@ public enum StaffRole
 /// <summary>The wire names of <see cref="StaffRole"/> (<see cref="OpenEnumConverter{TEnum}"/>).</summary>
 public sealed class StaffRoleJsonConverter() : OpenEnumConverter<StaffRole>(StaffRole.Unrecognized,
     ("ADMIN", StaffRole.Admin),
-    ("MODERATOR", StaffRole.Moderator),
-    ("COUNSELOR", StaffRole.Counselor));
+    ("MODERATOR", StaffRole.Moderator));
 
 /// <summary>
 /// The signed-in staff account (no secret).

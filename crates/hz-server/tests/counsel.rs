@@ -131,7 +131,7 @@ async fn a_counselor_pool_letter_belongs_to_its_writer_alone() {
 
         let sent = app
             .post("/api/v1/admin/counsel/replies")
-            .counselor()
+            .moderator()
             .json(&json!({"letterId": theirs, "text": COUNSEL_REPLY}))
             .send()
             .await;
@@ -196,7 +196,7 @@ async fn the_access_log_names_the_writer_whose_letter_a_counselor_handled() {
 
         let detail = app
             .get(&format!("/api/v1/admin/counsel/letters/{id}"))
-            .counselor()
+            .moderator()
             .send()
             .await;
         detail.assert_status(200);
@@ -214,7 +214,7 @@ async fn the_access_log_names_the_writer_whose_letter_a_counselor_handled() {
 
         let sent = app
             .post("/api/v1/admin/counsel/replies")
-            .counselor()
+            .moderator()
             .json(&json!({"letterId": id, "text": COUNSEL_REPLY}))
             .send()
             .await;
@@ -299,9 +299,10 @@ async fn a_counselor_answers_a_minors_letter() {
         app.set_settings(|s| s.delivery_delay_seconds = 120);
         let young = app.onboard_minor().await;
         let adult = app.onboard().await;
-        let mut counselor_stream = app.get("/api/v1/events/stream").counselor().stream().await;
-        assert_eq!(counselor_stream.status, 200);
         let mut moderator_stream = app.get("/api/v1/events/stream").moderator().stream().await;
+        assert_eq!(moderator_stream.status, 200);
+        let mut admin_stream = app.get("/api/v1/events/stream").admin().stream().await;
+        assert_eq!(admin_stream.status, 200);
 
         // The minor's letter goes to the counselor pool.
         let draft = preview(&app, &young, LETTER).await;
@@ -311,22 +312,17 @@ async fn a_counselor_answers_a_minors_letter() {
         let confirmed = res.json();
         assert_eq!(confirmed["letter"]["pool"], "COUNSELOR");
         assert_eq!(confirmed["letter"]["status"], "PENDING");
-        let event = counselor_stream
-            .next_event("counsel.letter", FRAME_WAIT)
-            .await
-            .expect("counselors hear of the letter");
-        assert!(event.contains(&format!("\"letterId\":\"{id}\"")), "{event}");
-        assert!(
-            !event.contains(&young.id) && !event.contains("lonely"),
-            "{event}"
-        );
-        assert!(
-            moderator_stream
-                .next_event("counsel.letter", std::time::Duration::from_millis(300))
+        for stream in [&mut moderator_stream, &mut admin_stream] {
+            let event = stream
+                .next_event("counsel.letter", FRAME_WAIT)
                 .await
-                .is_none(),
-            "moderators do not get the counselor pool's events"
-        );
+                .expect("staff hear of the letter");
+            assert!(event.contains(&format!("\"letterId\":\"{id}\"")), "{event}");
+            assert!(
+                !event.contains(&young.id) && !event.contains("lonely"),
+                "{event}"
+            );
+        }
 
         // Never a peer's, even approved; and not in the moderation queue by default.
         approve_letter(&app, &id).await;
@@ -364,10 +360,10 @@ async fn a_counselor_answers_a_minors_letter() {
             .await
             .assert_error(422, "VALIDATION_FAILED");
 
-        // The counselor reads the queue: masked text only.
+        // The moderator reads the counselor queue: masked text only.
         let queue = app
             .get("/api/v1/admin/counsel/letters")
-            .counselor()
+            .moderator()
             .send()
             .await;
         queue.assert_status(200);
@@ -381,7 +377,7 @@ async fn a_counselor_answers_a_minors_letter() {
         }
         let detail = app
             .get(&format!("/api/v1/admin/counsel/letters/{id}"))
-            .counselor()
+            .moderator()
             .send()
             .await;
         detail.assert_status(200);
@@ -389,35 +385,35 @@ async fn a_counselor_answers_a_minors_letter() {
         assert_eq!(detail["processedText"], draft["processedText"]);
         assert!(detail.get("rawText").is_none() && !detail.to_string().contains(&young.id));
         app.get("/api/v1/admin/counsel/letters?state=open")
-            .counselor()
+            .moderator()
             .send()
             .await
             .assert_error(422, "VALIDATION_FAILED");
 
-        // A peer letter is not the counselor's.
+        // A peer letter is not in the counselor queue.
         let peer = approved_letter(&app, &adult).await;
         app.get(&format!("/api/v1/admin/counsel/letters/{peer}"))
-            .counselor()
+            .moderator()
             .send()
             .await
             .assert_error(404, "NOT_FOUND");
         app.post("/api/v1/admin/counsel/replies")
-            .counselor()
+            .moderator()
             .json(&json!({"letterId": peer, "text": COUNSEL_REPLY}))
             .send()
             .await
             .assert_error(404, "NOT_FOUND");
         app.post("/api/v1/admin/counsel/replies")
-            .counselor()
+            .moderator()
             .json(&json!({"letterId": id, "text": "too short"}))
             .send()
             .await
             .assert_error(422, "VALIDATION_FAILED");
 
-        // The reply: once per counselor.
+        // The reply: once per staff member.
         let sent = app
             .post("/api/v1/admin/counsel/replies")
-            .counselor()
+            .moderator()
             .json(&json!({"letterId": id, "text": COUNSEL_REPLY}))
             .send()
             .await;
@@ -429,7 +425,7 @@ async fn a_counselor_answers_a_minors_letter() {
         assert_eq!(reply["text"], COUNSEL_REPLY);
         assert_eq!(reply["letterId"], id);
         app.post("/api/v1/admin/counsel/replies")
-            .counselor()
+            .moderator()
             .json(&json!({"letterId": id, "text": COUNSEL_REPLY}))
             .send()
             .await
@@ -445,7 +441,7 @@ async fn a_counselor_answers_a_minors_letter() {
             .unwrap()
             .remove(0);
         assert_eq!(event.action, "COUNSELOR_REPLIED");
-        assert_eq!(event.actor_role, ActorRole::Counselor);
+        assert_eq!(event.actor_role, ActorRole::Moderator);
         let origins = app
             .storage()
             .list_origin_records(OriginTargetType::Reply, &reply_id)
@@ -454,13 +450,13 @@ async fn a_counselor_answers_a_minors_letter() {
         assert_eq!(origins.len(), 1, "a sealed origin record, like any reply");
         let answered = app
             .get("/api/v1/admin/counsel/letters?state=answered")
-            .counselor()
+            .moderator()
             .send()
             .await;
         assert_eq!(answered.json()["items"][0]["answeredByMe"], true);
         assert!(
             app.get("/api/v1/admin/counsel/letters")
-                .counselor()
+                .moderator()
                 .send()
                 .await
                 .json()["items"]
@@ -496,7 +492,7 @@ async fn a_counselor_answers_a_minors_letter() {
         dashboard.assert_status(200);
         let dashboard = dashboard.json();
         assert_eq!(dashboard["counselorQueue"], 0);
-        assert_eq!(dashboard["activeCounselors"], 1);
+        assert_eq!(dashboard["activeCounselors"], 2, "dev admin and moderator");
         assert_eq!(dashboard["totalUsers"], 2, "the minor and the adult");
         app.close().await;
     }
@@ -525,7 +521,7 @@ async fn a_masked_letter_still_shows_its_writer_the_counselors_answers() {
 
             let sent = app
                 .post("/api/v1/admin/counsel/replies")
-                .counselor()
+                .moderator()
                 .json(&json!({"letterId": id, "text": COUNSEL_REPLY}))
                 .send()
                 .await;
@@ -578,61 +574,50 @@ async fn a_masked_letter_still_shows_its_writer_the_counselors_answers() {
 }
 
 #[tokio::test]
-async fn counselors_reach_only_their_account_and_the_counselor_console() {
+async fn moderators_moderate_and_counsel_without_admin_powers() {
     let app = TestApp::new().await;
-    let session = app.get("/api/v1/admin/session").counselor().send().await;
+    let session = app.get("/api/v1/admin/session").moderator().send().await;
     session.assert_status(200);
     let capabilities = session.json()["capabilities"].clone();
     assert_eq!(capabilities["canCounsel"], true);
-    assert_eq!(capabilities["canModerateContent"], false);
+    assert_eq!(capabilities["canModerateContent"], true);
     assert_eq!(capabilities["canManageUsers"], false);
+    assert_eq!(capabilities["canManageSettings"], false);
     for (method, path) in [
-        ("GET", "/api/v1/admin/letters"),
-        ("GET", "/api/v1/admin/replies"),
-        ("GET", "/api/v1/admin/dashboard"),
-        ("GET", "/api/v1/admin/reports"),
-        ("GET", "/api/v1/admin/moderation-log"),
-        ("GET", "/api/v1/admin/compliance"),
-        ("POST", "/api/v1/admin/moderate"),
         ("GET", "/api/v1/admin/users"),
         ("GET", "/api/v1/admin/staff"),
         ("GET", "/api/v1/admin/settings"),
+        ("GET", "/api/v1/admin/access-log"),
     ] {
         app.request(method.parse().unwrap(), path)
-            .counselor()
+            .moderator()
             .json(&json!({}))
             .send()
             .await
             .assert_error(403, "FORBIDDEN");
     }
-    app.get("/api/v1/admin/account")
-        .counselor()
-        .send()
-        .await
-        .assert_status(200);
-    app.get("/api/v1/admin/counsel/letters")
-        .counselor()
-        .send()
-        .await
-        .assert_status(200);
-    // ADMIN may counsel too; a MODERATOR may not.
+    for path in [
+        "/api/v1/admin/account",
+        "/api/v1/admin/dashboard",
+        "/api/v1/admin/letters",
+        "/api/v1/admin/replies",
+        "/api/v1/admin/reports",
+        "/api/v1/admin/moderation-log",
+        "/api/v1/admin/compliance",
+        "/api/v1/admin/counsel/letters",
+    ] {
+        app.get(path).moderator().send().await.assert_status(200);
+    }
+    // ADMIN may counsel too.
     app.get("/api/v1/admin/counsel/letters")
         .admin()
         .send()
         .await
         .assert_status(200);
-    app.get("/api/v1/admin/counsel/letters")
-        .moderator()
-        .send()
-        .await
-        .assert_error(403, "FORBIDDEN");
-    let moderator = app.get("/api/v1/admin/session").moderator().send().await;
-    assert_eq!(moderator.json()["capabilities"]["canCounsel"], false);
-    assert_eq!(moderator.json()["capabilities"]["canModerateContent"], true);
     // MCP stays ADMIN-only (from an address that is not the loopback grant).
     app.post("/api/v1/mcp")
         .ip(&app.next_ip())
-        .counselor()
+        .moderator()
         .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
         .send()
         .await

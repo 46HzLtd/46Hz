@@ -54,7 +54,7 @@ pub fn routes() -> Router<AppState> {
     responses(
         (status = 200, description = "Flagged letters, and rejected replies and replies the screen found HIGH or BLOCKED, with their origin summaries (never the origin itself), and the live origin retention", body = ComplianceOverviewResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`limit` range_1_50)", body = ErrorBody)
     )
 )]

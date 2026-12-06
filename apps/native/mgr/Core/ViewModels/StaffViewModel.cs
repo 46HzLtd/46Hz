@@ -55,7 +55,6 @@ public sealed partial class StaffAccountItem : ObservableObject
     {
         "ADMIN" => _text.Get(TextKeys.StaffRoleAdmin),
         "MODERATOR" => _text.Get(TextKeys.StaffRoleModerator),
-        "COUNSELOR" => _text.Get(TextKeys.StaffRoleCounselor),
         _ => Account.Role,
     };
 
@@ -174,7 +173,6 @@ public sealed partial class StaffViewModel : PageViewModelBase
         Roles =
         [
             new(StaffRole.Moderator, Text.Get(TextKeys.StaffRoleModerator)),
-            new(StaffRole.Counselor, Text.Get(TextKeys.StaffRoleCounselor)),
             new(StaffRole.Admin, Text.Get(TextKeys.StaffRoleAdmin)),
         ];
         SelectedRole = Roles[0];

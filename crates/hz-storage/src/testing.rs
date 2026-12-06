@@ -368,13 +368,11 @@ pub async fn drop_test_schema(storage: SqlStorage) {
 }
 
 /// A staff actor for tests: the role and a fixed fake account id
-/// (`test-admin` / `test-moderator` / `test-counselor`; audit rows have no
-/// foreign key).
+/// (`test-admin` / `test-moderator`; audit rows have no foreign key).
 pub fn test_actor(role: StaffRole) -> StaffActor {
     let id = match role {
         StaffRole::Admin => "test-admin",
         StaffRole::Moderator => "test-moderator",
-        StaffRole::Counselor => "test-counselor",
     };
     StaffActor::new(role, id)
 }

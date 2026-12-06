@@ -1368,8 +1368,8 @@ async fn data_contract_verifies(s: SqlStorage) {
             hz_storage::Dialect::Postgres => EngineKind::Postgres,
         }
     );
-    assert_eq!(report.schema_version, "19");
-    assert_eq!(s.schema_version().await.unwrap(), 19);
+    assert_eq!(report.schema_version, "20");
+    assert_eq!(s.schema_version().await.unwrap(), 20);
     assert_eq!(report.profile_hash, migrate::profile_hash(s.dialect()));
     assert_eq!(
         report.models,
@@ -1430,10 +1430,7 @@ async fn data_contract_verifies(s: SqlStorage) {
     );
     assert_eq!(report.enums["LetterPool"], vec!["PEER", "COUNSELOR"]);
     assert_eq!(report.enums["UserKind"], vec!["PERSON", "COUNSELOR"]);
-    assert_eq!(
-        report.enums["StaffRole"],
-        vec!["ADMIN", "MODERATOR", "COUNSELOR"]
-    );
+    assert_eq!(report.enums["StaffRole"], vec!["ADMIN", "MODERATOR"]);
     assert_eq!(
         report.enums["ActorRole"],
         vec!["ADMIN", "MODERATOR", "SYSTEM", "COUNSELOR"]

@@ -673,7 +673,7 @@ pub async fn resolve_staff(
 #[derive(Debug, Clone)]
 pub struct MaybeStaff(pub Option<StaffSession>);
 
-/// Required staff of any role (ADMIN, MODERATOR or COUNSELOR): `401
+/// Required staff of any role (ADMIN or MODERATOR): `401
 /// UNAUTHENTICATED` for a missing or dead token (expired, logged out, account
 /// disabled, reset or changed), so native clients drop it. Only the
 /// holder's own account routes take it; everything else names the role it
@@ -681,19 +681,19 @@ pub struct MaybeStaff(pub Option<StaffSession>);
 #[derive(Debug, Clone)]
 pub struct Staff(pub StaffSession);
 
-/// Required moderation staff (ADMIN or MODERATOR): `401 UNAUTHENTICATED`, a
-/// COUNSELOR → `403 FORBIDDEN`. Content, moderation, reports, the moderation
-/// log, compliance, users and the dashboard.
+/// Required moderation staff (ADMIN or MODERATOR): `401 UNAUTHENTICATED`, any
+/// role without `can_moderate()` → `403 FORBIDDEN`. Content, moderation,
+/// reports, the moderation log, compliance, users and the dashboard.
 #[derive(Debug, Clone)]
 pub struct Moderator(pub StaffSession);
 
-/// Required counselor (COUNSELOR or ADMIN): `401 UNAUTHENTICATED`, a
-/// MODERATOR → `403 FORBIDDEN`. The counselor console (`/admin/counsel/*`).
+/// Required counselor-console staff (ADMIN or MODERATOR): `401
+/// UNAUTHENTICATED`, any role without `can_counsel()` → `403 FORBIDDEN`. The
+/// counselor console (`/admin/counsel/*`).
 #[derive(Debug, Clone)]
 pub struct Counselor(pub StaffSession);
 
-/// Required ADMIN: `401 UNAUTHENTICATED`, MODERATOR or COUNSELOR → `403
-/// FORBIDDEN`.
+/// Required ADMIN: `401 UNAUTHENTICATED`, MODERATOR → `403 FORBIDDEN`.
 #[derive(Debug, Clone)]
 pub struct Admin(pub StaffSession);
 

@@ -1,9 +1,9 @@
 //! `GET /api/v1/events/stream` and `GET /api/v1/events/letters/{id}`
 //! (contract §5): user or staff (neither → 401; suspended users → 403).
-//! ADMIN sees every event; MODERATOR every event but `counsel.letter`;
-//! COUNSELOR only `counsel.letter` (a letter of someone aged 14 to 17 was
-//! confirmed into the counselor pool); users see lease updates, arrivals of
-//! peer letters and replies to their own letters.
+//! Staff (ADMIN and MODERATOR) see every event, including `moderation.alert`
+//! and `counsel.letter` (a letter of someone aged 14 to 17 confirmed into the
+//! counselor pool); users see lease updates, arrivals of peer letters and
+//! replies to their own letters.
 //!
 //! Producers: the scheduler is the only publisher of `letter.available` /
 //! `reply.delivered` (and of `lease.updated EXPIRED` for elapsed leases); the
@@ -52,8 +52,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/events/letters/{id}", get(letter_stream))
 }
 
-/// Staff wins (by role: ADMIN everything, MODERATOR everything but the
-/// counselor pool's events, COUNSELOR only those); otherwise an active user.
+/// Staff wins (ADMIN and MODERATOR see every event, including the counselor
+/// pool's); otherwise an active user.
 pub fn audience(staff: Option<StaffSession>, user: Option<UserContext>) -> ApiResult<Audience> {
     if let Some(staff) = staff {
         return Ok(Audience::staff(staff.role));
@@ -202,7 +202,7 @@ async fn open(
     operation_id = "streamEvents",
     security(("sessionCookie" = []), ("bearerAuth" = []), ("staffToken" = []), ("staffCookie" = [])),
     responses(
-        (status = 200, description = "text/event-stream: `: connected`, then `event: lease.updated | letter.available | reply.delivered | moderation.alert (ADMIN, MODERATOR) | counsel.letter (ADMIN, COUNSELOR) | heartbeat (15 s) | resync` (a COUNSELOR gets only `counsel.letter`, heartbeats and resyncs)", content_type = "text/event-stream", body = String),
+        (status = 200, description = "text/event-stream: `: connected`, then `event: lease.updated | letter.available | reply.delivered | moderation.alert (ADMIN, MODERATOR) | counsel.letter (ADMIN, MODERATOR) | heartbeat (15 s) | resync`", content_type = "text/event-stream", body = String),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "SUSPENDED", body = ErrorBody),
         (status = 429, description = "RATE_LIMITED (more than 4 open streams for this session / staff token, or, for user sessions, more than `sseMaxStreamsPerIp` for this client IP; staff streams are exempt from the IP cap)", body = ErrorBody)

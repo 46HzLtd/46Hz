@@ -320,7 +320,6 @@ public static class TextKeys
     public const string BusyEnabling = "BusyEnabling";
     public const string StaffRoleAdmin = "StaffRoleAdmin";
     public const string StaffRoleModerator = "StaffRoleModerator";
-    public const string StaffRoleCounselor = "StaffRoleCounselor";
     public const string StaffStatusActive = "StaffStatusActive";
     public const string StaffStatusDisabled = "StaffStatusDisabled";
     public const string StaffWordsActive = "StaffWordsActive";
@@ -786,7 +785,6 @@ public static class TextKeys
         BusyEnabling,
         StaffRoleAdmin,
         StaffRoleModerator,
-        StaffRoleCounselor,
         StaffStatusActive,
         StaffStatusDisabled,
         StaffWordsActive,

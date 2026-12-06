@@ -47,25 +47,22 @@
 - **동료 답장 막기**
   - 이 사람에게 `GET /api/v1/reply-pool`은 빈 목록과 `counselorOnly: true`를 주고, 리스 잡기·답장 맥락·답장 코치·답장 제출은 레이트 리밋·저장소·AI보다 먼저 `403 MINOR_PEER_REPLY`로 거절해요.
   - 이 코드를 모르는 클라이언트도 응답의 `message`에 담긴 그 사람 언어의 안내를 보여 줘요(진짜 막는 곳은 서버예요).
-- **상담가 화면**: 상담가(그리고 ADMIN)는 `/admin/counsel`에서 대기열을 보고 답장해요. 모든 호출은 스태프 접속 기록에 남고, MODERATOR는 `403`이에요.
-  - `GET /api/v1/admin/counsel/letters?state=unanswered|answered|all`: 기본은 아직 상담가가 답하지 않은 편지. `PENDING`·`APPROVED`·`ROUTED_TO_SUPPORT`인 상담가 풀 편지를 `HIGH` 먼저, 그다음 오래된 순으로 최대 200통, 가린 본문의 앞 160자만 보여 줘요.
-  - `GET /api/v1/admin/counsel/letters/{id}`: 개인정보를 가린 본문과 상담가 답장만 보여 줘요. 원문, 쓴 사람의 별칭·신뢰 점수·출처 기록, 그 사람의 다른 편지는 보여 주지 않아요. 동료 풀 편지는 `404`예요.
-  - `POST /api/v1/admin/counsel/replies` (`{letterId, text}`, 20~3000자): 상담가 한 사람은 편지 하나에 한 번만 답장해요(`409 ALREADY_REPLIED`).
+- **상담 화면**: 운영진(MODERATOR와 ADMIN)은 `/admin/counsel`에서 대기열을 보고 답장해요. 모든 호출은 스태프 접속 기록에 남아요.
+  - `GET /api/v1/admin/counsel/letters?state=unanswered|answered|all`: 기본은 아직 운영진이 답하지 않은 편지. `PENDING`·`APPROVED`·`ROUTED_TO_SUPPORT`인 상담 풀 편지를 `HIGH` 먼저, 그다음 오래된 순으로 최대 200통, 가린 본문의 앞 160자만 보여 줘요.
+  - `GET /api/v1/admin/counsel/letters/{id}`: 개인정보를 가린 본문과 운영진 답장만 보여 줘요. 원문, 쓴 사람의 별칭·신뢰 점수·출처 기록, 그 사람의 다른 편지는 보여 주지 않아요. 동료 풀 편지는 `404`예요.
+  - `POST /api/v1/admin/counsel/replies` (`{letterId, text}`, 20~3000자): 운영진 한 사람은 편지 하나에 한 번만 답장해요(`409 ALREADY_REPLIED`).
     - 운영진이 쓴 글이라 코치·자동 검사·가리기 없이 `APPROVED`로 저장되고 `deliveryDelaySeconds`가 지나면 편지함에 전해지며, `PENDING`이던 편지는 `APPROVED`가 돼요.
-    - 다른 답장처럼 봉인된 출처 기록 하나와 `COUNSELOR_REPLIED` 검토 기록(행위자 역할 `COUNSELOR`)이 같은 트랜잭션에 남아요.
+    - 다른 답장처럼 봉인된 출처 기록 하나와 `COUNSELOR_REPLIED` 검토 기록이 같은 트랜잭션에 남아요.
 - **받는 쪽**
-  - 14~17세 이용자는 편지함에서 상담가의 답장을 "상담가 답장"(`fromCounselor: true`)으로 받아요.
-  - 상담가가 답장을 쓰려면 `users` 행이 필요해서 첫 답장 때 상담가 전용 행(`users.kind = COUNSELOR`)을 만들어 계정에 이어요.
+  - 14~17세 이용자는 편지함에서 운영진의 답장을 "운영진 답장"(`fromCounselor: true`)으로 받아요.
+  - 운영진이 답장을 쓰려면 `users` 행이 필요해서 첫 답장 때 전용 행(`users.kind = COUNSELOR`)을 만들어 계정에 이어요.
   - 이 행은 세션이 없고, 이용자 수·`/admin/users`·편지함 만료 정리·신뢰 점수 어디에도 들어가지 않아요.
 - **운영진이 보는 것**
-  - 상담가에게는 새 편지가 `counsel.letter`(`letterId`, `riskLevel`, 시각만) SSE로 가고, 상담가의 스트림에는 그 밖의 이벤트가 오지 않아요.
-  - MODERATOR는 이 이벤트를 받지 않아요.
-  - 검토 화면의 편지 목록은 기본으로 동료 풀만 보여 주고 `?pool=COUNSELOR`로 상담가 풀을 따로 볼 수 있어요(상태별 건수도 고른 풀만 세요).
-  - 대시보드의 대기 건수는 동료 풀만 세고, 따로 `counselorQueue`(답장을 기다리는 상담가 풀 편지)와 `activeCounselors`(ACTIVE 상담가 계정 수)를 보여 줘요.
-  - **ACTIVE 상담가가 없으면 14~17세의 편지는 답장 없이 기다려요.**
-  - 운영 전에 상담가 계정을 하나 이상 만들어 주세요.
-  - 관리자 답장 목록(`GET /admin/replies`)은 풀로 거르지 않아서 상담가 답장도 함께 보여요.
+  - 운영진(ADMIN과 MODERATOR)에게 새 14~17세 편지가 `counsel.letter`(`letterId`, `riskLevel`, 시각만) SSE로 가요.
+  - 검토 화면의 편지 목록은 기본으로 동료 풀만 보여 주고 `?pool=COUNSELOR`로 상담 풀을 따로 볼 수 있어요(상태별 건수도 고른 풀만 세요).
+  - 대시보드의 대기 건수는 동료 풀만 세고, 따로 `counselorQueue`(답장을 기다리는 14~17세 편지)와 `activeCounselors`(활동 중인 ADMIN·MODERATOR 계정 수)를 보여 줘요.
+  - 관리자 답장 목록(`GET /admin/replies`)은 풀로 거르지 않아서 상담 답장도 함께 보여요.
   - MCP의 공명 현황은 동료 풀만 세요.
 - **저장하는 곳**
-  - `staff_accounts.role`과 `moderation_events.actor_role`이 `COUNSELOR`를 받아요.
-  - 상담가와 풀은 `staff_accounts.counselor_user_id`, `users.kind`, `letters.pool` 열에 남아요.
+  - `staff_accounts.role`은 `ADMIN`과 `MODERATOR`를 받고, `moderation_events.actor_role`은 이전 감사 기록 호환을 위해 `COUNSELOR`도 계속 받아요.
+  - 상담 답장 계정 연결과 풀은 `staff_accounts.counselor_user_id`, `users.kind`, `letters.pool` 열에 남아요.

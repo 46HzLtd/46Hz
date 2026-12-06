@@ -1010,8 +1010,9 @@ export interface DashboardReplies {
 
 export interface DashboardResponse {
   /**
-   * ACTIVE COUNSELOR accounts: 0 means nobody answers the counselor
-   * queue. Absent from older servers.
+   * ACTIVE staff accounts able to answer the counselor queue (ADMIN and
+   * MODERATOR): 0 means nobody answers the counselor queue. Absent from
+   * older servers.
    * @format int64
    */
   activeCounselors?: number | null;
@@ -3048,8 +3049,8 @@ export interface StaffAccountSummary {
 export interface StaffCapabilities {
   /**
    * The counselor console (`/admin/counsel`: the letters of people aged
-   * 14 to 17 and counselor replies; COUNSELOR | ADMIN). Absent from older
-   * servers, which have no counselors.
+   * 14 to 17 and staff replies; ADMIN | MODERATOR). Absent from older
+   * servers, which have no counselor pool.
    */
   canCounsel?: boolean;
   /**
@@ -3131,13 +3132,14 @@ export interface StaffPassphraseResponse {
 }
 
 /**
- * Privileged console role. `Admin` implies every `Moderator` and every
- * `Counselor` capability. A `Counselor` answers the letters of people
- * who said they are 14 to 17 (the counselor pool) and moderates nothing
- * ([`StaffRole::can_moderate`], [`StaffRole::can_counsel`]).
+ * Privileged console role. `Admin` has every `Moderator` capability plus
+ * system administration (staff accounts, settings, resources, users,
+ * access log). Both `Admin` and `Moderator` moderate peer content and
+ * answer the counselor pool (letters of people aged 14 to 17 on
+ * `/admin/counsel`) ([`StaffRole::can_moderate`], [`StaffRole::can_counsel`]).
  */
-export type StaffRole = "ADMIN" | "MODERATOR" | "COUNSELOR";
-export const StaffRoleValues = ["ADMIN", "MODERATOR", "COUNSELOR"] as const;
+export type StaffRole = "ADMIN" | "MODERATOR";
+export const StaffRoleValues = ["ADMIN", "MODERATOR"] as const;
 
 /** The signed-in staff account (no secret). */
 export interface StaffSessionAccount {

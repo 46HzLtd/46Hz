@@ -85,9 +85,8 @@ const TOTAL_STEPS = 8;
  */
 const DEV_ADMIN = { loginId: "admin", words: "local dev admin" } as const;
 const DEV_MODERATOR = { loginId: "moderator", words: "local dev moderator" } as const;
-const DEV_COUNSELOR = { loginId: "counselor", words: "local dev counselor" } as const;
-/** The staff roles (`StaffRole`): a COUNSELOR reaches only its own account and the counselor console. */
-type StaffRoleName = "ADMIN" | "MODERATOR" | "COUNSELOR";
+/** The staff roles (`StaffRole`): ADMIN and MODERATOR both moderate and answer the counselor pool. */
+type StaffRoleName = "ADMIN" | "MODERATOR";
 /** Sign-in words as issued: three lowercase words separated by single spaces. */
 const SIGNIN_WORDS = /^[a-z]+ [a-z]+ [a-z]+$/;
 /** What `hz-server staff list --json` says of an account (Hz46.Mgr reads it). */
@@ -356,8 +355,6 @@ cargo build -p hz-server) on a free loopback port with a temporary database, the
                            env HZ46_VERIFY_ADMIN_WORDS or "${DEV_ADMIN.words}")
   --moderator-words <w>    with --base-url: the same for a MODERATOR account (default: env
                            HZ46_VERIFY_MODERATOR_WORDS or "${DEV_MODERATOR.words}")
-  --counselor-words <w>    with --base-url: the same for a COUNSELOR account (default: env
-                           HZ46_VERIFY_COUNSELOR_WORDS or "${DEV_COUNSELOR.words}")
                            Prefer the environment variables: command lines are visible to other
                            processes.
   --with-rate-limit        with --base-url: also prove the admin-login limiter (unknown words;
@@ -376,10 +373,9 @@ interface Options {
   baseUrl: string | null;
   databaseUrl: string | null;
   serverBin: string | null;
-  /** Sign-in words of the configured ADMIN, MODERATOR and COUNSELOR accounts. */
+  /** Sign-in words of the configured ADMIN and MODERATOR accounts. */
   admin: string;
   moderator: string;
-  counselor: string;
   withRateLimit: boolean;
   allowRemote: boolean;
   timeoutMs: number;
@@ -398,7 +394,6 @@ function parseOptions(argv: string[]): Options | null {
       "server-bin": { type: "string" },
       "admin-words": { type: "string" },
       "moderator-words": { type: "string" },
-      "counselor-words": { type: "string" },
       "with-rate-limit": { type: "boolean", default: false },
       "allow-remote": { type: "boolean", default: false },
       "timeout-ms": { type: "string" },
@@ -412,7 +407,7 @@ function parseOptions(argv: string[]): Options | null {
   const timeoutMs = Number(values["timeout-ms"] ?? "15000");
   if (!Number.isFinite(timeoutMs) || timeoutMs < 100) throw new UsageError("--timeout-ms must be a number >= 100");
   if (values["base-url"] && values["database-url"]) throw new UsageError("--database-url only applies to a spawned server");
-  const staffFlags = ["admin-words", "moderator-words", "counselor-words"] as const;
+  const staffFlags = ["admin-words", "moderator-words"] as const;
   const given = staffFlags.filter((flag) => values[flag] !== undefined);
   if (!values["base-url"] && given.length > 0) {
     throw new UsageError(`--${given[0]} only applies with --base-url (a spawned server uses its development accounts)`);
@@ -427,7 +422,6 @@ function parseOptions(argv: string[]): Options | null {
     serverBin: values["server-bin"] ?? null,
     admin: values["admin-words"] ?? env("HZ46_VERIFY_ADMIN_WORDS") ?? DEV_ADMIN.words,
     moderator: values["moderator-words"] ?? env("HZ46_VERIFY_MODERATOR_WORDS") ?? DEV_MODERATOR.words,
-    counselor: values["counselor-words"] ?? env("HZ46_VERIFY_COUNSELOR_WORDS") ?? DEV_COUNSELOR.words,
     withRateLimit: values["with-rate-limit"] ?? false,
     allowRemote: values["allow-remote"] ?? false,
     timeoutMs,
@@ -1465,19 +1459,16 @@ async function step(id: string, title: string, body: () => Promise<void>): Promi
 interface Context {
   options: Options;
   spawned: Spawned | null;
-  /** Sign-in words of the configured ADMIN, MODERATOR and COUNSELOR accounts (never printed). */
+  /** Sign-in words of the configured ADMIN and MODERATOR accounts (never printed). */
   adminWords: string;
   moderatorWords: string;
-  counselorWords: string;
   engine: string;
   restoreDelaySeconds: number | null;
   /** Staff tokens (never printed) and the accounts they belong to. */
   admin: string;
   moderator: string;
-  counselor: string;
   adminAccount: StaffAccountRef | null;
   moderatorAccount: StaffAccountRef | null;
-  counselorAccount: StaffAccountRef | null;
   cnEnabled: boolean;
   /** The spawned server runs without AI keys: offline fail-safe expectations apply. */
   offlineAi: boolean;
@@ -1487,8 +1478,7 @@ interface Context {
 async function configuredSignIn(ctx: Context, role: StaffRoleName, label: string): Promise<{ token: string; account: StaffAccountRef; res: Res }> {
   const configured = {
     ADMIN: { dev: DEV_ADMIN, words: ctx.adminWords, flag: "--admin-words / HZ46_VERIFY_ADMIN_WORDS" },
-    MODERATOR: { dev: DEV_MODERATOR, words: ctx.moderatorWords, flag: "--moderator-words / HZ46_VERIFY_MODERATOR_WORDS" },
-    COUNSELOR: { dev: DEV_COUNSELOR, words: ctx.counselorWords, flag: "--counselor-words / HZ46_VERIFY_COUNSELOR_WORDS" }
+    MODERATOR: { dev: DEV_MODERATOR, words: ctx.moderatorWords, flag: "--moderator-words / HZ46_VERIFY_MODERATOR_WORDS" }
   }[role];
   const expected = ctx.spawned ? configured.dev.loginId : undefined;
   const res = await wordsLogin(configured.words);
@@ -1524,7 +1514,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(health.status, "ok", "health status is ok");
     equal(health.service, "46hz-server", "service identifies a 46Hz server (the indexer relies on it)");
     check(typeof health.version === "string" && health.version.length > 0, "version reported", health);
-    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 19, "schema version >= 19 (three-word staff sign-in)", health);
+    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 20, "schema version >= 20 (unified moderator + counselor role)", health);
     check(Number.isInteger(health.uptimeSeconds), "uptimeSeconds is an integer", health);
     if (ctx.spawned) {
       equal(health.dbEngine, ctx.spawned.engine, `database engine is ${ctx.spawned.engine}`);
@@ -1676,23 +1666,14 @@ async function verify(ctx: Context): Promise<void> {
     check(moderator.res.json.capabilities.canManageUsers === false, "MODERATOR cannot manage users");
     ctx.moderator = moderator.token;
     ctx.moderatorAccount = moderator.account;
-    const counselor = await configuredSignIn(ctx, "COUNSELOR", "COUNSELOR");
-    ctx.counselor = counselor.token;
-    ctx.counselorAccount = counselor.account;
     info(
-      `signed in as ${admin.account.displayName} (ADMIN), ${moderator.account.displayName} (MODERATOR) and ${counselor.account.displayName} (COUNSELOR) with three words`
+      `signed in as ${admin.account.displayName} (ADMIN) and ${moderator.account.displayName} (MODERATOR) with three words`
     );
-    // What each role may do: a COUNSELOR answers the counselor pool and moderates nothing; a MODERATOR is not a
-    // counselor; an ADMIN may do both.
+    // Both ADMIN and MODERATOR moderate peer content and answer the counselor pool; only ADMIN manages staff/users/settings.
     const capabilities = (res: Res): Json => res.json?.capabilities ?? {};
     const capabilityRow = (caps: Json): boolean[] => [caps.canModerateContent, caps.canCounsel, caps.canManageUsers, caps.canManageSettings];
     equal(capabilityRow(capabilities(admin.res)), [true, true, true, true], "ADMIN capabilities: moderates, counsels, manages users and settings");
-    equal(capabilityRow(capabilities(moderator.res)), [true, false, false, false], "MODERATOR capabilities: moderates, never counsels");
-    equal(
-      [...capabilityRow(capabilities(counselor.res)), capabilities(counselor.res).canManageResources, capabilities(counselor.res).canExportCompliancePacket],
-      [false, true, false, false, false, false],
-      "COUNSELOR capabilities: the counselor console only (no moderation, users, settings, resources or requests)"
-    );
+    equal(capabilityRow(capabilities(moderator.res)), [true, true, false, false], "MODERATOR capabilities: moderates and counsels, no admin management");
 
     // One answer for unknown or malformed words; retired sign-in bodies tell outdated apps/pages to update.
     expectError(await wordsLogin(wrongWords()), 401, "INVALID_CREDENTIALS", "words no account holds get 401 INVALID_CREDENTIALS");
@@ -1724,15 +1705,9 @@ async function verify(ctx: Context): Promise<void> {
     const viaCookie = expectStatus(await get("/api/v1/admin/session", { staffCookie: ctx.admin }), 200, "staff session via 46hz_admin cookie");
     equal([viaCookie.role, viaCookie.account?.id], ["ADMIN", admin.account.id], "cookie session resolves to the ADMIN account");
     const viaHeader = expectStatus(await get("/api/v1/admin/session", { staffHeader: ctx.moderator }), 200, "staff session via X-Hz-Staff-Token");
-    equal([viaHeader.role, viaHeader.account?.id], ["MODERATOR", moderator.account.id], "header session resolves to the MODERATOR account");
-    const counselorSession = expectStatus(await get("/api/v1/admin/session", { staff: ctx.counselor }), 200, "COUNSELOR staff session");
-    equal(
-      [counselorSession.role, counselorSession.account?.id, counselorSession.capabilities?.canCounsel, counselorSession.capabilities?.canModerateContent],
-      ["COUNSELOR", counselor.account.id, true, false],
-      "the session resolves to the COUNSELOR account (canCounsel, never canModerateContent)"
-    );
-    const counselorOwn = expectStatus(await get("/api/v1/admin/account", { staff: ctx.counselor }), 200, "COUNSELOR reads My account");
-    equal([counselorOwn.account?.role, counselorOwn.account?.id], ["COUNSELOR", counselor.account.id], "My account names the COUNSELOR account and role");
+    equal([viaHeader.role, viaHeader.account?.id, viaHeader.capabilities?.canCounsel], ["MODERATOR", moderator.account.id, true], "header session resolves to the MODERATOR account with canCounsel");
+    const modOwn = expectStatus(await get("/api/v1/admin/account", { staff: ctx.moderator }), 200, "MODERATOR reads My account");
+    equal([modOwn.account?.role, modOwn.account?.id], ["MODERATOR", moderator.account.id], "My account names the MODERATOR account and role");
     const signedOut = expectStatus(await get("/api/v1/admin/session"), 200, "staff session without a token (never 401)");
     equal([signedOut.role, signedOut.account ?? null], [null, null], "no token: no role, no account");
   });
@@ -2729,38 +2704,8 @@ async function verify(ctx: Context): Promise<void> {
       "MODERATOR: support directory writes"
     );
     expectError(await post("/api/v1/admin/compliance-packet", { ...mod, body: { targetId: letterId } }), 403, "FORBIDDEN", "MODERATOR: compliance packet");
-    // A COUNSELOR reaches its own account and the counselor console only: every moderation and ADMIN route is
-    // refused before its body is read (and leaves its target as it was).
-    const cou: ReqOptions = { staff: ctx.counselor, ip: nextIp() };
-    const counselorRefused: [string, string, Json?][] = [
-      ["GET", "/api/v1/admin/dashboard?tz=UTC"],
-      ["GET", "/api/v1/admin/letters"],
-      ["GET", `/api/v1/admin/letters/${letterId}`],
-      ["GET", "/api/v1/admin/replies"],
-      ["GET", `/api/v1/admin/replies/${replyId}`],
-      ["POST", "/api/v1/admin/moderate", { targetType: "LETTER", targetId: letterId, status: "REJECTED" }],
-      ["POST", `/api/v1/admin/letters/${letterId}/risk`, { riskLevel: "HIGH", reason: "verify_backend: counselor" }],
-      ["GET", "/api/v1/admin/reports"],
-      ["GET", "/api/v1/admin/moderation-log"],
-      ["GET", "/api/v1/admin/compliance"],
-      ["GET", "/api/v1/admin/users"],
-      ["POST", `/api/v1/admin/users/${r2.id}/suspend`, { reason: "verify" }],
-      ["GET", "/api/v1/admin/settings"],
-      ["PUT", "/api/v1/admin/settings", { deliveryDelaySeconds: 0 }],
-      ["POST", "/api/v1/admin/support-resources", { title: "x", description: "x", region: "KR", language: "ko_KR", phone: "109" }],
-      ["POST", "/api/v1/admin/compliance-packet", { targetId: letterId }],
-      ["GET", "/api/v1/admin/staff"],
-      ["POST", "/api/v1/admin/staff", { loginId: "verify-counselor-x", displayName: "x", role: "COUNSELOR" }],
-      ["GET", "/api/v1/admin/access-log"]
-    ];
-    for (const [method, path, body] of counselorRefused) {
-      expectError(await http(method, path, { ...cou, body }), 403, "FORBIDDEN", `COUNSELOR: ${method} ${path.split("?")[0]}`);
-    }
-    for (const path of ["/api/v1/admin/session", "/api/v1/admin/account", "/api/v1/admin/counsel/letters"]) {
-      expectStatus(await get(path, cou), 200, `COUNSELOR: GET ${path}`);
-    }
-    const untouched = expectStatus(await get(`/api/v1/letters/${letterId}`, { user: writer }), 200, "writer detail after the COUNSELOR's refused moderation");
-    equal([untouched.status, untouched.riskLevel], ["APPROVED", "NORMAL"], "the refused COUNSELOR calls changed nothing (APPROVED / NORMAL)");
+    expectError(await get("/api/v1/admin/staff", mod), 403, "FORBIDDEN", "MODERATOR: staff accounts");
+    expectError(await get("/api/v1/admin/access-log", mod), 403, "FORBIDDEN", "MODERATOR: staff access log");
     expectError(await get("/api/v1/admin/dashboard", { user: writer }), 401, "UNAUTHENTICATED", "a user session is not a staff session");
     expectError(await get("/api/v1/admin/letters", { cookieUser: writer }), 401, "UNAUTHENTICATED", "a user cookie is not a staff cookie");
 
@@ -2922,8 +2867,6 @@ async function verify(ctx: Context): Promise<void> {
     // A forwarded client address is never a loopback peer, even where HZ_MCP_ALLOW_LOOPBACK is on.
     const asModerator = await rpc("tools/list", {}, { staffHeader: ctx.moderator, ip: nextIp() });
     check(asModerator.status === 403 && asModerator.json?.error?.code === -32003, "MCP as MODERATOR: 403 -32003", asModerator.text);
-    const asCounselor = await rpc("tools/list", {}, { staffHeader: ctx.counselor, ip: nextIp() });
-    check(asCounselor.status === 403 && asCounselor.json?.error?.code === -32003, "MCP as COUNSELOR: 403 -32003", asCounselor.text);
     const init = await rpc(
       "initialize",
       { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "verify_backend", version: "1" } },
@@ -3156,28 +3099,6 @@ async function verify(ctx: Context): Promise<void> {
         "access-log filter by case-insensitive loginId"
       );
       check(byLogin.totalCount >= 4 && byLogin.items.every((row: Json) => row.staffId === modId), "loginId filter is case-insensitive");
-    }
-
-    if (ctx.counselorAccount) {
-      const counselorId = ctx.counselorAccount.id;
-      const byCounselor = expectStatus(
-        await get(`/api/v1/admin/access-log?staffId=${encodeURIComponent(counselorId)}&pageSize=100`, { staff: ctx.admin }),
-        200,
-        "access-log filter by staffId (COUNSELOR)"
-      );
-      check(byCounselor.items.length > 0 && byCounselor.items.every((row: Json) => row.staffId === counselorId), "staffId filter matches only COUNSELOR entries");
-      check(
-        byCounselor.items.some((row: Json) => row.task === "GET /api/v1/admin/letters" && row.outcome === "DENIED"),
-        "COUNSELOR 403 on GET /admin/letters (the moderation queue) logged as DENIED"
-      );
-      check(
-        byCounselor.items.some((row: Json) => row.task === "GET /api/v1/admin/settings" && row.outcome === "DENIED"),
-        "COUNSELOR 403 on GET /admin/settings logged as DENIED"
-      );
-      check(
-        byCounselor.items.some((row: Json) => row.task === "GET /api/v1/admin/counsel/letters" && row.outcome === "ALLOWED"),
-        "COUNSELOR 200 on GET /admin/counsel/letters logged as ALLOWED"
-      );
     }
 
     if (ctx.spawned) {
@@ -4236,7 +4157,7 @@ async function verifyCounselorPool(ctx: Context, opts: { minor: User; peerLetter
   const ownSubmissionsBefore = submissions;
   const locales = readLocales();
   const minorWords = LOCALES.map((id) => locales.get(id)?.["error.MINOR_PEER_REPLY"]);
-  const asCounselor: ReqOptions = { staff: ctx.counselor };
+  const asCounselor: ReqOptions = { staff: ctx.moderator };
   const adult = await onboard("counselPeer", { ageRange: "ADULT", preferredReplyType: "COMFORT" });
 
   // The minor's side of the peer pool: an empty list that says why, and a refusal on every reply route.
@@ -4263,7 +4184,6 @@ async function verifyCounselorPool(ctx: Context, opts: { minor: User; peerLetter
     `the dashboard counts the counselor queue (${dashBefore.counselorQueue}) and the ACTIVE counselors (${dashBefore.activeCounselors}, the configured one included)`
   );
 
-  const counselorStream = ctx.options.skipSse ? null : await openStream("COUNSELOR global stream", "/api/v1/events/stream", { staff: ctx.counselor });
   const moderatorStream = ctx.options.skipSse ? null : await openStream("MODERATOR global stream (counselor pool)", "/api/v1/events/stream", { staff: ctx.moderator });
   const minorStream = ctx.options.skipSse ? null : await openStream("minor global stream", "/api/v1/events/stream", { user: minor });
   const adultStream = ctx.options.skipSse ? null : await openStream("counselPeer global stream", "/api/v1/events/stream", { user: adult });
@@ -4301,30 +4221,21 @@ async function verifyCounselorPool(ctx: Context, opts: { minor: User; peerLetter
     `the ${crisisRisk} letter stays in the counselor pool, ${crisisQueued ? "routed to support" : "rejected"}, and its writer sees the support resources`
   );
 
-  // Counselors hear of each queued letter (no text, nothing about the writer); moderators never do, and a counselor's
-  // stream carries nothing else (not even the crisis letter's moderation.alert, which moderators get).
-  if (counselorStream) {
+  // Staff (MODERATOR and ADMIN) hear of each queued letter (no text, nothing about the writer) as well as moderation alerts.
+  if (moderatorStream) {
     const heard: [string, string][] = [[calmId, calmRisk]];
     if (crisisQueued) heard.push([crisisId, crisisRisk]);
     for (const [id, risk] of heard) {
-      const event = await waitEvent(counselorStream, "counsel.letter", (d) => d?.letterId === id, opts.sseTimeout);
-      equal([event.data.riskLevel, keysOf(event.data)], [risk, ["at", "letterId", "riskLevel"]], `counselors hear of the ${risk} letter (counsel.letter: id, risk and time only)`);
+      const event = await waitEvent(moderatorStream, "counsel.letter", (d) => d?.letterId === id, opts.sseTimeout);
+      equal([event.data.riskLevel, keysOf(event.data)], [risk, ["at", "letterId", "riskLevel"]], `moderators hear of the ${risk} letter (counsel.letter: id, risk and time only)`);
       check(
         [minor.id, minor.handle, MINOR_LETTER, MINOR_HIGH_LETTER, calm.draft.processedText].every((value) => !event.raw.includes(value)),
         `the ${risk} letter's counsel.letter carries no text and nothing about the writer`
       );
     }
-  }
-  if (moderatorStream) {
     const alert = await waitEvent(moderatorStream, "moderation.alert", (d) => d?.targetId === crisisId, opts.sseTimeout);
     equal([alert.data.targetType, alert.data.riskLevel], ["LETTER", crisisRisk], "moderators get moderation.alert for the minor's crisis letter, as for any letter");
-    await sleep(300);
-    check(!moderatorStream.events.some((e) => e.event === "counsel.letter"), "a MODERATOR stream never carries counsel.letter");
     moderatorStream.close();
-  }
-  if (counselorStream) {
-    const seen = [...new Set(counselorStream.events.map((e) => e.event))];
-    check(seen.every((name) => COUNSELOR_STREAM_EVENTS.includes(name)), `a COUNSELOR stream carries counsel.letter, heartbeats and resyncs only (saw: ${seen.join(", ")})`);
   }
 
   // Never a peer's, never the moderation queue's default list or pending counts (moderators can filter for it).
@@ -4358,16 +4269,7 @@ async function verifyCounselorPool(ctx: Context, opts: { minor: User; peerLetter
     );
   }
 
-  // The console: who may use it, what a counselor reads.
-  const modIp = nextIp();
-  expectError(await get("/api/v1/admin/counsel/letters", { staff: ctx.moderator, ip: modIp }), 403, "FORBIDDEN", "MODERATOR: the counselor queue");
-  expectError(await get(`/api/v1/admin/counsel/letters/${calmId}`, { staff: ctx.moderator, ip: modIp }), 403, "FORBIDDEN", "MODERATOR: a counselor-pool letter");
-  expectError(
-    await post("/api/v1/admin/counsel/replies", { staff: ctx.moderator, ip: modIp, body: { letterId: calmId, text: COUNSEL_REPLY } }),
-    403,
-    "FORBIDDEN",
-    "MODERATOR: a counselor reply"
-  );
+  // The console: unauthenticated callers and end users are refused; MODERATOR and ADMIN open it.
   expectError(await get("/api/v1/admin/counsel/letters"), 401, "UNAUTHENTICATED", "no staff token: the counselor queue");
   expectError(await get("/api/v1/admin/counsel/letters", { user: minor }), 401, "UNAUTHENTICATED", "a user session is not a staff session (counselor queue)");
 
@@ -4465,8 +4367,8 @@ async function verifyCounselorPool(ctx: Context, opts: { minor: User; peerLetter
   const replied = (replyLog.items as Json[]).find((e) => e.action === "COUNSELOR_REPLIED");
   equal(
     [replied?.targetType, replied?.actorRole, replied?.actorId, replied?.newStatus],
-    ["REPLY", "COUNSELOR", ctx.counselorAccount?.id, "APPROVED"],
-    "the audit trail records COUNSELOR_REPLIED with the COUNSELOR role and account"
+    ["REPLY", "MODERATOR", ctx.moderatorAccount?.id, "APPROVED"],
+    "the audit trail records COUNSELOR_REPLIED with the MODERATOR role and account"
   );
 
   // An ADMIN may counsel too: the queue shows another counselor's reply as not mine, and the ADMIN answers the crisis letter.
@@ -4505,8 +4407,8 @@ async function verifyCounselorPool(ctx: Context, opts: { minor: User; peerLetter
   );
   equal((inbox.letters as Json[]).find((l) => l.id === calmId)?.pool, "COUNSELOR", "the inbox card says pool COUNSELOR");
   check(
-    [ctx.counselorAccount?.id ?? "", "Counselor "].every((value) => value.length > 0 && !inboxRes.text.includes(value)),
-    "the inbox names no counselor (no staff account id, no counselor user row)"
+    [ctx.moderatorAccount?.id ?? "", "Counselor "].every((value) => value.length > 0 && !inboxRes.text.includes(value)),
+    "the inbox names no staff member (no staff account id, no counselor user row)"
   );
   // The letter page shows its writer the counselor's reply even while the letter is masked (SENSITIVE: every letter
   // while no AI key is set); the letter's own text stays masked.
@@ -4570,11 +4472,11 @@ async function verifyCounselorPool(ctx: Context, opts: { minor: User; peerLetter
   }
 
   // Every console call is in the staff access log.
-  if (ctx.counselorAccount) {
+  if (ctx.moderatorAccount) {
     const log = expectStatus(
-      await get(`/api/v1/admin/access-log?staffId=${encodeURIComponent(ctx.counselorAccount.id)}&pageSize=100`, { staff: ctx.admin }),
+      await get(`/api/v1/admin/access-log?staffId=${encodeURIComponent(ctx.moderatorAccount.id)}&pageSize=100`, { staff: ctx.admin }),
       200,
-      "the COUNSELOR's access log"
+      "the MODERATOR's access log (counselor console)"
     );
     const rows = log.items as Json[];
     const logged = (task: string, outcome: string, target?: [string, string]): boolean =>
@@ -4585,17 +4487,6 @@ async function verifyCounselorPool(ctx: Context, opts: { minor: User; peerLetter
     check(logged("POST /api/v1/admin/counsel/replies", "ALLOWED", ["REPLY", counselReplyId]), "the reply is logged with its id (ALLOWED)");
     check(logged("POST /api/v1/admin/counsel/replies", "REJECTED"), "the refused second reply is logged (REJECTED)");
   }
-  if (ctx.moderatorAccount) {
-    const modLog = expectStatus(
-      await get(`/api/v1/admin/access-log?staffId=${encodeURIComponent(ctx.moderatorAccount.id)}&pageSize=100`, { staff: ctx.admin }),
-      200,
-      "the MODERATOR's access log (counselor console)"
-    );
-    check(
-      (modLog.items as Json[]).some((r) => r.task === "GET /api/v1/admin/counsel/letters" && r.outcome === "DENIED" && r.clientIp === modIp),
-      "the MODERATOR's refused look at the counselor queue is logged as DENIED"
-    );
-  }
 
   // One origin record per confirmed letter and counselor reply.
   if (ctx.spawned && originsBefore !== null) {
@@ -4603,7 +4494,6 @@ async function verifyCounselorPool(ctx: Context, opts: { minor: User; peerLetter
     equal(after - originsBefore, submissions - ownSubmissionsBefore, `one origin record per confirmed letter and counselor reply (${submissions - ownSubmissionsBefore})`);
   }
 
-  counselorStream?.close();
   minorStream?.close();
   adultStream?.close();
   for (const id of [calmId, crisisId]) {
@@ -5071,50 +4961,13 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   equal([eventB("RESET")?.actorId, eventB("RESET")?.actorName], [adminAccount.id, adminAccount.displayName], "RESET names the acting admin");
   check(carriesNone(eventsBRes.text), "the event trail carries no sign-in words");
 
-  // ── Account D: a COUNSELOR signs in with its three words and reaches its own account and the counselor console
-  //    only; a role change away from COUNSELOR ends its sessions and closes the console.
-  const loginD = `verify-counsel-${tag}`;
-  const createdDRes = await post("/api/v1/admin/staff", { ...asAdmin(), body: { loginId: loginD, displayName: "Verify counselor", role: "COUNSELOR" } });
-  const createdD = expectStatus(createdDRes, 201, "ADMIN creates a COUNSELOR account");
-  const idD: string = createdD.account.id;
-  created.staff.push(idD);
-  equal(
-    [createdD.account.role, createdD.account.status, createdD.account.enrollmentPending],
-    ["COUNSELOR", "ACTIVE", true],
-    "the new COUNSELOR account is ACTIVE and waits for its first sign-in"
+  // ── The retired COUNSELOR role is refused on creation; MODERATOR covers both moderation and counseling.
+  expectError(
+    await post("/api/v1/admin/staff", { ...asAdmin(), body: { loginId: `verify-counsel-${tag}`, displayName: "Verify counselor", role: "COUNSELOR" } }),
+    422,
+    "VALIDATION_FAILED",
+    "retired COUNSELOR role is refused on POST /admin/staff"
   );
-  const wordsD: string = createdD.passphrase ?? "";
-  check(SIGNIN_WORDS.test(wordsD), "the COUNSELOR receives three sign-in words once (not shown)");
-  secrets.push(wordsD);
-  equal((await summaryOf(idD, "the staff list with the COUNSELOR"))?.role, "COUNSELOR", "the staff list shows the COUNSELOR role");
-  const counselorWeb = expectStatus(await wordsLogin(wordsD, { headers: WEB }), 200, "the COUNSELOR signs in on the web console");
-  equal(
-    [counselorWeb.role, counselorWeb.account?.id, counselorWeb.capabilities?.canCounsel, counselorWeb.capabilities?.canModerateContent],
-    ["COUNSELOR", idD, true, false],
-    "web sign-in gives the COUNSELOR canCounsel only, never canModerateContent"
-  );
-  const tokenD = (await signIn("account D (native client)", wordsD, "COUNSELOR", loginD)).token;
-  expectStatus(await get("/api/v1/admin/counsel/letters", { staff: tokenD }), 200, "the new COUNSELOR reads the counselor queue");
-  expectError(await get("/api/v1/admin/letters", { staff: tokenD }), 403, "FORBIDDEN", "the new COUNSELOR: the moderation queue");
-  expectError(await get("/api/v1/admin/staff", { staff: tokenD }), 403, "FORBIDDEN", "the new COUNSELOR: staff accounts");
-  const movedD = expectStatus(
-    await patch(`/api/v1/admin/staff/${idD}`, { ...asAdmin(), body: { role: "MODERATOR" } }),
-    200,
-    "ADMIN changes the COUNSELOR to a MODERATOR"
-  );
-  equal(movedD.role, "MODERATOR", "role MODERATOR");
-  expectError(await ownAccount({ staff: tokenD }), 401, "UNAUTHENTICATED", "a role change ends the COUNSELOR's session");
-  const asModeratorD = (await signIn("account D signs in again (now a MODERATOR)", wordsD, "MODERATOR", loginD)).token;
-  expectError(await get("/api/v1/admin/counsel/letters", { staff: asModeratorD }), 403, "FORBIDDEN", "as a MODERATOR, account D no longer reaches the counselor console");
-  expectStatus(await patch(`/api/v1/admin/staff/${idD}`, { ...asAdmin(), body: { status: "DISABLED" } }), 200, "ADMIN disables account D");
-  const eventsDRes = await get(`/api/v1/admin/staff/${idD}/events`, asAdmin());
-  const eventsD = expectStatus(eventsDRes, 200, "account D's event trail");
-  equal(
-    (eventsD.items as Json[]).find((e) => e.action === "ROLE_CHANGED")?.detail,
-    "COUNSELOR->MODERATOR",
-    "the role change says COUNSELOR->MODERATOR"
-  );
-  check(carriesNone(eventsDRes.text), "the event trail carries no sign-in words");
 
   // An admin cannot change their own role or status or reset themselves (self-rotation lives in My account).
   const self = `/api/v1/admin/staff/${adminAccount.id}`;
@@ -5205,29 +5058,30 @@ async function verifyConsoleAndLastAdmin(ctx: Context, server: Spawned, tag: str
     listed.stderr.trim() || header
   );
 
-  // `staff add --role counselor`: a COUNSELOR made from the console waits for its first sign-in like any account.
-  const cliCounselor = `verify-cli-counsel-${tag}`;
-  const addedCounselor = await runStaffCli(server, ["add", cliCounselor, "--role", "counselor", "--name", "Verify console counselor"]);
+  // `staff add --role moderator`: a MODERATOR made from the console waits for its first sign-in like any account;
+  // retired/unknown roles (including `counselor`) exit 2.
+  const cliMod = `verify-cli-mod-${tag}`;
+  const addedMod = await runStaffCli(server, ["add", cliMod, "--role", "moderator", "--name", "Verify console moderator"]);
   check(
-    addedCounselor.code === 0 && addedCounselor.stdout.split(/\r?\n/).some((line) => line.startsWith(`sign-in words for ${cliCounselor} (COUNSELOR): `)),
-    "hz-server staff add --role counselor creates a COUNSELOR account and prints its words once (not shown here)",
-    addedCounselor.stderr.trim() || addedCounselor.code
+    addedMod.code === 0 && addedMod.stdout.split(/\r?\n/).some((line) => line.startsWith(`sign-in words for ${cliMod} (MODERATOR): `)),
+    "hz-server staff add --role moderator creates a MODERATOR account and prints its words once (not shown here)",
+    addedMod.stderr.trim() || addedMod.code
   );
-  const consoleCounselor = await staffJson(server, cliCounselor, "the console COUNSELOR");
+  const consoleMod = await staffJson(server, cliMod, "the console MODERATOR");
   equal(
-    [consoleCounselor.account?.role, consoleCounselor.account?.status, consoleCounselor.account?.hasWords, consoleCounselor.account?.enrollmentPending],
-    ["COUNSELOR", "ACTIVE", true, true],
-    "staff list --json: the console COUNSELOR waits for its first sign-in"
+    [consoleMod.account?.role, consoleMod.account?.status, consoleMod.account?.hasWords, consoleMod.account?.enrollmentPending],
+    ["MODERATOR", "ACTIVE", true, true],
+    "staff list --json: the console MODERATOR waits for its first sign-in"
   );
-  const unknownRole = await runStaffCli(server, ["add", `verify-cli-x-${tag}`, "--role", "auditor"]);
+  const unknownRole = await runStaffCli(server, ["add", `verify-cli-x-${tag}`, "--role", "counselor"]);
   check(
-    unknownRole.code === 2 && /admin, moderator or counselor/.test(unknownRole.stderr),
-    "hz-server staff add refuses an unknown role and names the three roles (exit 2)",
+    unknownRole.code === 2 && /admin or moderator/.test(unknownRole.stderr),
+    "hz-server staff add refuses the retired counselor role and names admin or moderator (exit 2)",
     unknownRole.stderr.trim() || unknownRole.code
   );
-  const counselorOff = await runStaffCli(server, ["disable", cliCounselor]);
-  check(counselorOff.code === 0, "hz-server staff disable turns the console COUNSELOR off", counselorOff.stderr.trim() || counselorOff.code);
-  equal((await staffJson(server, cliCounselor, "after the disable")).account?.status, "DISABLED", "staff list --json: the console COUNSELOR is DISABLED");
+  const modOff = await runStaffCli(server, ["disable", cliMod]);
+  check(modOff.code === 0, "hz-server staff disable turns the console MODERATOR off", modOff.stderr.trim() || modOff.code);
+  equal((await staffJson(server, cliMod, "after the disable")).account?.status, "DISABLED", "staff list --json: the console MODERATOR is DISABLED");
 
   // Two admins disabling each other at once: the write transaction keeps one ACTIVE ADMIN.
   const [byDev, byConsole] = await Promise.all([
@@ -5329,12 +5183,6 @@ async function verifyRequests(ctx: Context, refs: RequestRefs): Promise<void> {
   for (const [method, path] of routes) {
     expectError(await send(method, path, { staff: ctx.moderator, ip: modIp }), 403, "FORBIDDEN", `MODERATOR: ${method} ${path.split("?")[0]}`);
   }
-  if (ctx.counselor) {
-    const counselorIp = nextIp();
-    for (const [method, path] of routes) {
-      expectError(await send(method, path, { staff: ctx.counselor, ip: counselorIp }), 403, "FORBIDDEN", `COUNSELOR: ${method} ${path.split("?")[0]}`);
-    }
-  }
   const modSession = expectStatus(await get("/api/v1/admin/session", { staff: ctx.moderator }), 200, "MODERATOR session (capabilities)");
   equal(modSession.capabilities?.canExportCompliancePacket, false, "a MODERATOR never receives requests from authorities");
   const adminSession = expectStatus(await get("/api/v1/admin/session", { staff: ctx.admin }), 200, "ADMIN session (capabilities)");
@@ -5383,14 +5231,6 @@ async function verifyRequests(ctx: Context, refs: RequestRefs): Promise<void> {
     "hz-server staff representative refuses a MODERATOR account",
     notAdmin.stderr.trim() || notAdmin.code
   );
-  if (ctx.counselorAccount) {
-    const counselorMark = await runStaffCli(server, ["representative", ctx.counselorAccount.loginId]);
-    check(
-      counselorMark.code === 1 && /not an ADMIN account/.test(counselorMark.stderr),
-      "hz-server staff representative refuses a COUNSELOR account",
-      counselorMark.stderr.trim() || counselorMark.code
-    );
-  }
   const nobody = await runStaffCli(server, ["representative", `nobody-${tag}`]);
   check(nobody.code === 1 && /no staff account/.test(nobody.stderr), "hz-server staff representative refuses an unknown login id", nobody.stderr.trim() || nobody.code);
   const noId = await runStaffCli(server, ["representative"]);
@@ -6477,15 +6317,12 @@ async function main(argv: string[]): Promise<number> {
     spawned: null,
     adminWords: options.admin,
     moderatorWords: options.moderator,
-    counselorWords: options.counselor,
     engine: "unknown",
     restoreDelaySeconds: null,
     admin: "",
     moderator: "",
-    counselor: "",
     adminAccount: null,
     moderatorAccount: null,
-    counselorAccount: null,
     cnEnabled: false,
     offlineAi: false
   };
@@ -6506,7 +6343,6 @@ async function main(argv: string[]): Promise<number> {
       ctx.spawned = spawned;
       ctx.adminWords = DEV_ADMIN.words;
       ctx.moderatorWords = DEV_MODERATOR.words;
-      ctx.counselorWords = DEV_COUNSELOR.words;
       ctx.offlineAi = true;
       baseUrl = spawned.url;
       log(`hz-server is listening on ${baseUrl}`);

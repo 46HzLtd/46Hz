@@ -1661,7 +1661,7 @@ async fn upgrade_to_v11_keeps_staff_events_and_sealed_copies(s: SqlStorage) {
     )
     .await;
     testing::drop_v18_columns(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 19);
+    assert_eq!(s.run_migrations().await.unwrap(), 20);
     assert!(s.verify_data_contract().await.unwrap().ok);
     assert_eq!(s.list_sealed_items(0).await.unwrap().len(), 1);
     assert_eq!(s.purge_sealed_items(far_future()).await.unwrap(), 0);
@@ -1776,7 +1776,7 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
     // The dry run counts with the migration's own predicates and writes
     // nothing.
     let plan = s.migration_plan().await.unwrap();
-    assert_eq!((plan.schema_version, plan.latest_version), (16, 19));
+    assert_eq!((plan.schema_version, plan.latest_version), (16, 20));
     assert_eq!(
         plan.pending,
         [
@@ -1791,6 +1791,10 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
             hz_storage::migrate::PendingMigration {
                 version: 19,
                 name: "staff_passphrases".into()
+            },
+            hz_storage::migrate::PendingMigration {
+                version: 20,
+                name: "unify_counselor_moderator".into()
             },
         ]
     );
@@ -1817,7 +1821,7 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
     assert_eq!(s.list_sealed_items(0).await.unwrap().len(), 2);
 
     testing::drop_v18_columns(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 19);
+    assert_eq!(s.run_migrations().await.unwrap(), 20);
     assert!(s.verify_data_contract().await.unwrap().ok);
 
     // Unheld seals are gone; the held ones and the unsealed record stay.

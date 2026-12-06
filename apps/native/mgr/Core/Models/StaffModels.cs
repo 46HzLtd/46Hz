@@ -16,7 +16,7 @@ public sealed class StaffAccount
 
     public string DisplayName { get; init; } = string.Empty;
 
-    /// <summary><c>ADMIN</c> | <c>MODERATOR</c> | <c>COUNSELOR</c> (another value from a newer hz-server is shown as it is).</summary>
+    /// <summary><c>ADMIN</c> | <c>MODERATOR</c> (another value from an older or newer hz-server is shown as it is).</summary>
     public string Role { get; init; } = string.Empty;
 
     /// <summary><c>ACTIVE</c> | <c>DISABLED</c>.</summary>
@@ -25,7 +25,7 @@ public sealed class StaffAccount
     /// <summary>The representative's account (requests from authorities).</summary>
     public bool Representative { get; init; }
 
-    /// <summary>A development account (<c>admin</c> / <c>moderator</c> / <c>counselor</c> with public sign-in words).</summary>
+    /// <summary>A development account (<c>admin</c> / <c>moderator</c> with public sign-in words).</summary>
     public bool DevSeeded { get; init; }
 
     /// <summary>Whether the account holds a set of sign-in words (active or waiting for first sign-in); <c>null</c> from an unknown format.</summary>
@@ -106,8 +106,4 @@ public enum StaffRole
 {
     Admin,
     Moderator,
-
-    /// <summary>Answers the letters of people aged 14 to 17 (the counselor pool) from the web console; it does not
-    /// moderate. <c>--role counselor</c>, <c>COUNSELOR</c> in <c>staff list</c>.</summary>
-    Counselor,
 }

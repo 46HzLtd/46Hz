@@ -159,28 +159,25 @@ public sealed class StaffViewModelTests
     }
 
     [Fact]
-    public async Task A_counselor_account_is_named_and_can_be_added()
+    public async Task Role_picker_offers_moderator_and_admin_only()
     {
-        // A counselor answers the letters of people aged 14 to 17: its card names the role, it is offered between the
-        // moderator (still the default) and the admin, and it is created as a counselor, never as a moderator.
         var world = new StaffWorld();
-        world.Runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", true), ("ana", "COUNSELOR", "ACTIVE", true)));
-        world.Runner.OnJson(["staff", "add"], PageDocs.Words("yun", "COUNSELOR", StaffWorld.Words));
+        world.Runner.OnJson(["staff", "list"], Docs.StaffList(("lead", "ADMIN", "ACTIVE", true), ("ana", "MODERATOR", "ACTIVE", true)));
+        world.Runner.OnJson(["staff", "add"], PageDocs.Words("yun", "MODERATOR", StaffWorld.Words));
         await world.ViewModel.OnAppearingAsync();
 
-        Assert.Equal("Counselor", world.Account("ana").RoleText);
-        Assert.Equal("Counselor · Active", world.Account("ana").RoleAndStatusText);
+        Assert.Equal("Moderator", world.Account("ana").RoleText);
+        Assert.Equal("Moderator · Active", world.Account("ana").RoleAndStatusText);
         // Only admins count as admins who can sign in.
         Assert.Equal("2 accounts; admins who can sign in: 1", world.ViewModel.SummaryText);
-        Assert.Equal([StaffRole.Moderator, StaffRole.Counselor, StaffRole.Admin], world.ViewModel.Roles.Select(r => r.Role));
-        Assert.Equal(["Moderator", "Counselor", "Admin"], world.ViewModel.Roles.Select(r => r.Label));
+        Assert.Equal([StaffRole.Moderator, StaffRole.Admin], world.ViewModel.Roles.Select(r => r.Role));
+        Assert.Equal(["Moderator", "Admin"], world.ViewModel.Roles.Select(r => r.Label));
         Assert.Equal(StaffRole.Moderator, world.ViewModel.SelectedRole?.Role);
 
         world.ViewModel.NewLoginId = "yun";
-        world.ViewModel.SelectedRole = world.ViewModel.Roles.Single(r => r.Role == StaffRole.Counselor);
         await world.ViewModel.AddCommand.ExecuteAsync(null);
 
-        Assert.Equal(["staff", "add", "yun", "--role", "counselor", "--env-file", StaffWorld.EnvFile, "--json"],
+        Assert.Equal(["staff", "add", "yun", "--role", "moderator", "--env-file", StaffWorld.EnvFile, "--json"],
             world.Runner.RunsOf("staff", "add").Single().Arguments);
         Assert.Equal(StaffWorld.Words, Assert.Single(world.Dialogs.ShownOnce).Value);
         world.AssertWordsNowhere();

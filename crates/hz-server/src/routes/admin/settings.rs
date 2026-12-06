@@ -66,7 +66,7 @@ fn saved(state: &AppState, settings: EditableSystemSettings) -> SettingsSavedRes
     responses(
         (status = 200, description = "Live settings (redacted), factory defaults, form options and bounds", body = AdminSettingsResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody)
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody)
     )
 )]
 pub async fn get_settings(
@@ -102,7 +102,7 @@ pub async fn get_settings(
         (status = 200, description = "Saved and live; audit `SYSTEM_SETTINGS_UPDATED`", body = SettingsSavedResponse),
         (status = 400, description = "BAD_REQUEST (malformed JSON or body over 256 KiB)", body = ErrorBody),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`unknown_field`, `type`, bounds, `below_default_max_replies`)", body = ErrorBody)
     )
 )]
@@ -128,7 +128,7 @@ pub async fn put_settings(
     responses(
         (status = 200, description = "Factory defaults ← settings.toml are live; audit `SYSTEM_SETTINGS_RESET`", body = SettingsSavedResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody)
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody)
     )
 )]
 pub async fn reset_settings(
@@ -202,7 +202,7 @@ pub fn connection_overrides(
         (status = 200, description = "The provider answered (`ok: true`)", body = AiConnectionTestResult),
         (status = 400, description = "The probe failed (`ok: false`; `message` is a stable status code, `error` that code plus the HTTP status, never the provider's response)", body = AiConnectionTestResult),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "FORBIDDEN (MODERATOR, COUNSELOR)", body = ErrorBody)
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody)
     )
 )]
 pub async fn test_connection(

@@ -109,13 +109,12 @@ export interface StaffGuard {
   retry: () => void;
 }
 
-/** What a staff page is for: moderating content (ADMIN | MODERATOR) or the counselor console (COUNSELOR | ADMIN). */
+/** What a staff page is for: moderating content (ADMIN | MODERATOR) or the counselor console (ADMIN | MODERATOR). */
 export type StaffScope = "moderate" | "counsel";
 
 /**
  * Requires a staff session (no role → `/admin`). `adminOnly` never redirects a MODERATOR; check `adminRequired`.
- * `scope` refuses a role that does not use the page (status `refused`): a COUNSELOR moderates nothing, a MODERATOR
- * answers no counselor letters.
+ * `scope` refuses a role whose capabilities do not cover the page (status `refused`), e.g. against an older server.
  */
 export function useRequireStaff(options: { adminOnly?: boolean; scope?: StaffScope } = {}): StaffGuard {
   const router = useRouter();

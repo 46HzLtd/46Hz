@@ -1,13 +1,12 @@
 // What each staff role may open in the web console. UX only: hz-server answers every call with 401/403 itself.
-// ADMIN does everything; MODERATOR moderates content; COUNSELOR answers the letters of people aged 14 to 17 (the
-// counselor console) and moderates nothing.
+// ADMIN does everything; MODERATOR moderates content and answers the letters of people aged 14 to 17 (the counselor
+// console).
 import { StaffRoleValues, type StaffCapabilities, type StaffRole } from "@/lib/api/types.gen";
 import type { TranslationKey } from "@/lib/i18n/keys.gen";
 
 export const STAFF_ROLE_KEYS: Readonly<Record<StaffRole, TranslationKey>> = {
   ADMIN: "admin.roleAdmin",
-  MODERATOR: "admin.roleModerator",
-  COUNSELOR: "admin.roleCounselor"
+  MODERATOR: "admin.roleModerator"
 };
 
 /** A known staff role, or null (a value a newer server adds, or nothing). Never coerces one role into another. */
@@ -32,11 +31,11 @@ export function staffCanModerate(role: StaffRole | null | undefined, capabilitie
 }
 
 /**
- * Whether the role opens the counselor console (`/admin/counsel`): COUNSELOR or ADMIN. A known capability answer wins
- * (`canCounsel`, absent from older servers, which have no counselors); without one the role decides.
+ * Whether the role opens the counselor console (`/admin/counsel`): ADMIN or MODERATOR. A known capability answer wins
+ * (`canCounsel`, absent from older servers, which have no counselor pool); without one the role decides.
  */
 export function staffCanCounsel(role: StaffRole | null | undefined, capabilities?: StaffCapabilities | null): boolean {
   if (!role) return false;
   if (capabilities) return capabilities.canCounsel === true;
-  return role === "COUNSELOR" || role === "ADMIN";
+  return role === "ADMIN" || role === "MODERATOR";
 }

@@ -368,7 +368,7 @@ async fn seal_existing_methods_and_vacuum_work_on_both_engines(s: SqlStorage) {
             NewStaffAccount {
                 login_id: format!("counselor-{}", new_id()),
                 display_name: "Counselor".into(),
-                role: StaffRole::Counselor,
+                role: StaffRole::Moderator,
                 passphrase: StaffPassphrase {
                     digest: sha256_hex(new_id()),
                     iterations: 1_000,
@@ -548,7 +548,7 @@ async fn upgrade_to_v18_keeps_existing_rows_and_adds_raw_sealing(s: SqlStorage) 
         .unwrap();
     testing::drop_v18_columns(&s).await;
 
-    assert_eq!(s.run_migrations().await.unwrap(), 19);
+    assert_eq!(s.run_migrations().await.unwrap(), 20);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 

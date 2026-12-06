@@ -49,8 +49,9 @@ type Translate = ReturnType<typeof useI18n>["t"];
 
 const SYSTEM_EVENTS = new Set(["LOCKED", "DEV_ACCOUNT_DISABLED"]);
 
-/** A role's label; a role a newer server adds reads as unknown. */
+/** A role's label; keeps a readable label for historical COUNSELOR audit rows and reads unknown roles as unrecognized. */
 export function roleLabel(role: string, t: Translate): string {
+  if (role === "COUNSELOR") return t("admin.roleCounselor");
   return t(staffRoleKey(role));
 }
 
@@ -80,7 +81,7 @@ export function eventDetail(detail: string | null, t: Translate, action?: string
   }
   const change = /^(ADMIN|MODERATOR|COUNSELOR)->(ADMIN|MODERATOR|COUNSELOR)$/.exec(detail);
   if (change) return `${roleLabel(change[1], t)} → ${roleLabel(change[2], t)}`;
-  if (parseStaffRole(detail)) return roleLabel(detail, t);
+  if (detail === "COUNSELOR" || parseStaffRole(detail)) return roleLabel(detail, t);
   return detail;
 }
 
@@ -89,14 +90,10 @@ function displayNameMessage(limits: StaffAccountLimits): { key: string; values: 
   return { key: "admin.staffDisplayNameInvalid", values: boundValues(limits.displayName) };
 }
 
-/**
- * The role picker's choices. A save keeps exactly the role picked (`parseStaffRole`): a counselor is never turned into
- * a moderator, or back, by a form that only knew two roles.
- */
+/** The role picker's choices (`MODERATOR` and `ADMIN`). */
 function roleOptions(t: Translate) {
   return [
     { value: "MODERATOR", label: t("admin.roleModerator") },
-    { value: "COUNSELOR", label: t("admin.roleCounselor") },
     { value: "ADMIN", label: t("admin.roleAdmin") }
   ];
 }

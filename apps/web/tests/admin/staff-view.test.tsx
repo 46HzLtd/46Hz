@@ -326,46 +326,36 @@ describe("AdminStaffView", () => {
   });
 });
 
-describe("AdminStaffView with counselors", () => {
-  const SORA: StaffAccountSummary = { ...MINA, id: "acc-sora", loginId: "sora", displayName: "Sora", role: "COUNSELOR" };
-
+describe("AdminStaffView role picker (ADMIN and MODERATOR)", () => {
   async function pick(scope: HTMLElement, label: string) {
     await click(scope.querySelector('[role="combobox"]') as HTMLButtonElement);
     await click(Array.from(scope.querySelectorAll('[role="option"]')).find((option) => option.textContent === label) as HTMLElement);
   }
 
-  it("creates a counselor account with the role picked, never turned into a moderator", async () => {
-    vi.mocked(createStaffAccount).mockResolvedValueOnce({ account: { ...SORA, id: "acc-new" }, passphrase: WORDS });
+  it("offers only MODERATOR and ADMIN roles and creates an account with the picked role", async () => {
+    const sora: StaffAccountSummary = { ...MINA, id: "acc-new", loginId: "sora", displayName: "Sora", role: "ADMIN" };
+    vi.mocked(createStaffAccount).mockResolvedValueOnce({ account: sora, passphrase: WORDS });
     await render();
     const form = container.querySelector("form") as HTMLFormElement;
+    await click(form.querySelector('[role="combobox"]') as HTMLButtonElement);
+    const options = Array.from(form.querySelectorAll('[role="option"]')).map((option) => option.textContent);
+    expect(options).toEqual([tr("admin.roleModerator"), tr("admin.roleAdmin")]);
+    await click(Array.from(form.querySelectorAll('[role="option"]')).find((option) => option.textContent === tr("admin.roleAdmin")) as HTMLElement);
     await type(form.querySelector('input[name="loginId"]') as HTMLInputElement, "sora");
     await type(form.querySelector('input[name="displayName"]') as HTMLInputElement, "Sora");
-    await pick(form, tr("admin.roleCounselor"));
     await act(async () => form.requestSubmit());
     await act(async () => Promise.resolve());
-    expect(createStaffAccount).toHaveBeenCalledWith({ loginId: "sora", displayName: "Sora", role: "COUNSELOR" });
+    expect(createStaffAccount).toHaveBeenCalledWith({ loginId: "sora", displayName: "Sora", role: "ADMIN" });
   });
 
-  it("labels a counselor and keeps the role a save picks", async () => {
-    vi.mocked(updateStaffAccount).mockResolvedValueOnce({ ...SORA, role: "MODERATOR" });
-    await render({ ...LIST, items: [SELF, MINA, SORA] });
-    const sora = row("acc-sora");
-    expect(sora.textContent).toContain(tr("admin.roleCounselor"));
-    expect(sora.textContent).not.toContain(tr("admin.roleModerator"));
-    await click(button(sora, tr("admin.staffRoleSave")));
-    // The picker starts on the counselor role; saving unchanged is not offered.
-    expect((sora.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
-    await pick(row("acc-sora"), tr("admin.roleModerator"));
-    await act(async () => (row("acc-sora").querySelector("form") as HTMLFormElement).requestSubmit());
-    await act(async () => Promise.resolve());
-    expect(updateStaffAccount).toHaveBeenCalledWith("acc-sora", { role: "MODERATOR" });
-
-    // A moderator made a counselor is sent as COUNSELOR.
-    vi.mocked(updateStaffAccount).mockResolvedValueOnce({ ...MINA, role: "COUNSELOR" });
+  it("updates a moderator role to ADMIN and back cleanly", async () => {
+    vi.mocked(updateStaffAccount).mockResolvedValueOnce({ ...MINA, role: "ADMIN" });
+    await render({ ...LIST, items: [SELF, MINA] });
     await click(button(row("acc-mina"), tr("admin.staffRoleSave")));
-    await pick(row("acc-mina"), tr("admin.roleCounselor"));
+    expect((row("acc-mina").querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+    await pick(row("acc-mina"), tr("admin.roleAdmin"));
     await act(async () => (row("acc-mina").querySelector("form") as HTMLFormElement).requestSubmit());
     await act(async () => Promise.resolve());
-    expect(updateStaffAccount).toHaveBeenLastCalledWith("acc-mina", { role: "COUNSELOR" });
+    expect(updateStaffAccount).toHaveBeenLastCalledWith("acc-mina", { role: "ADMIN" });
   });
 });

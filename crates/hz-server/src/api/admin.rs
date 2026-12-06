@@ -39,8 +39,8 @@ pub struct StaffCapabilities {
     /// (`/admin/compliance-packet`) stays refused for every caller.
     pub can_export_compliance_packet: bool,
     /// The counselor console (`/admin/counsel`: the letters of people aged
-    /// 14 to 17 and counselor replies; COUNSELOR | ADMIN). Absent from older
-    /// servers, which have no counselors.
+    /// 14 to 17 and staff replies; ADMIN | MODERATOR). Absent from older
+    /// servers, which have no counselor pool.
     #[serde(default)]
     pub can_counsel: bool,
 }
@@ -494,8 +494,9 @@ pub struct DashboardResponse {
     /// from older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counselor_queue: Option<i64>,
-    /// ACTIVE COUNSELOR accounts: 0 means nobody answers the counselor
-    /// queue. Absent from older servers.
+    /// ACTIVE staff accounts able to answer the counselor queue (ADMIN and
+    /// MODERATOR): 0 means nobody answers the counselor queue. Absent from
+    /// older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_counselors: Option<i64>,
     /// Letters, replies and passage comments temporarily waiting for Stage 1
@@ -1567,12 +1568,13 @@ mod tests {
         assert!(!none.can_moderate_content && !none.can_manage_users);
         let moderator = StaffCapabilities::for_role(Some(StaffRole::Moderator));
         assert!(moderator.can_moderate_content);
+        assert!(moderator.can_counsel);
         assert!(!moderator.can_manage_users);
         assert!(!moderator.can_manage_resources);
         assert!(!moderator.can_manage_settings);
         assert!(!moderator.can_export_compliance_packet);
         let admin = StaffCapabilities::for_role(Some(StaffRole::Admin));
-        assert!(admin.can_moderate_content && admin.can_manage_users);
+        assert!(admin.can_moderate_content && admin.can_counsel && admin.can_manage_users);
         assert!(admin.can_manage_resources && admin.can_manage_settings);
         assert!(
             !admin.can_export_compliance_packet,

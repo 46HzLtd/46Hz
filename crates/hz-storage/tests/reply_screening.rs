@@ -656,7 +656,7 @@ async fn upgrade_to_v15_adds_reply_risk_and_drops_asn(s: SqlStorage) {
 
     testing::drop_v18_columns(&s).await;
     testing::drop_v16_columns(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 19);
+    assert_eq!(s.run_migrations().await.unwrap(), 20);
     assert!(s.verify_data_contract().await.unwrap().ok);
 
     // The clear network columns are gone on both engines.

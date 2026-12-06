@@ -46,19 +46,13 @@ const PASSPHRASE_KEY_CONTEXT: &[u8] = b"46hz-staff-passphrase-key\0";
 /// (erasing the words), never signs one in or accepts its token
 /// ([`may_sign_in`]). The generator can never issue these words: they are
 /// not made of list words.
-pub const DEV_ACCOUNTS: [(&str, StaffRole, &str, &str); 3] = [
+pub const DEV_ACCOUNTS: [(&str, StaffRole, &str, &str); 2] = [
     ("admin", StaffRole::Admin, "Dev admin", "local dev admin"),
     (
         "moderator",
         StaffRole::Moderator,
         "Dev moderator",
         "local dev moderator",
-    ),
-    (
-        "counselor",
-        StaffRole::Counselor,
-        "Dev counselor",
-        "local dev counselor",
     ),
 ];
 

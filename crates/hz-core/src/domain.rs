@@ -178,11 +178,12 @@ wire_enum! {
 }
 
 wire_enum! {
-    /// Privileged console role. `Admin` implies every `Moderator` and every
-    /// `Counselor` capability. A `Counselor` answers the letters of people
-    /// who said they are 14 to 17 (the counselor pool) and moderates nothing
-    /// ([`StaffRole::can_moderate`], [`StaffRole::can_counsel`]).
-    StaffRole { Admin => "ADMIN", Moderator => "MODERATOR", Counselor => "COUNSELOR" }
+    /// Privileged console role. `Admin` has every `Moderator` capability plus
+    /// system administration (staff accounts, settings, resources, users,
+    /// access log). Both `Admin` and `Moderator` moderate peer content and
+    /// answer the counselor pool (letters of people aged 14 to 17 on
+    /// `/admin/counsel`) ([`StaffRole::can_moderate`], [`StaffRole::can_counsel`]).
+    StaffRole { Admin => "ADMIN", Moderator => "MODERATOR" }
 }
 
 wire_enum! {
@@ -549,7 +550,6 @@ impl StaffRole {
         match self {
             StaffRole::Admin => ActorRole::Admin,
             StaffRole::Moderator => ActorRole::Moderator,
-            StaffRole::Counselor => ActorRole::Counselor,
         }
     }
 
@@ -558,14 +558,14 @@ impl StaffRole {
     }
 
     /// May read and moderate content, reports and the moderation log
-    /// (ADMIN or MODERATOR). A counselor may not.
+    /// (ADMIN or MODERATOR).
     pub const fn can_moderate(self) -> bool {
         matches!(self, StaffRole::Admin | StaffRole::Moderator)
     }
 
-    /// May read and answer the counselor pool (COUNSELOR or ADMIN).
+    /// May read and answer the counselor pool (ADMIN or MODERATOR).
     pub const fn can_counsel(self) -> bool {
-        matches!(self, StaffRole::Admin | StaffRole::Counselor)
+        matches!(self, StaffRole::Admin | StaffRole::Moderator)
     }
 }
 
@@ -1124,23 +1124,18 @@ mod tests {
     }
 
     #[test]
-    fn counselors_counsel_and_moderate_nothing() {
-        assert_eq!(
-            StaffRole::ALL,
-            [StaffRole::Admin, StaffRole::Moderator, StaffRole::Counselor]
-        );
-        assert_eq!(StaffRole::parse("COUNSELOR"), Some(StaffRole::Counselor));
-        assert_eq!(StaffRole::Counselor.actor(), ActorRole::Counselor);
+    fn moderators_moderate_and_counsel() {
+        assert_eq!(StaffRole::ALL, [StaffRole::Admin, StaffRole::Moderator]);
+        assert_eq!(StaffRole::parse("COUNSELOR"), None);
         assert_eq!(ActorRole::Counselor.as_str(), "COUNSELOR");
         for (role, moderate, counsel) in [
             (StaffRole::Admin, true, true),
-            (StaffRole::Moderator, true, false),
-            (StaffRole::Counselor, false, true),
+            (StaffRole::Moderator, true, true),
         ] {
             assert_eq!(role.can_moderate(), moderate, "{role}");
             assert_eq!(role.can_counsel(), counsel, "{role}");
         }
-        assert!(!StaffRole::Counselor.is_admin());
+        assert!(!StaffRole::Moderator.is_admin());
         assert_eq!(
             LetterPool::for_author(AgeRange::Under18),
             LetterPool::Counselor
