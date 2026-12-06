@@ -143,7 +143,7 @@ fn llm_engine(settings: SharedSettings, env: AiEnv) -> Arc<dyn AiMiddleware> {
     } else if env.has_key_for(resolved.provider) {
         tracing::warn!(
             provider = resolved.provider.as_str(),
-            "an environment AI API key is set but withheld: the AI base URL is neither the one the environment configures (GEMINI_BASE_URL / OPENAI_BASE_URL / AI_BASE_URL, else the provider default) nor the one in settings.toml, so letters get the offline PII scrub and are held for manual review; set the matching *_BASE_URL or type the key together with that URL in the admin settings"
+            "an environment AI API key is set but withheld: the AI base URL is neither the one the environment configures (GEMINI_BASE_URL / OPENAI_BASE_URL / BEDROCK_BASE_URL / AI_BASE_URL, else the provider default) nor the one in settings.toml, so letters get the offline PII scrub and are held for manual review; set the matching *_BASE_URL or type the key together with that URL in the admin settings"
         );
     } else {
         tracing::warn!(

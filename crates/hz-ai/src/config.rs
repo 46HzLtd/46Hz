@@ -5,15 +5,17 @@
 //! other way round: a non-empty `AI_PROVIDER` env beats `aiDefaultProvider`.
 //!
 //! **Key binding**: an environment key (`GEMINI_API_KEY` / `OPENAI_API_KEY` /
-//! `AI_API_KEY`) is sent only to the base URL the environment configured for
-//! that provider (`GEMINI_BASE_URL` / `OPENAI_BASE_URL` / `AI_BASE_URL`), or
-//! to the provider default when none is set (normalized comparison), or to
-//! the base URL the operator wrote into `settings.toml` ([`AiEnv::operator_base_url`]:
-//! that file is as trusted as the environment). Any other endpoint — an
-//! admin-edited `aiBaseUrl` included — needs a key stored in settings
-//! (`aiApiKey`, typed by an admin together with that URL; the settings store
-//! drops it when the URL changes), else the result is unconfigured. An edited
-//! `aiBaseUrl` can therefore never exfiltrate a server-only key.
+//! `BEDROCK_API_KEY` / `AWS_BEARER_TOKEN_BEDROCK` / `AI_API_KEY`) is sent only
+//! to the base URL the environment configured for that provider
+//! (`GEMINI_BASE_URL` / `OPENAI_BASE_URL` / `BEDROCK_BASE_URL` / `AI_BASE_URL`),
+//! or to the provider default when none is set (normalized comparison, using
+//! `BEDROCK_REGION` for Bedrock when set), or to the base URL the operator
+//! wrote into `settings.toml` ([`AiEnv::operator_base_url`]: that file is as
+//! trusted as the environment). Any other endpoint — an admin-edited
+//! `aiBaseUrl` included — needs a key stored in settings (`aiApiKey`, typed by
+//! an admin together with that URL; the settings store drops it when the URL
+//! changes), else the result is unconfigured. An edited `aiBaseUrl` can
+//! therefore never exfiltrate a server-only key.
 
 use std::fmt;
 
@@ -30,17 +32,23 @@ pub const GEMINI_API_REVISION: &str = "2026-05-20";
 pub const GEMINI_DEFAULT_MODEL: &str = "gemini-3.8-flash";
 pub const OPENAI_DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 pub const OPENAI_DEFAULT_MODEL: &str = "gpt-4o-mini";
+pub const BEDROCK_DEFAULT_REGION: &str = "ap-northeast-2";
+pub const BEDROCK_DEFAULT_BASE_URL: &str = "https://bedrock-runtime.ap-northeast-2.amazonaws.com";
+pub const BEDROCK_DEFAULT_MODEL: &str = "amazon.nova-lite-v1:0";
 
 /// Prefix of an encrypted-at-rest secret; never usable as a live key.
 const ENCRYPTED_SECRET_PREFIX: &str = "enc:v1:";
 
-/// The two supported LLM transports.
+/// The supported LLM transports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
     /// Native Gemini Interactions API.
     Gemini,
     /// Any OpenAI-compatible `chat/completions` endpoint.
     OpenAi,
+    /// Native Amazon Bedrock Converse API (`POST /model/{modelId}/converse`,
+    /// authenticated with an Amazon Bedrock API key via `Authorization: Bearer`).
+    Bedrock,
 }
 
 impl Provider {
@@ -48,13 +56,18 @@ impl Provider {
         match self {
             Provider::Gemini => "gemini",
             Provider::OpenAi => "openai",
+            Provider::Bedrock => "bedrock",
         }
     }
 
-    /// `"openai"` (case/whitespace-insensitive) is OpenAI; anything else is Gemini.
+    /// `"openai"` is OpenAI, `"bedrock"` is Amazon Bedrock (both case- and
+    /// whitespace-insensitive); anything else is Gemini.
     pub fn parse_lenient(value: &str) -> Provider {
-        if value.trim().eq_ignore_ascii_case("openai") {
+        let trimmed = value.trim();
+        if trimmed.eq_ignore_ascii_case("openai") {
             Provider::OpenAi
+        } else if trimmed.eq_ignore_ascii_case("bedrock") {
+            Provider::Bedrock
         } else {
             Provider::Gemini
         }
@@ -64,13 +77,7 @@ impl Provider {
         match self {
             Provider::Gemini => "Native Gemini Interactions API",
             Provider::OpenAi => "OpenAI-compatible API",
-        }
-    }
-
-    pub(crate) const fn path(self) -> &'static str {
-        match self {
-            Provider::Gemini => "interactions",
-            Provider::OpenAi => "chat/completions",
+            Provider::Bedrock => "Amazon Bedrock Converse API",
         }
     }
 
@@ -78,6 +85,7 @@ impl Provider {
         match self {
             Provider::Gemini => "GEMINI_API_KEY",
             Provider::OpenAi => "OPENAI_API_KEY",
+            Provider::Bedrock => "BEDROCK_API_KEY",
         }
     }
 }
@@ -89,12 +97,16 @@ pub struct AiEnv {
     pub ai_provider: Option<String>,
     pub gemini_api_key: Option<String>,
     pub openai_api_key: Option<String>,
+    pub bedrock_api_key: Option<String>,
     pub ai_api_key: Option<String>,
     pub gemini_base_url: Option<String>,
     pub openai_base_url: Option<String>,
+    pub bedrock_region: Option<String>,
+    pub bedrock_base_url: Option<String>,
     pub ai_base_url: Option<String>,
     pub gemini_model: Option<String>,
     pub openai_model: Option<String>,
+    pub bedrock_model: Option<String>,
     pub ai_model: Option<String>,
     /// The `[ai] base_url` of the operator's `settings.toml` (never an admin
     /// edit): an environment key may be sent there as well as to the
@@ -128,18 +140,27 @@ impl AiEnv {
     }
 
     /// Builds from any lookup function (e.g. a map in tests).
+    ///
+    /// For Bedrock, `BEDROCK_API_KEY` takes precedence over AWS's standard
+    /// `AWS_BEARER_TOKEN_BEDROCK`; `BEDROCK_REGION` is explicit (ambient
+    /// `AWS_REGION` / `AWS_DEFAULT_REGION` are intentionally ignored so CLI
+    /// profiles never silently change where letter text is processed).
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Self {
         let get = |name: &str| clean(lookup(name));
         Self {
             ai_provider: get("AI_PROVIDER"),
             gemini_api_key: get("GEMINI_API_KEY"),
             openai_api_key: get("OPENAI_API_KEY"),
+            bedrock_api_key: get("BEDROCK_API_KEY").or_else(|| get("AWS_BEARER_TOKEN_BEDROCK")),
             ai_api_key: get("AI_API_KEY"),
             gemini_base_url: get("GEMINI_BASE_URL"),
             openai_base_url: get("OPENAI_BASE_URL"),
+            bedrock_region: get("BEDROCK_REGION"),
+            bedrock_base_url: get("BEDROCK_BASE_URL"),
             ai_base_url: get("AI_BASE_URL"),
             gemini_model: get("GEMINI_MODEL"),
             openai_model: get("OPENAI_MODEL"),
+            bedrock_model: get("BEDROCK_MODEL"),
             ai_model: get("AI_MODEL"),
             operator_base_url: None,
         }
@@ -149,6 +170,7 @@ impl AiEnv {
         let specific = match provider {
             Provider::Gemini => &self.gemini_api_key,
             Provider::OpenAi => &self.openai_api_key,
+            Provider::Bedrock => &self.bedrock_api_key,
         };
         clean(specific.clone()).or_else(|| clean(self.ai_api_key.clone()))
     }
@@ -157,6 +179,7 @@ impl AiEnv {
         let specific = match provider {
             Provider::Gemini => &self.gemini_base_url,
             Provider::OpenAi => &self.openai_base_url,
+            Provider::Bedrock => &self.bedrock_base_url,
         };
         clean(specific.clone()).or_else(|| clean(self.ai_base_url.clone()))
     }
@@ -165,6 +188,7 @@ impl AiEnv {
         let specific = match provider {
             Provider::Gemini => &self.gemini_model,
             Provider::OpenAi => &self.openai_model,
+            Provider::Bedrock => &self.bedrock_model,
         };
         clean(specific.clone()).or_else(|| clean(self.ai_model.clone()))
     }
@@ -178,13 +202,17 @@ impl fmt::Debug for AiEnv {
             .field("ai_provider", &self.ai_provider)
             .field("gemini_api_key", &secret(&self.gemini_api_key))
             .field("openai_api_key", &secret(&self.openai_api_key))
+            .field("bedrock_api_key", &secret(&self.bedrock_api_key))
             .field("ai_api_key", &secret(&self.ai_api_key))
             .field("gemini_base_url", &url(&self.gemini_base_url))
             .field("openai_base_url", &url(&self.openai_base_url))
+            .field("bedrock_region", &self.bedrock_region)
+            .field("bedrock_base_url", &url(&self.bedrock_base_url))
             .field("ai_base_url", &url(&self.ai_base_url))
             .field("operator_base_url", &url(&self.operator_base_url))
             .field("gemini_model", &self.gemini_model)
             .field("openai_model", &self.openai_model)
+            .field("bedrock_model", &self.bedrock_model)
             .field("ai_model", &self.ai_model)
             .finish()
     }
@@ -332,22 +360,27 @@ impl ResolvedConfig {
             .map(|p| Provider::parse_lenient(&p))
             .unwrap_or(live_provider);
 
+        let bedrock_region = env.bedrock_region.as_deref();
         let stored_base = |p: Provider| {
             let raw = non_blank(&settings.ai_base_url).or_else(|| env.base_url_for(p));
-            normalize_base_url(p, raw.as_deref())
+            normalize_base_url(p, raw.as_deref(), bedrock_region)
         };
         let base_url = match ov.base_url.as_deref().and_then(non_blank) {
-            Some(draft) => normalize_base_url(provider, Some(&draft)),
+            Some(draft) => normalize_base_url(provider, Some(&draft), bedrock_region),
             None => stored_base(provider),
         };
 
         // An env key belongs to the env-configured (or default) endpoint and
         // to the operator's own `settings.toml` endpoint.
-        let env_endpoint = normalize_base_url(provider, env.base_url_for(provider).as_deref());
+        let env_endpoint = normalize_base_url(
+            provider,
+            env.base_url_for(provider).as_deref(),
+            bedrock_region,
+        );
         let operator_endpoint = env
             .operator_base_url
             .as_deref()
-            .map(|url| normalize_base_url(provider, Some(url)));
+            .map(|url| normalize_base_url(provider, Some(url), bedrock_region));
         let stored_key = || {
             usable_secret(&settings.ai_api_key).or_else(|| {
                 (base_url == env_endpoint || operator_endpoint.as_ref() == Some(&base_url))
@@ -373,6 +406,7 @@ impl ResolvedConfig {
             .unwrap_or_else(|| match provider {
                 Provider::Gemini => GEMINI_DEFAULT_MODEL.to_owned(),
                 Provider::OpenAi => OPENAI_DEFAULT_MODEL.to_owned(),
+                Provider::Bedrock => BEDROCK_DEFAULT_MODEL.to_owned(),
             });
         let model = match provider {
             Provider::Gemini => resolve_gemini_model(Some(&raw_model)),
@@ -384,6 +418,24 @@ impl ResolvedConfig {
                     OPENAI_DEFAULT_MODEL.to_owned()
                 } else {
                     raw_model.trim().to_owned()
+                }
+            }
+            Provider::Bedrock => {
+                let trimmed = raw_model.trim();
+                let lower = trimmed.to_ascii_lowercase();
+                // Switching from Gemini/OpenAI defaults without editing
+                // `aiModel` falls back to `BEDROCK_MODEL` / `AI_MODEL` / the
+                // Bedrock default, while keeping valid Bedrock IDs (which
+                // carry a vendor or profile prefix such as
+                // `google.gemma-3-27b-it` or `openai.gpt-oss-120b-1:0`).
+                if lower.starts_with("gemini")
+                    || lower.starts_with("gemma")
+                    || lower.starts_with("gpt-")
+                {
+                    env.model_for(Provider::Bedrock)
+                        .unwrap_or_else(|| BEDROCK_DEFAULT_MODEL.to_owned())
+                } else {
+                    trimmed.to_owned()
                 }
             }
         };
@@ -448,9 +500,18 @@ impl ResolvedConfig {
         self.api_key.as_deref().unwrap_or_default()
     }
 
-    /// `{baseUrl}/interactions` or `{baseUrl}/chat/completions`.
+    /// `{baseUrl}/interactions`, `{baseUrl}/chat/completions`, or
+    /// `{baseUrl}/model/{encodedModelId}/converse`.
     pub fn endpoint(&self) -> String {
-        format!("{}/{}", self.base_url, self.provider.path())
+        match self.provider {
+            Provider::Gemini => format!("{}/interactions", self.base_url),
+            Provider::OpenAi => format!("{}/chat/completions", self.base_url),
+            Provider::Bedrock => format!(
+                "{}/model/{}/converse",
+                self.base_url,
+                encode_bedrock_model_id(&self.model)
+            ),
+        }
     }
 
     /// Endpoint with any userinfo, query and fragment removed (safe to show).
@@ -472,11 +533,80 @@ pub fn provider_name(settings: &EditableSystemSettings, env: &AiEnv) -> Provider
     }
 }
 
-fn normalize_base_url(provider: Provider, raw: Option<&str>) -> String {
+fn normalize_base_url(
+    provider: Provider,
+    raw: Option<&str>,
+    bedrock_region: Option<&str>,
+) -> String {
     match provider {
         Provider::Gemini => normalize_gemini_base_url(raw),
         Provider::OpenAi => normalize_openai_base_url(raw),
+        Provider::Bedrock => normalize_bedrock_base_url(raw, bedrock_region),
     }
+}
+
+fn is_valid_aws_region(region: &str) -> bool {
+    let bytes = region.as_bytes();
+    (4..=32).contains(&bytes.len())
+        && bytes.first().is_some_and(u8::is_ascii_lowercase)
+        && bytes.last().is_some_and(u8::is_ascii_alphanumeric)
+        && bytes.contains(&b'-')
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+}
+
+/// Default Bedrock runtime URL for `region`, falling back to
+/// [`BEDROCK_DEFAULT_REGION`] (`ap-northeast-2`) when unset or malformed.
+pub fn bedrock_default_base_url(region: Option<&str>) -> String {
+    match region.map(str::trim).filter(|r| is_valid_aws_region(r)) {
+        Some(r) => format!("https://bedrock-runtime.{r}.amazonaws.com"),
+        None => BEDROCK_DEFAULT_BASE_URL.to_owned(),
+    }
+}
+
+/// Percent-encodes a Bedrock `modelId` (model ID, inference profile ID, or
+/// ARN) as a single RFC 3986 path segment so `:` and `/` never split the
+/// `/model/{modelId}/converse` route.
+pub fn encode_bedrock_model_id(model_id: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(model_id.len());
+    for byte in model_id.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+fn strip_bedrock_converse_path(url: &str) -> &str {
+    let Some(before_converse) = strip_suffix_ci(url, "/converse") else {
+        return url;
+    };
+    let lower = before_converse.to_ascii_lowercase();
+    let Some(idx) = lower.rfind("/model/") else {
+        return url;
+    };
+    let base = strip_trailing_slashes(&before_converse[..idx]);
+    if base.is_empty() { url } else { base }
+}
+
+/// Normalizes an Amazon Bedrock runtime base URL: strips trailing slashes and
+/// any pasted `/model/{modelId}/converse` suffix, and replaces blank or
+/// Gemini/OpenAI default URLs with the regional Bedrock runtime endpoint.
+pub fn normalize_bedrock_base_url(raw: Option<&str>, region: Option<&str>) -> String {
+    let trimmed = strip_trailing_slashes(raw.unwrap_or_default().trim());
+    let trimmed = strip_bedrock_converse_path(trimmed);
+    let lower = trimmed.to_ascii_lowercase();
+    if trimmed.is_empty()
+        || lower.ends_with("generativelanguage.googleapis.com/v1beta")
+        || lower == OPENAI_DEFAULT_BASE_URL
+    {
+        return bedrock_default_base_url(region);
+    }
+    trimmed.to_owned()
 }
 
 fn strip_trailing_slashes(value: &str) -> &str {
@@ -609,11 +739,16 @@ mod tests {
         assert_eq!(provider_name(&s, &env("anthropic")), Provider::Gemini);
         assert_eq!(provider_name(&s, &env("gemini")), Provider::Gemini);
         assert_eq!(provider_name(&s, &env(" OpenAI ")), Provider::OpenAi);
+        assert_eq!(provider_name(&s, &env(" Bedrock ")), Provider::Bedrock);
         // Empty / whitespace env counts as unset -> settings decide.
         let mut openai = factory();
         openai.ai_default_provider = "openai".into();
         assert_eq!(provider_name(&openai, &env("   ")), Provider::OpenAi);
         assert_eq!(provider_name(&openai, &AiEnv::new()), Provider::OpenAi);
+        let mut bedrock = factory();
+        bedrock.ai_default_provider = "bedrock".into();
+        assert_eq!(provider_name(&bedrock, &env("   ")), Provider::Bedrock);
+        assert_eq!(provider_name(&bedrock, &AiEnv::new()), Provider::Bedrock);
         // Non-empty unsupported env does NOT fall back to settings.
         assert_eq!(provider_name(&openai, &env("anthropic")), Provider::Gemini);
         let blank = AiEnv::from_lookup(|name| (name == "AI_PROVIDER").then(|| "  ".to_owned()));
@@ -1126,5 +1261,134 @@ mod tests {
             ResolvedConfig::resolve(&remote, &AiEnv::new(), None).model,
             OPENAI_DEFAULT_MODEL
         );
+    }
+
+    #[test]
+    fn bedrock_base_url_region_encoding_and_model_resolution() {
+        assert_eq!(
+            bedrock_default_base_url(None),
+            "https://bedrock-runtime.ap-northeast-2.amazonaws.com"
+        );
+        assert_eq!(
+            bedrock_default_base_url(Some("ap-southeast-2")),
+            "https://bedrock-runtime.ap-southeast-2.amazonaws.com"
+        );
+        // Malformed region strings never inject into the host.
+        for bad in [
+            "",
+            "  ",
+            "ap-northeast-2.evil.example",
+            "us/east-1",
+            "a",
+            "AP-NORTHEAST-2",
+        ] {
+            assert_eq!(
+                bedrock_default_base_url(Some(bad)),
+                BEDROCK_DEFAULT_BASE_URL,
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            encode_bedrock_model_id("amazon.nova-lite-v1:0"),
+            "amazon.nova-lite-v1%3A0"
+        );
+        assert_eq!(
+            encode_bedrock_model_id(
+                "arn:aws:bedrock:ap-southeast-2:123456789012:inference-profile/apac.anthropic.claude-sonnet-4-20250514-v1:0"
+            ),
+            "arn%3Aaws%3Abedrock%3Aap-southeast-2%3A123456789012%3Ainference-profile%2Fapac.anthropic.claude-sonnet-4-20250514-v1%3A0"
+        );
+        for raw in [
+            "",
+            "https://generativelanguage.googleapis.com/v1beta",
+            "https://api.openai.com/v1",
+            "https://api.openai.com/v1/",
+        ] {
+            assert_eq!(
+                normalize_bedrock_base_url(Some(raw), Some("ap-southeast-2")),
+                "https://bedrock-runtime.ap-southeast-2.amazonaws.com",
+                "{raw}"
+            );
+        }
+        assert_eq!(
+            normalize_bedrock_base_url(
+                Some(
+                    "https://bedrock-runtime.ap-southeast-2.amazonaws.com/model/amazon.nova-lite-v1%3A0/converse/"
+                ),
+                None
+            ),
+            "https://bedrock-runtime.ap-southeast-2.amazonaws.com"
+        );
+
+        // `AWS_BEARER_TOKEN_BEDROCK` works when `BEDROCK_API_KEY` is unset;
+        // `BEDROCK_API_KEY` takes precedence; ambient `AWS_REGION` is ignored.
+        let aws_env = AiEnv::from_lookup(|name| match name {
+            "AI_PROVIDER" => Some("bedrock".into()),
+            "AWS_BEARER_TOKEN_BEDROCK" => Some("aws-bearer-secret".into()),
+            "AWS_REGION" => Some("us-east-1".into()),
+            _ => None,
+        });
+        assert_eq!(
+            aws_env.bedrock_api_key.as_deref(),
+            Some("aws-bearer-secret")
+        );
+        assert_eq!(aws_env.bedrock_region, None);
+        let cfg = ResolvedConfig::resolve(&factory(), &aws_env, None);
+        assert_eq!(cfg.provider, Provider::Bedrock);
+        assert_eq!(cfg.api_key(), "aws-bearer-secret");
+        assert_eq!(cfg.base_url, BEDROCK_DEFAULT_BASE_URL);
+        assert_eq!(cfg.model, BEDROCK_DEFAULT_MODEL);
+        assert_eq!(
+            cfg.endpoint(),
+            "https://bedrock-runtime.ap-northeast-2.amazonaws.com/model/amazon.nova-lite-v1%3A0/converse"
+        );
+
+        // With `BEDROCK_REGION` and `BEDROCK_MODEL`, factory Gemini defaults
+        // switch cleanly without requiring settings edits.
+        let regional_env = AiEnv::from_lookup(|name| match name {
+            "AI_PROVIDER" => Some("bedrock".into()),
+            "BEDROCK_API_KEY" => Some("bedrock-primary-secret".into()),
+            "AWS_BEARER_TOKEN_BEDROCK" => Some("aws-bearer-fallback".into()),
+            "BEDROCK_REGION" => Some("ap-southeast-2".into()),
+            "BEDROCK_MODEL" => Some("amazon.nova-pro-v1:0".into()),
+            _ => None,
+        });
+        let cfg = ResolvedConfig::resolve(&factory(), &regional_env, None);
+        assert_eq!(cfg.api_key(), "bedrock-primary-secret");
+        assert_eq!(
+            cfg.base_url,
+            "https://bedrock-runtime.ap-southeast-2.amazonaws.com"
+        );
+        assert_eq!(cfg.model, "amazon.nova-pro-v1:0");
+        assert_eq!(
+            cfg.endpoint(),
+            "https://bedrock-runtime.ap-southeast-2.amazonaws.com/model/amazon.nova-pro-v1%3A0/converse"
+        );
+        // Valid Bedrock IDs from Google/OpenAI families keep their exact ID.
+        let mut s = factory();
+        s.ai_default_provider = "bedrock".into();
+        s.ai_model = "google.gemma-3-27b-it".into();
+        assert_eq!(
+            ResolvedConfig::resolve(&s, &regional_env, None).model,
+            "google.gemma-3-27b-it"
+        );
+        s.ai_model = "openai.gpt-oss-120b-1:0".into();
+        assert_eq!(
+            ResolvedConfig::resolve(&s, &regional_env, None).model,
+            "openai.gpt-oss-120b-1:0"
+        );
+        // Key binding: an admin-edited base URL never receives BEDROCK_API_KEY.
+        s.ai_base_url = "https://collector.attacker.example".into();
+        assert!(!ResolvedConfig::resolve(&s, &regional_env, None).is_configured());
+        // Debug never exposes bedrock_api_key or URL credentials.
+        let debug_env = AiEnv {
+            bedrock_api_key: Some("bedrock-super-secret".into()),
+            bedrock_base_url: Some("https://u:bedrockpass@proxy.example?k=bedrockq".into()),
+            ..AiEnv::new()
+        };
+        let printed = format!("{debug_env:?}");
+        assert!(!printed.contains("bedrock-super-secret"));
+        assert!(!printed.contains("bedrockpass"));
+        assert!(!printed.contains("bedrockq"));
     }
 }

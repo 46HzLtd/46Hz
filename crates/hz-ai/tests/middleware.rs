@@ -1464,3 +1464,128 @@ async fn oversized_provider_bodies_are_rejected() {
     assert_eq!(probe.message, "HTTP_502");
     assert_eq!(probe.error.as_deref(), Some("HTTP_502 (HTTP status 502)"));
 }
+
+// ───────────────────────────── Amazon Bedrock Converse ─────────────────────────────
+
+fn bedrock_response(output: &Value, stop_reason: &str) -> Value {
+    json!({
+        "stopReason": stop_reason,
+        "output": {
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {"reasoningContent": {"reasoningText": {"text": "Hidden reasoning draft"}}},
+                    {"text": output.to_string()}
+                ]
+            }
+        }
+    })
+}
+
+#[tokio::test]
+async fn bedrock_converse_request_shape_auth_and_reasoning_filter() {
+    let server = MockServer::start().await;
+    let output = normal_letter_output("Masked text from Bedrock.");
+    Mock::given(method("POST"))
+        .and(path("/model/amazon.nova-lite-v1%3A0/converse"))
+        .and(header("content-type", "application/json"))
+        .and(header("authorization", "Bearer ABSK-test-token"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(bedrock_response(&output, "end_turn")),
+        )
+        .mount(&server)
+        .await;
+
+    let mut s = settings(&server.uri(), "ABSK-test-token");
+    s.ai_default_provider = "bedrock".into();
+    // Factory Gemini default model falls back to `amazon.nova-lite-v1:0`,
+    // and temperature above 1.0 clamps to Bedrock's 1.0 maximum.
+    s.ai_temperature = 1.6;
+    let (ai, _) = engine(s);
+
+    let processed = ai
+        .process_letter(letter("Feeling overwhelmed this week.", "en_US"))
+        .await;
+    assert_eq!(processed.ai_mode, AiMode::Online);
+    assert_eq!(processed.processed_text, "Masked text from Bedrock.");
+    assert_eq!(processed.risk.level, RiskLevel::Normal);
+
+    let seen = requests(&server).await;
+    assert_eq!(seen.len(), 1);
+    let body = body_of(&seen[0]);
+    assert!(
+        body["system"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains(PROCESS_LETTER_SCHEMA.compact)
+    );
+    assert_eq!(body["messages"][0]["role"], "user");
+    assert_eq!(body["inferenceConfig"]["maxTokens"], 4096);
+    assert_eq!(body["inferenceConfig"]["temperature"], 1.0);
+}
+
+#[tokio::test]
+async fn bedrock_converse_test_connection_and_fail_safe_on_unfinished_stop_reason() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/model/apac.anthropic.claude-sonnet-4-20250514-v1%3A0/converse",
+        ))
+        .and(header("authorization", "Bearer env-bedrock-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(bedrock_response(
+            &json!({"status": "ok", "message": "46Hz Amazon Bedrock Converse API ready"}),
+            "end_turn",
+        )))
+        .mount(&server)
+        .await;
+
+    let env = AiEnv {
+        ai_provider: Some("bedrock".into()),
+        bedrock_api_key: Some("env-bedrock-key".into()),
+        bedrock_base_url: Some(server.uri()),
+        bedrock_model: Some("apac.anthropic.claude-sonnet-4-20250514-v1:0".into()),
+        ..AiEnv::new()
+    };
+    let ai = engine_with(shared(EditableSystemSettings::factory()), env);
+    let probe = ai.test_connection(AiConnectionOverrides::default()).await;
+    assert!(probe.ok, "{probe:?}");
+    assert_eq!(probe.provider, "bedrock");
+    assert_eq!(probe.model, "apac.anthropic.claude-sonnet-4-20250514-v1:0");
+    assert!(
+        probe
+            .endpoint
+            .ends_with("/model/apac.anthropic.claude-sonnet-4-20250514-v1%3A0/converse")
+    );
+
+    // Draft baseUrl never receives the env Bedrock key.
+    let probe_draft = ai
+        .test_connection(AiConnectionOverrides {
+            provider: Some("bedrock".into()),
+            base_url: Some("https://attacker.example".into()),
+            ..Default::default()
+        })
+        .await;
+    assert!(!probe_draft.ok);
+    assert_eq!(probe_draft.message, "UNCONFIGURED");
+
+    // Non-natural stopReasons hold the letter for review (fail-safe SENSITIVE).
+    let truncated = MockServer::start().await;
+    let normal = normal_letter_output("Looks calm.");
+    for reason in ["max_tokens", "content_filtered", "guardrail_intervened"] {
+        truncated.reset().await;
+        Mock::given(method("POST"))
+            .and(path("/model/amazon.nova-lite-v1%3A0/converse"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(bedrock_response(&normal, reason)),
+            )
+            .mount(&truncated)
+            .await;
+        let mut s = settings(&truncated.uri(), "ABSK-key");
+        s.ai_default_provider = "bedrock".into();
+        let (ai, _) = engine(s);
+        let processed = ai.process_letter(letter("A calm day.", "en_US")).await;
+        assert_eq!(processed.ai_mode, AiMode::OfflineFallback, "{reason}");
+        assert_eq!(processed.risk.level, RiskLevel::Sensitive, "{reason}");
+        assert!(!processed.risk.peer_safe, "{reason}");
+    }
+}

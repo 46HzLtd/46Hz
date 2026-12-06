@@ -1222,7 +1222,7 @@ pub struct SettingsSavedResponse {
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AiTestConnectionRequest {
-    /// `openai`; anything else is `gemini`.
+    /// `openai` or `bedrock`; anything else is `gemini`.
     pub provider: Option<String>,
     pub api_key: Option<String>,
     pub base_url: Option<String>,

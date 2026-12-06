@@ -59,7 +59,7 @@
 ### AI (선택 기능)
 
 - **1단계 로컬 PII 모델**: `HZ_AI_PII_ENABLED`, `HZ_AI_PII_REQUIRED`, `HZ_AI_PII_BASE_URL`(운영 환경에서는 루프백 전용, 기본 `http://127.0.0.1:9931`), `HZ_AI_PII_API_KEY`, `HZ_AI_PII_MODEL`, `HZ_AI_PII_TIMEOUT_MS`, `HZ_AI_PII_MAX_CONCURRENCY` ([안전 검토](safety.md)).
-- **외부 AI 공급자**: `AI_PROVIDER`(`gemini` | `openai`), `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` (개인정보를 가린 글만 전송해요).
+- **외부 AI 공급자**: `AI_PROVIDER`(`gemini` | `openai` | `bedrock`), `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `BEDROCK_API_KEY`(또는 `AWS_BEARER_TOKEN_BEDROCK`), `BEDROCK_REGION`(기본 `ap-northeast-2`), `BEDROCK_BASE_URL`, `BEDROCK_MODEL`(기본 `amazon.nova-lite-v1:0`) — 개인정보를 가린 글만 전송해요.
 - 고른 외부 AI 공급자에 함께 쓰는 이름: `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`
 
 ### 웹과 Compose 보조

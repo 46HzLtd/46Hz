@@ -1761,7 +1761,10 @@ async fn settings_validation_redaction_encryption_and_reset() {
         assert_eq!(body["factoryDefaults"]["brandName"], "46Hz");
         assert_eq!(body["factoryDefaults"]["brandReading"], "");
         assert_eq!(body["factoryDefaults"]["deliveryDelaySeconds"], 2760);
-        assert_eq!(body["options"]["aiProviders"], json!(["gemini", "openai"]));
+        assert_eq!(
+            body["options"]["aiProviders"],
+            json!(["gemini", "openai", "bedrock"])
+        );
         assert_eq!(
             body["options"]["locales"],
             json!(["ko_KR", "en_US", "zh_CN"])
@@ -2075,6 +2078,17 @@ async fn ai_test_connection_applies_v022_override_rules() {
         .await;
     malformed.assert_status(400);
     assert_eq!(malformed.json()["ok"], false, "probed with defaults");
+    let res = probe(json!({
+        "provider": "bedrock",
+        "apiKey": "ABSK-test",
+        "baseUrl": "https://bedrock-runtime.ap-southeast-2.amazonaws.com",
+        "model": "amazon.nova-lite-v1:0"
+    }))
+    .await;
+    res.assert_status(200);
+    assert_eq!(res.json()["ok"], true);
+    assert_eq!(res.json()["provider"], "bedrock");
+    assert_eq!(res.json()["model"], "amazon.nova-lite-v1:0");
     app.post("/api/v1/admin/ai/test-connection")
         .moderator()
         .json(&json!({"apiKey": "x"}))
@@ -2083,7 +2097,7 @@ async fn ai_test_connection_applies_v022_override_rules() {
         .assert_error(403, "FORBIDDEN");
 
     let probes = ai.probes.lock().unwrap().clone();
-    assert_eq!(probes.len(), 4, "the moderator never reached the provider");
+    assert_eq!(probes.len(), 5, "the moderator never reached the provider");
     assert_eq!(probes[0].api_key, None);
     assert_eq!(probes[0].store_interactions, Some(false));
     assert_eq!(
@@ -2097,6 +2111,9 @@ async fn ai_test_connection_applies_v022_override_rules() {
     assert_eq!(probes[2].api_key, None, "******** means the stored key");
     assert_eq!(probes[2].thinking_level.as_deref(), Some("low"));
     assert_eq!(probes[3].provider.as_deref(), Some("gemini"));
+    assert_eq!(probes[4].provider.as_deref(), Some("bedrock"));
+    assert_eq!(probes[4].api_key.as_deref(), Some("ABSK-test"));
+    assert_eq!(probes[4].model.as_deref(), Some("amazon.nova-lite-v1:0"));
     app.close().await;
 }
 

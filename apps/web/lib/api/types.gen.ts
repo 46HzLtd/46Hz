@@ -355,7 +355,7 @@ export interface AiTestConnectionRequest {
   /** @format double */
   maxTokens?: number | null;
   model?: string | null;
-  /** `openai`; anything else is `gemini`. */
+  /** `openai` or `bedrock`; anything else is `gemini`. */
   provider?: string | null;
   storeInteractions?: boolean | null;
   systemPrompt?: string | null;

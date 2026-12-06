@@ -163,18 +163,18 @@ fn truthy(value: Option<&Value>) -> bool {
     }
 }
 
-/// spec-ai §10.3: provider from the body only (`openai`, else `gemini`),
-/// a valid thinking level or the live one, `storeInteractions` from the body
-/// (missing → false), blank strings fall back to settings / environment and
-/// `********` means the stored key.
+/// spec-ai §10.3: provider from the body only (`openai` or `bedrock`, else
+/// `gemini`), a valid thinking level or the live one, `storeInteractions` from
+/// the body (missing → false), blank strings fall back to settings /
+/// environment and `********` means the stored key.
 pub fn connection_overrides(
     body: &JsonObject,
     settings: &EditableSystemSettings,
 ) -> AiConnectionOverrides {
-    let provider = if body.get("provider").and_then(Value::as_str) == Some("openai") {
-        "openai"
-    } else {
-        "gemini"
+    let provider = match body.get("provider").and_then(Value::as_str) {
+        Some("openai") => "openai",
+        Some("bedrock") => "bedrock",
+        _ => "gemini",
     };
     let thinking_level = body
         .get("thinkingLevel")
@@ -276,6 +276,20 @@ mod tests {
         assert_eq!(o.api_key, None, "the mask means the stored key");
         assert_eq!(o.thinking_level.as_deref(), Some("medium"));
         assert_eq!(o.provider.as_deref(), Some("gemini"));
+
+        let o = overrides(json!({
+            "provider": "bedrock",
+            "apiKey": "ABSK-test",
+            "baseUrl": "https://bedrock-runtime.ap-southeast-2.amazonaws.com",
+            "model": "amazon.nova-lite-v1:0"
+        }));
+        assert_eq!(o.provider.as_deref(), Some("bedrock"));
+        assert_eq!(o.api_key.as_deref(), Some("ABSK-test"));
+        assert_eq!(
+            o.base_url.as_deref(),
+            Some("https://bedrock-runtime.ap-southeast-2.amazonaws.com")
+        );
+        assert_eq!(o.model.as_deref(), Some("amazon.nova-lite-v1:0"));
     }
 
     #[test]
