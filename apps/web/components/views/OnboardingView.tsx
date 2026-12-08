@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, ArrowRight, KeyRound, RotateCcw, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowRight, ChevronDown, KeyRound, RotateCcw, ShieldCheck } from "lucide-react";
 import { MigrationCodeReveal } from "@/components/migration-code-reveal";
 import { SessionRecoveryForm } from "@/components/session-recovery-form";
 import { Under14Notice } from "@/components/under14-notice";
@@ -25,6 +25,7 @@ import { usePageTitle } from "@/lib/use-page-title";
 import { persistPreferences } from "@/lib/preferences-client";
 import { useSession } from "@/lib/session/provider";
 import { readUnder14Hold, startUnder14Hold } from "@/lib/under14";
+import { cn } from "@/lib/utils";
 
 const RADIO_CARD =
   "group relative flex items-center min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border/70 bg-background/40 text-xs sm:text-sm font-medium cursor-pointer transition-all hover:border-accent/40 hover:bg-muted/30 has-[:checked]:border-accent has-[:checked]:bg-accent/5 has-[:checked]:font-semibold has-[:focus-visible]:focus-ring";
@@ -58,6 +59,7 @@ export function OnboardingView() {
   const [consented, setConsented] = useState(false);
   const [consentProblem, setConsentProblem] = useState<ConsentProblem | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(() => params.get("error") === "invalid_code");
   // `answeredHere`: the person answered on this page view (focus moves to the notice), not on an earlier visit.
   const [under14, setUnder14] = useState<{ until: number; answeredHere: boolean } | null>(null);
   const consentRef = useRef<HTMLInputElement>(null);
@@ -77,6 +79,12 @@ export function OnboardingView() {
     return () => window.clearTimeout(timer);
   }, [under14Until]);
 
+  // Keep the recovery disclosure expanded whenever the URL reports a failed code attempt.
+  const hasInvalidCodeError = params.get("error") === "invalid_code";
+  useEffect(() => {
+    if (hasInvalidCodeError) setRestoreOpen(true);
+  }, [hasInvalidCodeError]);
+
   if (created) {
     return (
       <section className="mx-auto max-w-xl py-2">
@@ -94,22 +102,51 @@ export function OnboardingView() {
 
   if (guard.status === "redirecting") return <PageSkeleton />;
 
-  const restoreCard = (
-    <div className="mt-6 rounded-2xl border border-border/85 bg-surface p-6 sm:p-8 shadow-soft">
-      <div className="flex items-center gap-2 border-b border-border/60 pb-3 mb-3">
-        <KeyRound className="h-4.5 w-4.5 text-accent" aria-hidden="true" />
-        <h2 id="onboarding-restore-title" className="text-base font-semibold tracking-tight text-foreground">
-          {t("onboarding.restoreTitle")}
-        </h2>
-      </div>
-      <p id="onboarding-restore-help" className="text-xs text-muted-foreground leading-relaxed mb-4">
-        {t("onboarding.restoreHelp")}
-      </p>
-      <SessionRecoveryForm
-        onRestored={() => setRestoring(true)}
-        labelledBy="onboarding-restore-title"
-        describedBy="onboarding-restore-help"
-      />
+  const renderRestoreCard = (open: boolean, showFirstTimeHint: boolean) => (
+    <div className="mt-6">
+      <details
+        open={open}
+        onToggle={(event) => {
+          if (!under14) setRestoreOpen(event.currentTarget.open);
+        }}
+        data-testid="onboarding-restore-disclosure"
+        className="group overflow-hidden rounded-2xl border border-dashed border-border/85 bg-muted/25 transition-colors"
+      >
+        <summary className="flex min-h-[52px] cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
+          <span className="flex items-center gap-2.5 leading-snug">
+            <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-open:text-accent" aria-hidden="true" />
+            <span>{t("onboarding.restoreDisclosureTitle")}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-2">
+            <span className="rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-2xs font-medium text-muted-foreground">
+              {t("onboarding.restoreOptionalBadge")}
+            </span>
+            <ChevronDown
+              className="h-4 w-4 text-muted-foreground transition-transform duration-200 group-open:rotate-180"
+              aria-hidden="true"
+            />
+          </span>
+        </summary>
+        <div className="border-t border-border/60 bg-surface p-6 sm:p-8">
+          <div className="mb-3 flex items-center gap-2 border-b border-border/60 pb-3">
+            <KeyRound className="h-4.5 w-4.5 text-accent" aria-hidden="true" />
+            <h2 id="onboarding-restore-title" className="text-base font-semibold tracking-tight text-foreground">
+              {t("onboarding.restoreTitle")}
+            </h2>
+          </div>
+          <p id="onboarding-restore-help" className="mb-4 text-xs leading-relaxed text-muted-foreground">
+            {t("onboarding.restoreHelp")}
+          </p>
+          <SessionRecoveryForm
+            onRestored={() => setRestoring(true)}
+            labelledBy="onboarding-restore-title"
+            describedBy="onboarding-restore-help"
+          />
+        </div>
+      </details>
+      {showFirstTimeHint ? (
+        <p className="mt-2 px-1 text-xs leading-relaxed text-muted-foreground">{t("onboarding.restoreFirstTimeHint")}</p>
+      ) : null}
     </div>
   );
 
@@ -118,14 +155,14 @@ export function OnboardingView() {
     return (
       <section className="mx-auto max-w-xl py-2">
         <Under14Notice until={under14.until} focusOnMount={under14.answeredHere} />
-        {restoreCard}
+        {renderRestoreCard(true, false)}
       </section>
     );
   }
 
   if (guard.status !== "ready") return <PageSkeleton />;
 
-  const showError = params.get("error") === "invalid_code";
+  const showError = hasInvalidCodeError;
   // The consent states the server's live retention months; until they are known no consent can be given.
   const retention = consentRetention(publicConfig);
 
@@ -156,6 +193,7 @@ export function OnboardingView() {
     if (!consented) {
       setConsentProblem("required");
       consentRef.current?.focus();
+      consentRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
       return;
     }
     const requested = String(formData.get("language") ?? "");
@@ -233,6 +271,8 @@ export function OnboardingView() {
       )}
 
       <form
+        noValidate
+        aria-labelledby="onboarding-create-title"
         onSubmit={(event) => {
           event.preventDefault();
           void handleCreate(new FormData(event.currentTarget));
@@ -241,7 +281,9 @@ export function OnboardingView() {
       >
         <div className="flex items-center gap-2 border-b border-border/60 pb-3 mb-5">
           <ShieldCheck className="h-4.5 w-4.5 text-accent" aria-hidden="true" />
-          <h2 className="text-base font-semibold tracking-tight text-foreground">{t("onboarding.startSession")}</h2>
+          <h2 id="onboarding-create-title" className="text-base font-semibold tracking-tight text-foreground">
+            {t("onboarding.startSession")}
+          </h2>
         </div>
 
         <label
@@ -317,9 +359,22 @@ export function OnboardingView() {
           options={ReplyTypeValues.map((value) => ({ value, label: t(`replyType.${value}`) }))}
         />
 
-        <fieldset className="mt-6 rounded-xl border border-border/70 bg-background/40 p-4 sm:p-5">
-          <legend className="px-1.5 text-sm font-semibold tracking-tight text-foreground">
-            {t("onboarding.consentTitle")}
+        <fieldset
+          className={cn(
+            "mt-6 rounded-xl border p-4 transition-colors sm:p-5",
+            consentProblem === "required"
+              ? "border-danger/60 bg-danger/[0.03]"
+              : "border-border/70 bg-background/40"
+          )}
+        >
+          <legend className="inline-flex items-center gap-1.5 px-1.5 text-sm font-semibold tracking-tight text-foreground">
+            <span>{t("onboarding.consentTitle")}</span>
+            <span
+              className="rounded-md bg-danger/12 px-1.5 py-0.5 text-2xs font-bold text-danger"
+              aria-hidden="true"
+            >
+              {t("common.requiredTag")}
+            </span>
           </legend>
           <p className="text-xs leading-relaxed text-muted-foreground">{t("onboarding.consentIntro")}</p>
           <dl className="mt-3 space-y-3 text-xs leading-relaxed">
@@ -338,7 +393,15 @@ export function OnboardingView() {
             <span>{t("privacy.link")}</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
-          <label className="mt-2 flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border border-border/70 bg-surface px-3.5 py-3 transition-all hover:border-accent/40 has-[:checked]:border-accent has-[:checked]:bg-accent/5 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 has-[:focus-visible]:focus-ring">
+          <label
+            data-invalid={consentProblem === "required" ? "true" : "false"}
+            className={cn(
+              "mt-2 flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 transition-all has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 has-[:focus-visible]:focus-ring",
+              consentProblem === "required"
+                ? "border-2 border-danger bg-danger/10"
+                : "border-border/70 bg-surface hover:border-accent/40 has-[:checked]:border-accent has-[:checked]:bg-accent/5"
+            )}
+          >
             <input
               ref={consentRef}
               type="checkbox"
@@ -350,31 +413,51 @@ export function OnboardingView() {
                 if (event.target.checked) setConsentProblem(null);
               }}
               aria-required="true"
-              aria-invalid={consentProblem === "required"}
+              aria-invalid={consentProblem === "required" ? "true" : "false"}
               aria-describedby={consentProblem ? CONSENT_ERROR_ID : undefined}
               className="mt-0.5 h-5 w-5 shrink-0 accent-accent outline-none"
             />
-            <span className="text-sm font-medium leading-relaxed text-foreground">{t("onboarding.consentCheckbox")}</span>
+            <span className="text-sm font-medium leading-relaxed text-foreground">
+              <span className="mr-1.5 font-bold text-danger" aria-hidden="true">
+                [{t("common.requiredTag")}]
+              </span>
+              {t("onboarding.consentCheckbox")}
+            </span>
           </label>
           {consentProblem ? (
-            <p id={CONSENT_ERROR_ID} role="alert" className="mt-2 text-sm font-semibold text-danger">
-              {t(consentProblem === "required" ? "onboarding.consentRequired" : "onboarding.consentUnavailable")}
+            <p
+              id={CONSENT_ERROR_ID}
+              role="alert"
+              className="mt-2.5 flex items-start gap-2 rounded-lg border border-danger/35 bg-danger/10 px-3 py-2 text-sm font-semibold text-danger"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{t(consentProblem === "required" ? "onboarding.consentRequired" : "onboarding.consentUnavailable")}</span>
             </p>
           ) : null}
         </fieldset>
 
         {error ? (
-          <p role="alert" className="mt-5 text-sm font-semibold text-danger">
-            {t(errorKey(error))}
+          <p role="alert" className="mt-5 flex items-start gap-2 text-sm font-semibold text-danger">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{t(errorKey(error))}</span>
           </p>
         ) : null}
 
-        <div className="mt-6 pt-2">
+        <div className="mt-6 space-y-2.5 pt-2">
+          {consentProblem === "required" ? (
+            <p
+              data-testid="onboarding-submit-blocker"
+              className="flex items-center gap-1.5 text-xs font-semibold text-danger"
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{t("onboarding.consentSubmitHint")}</span>
+            </p>
+          ) : null}
           <SubmitButton pending={submitting}>{t("onboarding.create")}</SubmitButton>
         </div>
       </form>
 
-      {restoreCard}
+      {renderRestoreCard(restoreOpen, true)}
     </section>
   );
 }

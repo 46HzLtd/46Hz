@@ -1,14 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ShieldCheck, FileText, RotateCcw } from "lucide-react";
+import { AlertCircle, FileText, RotateCcw, ShieldCheck } from "lucide-react";
 import { CopyButton } from "@/components/ui/copy-button";
 import { SubTabPanel, SubTabs, type SubTab } from "@/components/ui/sub-tabs";
 import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 interface ReviewComparisonViewerProps {
   rawText: string;
   initialProcessedText: string;
+  minLength?: number;
+  maxLength?: number;
+  validationError?: string | null;
+  focusRequestKey?: number;
+  onTextChange?: (value: string) => void;
   t?: (key: string, values?: Record<string, string>) => string;
 }
 
@@ -26,6 +32,11 @@ const RESTORED_NOTICE_MS = 2000;
 export function ReviewComparisonViewer({
   rawText,
   initialProcessedText,
+  minLength,
+  maxLength,
+  validationError,
+  focusRequestKey,
+  onTextChange,
   t: customT
 }: ReviewComparisonViewerProps) {
   const { t: contextT } = useI18n();
@@ -48,8 +59,16 @@ export function ReviewComparisonViewer({
   useEffect(() => {
     if (!focusEditor || activeTab !== "processed") return;
     textareaRef.current?.focus();
+    textareaRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     setFocusEditor(false);
   }, [focusEditor, activeTab]);
+
+  // Parent submit validation can request focusing the editor even when the user was viewing another tab.
+  useEffect(() => {
+    if (!focusRequestKey) return;
+    setActiveTab("processed");
+    setFocusEditor(true);
+  }, [focusRequestKey]);
 
   const openEditor = () => {
     setActiveTab("processed");
@@ -58,6 +77,7 @@ export function ReviewComparisonViewer({
 
   const handleRestoreRaw = () => {
     setCurrentText(rawText);
+    onTextChange?.(rawText);
     if (restoredTimer.current) clearTimeout(restoredTimer.current);
     setRestoredMessage(t("letter.restoredNotice"));
     restoredTimer.current = setTimeout(() => setRestoredMessage(""), RESTORED_NOTICE_MS);
@@ -106,6 +126,12 @@ export function ReviewComparisonViewer({
           >
             <ShieldCheck className="h-4 w-4 text-accent" aria-hidden="true" />
             <span>{t("review.editable")}</span>
+            <span
+              className="rounded-md bg-danger/12 px-1.5 py-0.5 text-2xs font-bold text-danger"
+              aria-hidden="true"
+            >
+              {t("common.requiredTag")}
+            </span>
           </label>
           <div className="flex items-center gap-2">
             {restoreButton}
@@ -121,14 +147,40 @@ export function ReviewComparisonViewer({
           name="processedText"
           rows={12}
           required
+          minLength={minLength}
+          maxLength={maxLength}
+          aria-invalid={validationError ? "true" : "false"}
+          aria-describedby={validationError ? "processedText-error" : undefined}
           value={currentText}
-          onChange={(e) => setCurrentText(e.target.value)}
-          className="mt-4 font-letter w-full resize-y rounded-xl border border-input bg-background/50 p-4 sm:p-5 text-base leading-relaxed text-foreground transition-all focus:border-accent focus:bg-background break-words"
+          onChange={(e) => {
+            setCurrentText(e.target.value);
+            onTextChange?.(e.target.value);
+          }}
+          className={cn(
+            "mt-4 font-letter w-full resize-y rounded-xl border p-4 sm:p-5 text-base leading-relaxed text-foreground transition-all break-words",
+            validationError
+              ? "border-2 border-danger bg-danger/5 focus:border-danger"
+              : "border-input bg-background/50 focus:border-accent focus:bg-background"
+          )}
           placeholder={t("write.placeholder")}
         />
+        {validationError ? (
+          <div
+            id="processedText-error"
+            role="alert"
+            className="mt-3 flex items-start gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-sm font-semibold text-danger"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{validationError}</span>
+          </div>
+        ) : null}
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span>{t("write.privacyAssuranceBadge")}</span>
-          <span>{t("common.characterCount", { count: String(currentText.length) })}</span>
+          <span className={cn(validationError && "font-semibold text-danger")}>
+            {minLength
+              ? t("write.counter", { current: String([...currentText.trim()].length), min: String(minLength) })
+              : t("common.characterCount", { count: String(currentText.length) })}
+          </span>
         </div>
       </SubTabPanel>
 

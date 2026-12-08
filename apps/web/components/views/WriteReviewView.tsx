@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowLeft } from "lucide-react";
+import { OperatorTrustCard } from "@/components/operator-trust-card";
 import { OriginNotice } from "@/components/origin-notice";
 import { ReviewComparisonViewer } from "@/components/review-comparison-viewer";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -15,9 +16,11 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { ApiError, errorKey, isNotFoundError } from "@/lib/api/client";
 import { cancelLetterDraft, confirmLetter, getLetterDraft } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
+import { useConfig } from "@/lib/config/provider";
 import { useRequireUser } from "@/lib/guards";
 import { formatTag } from "@/lib/i18n/translator";
 import { useI18n } from "@/lib/i18n/context";
+import { formatLetterLengthError, validateLetterLength } from "@/lib/letter-validation";
 import { useHeadingFocus, usePageTitle } from "@/lib/use-page-title";
 import { shouldShowSupportResources } from "@/lib/routing";
 import { nonNullTags } from "@/lib/utils";
@@ -48,6 +51,7 @@ function NoDraftPanel() {
 export function WriteReviewView() {
   const guard = useRequireUser();
   const { t } = useI18n();
+  const { config } = useConfig();
   const headingRef = usePageTitle(t("review.title"));
   const router = useRouter();
   const id = useSearchParams().get("id");
@@ -58,6 +62,9 @@ export function WriteReviewView() {
     auth: "user"
   });
   const [submitError, setSubmitError] = useState<unknown>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [focusRequestKey, setFocusRequestKey] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
   const [cancelError, setCancelError] = useState<unknown>(null);
   const [cancelling, setCancelling] = useState(false);
 
@@ -77,10 +84,21 @@ export function WriteReviewView() {
   const situationTags = nonNullTags(letter.situationTags);
   const letterId = letter.id;
 
+  const { letterMin, letterMax } = config.validation;
+
   async function handleConfirm(formData: FormData) {
+    if (submitting) return;
     setSubmitError(null);
+    const processedText = String(formData.get("processedText") ?? "");
+    const lengthIssue = validateLetterLength(processedText, letterMin, letterMax);
+    if (lengthIssue) {
+      setValidationError(formatLetterLengthError(lengthIssue, t));
+      setFocusRequestKey((value) => value + 1);
+      return;
+    }
+    setValidationError(null);
+    setSubmitting(true);
     try {
-      const processedText = String(formData.get("processedText") ?? "");
       const result = await confirmLetter({ letterId, processedText });
       // A counselor-pool letter (the writer is 14 to 17) says on the inbox that a counselor will answer, maybe later.
       const counselor = result.letter.pool === "COUNSELOR";
@@ -89,6 +107,8 @@ export function WriteReviewView() {
       );
     } catch (failure) {
       setSubmitError(failure);
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -146,14 +166,34 @@ export function WriteReviewView() {
       ) : null}
 
       <div className="stationery-paper p-6 sm:p-8">
-        <form action={handleConfirm}>
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleConfirm(new FormData(event.currentTarget));
+          }}
+        >
           <input type="hidden" name="letterId" value={letter.id} />
 
-          <ReviewComparisonViewer key={letter.id} rawText={letter.rawText} initialProcessedText={letter.processedText} />
+          <ReviewComparisonViewer
+            key={letter.id}
+            rawText={letter.rawText}
+            initialProcessedText={letter.processedText}
+            minLength={letterMin}
+            maxLength={letterMax}
+            validationError={validationError}
+            focusRequestKey={focusRequestKey}
+            onTextChange={(nextValue) => {
+              if (validationError && validateLetterLength(nextValue, letterMin, letterMax) === null) {
+                setValidationError(null);
+              }
+            }}
+          />
 
           {submitError ? (
-            <p role="alert" className="mt-4 text-sm font-semibold text-danger">
-              {t(errorKey(submitError))}
+            <p role="alert" className="mt-4 flex items-start gap-2 text-sm font-semibold text-danger">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{t(errorKey(submitError))}</span>
             </p>
           ) : null}
 
@@ -168,7 +208,7 @@ export function WriteReviewView() {
               <span className="text-xs text-muted-foreground">
                 {safetyRouted ? t("review.supportConnected") : t("review.moderationNotice")}
               </span>
-              <SubmitButton aria-describedby="letter-origin-notice">
+              <SubmitButton pending={submitting} aria-describedby="letter-origin-notice">
                 {safetyRouted ? t("review.routeSupport") : t("review.submit")}
               </SubmitButton>
             </div>
@@ -192,6 +232,8 @@ export function WriteReviewView() {
           ) : null}
         </div>
       </div>
+
+      <OperatorTrustCard variant="compact" className="mt-6" />
     </section>
   );
 }

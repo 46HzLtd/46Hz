@@ -179,7 +179,14 @@ export function SessionRecoveryForm({
         <input type="hidden" name="migrationCode" value={code.trim().length > 0 ? `${prefix}${code.trim()}` : ""} />
 
         {/* Input group with fixed prefix */}
-        <div className="flex items-center rounded-xl border border-input bg-background/60 shadow-2xs focus-within:border-accent has-[:focus-visible]:focus-ring transition-all overflow-hidden flex-1 min-w-[200px] sm:max-w-xs">
+        <div
+          className={cn(
+            "flex items-center rounded-xl border bg-background/60 shadow-2xs has-[:focus-visible]:focus-ring transition-all overflow-hidden flex-1 min-w-[200px] sm:max-w-xs",
+            codeError
+              ? "border-2 border-danger bg-danger/5 focus-within:border-danger"
+              : "border-input focus-within:border-accent"
+          )}
+        >
           <span
             id={prefixId}
             className="px-3 py-2.5 bg-muted/60 border-r border-border/70 font-mono text-xs sm:text-sm font-bold text-accent select-none shrink-0 flex items-center"

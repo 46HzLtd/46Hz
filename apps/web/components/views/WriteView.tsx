@@ -1,6 +1,7 @@
 "use client";
 
 import { LetterEditor } from "@/components/letter-editor";
+import { OperatorTrustCard } from "@/components/operator-trust-card";
 import { GuardFallback } from "@/components/ui/guard-fallback";
 import { useRequireUser } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
@@ -32,6 +33,8 @@ export function WriteView() {
           review: t("write.review")
         }}
       />
+
+      <OperatorTrustCard variant="compact" className="mt-6" />
     </section>
   );
 }
