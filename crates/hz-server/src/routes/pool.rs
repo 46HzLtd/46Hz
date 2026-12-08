@@ -88,6 +88,33 @@ pub(crate) fn minor_refusal(
     ApiError::localized(ErrorCode::MinorPeerReply, &locale)
 }
 
+/// Whether the caller's internal safety trust score is below the configured
+/// reply-pool restriction threshold. Never affects own letter writing, inbox,
+/// or EXIT support access.
+pub(crate) fn is_trust_restricted(ctx: &UserContext, settings: &EditableSystemSettings) -> bool {
+    let threshold = i32::try_from(settings.trust_reply_block_threshold).unwrap_or(0);
+    ctx.user.trust_score < threshold
+}
+
+/// `403 TRUST_RESTRICTED` with a localized `message` when the caller's trust
+/// score is below `trustReplyBlockThreshold`.
+pub(crate) fn refuse_trust_restricted(
+    ctx: &UserContext,
+    headers: &HeaderMap,
+    settings: &EditableSystemSettings,
+) -> ApiResult<()> {
+    if is_trust_restricted(ctx, settings) {
+        let locale = resolve_request_locale(
+            Some(ctx.user.language.as_str()),
+            headers,
+            false,
+            &settings.default_locale,
+        );
+        return Err(ApiError::localized(ErrorCode::TrustRestricted, &locale));
+    }
+    Ok(())
+}
+
 /// Publishes a lease change (payloads carry no responder identity).
 pub(crate) fn publish_lease(
     state: &AppState,
@@ -144,6 +171,18 @@ pub async fn reply_pool(
             ai_ranked: false,
             lease_duration_minutes: lease_minutes,
             counselor_only: true,
+            trust_restricted: false,
+        }));
+    }
+    if is_trust_restricted(&ctx, &settings) {
+        return Ok(Json(PoolResponse {
+            letters: Vec::new(),
+            recommended_ids: Vec::new(),
+            match_reasons: BTreeMap::new(),
+            ai_ranked: false,
+            lease_duration_minutes: lease_minutes,
+            counselor_only: false,
+            trust_restricted: true,
         }));
     }
     let pool = state
@@ -220,6 +259,7 @@ pub async fn reply_pool(
         ai_ranked,
         lease_duration_minutes: lease_minutes,
         counselor_only: false,
+        trust_restricted: false,
     }))
 }
 
@@ -233,7 +273,7 @@ pub async fn reply_pool(
     responses(
         (status = 200, description = "Lease acquired or refreshed", body = ClaimResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`)", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "INELIGIBLE_LETTER (also a counselor-pool letter) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED | CONFLICT with field `claim` / `too_many_active` (already holding `claimMaxActivePerResponder` leases on other letters)", body = ErrorBody),
         (status = 423, description = "LOCKED_BY_ANOTHER", body = ErrorBody),
@@ -249,6 +289,7 @@ pub async fn claim(
 ) -> ApiResult<Json<ClaimResponse>> {
     let settings = state.settings();
     refuse_minor(&ctx, &headers, &settings)?;
+    refuse_trust_restricted(&ctx, &headers, &settings)?;
     let me = ctx.user_id();
     state
         .rate_limiter
@@ -264,15 +305,16 @@ pub async fn claim(
     let lease_minutes = settings.lease_duration_minutes;
     let refreshed = state.storage.get_match(&id, me).await?.is_some();
     // The active-lease cap is counted inside the claim's own transaction.
+    // Accounts below `trustCautionThreshold` are gently narrowed to 1 active lease.
+    let caution_threshold = i32::try_from(settings.trust_caution_threshold).unwrap_or(0);
+    let max_active = if ctx.user.trust_score < caution_threshold {
+        settings.claim_max_active_per_responder.min(1)
+    } else {
+        settings.claim_max_active_per_responder
+    };
     let outcome = state
         .storage
-        .claim_letter_capped(
-            &id,
-            me,
-            state.now(),
-            lease_minutes,
-            settings.claim_max_active_per_responder,
-        )
+        .claim_letter_capped(&id, me, state.now(), lease_minutes, max_active)
         .await?;
     // Hand-over: the previous holders' elapsed leases end first, so the only
     // OFFERED update left for the letter is the new holder's.
@@ -345,7 +387,7 @@ pub async fn release(
     responses(
         (status = 200, description = "Composer snapshot; `lease` is the caller's active lease or null", body = ReplyContextResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`)", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "INELIGIBLE_LETTER | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED", body = ErrorBody),
         (status = 423, description = "LOCKED_BY_ANOTHER", body = ErrorBody)
@@ -359,6 +401,7 @@ pub async fn reply_context(
 ) -> ApiResult<Json<ReplyContextResponse>> {
     let settings = state.settings();
     refuse_minor(&ctx, &headers, &settings)?;
+    refuse_trust_restricted(&ctx, &headers, &settings)?;
     let lease_minutes = settings.lease_duration_minutes;
     let context = state
         .storage

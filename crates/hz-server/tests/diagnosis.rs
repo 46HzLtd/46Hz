@@ -367,7 +367,7 @@ async fn signed_in_mailbox_returns_sessions_counts_and_serves_suspended_users() 
 
         // Writer: 1 approved letter + 1 draft + 1 comment; Responder: 1 reply.
         let letter_id = approved_letter(&app, &writer).await;
-        let _draft = preview(&app, &writer, LETTER).await;
+        let _draft = preview(&app, &writer, &format!("{LETTER} Unfinished draft.")).await;
         replied(&app, &responder, &letter_id).await;
         app.post(&format!("/api/v1/letters/{letter_id}/comments"))
             .user(&writer)

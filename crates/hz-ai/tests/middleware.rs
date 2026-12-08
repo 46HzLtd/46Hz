@@ -1775,3 +1775,41 @@ async fn list_models_returns_curated_presets_and_merges_live_provider_models() {
     assert!(res.models.iter().any(|m| m.id == "amazon.nova-lite-v1:0"));
     assert!(!format!("{res:?}").contains("SECRET_UPSTREAM_LEAK"));
 }
+
+#[tokio::test]
+async fn process_letter_spam_flag_is_honored_and_never_overrides_crisis() {
+    let server = MockServer::start().await;
+    let spam_output = json!({
+        "processedText": "Buy cheap products today for huge discounts.",
+        "emotionTags": ["reflective"],
+        "situationTags": ["life"],
+        "desiredReplyType": "COMFORT",
+        "anonymization": {"text": "Buy cheap products today for huge discounts.", "flaggedTerms": []},
+        "risk": {"level": "NORMAL", "reasons": ["promotional ad"], "peerSafe": true, "spam": true}
+    });
+    mount_gemini(&server, gemini_text(&spam_output)).await;
+    let (ai, _) = engine(settings(&server.uri(), "k"));
+
+    // Normal text flagged as spam by AI propagates `risk.spam = true`.
+    let r = ai
+        .process_letter(ProcessLetterInput {
+            text: "Buy cheap products today for huge discounts.".into(),
+            language: "en_US".into(),
+            preferred_reply_type: ReplyType::Comfort,
+        })
+        .await;
+    assert_eq!(r.ai_mode, AiMode::Online);
+    assert_eq!(r.risk.level, RiskLevel::Normal);
+    assert!(r.risk.spam);
+
+    // Offline crisis screen escalates to HIGH and MUST force `spam = false`.
+    let r_crisis = ai
+        .process_letter(ProcessLetterInput {
+            text: "I want to kill myself today, everything feels hopeless.".into(),
+            language: "en_US".into(),
+            preferred_reply_type: ReplyType::Comfort,
+        })
+        .await;
+    assert_eq!(r_crisis.risk.level, RiskLevel::High);
+    assert!(!r_crisis.risk.spam, "crisis always overrides spam");
+}

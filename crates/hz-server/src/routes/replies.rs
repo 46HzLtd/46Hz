@@ -40,7 +40,7 @@ use crate::extract::{Fields, JsonBody};
 use crate::locale::resolve_request_locale;
 use crate::rate_limit::{RateRule, keys};
 use crate::routes::letters::{ID_MAX, is_admin, opt_language};
-use crate::routes::pool::{publish_lease, refuse_minor};
+use crate::routes::pool::{publish_lease, refuse_minor, refuse_trust_restricted};
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
@@ -59,7 +59,7 @@ pub fn routes() -> Router<AppState> {
     responses(
         (status = 200, description = "AI coaching of a reply draft (nothing is stored)", body = CoachResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`)", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "INELIGIBLE_LETTER | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`replyText` length_20_3000)", body = ErrorBody),
@@ -76,6 +76,7 @@ pub async fn coach(
 ) -> ApiResult<Json<CoachResponse>> {
     let settings = state.settings();
     refuse_minor(&ctx, &headers, &settings)?;
+    refuse_trust_restricted(&ctx, &headers, &settings)?;
     state.rate_limiter.enforce(
         &keys::coach_reply(ctx.user_id()),
         RateRule::CoachReply,
@@ -156,7 +157,7 @@ pub async fn coach(
     responses(
         (status = 201, description = "Reply screened and stored; the lease becomes RESPONDED. NORMAL, SENSITIVE and HIGH replies are `PENDING` (a moderator reviews every reply; a HIGH one is approved only with a lower risk), a BLOCKED one is `REJECTED`. HIGH and BLOCKED answer `routedToSupport: true` (show the writer the support resources) and alert staff; no error code is used for routing", body = SubmitReplyResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`)", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "LEASE_REQUIRED (claim first; checked before any AI call) | INELIGIBLE_LETTER | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`rawText` / `coachedText` length_20_3000)", body = ErrorBody),
@@ -173,6 +174,7 @@ pub async fn submit(
 ) -> ApiResult<(StatusCode, Json<SubmitReplyResponse>)> {
     let settings = state.settings();
     refuse_minor(&ctx, &headers, &settings)?;
+    refuse_trust_restricted(&ctx, &headers, &settings)?;
     state.rate_limiter.enforce(
         &keys::submit_reply(ctx.user_id()),
         RateRule::WriteLetter,

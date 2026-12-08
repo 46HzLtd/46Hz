@@ -76,6 +76,14 @@ window_seconds = 60
 max_requests = 10
 window_seconds = 60
 
+[trust]
+# Internal safety trust score thresholds (0..100, neutral baseline 50; never shown to users).
+# Below caution_threshold (0..50), active reply leases narrow to 1.
+caution_threshold = 30
+# Below reply_block_threshold (0..49, <= caution_threshold), peer reply pool access is paused
+# while own letter writing, inbox reading and EXIT support remain open.
+reply_block_threshold = 15
+
 [staff]
 # Personal staff accounts sign in with three generated words. Newly issued words
 # of a created or reset account stay valid for enrollment_days (1..30) if unused;

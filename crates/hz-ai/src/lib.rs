@@ -29,9 +29,9 @@ pub mod transport;
 pub use config::{AiEnv, Provider, ResolvedConfig, is_loopback_url};
 pub use middleware::{DEFAULT_SPARK_PROMPT_KEY, LlmMiddleware};
 pub use offline::{
-    anonymize_offline, anonymize_reply_offline, assess_risk_offline, fail_safe_risk,
-    held_for_review_risk, offline_processed_letter, screen_reply_risk_level, screen_risk_level,
-    screen_risk_offline,
+    OfflineSpamReason, anonymize_offline, anonymize_reply_offline, assess_risk_offline,
+    fail_safe_risk, held_for_review_risk, offline_processed_letter, screen_reply_risk_level,
+    screen_risk_level, screen_risk_offline, screen_spam_offline,
 };
 pub use pii_local::{
     ApplyReport, LOCAL_PII_GRAMMAR, LOCAL_PII_SYSTEM_PROMPT, LocalPiiClient, LocalPiiConfig,

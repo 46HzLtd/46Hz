@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, FileText, Mail, ShieldAlert, Sparkles, User } from "lucide-react";
+import { Ban, Calendar, FileText, Mail, ShieldAlert, Sparkles, User } from "lucide-react";
 import { AdminNav } from "@/components/admin-nav";
 import { ModerationSelect, type ModerationOption } from "@/components/moderation-select";
 import { fieldErrorCode } from "@/components/staff-form-fields";
 import { riskLabelKey, riskTone } from "@/components/views/AdminRepliesView";
+import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
 import { NotFoundView } from "@/components/ui/not-found-view";
@@ -44,6 +45,7 @@ export function AdminReplyDetailView() {
     { auth: "staff" }
   );
   const [moderationError, setModerationError] = useState<unknown>(null);
+  const [spamRejecting, setSpamRejecting] = useState(false);
 
   if (!ready) return <GuardFallback guard={guard} />;
   if (id.status === "missing") return <NotFoundView />;
@@ -65,6 +67,8 @@ export function AdminReplyDetailView() {
   const statusOptions = (Object.keys(allOptions) as ReplyStatus[])
     .filter((status) => status === reply.status || reply.allowedStatusTransitions.includes(status))
     .map((status) => allOptions[status]);
+  const canRejectAsSpam = reply.allowedStatusTransitions.includes("REJECTED");
+  const responderTrustScore = reply.responderTrustScore ?? 50;
   // A HIGH reply waits: it is approved only with a lower risk level, chosen here (hz-server refuses anything else).
   const needsLowerRisk = replyApprovalNeedsLowerRisk(reply.riskLevel) && reply.status === "PENDING";
   const lowerRiskOptions: ModerationOption[] = [
@@ -95,6 +99,26 @@ export function AdminReplyDetailView() {
     } catch (failure) {
       if (handleAuthError(failure, "staff")) return;
       setModerationError(failure);
+    }
+  }
+
+  async function handleRejectAsSpam() {
+    if (spamRejecting) return;
+    setModerationError(null);
+    setSpamRejecting(true);
+    try {
+      await moderate({
+        targetType: "REPLY",
+        targetId: reply!.id,
+        status: "REJECTED",
+        spam: true
+      });
+      await detail.refetch();
+    } catch (failure) {
+      if (handleAuthError(failure, "staff")) return;
+      setModerationError(failure);
+    } finally {
+      setSpamRejecting(false);
     }
   }
 
@@ -130,12 +154,17 @@ export function AdminReplyDetailView() {
                 <time dateTime={new Date(reply.createdAt).toISOString()}>{formatDate(reply.createdAt, locale)}</time>
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               <User className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
               <span className="font-medium text-foreground">{reply.responderHandle || t("admin.anonymousFallback")}</span>
               <span className="rounded bg-muted px-1.5 py-0.5 text-3xs font-mono">
-                {t("admin.trustScorePrefix")} {reply.responderTrustScore ?? 50}
+                {t("admin.trustScorePrefix")} {responderTrustScore}
               </span>
+              {responderTrustScore < 30 ? (
+                <StatusBadge tone="warning" data-testid="low-trust-badge">
+                  {t("admin.lowTrustBadge", { score: String(responderTrustScore) })}
+                </StatusBadge>
+              ) : null}
             </div>
           </div>
 
@@ -228,8 +257,21 @@ export function AdminReplyDetailView() {
               </p>
             ) : null}
 
-            <div className="mt-5">
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
               <SubmitButton>{t("admin.saveModeration")}</SubmitButton>
+              {canRejectAsSpam ? (
+                <button
+                  type="button"
+                  data-testid="reject-as-spam-button"
+                  disabled={spamRejecting}
+                  aria-busy={spamRejecting}
+                  onClick={() => void handleRejectAsSpam()}
+                  className={buttonVariants("secondary")}
+                >
+                  <Ban className="h-4 w-4 text-danger" aria-hidden="true" />
+                  <span>{t("admin.rejectAsSpamButton")}</span>
+                </button>
+              ) : null}
             </div>
           </form>
         </div>

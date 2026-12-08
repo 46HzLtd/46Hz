@@ -10,21 +10,24 @@
 
 use chrono::{DateTime, Utc};
 use hz_core::moderation::{
-    action, can_transition_letter, can_transition_reply, reason, status_risk_label,
-    troubling_reason,
+    TRUST_DELTA_FALSE_POSITIVE_RESTORED, TRUST_DELTA_MOD_REJECTED, TRUST_DELTA_SPAM_REJECTED,
+    action, apply_trust_delta, can_restore_blocked_letter, can_transition_letter,
+    can_transition_reply, reason, recover_trust_on_approval, status_risk_label, troubling_reason,
 };
 use hz_core::routing::reply_approval_needs_lower_risk;
 use hz_core::{
     Letter, LetterStatus, MaskState, ModerationTargetType, OriginTargetType, Reply, ReplyStatus,
-    RiskLevel, StaffActor, StaffRole,
+    RiskLevel, StaffActor, StaffRole, UserKind,
 };
 
 use super::origins::{escalate_origin_to_troubling_tx, supersede_automatic_reply_reason_tx};
 use super::{
-    Audit, AuditActor, Conn, Dialect, SqlStorage, clean_reason, fetch_letter, fetch_reply,
+    Audit, AuditActor, Conn, Dialect, RowExt, SqlStorage, clean_reason, fetch_letter, fetch_reply,
     insert_event, ms,
 };
-use crate::engine::{ModerateLetter, ModerateReply, OverrideLetterRisk, delivery_delay};
+use crate::engine::{
+    ModerateLetter, ModerateReply, OverrideLetterRisk, RestoreBlockedLetter, delivery_delay,
+};
 use crate::error::{StorageError, StorageResult};
 
 /// The audit action of a moderation.
@@ -57,17 +60,99 @@ fn reenters_pool(status: LetterStatus, previous: RiskLevel, next: RiskLevel) -> 
     status == LetterStatus::Approved && previous != RiskLevel::Normal && next == RiskLevel::Normal
 }
 
+/// Atomically adjusts a normal user's internal trust score by `delta`,
+/// clamped to `[0, 100]`. Counselor rows never hold a trust score.
+pub(super) async fn adjust_user_trust_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    user_id: &str,
+    delta: i32,
+) -> StorageResult<()> {
+    let Some(row) = sqlx::query(&format!(
+        "SELECT trust_score, kind FROM users WHERE id = $1{}",
+        d.lock()
+    ))
+    .bind(user_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(());
+    };
+    if row.wire::<UserKind>("kind")? == UserKind::Counselor {
+        return Ok(());
+    }
+    let current = row.int32("trust_score")?;
+    let next = apply_trust_delta(current, delta);
+    if next != current {
+        sqlx::query("UPDATE users SET trust_score = $1 WHERE id = $2")
+            .bind(i64::from(next))
+            .bind(user_id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Gently recovers a below-baseline trust score (`< 50`) by `+1` on approval.
+async fn recover_user_trust_tx(conn: &mut Conn, d: Dialect, user_id: &str) -> StorageResult<()> {
+    let Some(row) = sqlx::query(&format!(
+        "SELECT trust_score, kind FROM users WHERE id = $1{}",
+        d.lock()
+    ))
+    .bind(user_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(());
+    };
+    if row.wire::<UserKind>("kind")? == UserKind::Counselor {
+        return Ok(());
+    }
+    let current = row.int32("trust_score")?;
+    let next = recover_trust_on_approval(current);
+    if next != current {
+        sqlx::query("UPDATE users SET trust_score = $1 WHERE id = $2")
+            .bind(i64::from(next))
+            .bind(user_id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
 impl SqlStorage {
     pub(super) async fn moderate_letter_impl(
         &self,
         input: ModerateLetter,
+        spam: bool,
         now: DateTime<Utc>,
         delivery_delay_seconds: u32,
     ) -> StorageResult<Letter> {
         may_moderate(&input.actor)?;
         let mut w = self.begin_write("moderate_letter").await?;
+        let result = moderate_letter_tx(
+            w.conn(),
+            self.dialect,
+            input,
+            spam,
+            now,
+            delivery_delay_seconds,
+        )
+        .await;
+        w.finish(result).await
+    }
+
+    pub(super) async fn restore_blocked_letter_impl(
+        &self,
+        input: RestoreBlockedLetter,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Letter> {
+        may_moderate(&input.actor)?;
+        let mut w = self.begin_write("restore_blocked_letter").await?;
         let result =
-            moderate_letter_tx(w.conn(), self.dialect, input, now, delivery_delay_seconds).await;
+            restore_blocked_letter_tx(w.conn(), self.dialect, input, now, delivery_delay_seconds)
+                .await;
         w.finish(result).await
     }
 
@@ -88,13 +173,21 @@ impl SqlStorage {
     pub(super) async fn moderate_reply_impl(
         &self,
         input: ModerateReply,
+        spam: bool,
         now: DateTime<Utc>,
         delivery_delay_seconds: u32,
     ) -> StorageResult<Reply> {
         may_moderate(&input.actor)?;
         let mut w = self.begin_write("moderate_reply").await?;
-        let result =
-            moderate_reply_tx(w.conn(), self.dialect, input, now, delivery_delay_seconds).await;
+        let result = moderate_reply_tx(
+            w.conn(),
+            self.dialect,
+            input,
+            spam,
+            now,
+            delivery_delay_seconds,
+        )
+        .await;
         w.finish(result).await
     }
 }
@@ -103,6 +196,7 @@ async fn moderate_letter_tx(
     conn: &mut Conn,
     d: Dialect,
     input: ModerateLetter,
+    spam: bool,
     now: DateTime<Utc>,
     delay_seconds: u32,
 ) -> StorageResult<Letter> {
@@ -165,7 +259,8 @@ async fn moderate_letter_tx(
         .execute(&mut *conn)
         .await?;
     }
-    if let Some(troubling) = if to == LetterStatus::Rejected {
+    let spam_reject = spam && to == LetterStatus::Rejected;
+    if let Some(troubling) = if to == LetterStatus::Rejected && !spam_reject {
         Some(troubling_reason::LETTER_REJECTED)
     } else if matches!(input.risk_level, RiskLevel::High | RiskLevel::Blocked) {
         Some(troubling_reason::LETTER_HIGH_RISK)
@@ -175,7 +270,24 @@ async fn moderate_letter_tx(
         escalate_origin_to_troubling_tx(conn, OriginTargetType::Letter, &letter.id, now, troubling)
             .await?;
     }
-    let why = clean_reason(input.reason);
+    if from != to {
+        match to {
+            LetterStatus::Rejected => {
+                let delta = if spam_reject {
+                    TRUST_DELTA_SPAM_REJECTED
+                } else {
+                    TRUST_DELTA_MOD_REJECTED
+                };
+                adjust_user_trust_tx(conn, d, &letter.author_id, delta).await?;
+            }
+            LetterStatus::Approved => {
+                recover_user_trust_tx(conn, d, &letter.author_id).await?;
+            }
+            LetterStatus::Draft | LetterStatus::Pending | LetterStatus::RoutedToSupport => {}
+        }
+    }
+    let why = clean_reason(input.reason)
+        .or_else(|| spam_reject.then(|| reason::SPAM_REJECTION_DEFAULT.to_owned()));
     insert_event(
         conn,
         Audit {
@@ -192,6 +304,77 @@ async fn moderate_letter_tx(
     .await?;
     letter.status = to;
     letter.risk_level = input.risk_level;
+    letter.updated_at = now;
+    Ok(letter)
+}
+
+async fn restore_blocked_letter_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    input: RestoreBlockedLetter,
+    now: DateTime<Utc>,
+    delay_seconds: u32,
+) -> StorageResult<Letter> {
+    if !matches!(input.risk_level, RiskLevel::Normal | RiskLevel::Sensitive) {
+        return Err(StorageError::validation("riskLevel", "invalid"));
+    }
+    let mut letter = fetch_letter(conn, d, &input.letter_id, true)
+        .await?
+        .filter(|l| l.mask_state == MaskState::Full)
+        .ok_or(StorageError::NotFound)?;
+    if !can_restore_blocked_letter(
+        letter.status,
+        letter.risk_level,
+        LetterStatus::Approved,
+        input.risk_level,
+    ) {
+        return Err(StorageError::InvalidTransition {
+            from: letter.status.as_str().into(),
+            to: LetterStatus::Approved.as_str().into(),
+        });
+    }
+    let previous = status_risk_label(letter.status, letter.risk_level);
+    let next = status_risk_label(LetterStatus::Approved, input.risk_level);
+    let available_at = now + delivery_delay(delay_seconds);
+    sqlx::query(
+        "UPDATE letters SET status = $1, risk_level = $2, available_at = $3, dispatched_at = NULL, \
+         updated_at = $4 WHERE id = $5",
+    )
+    .bind(LetterStatus::Approved.as_str())
+    .bind(input.risk_level.as_str())
+    .bind(ms(available_at))
+    .bind(ms(now))
+    .bind(letter.id.as_str())
+    .execute(&mut *conn)
+    .await?;
+    // Reverse the automatic BLOCKED trust deduction (+15).
+    adjust_user_trust_tx(
+        conn,
+        d,
+        &letter.author_id,
+        TRUST_DELTA_FALSE_POSITIVE_RESTORED,
+    )
+    .await?;
+    let why = clean_reason(input.reason)
+        .unwrap_or_else(|| reason::FALSE_POSITIVE_RESTORED_DEFAULT.to_owned());
+    insert_event(
+        conn,
+        Audit {
+            target_type: ModerationTargetType::Letter,
+            target_id: &letter.id,
+            actor: AuditActor::Staff(&input.actor),
+            action: action::FALSE_POSITIVE_RESTORED,
+            reason: Some(&why),
+            previous_status: Some(&previous),
+            new_status: Some(&next),
+        },
+        now,
+    )
+    .await?;
+    letter.status = LetterStatus::Approved;
+    letter.risk_level = input.risk_level;
+    letter.available_at = available_at;
+    letter.dispatched_at = None;
     letter.updated_at = now;
     Ok(letter)
 }
@@ -280,6 +463,7 @@ async fn moderate_reply_tx(
     conn: &mut Conn,
     d: Dialect,
     input: ModerateReply,
+    spam: bool,
     now: DateTime<Utc>,
     delay_seconds: u32,
 ) -> StorageResult<Reply> {
@@ -349,7 +533,8 @@ async fn moderate_reply_tx(
         .execute(&mut *conn)
         .await?;
     }
-    if to == ReplyStatus::Rejected {
+    let spam_reject = spam && to == ReplyStatus::Rejected;
+    if to == ReplyStatus::Rejected && !spam_reject {
         escalate_origin_to_troubling_tx(
             conn,
             OriginTargetType::Reply,
@@ -365,7 +550,24 @@ async fn moderate_reply_tx(
                 .await?;
         }
     }
-    let why = clean_reason(input.reason);
+    if from != to {
+        match to {
+            ReplyStatus::Rejected => {
+                let delta = if spam_reject {
+                    TRUST_DELTA_SPAM_REJECTED
+                } else {
+                    TRUST_DELTA_MOD_REJECTED
+                };
+                adjust_user_trust_tx(conn, d, &reply.responder_id, delta).await?;
+            }
+            ReplyStatus::Approved => {
+                recover_user_trust_tx(conn, d, &reply.responder_id).await?;
+            }
+            ReplyStatus::Pending => {}
+        }
+    }
+    let why = clean_reason(input.reason)
+        .or_else(|| spam_reject.then(|| reason::SPAM_REJECTION_DEFAULT.to_owned()));
     // A decision that names a risk records it like a letter's (`STATUS/RISK`);
     // one without keeps the plain status, as before replies were screened.
     let (previous, next) = match named_risk {

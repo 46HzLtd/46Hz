@@ -272,7 +272,7 @@ async fn confirm_routes_by_the_final_risk() {
             .assert_error(404, "DRAFT_NOT_FOUND");
 
         // Edited text is anonymized again and may escalate to crisis routing.
-        let draft = preview(&app, &user, LETTER).await;
+        let draft = preview(&app, &user, &format!("{LETTER} First follow-up note.")).await;
         let id = draft["id"].as_str().unwrap();
         let edited = format!("{LETTER} Mail me at a@b.example [HIGH]");
         let res = confirm(&app, &user, id, &edited).await;
@@ -297,7 +297,7 @@ async fn confirm_routes_by_the_final_risk() {
         assert!(alert.contains("\"riskLevel\":\"HIGH\"") && alert.contains("SAFETY_ROUTED"));
 
         // BLOCKED is rejected outright.
-        let draft = preview(&app, &user, LETTER).await;
+        let draft = preview(&app, &user, &format!("{LETTER} Second follow-up note.")).await;
         let body = confirm(
             &app,
             &user,
@@ -337,7 +337,7 @@ async fn confirm_routes_by_the_final_risk() {
         assert_eq!(body["routedToSupport"], false);
 
         // Validation and ownership.
-        let draft = preview(&app, &user, LETTER).await;
+        let draft = preview(&app, &user, &format!("{LETTER} Validation draft.")).await;
         let id = draft["id"].as_str().unwrap();
         let short = confirm(&app, &user, id, "  short  ").await;
         assert_eq!(
@@ -559,7 +559,7 @@ async fn expand_and_reply_type_are_author_only_and_live() {
 
         // The live setting decides the expanded harmonic.
         app.set_settings(|s| s.expanded_max_replies = 12);
-        let other = submitted_letter(&app, &user, LETTER).await;
+        let other = submitted_letter(&app, &user, &format!("{LETTER} Expansion check.")).await;
         let res = app
             .post(&format!("/api/v1/letters/{other}/expand"))
             .user(&user)
@@ -678,7 +678,9 @@ async fn deleting_troubling_letter_seals_copy_for_author_only_and_skips_ordinary
         let bad_responder = app.onboard().await;
 
         // Ordinary letter: author sees retainedOnDelete=false and delete leaves 0 sealed_items.
-        let ordinary_id = approved_letter(&app, &author).await;
+        let ordinary_id =
+            submitted_letter(&app, &author, &format!("{LETTER} Ordinary note.")).await;
+        approve_letter(&app, &ordinary_id).await;
         let ord_detail = get_json(&app, &author, &format!("/api/v1/letters/{ordinary_id}")).await;
         assert_eq!(ord_detail["retainedOnDelete"], false);
         assert!(ord_detail.get("retainedUntil").is_none());

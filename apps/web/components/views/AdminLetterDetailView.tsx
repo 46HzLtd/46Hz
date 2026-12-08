@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, FileText, ShieldAlert, Sparkles, Tag, User } from "lucide-react";
+import { Ban, Calendar, FileText, RotateCcw, ShieldAlert, Sparkles, Tag, User } from "lucide-react";
 import { AdminNav } from "@/components/admin-nav";
 import { ModerationSelect, type ModerationOption } from "@/components/moderation-select";
+import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
 import { NotFoundView } from "@/components/ui/not-found-view";
@@ -68,6 +69,9 @@ export function AdminLetterDetailView() {
   );
   const [moderationError, setModerationError] = useState<unknown>(null);
   const [overrideError, setOverrideError] = useState<unknown>(null);
+  const [spamRejecting, setSpamRejecting] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
 
   if (!ready) return <GuardFallback guard={guard} />;
   if (id.status === "missing") return <NotFoundView />;
@@ -86,6 +90,10 @@ export function AdminLetterDetailView() {
     .filter((status) => status === letter.status || letter.allowedStatusTransitions.includes(status))
     .map((status) => allStatus[status]);
   const risks = riskOptions(t);
+  const restoreRisks = risks.filter((option) => option.value === "NORMAL" || option.value === "SENSITIVE");
+  const canRejectAsSpam = letter.allowedStatusTransitions.includes("REJECTED");
+  const canRestoreFalsePositive = letter.status === "REJECTED" && letter.riskLevel === "BLOCKED";
+  const authorTrustScore = letter.authorTrustScore ?? 50;
   const tags = [...nonNullTags(letter.emotionTags), ...nonNullTags(letter.situationTags)].map((tag) => formatTag(tag, t));
 
   async function handleModerate(formData: FormData) {
@@ -103,6 +111,54 @@ export function AdminLetterDetailView() {
     } catch (failure) {
       if (handleAuthError(failure, "staff")) return;
       setModerationError(failure);
+    }
+  }
+
+  async function handleRejectAsSpam() {
+    if (spamRejecting) return;
+    setModerationError(null);
+    setSpamRejecting(true);
+    try {
+      await moderate({
+        targetType: "LETTER",
+        targetId: letter!.id,
+        action: "MODERATE",
+        status: "REJECTED",
+        riskLevel: letter!.riskLevel,
+        spam: true
+      });
+      await detail.refetch();
+    } catch (failure) {
+      if (handleAuthError(failure, "staff")) return;
+      setModerationError(failure);
+    } finally {
+      setSpamRejecting(false);
+    }
+  }
+
+  async function handleRestoreFalsePositive(formData: FormData) {
+    if (restoring) return;
+    const reason = String(formData.get("reason") ?? "").trim();
+    if (reason.length < 2) {
+      setRestoreError(t("admin.restoreFalsePositiveReasonRequired"));
+      return;
+    }
+    setRestoreError(null);
+    setRestoring(true);
+    try {
+      await moderate({
+        targetType: "LETTER",
+        targetId: letter!.id,
+        action: "RESTORE_FALSE_POSITIVE",
+        riskLevel: String(formData.get("riskLevel") ?? "NORMAL") as RiskLevel,
+        reason
+      });
+      await detail.refetch();
+    } catch (failure) {
+      if (handleAuthError(failure, "staff")) return;
+      setRestoreError(t(errorKey(failure)));
+    } finally {
+      setRestoring(false);
     }
   }
 
@@ -146,9 +202,16 @@ export function AdminLetterDetailView() {
                 <User className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 {t("admin.authorLabel")}
               </dt>
-              <dd className="mt-1 font-medium text-foreground">
-                {letter.authorHandle || t("admin.anonymousFallback")}{" "}
-                {t("admin.trustScoreSuffix", { score: String(letter.authorTrustScore ?? 50) })}
+              <dd className="mt-1 flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+                <span>
+                  {letter.authorHandle || t("admin.anonymousFallback")}{" "}
+                  {t("admin.trustScoreSuffix", { score: String(authorTrustScore) })}
+                </span>
+                {authorTrustScore < 30 ? (
+                  <StatusBadge tone="warning" data-testid="low-trust-badge">
+                    {t("admin.lowTrustBadge", { score: String(authorTrustScore) })}
+                  </StatusBadge>
+                ) : null}
               </dd>
             </div>
             <div>
@@ -249,10 +312,82 @@ export function AdminLetterDetailView() {
               </p>
             ) : null}
 
-            <div className="mt-5">
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
               <SubmitButton>{t("admin.saveModeration")}</SubmitButton>
+              {canRejectAsSpam ? (
+                <button
+                  type="button"
+                  data-testid="reject-as-spam-button"
+                  disabled={spamRejecting}
+                  aria-busy={spamRejecting}
+                  onClick={() => void handleRejectAsSpam()}
+                  className={buttonVariants("secondary")}
+                >
+                  <Ban className="h-4 w-4 text-danger" aria-hidden="true" />
+                  <span>{t("admin.rejectAsSpamButton")}</span>
+                </button>
+              ) : null}
             </div>
           </form>
+
+          {canRestoreFalsePositive ? (
+            <form
+              key={`restore-${letter.id}`}
+              data-testid="restore-false-positive-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleRestoreFalsePositive(new FormData(event.currentTarget));
+              }}
+              className="rounded-2xl border border-amber-500/45 bg-amber-500/8 p-6 shadow-soft"
+            >
+              <div className="flex items-center gap-2">
+                <RotateCcw className="h-4 w-4 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+                <h3 className="text-sm font-bold text-foreground">{t("admin.restoreFalsePositiveTitle")}</h3>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("admin.restoreFalsePositiveDesc")}</p>
+
+              <div className="mt-4 space-y-3">
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1.5" htmlFor="restore-risk-level">
+                    {t("admin.riskLevelSelectLabel")}
+                  </label>
+                  <ModerationSelect
+                    id="restore-risk-level"
+                    name="riskLevel"
+                    defaultValue="NORMAL"
+                    options={restoreRisks}
+                    ariaLabel={t("admin.riskLevelSelectLabel")}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-foreground" htmlFor="restore-reason">
+                    {t("admin.reasonLabel")}
+                  </label>
+                  <textarea
+                    id="restore-reason"
+                    name="reason"
+                    rows={2}
+                    required
+                    maxLength={staffReasonMax}
+                    placeholder={t("admin.reasonPlaceholder")}
+                    className="mt-1.5 w-full rounded-xl border border-input bg-background p-3 text-xs transition-colors focus:border-accent"
+                  />
+                </div>
+              </div>
+
+              {restoreError ? (
+                <p role="alert" className="mt-3 text-xs font-semibold text-danger">
+                  {restoreError}
+                </p>
+              ) : null}
+
+              <div className="mt-4">
+                <SubmitButton pending={restoring} variant="primary">
+                  {t("admin.restoreFalsePositiveButton")}
+                </SubmitButton>
+              </div>
+            </form>
+          ) : null}
 
           <form
             key={`override-${letter.riskLevel}`}

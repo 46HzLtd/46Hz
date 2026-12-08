@@ -75,6 +75,7 @@ pub mod security;
 pub mod serve;
 pub mod service;
 pub mod settings_store;
+pub mod spam_guard;
 pub mod sse;
 pub mod staff;
 pub mod staff_cli;

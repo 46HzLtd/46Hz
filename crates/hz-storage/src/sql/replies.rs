@@ -117,6 +117,15 @@ async fn submit_tx(
     } {
         escalate_origin_to_troubling_tx(conn, OriginTargetType::Reply, &id, now, troubling).await?;
     }
+    if input.risk_level == RiskLevel::Blocked {
+        super::moderation::adjust_user_trust_tx(
+            conn,
+            d,
+            &input.responder_id,
+            hz_core::moderation::TRUST_DELTA_BLOCKED_CONTENT,
+        )
+        .await?;
+    }
     // The lease is used up either way: a held or blocked reply still counts
     // as this responder's one reply to the letter.
     sqlx::query(

@@ -909,28 +909,36 @@ impl ModerationEventDto {
 }
 
 /// `POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`
-/// required, `riskLevel` defaults to the current risk) or `RISK_OVERRIDE`
-/// (`riskLevel` required). Replies: `status` required, `action` absent or
-/// `MODERATE`. `newStatus` is accepted as an alias of `status`.
+/// required, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`
+/// (`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`
+/// letters only: `riskLevel` NORMAL or SENSITIVE and non-empty `reason`
+/// required). Replies: `status` required, `action` absent or `MODERATE`.
+/// `newStatus` is accepted as an alias of `status`. Optional `spam: true` with
+/// a `REJECTED` decision applies the spam trust penalty and keeps ordinary
+/// origin retention.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ModerateRequest {
     /// `LETTER` | `REPLY`.
     pub target_type: String,
     pub target_id: String,
-    /// `MODERATE` | `RISK_OVERRIDE`.
+    /// `MODERATE` | `RISK_OVERRIDE` | `RESTORE_FALSE_POSITIVE`.
     pub action: Option<String>,
     /// LetterStatus (letters) or ReplyStatus (replies).
     pub status: Option<String>,
-    /// Letters: required with `MODERATE` and `RISK_OVERRIDE`. Replies: optional,
+    /// Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`
+    /// (`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). Replies: optional,
     /// NORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:
     /// invalid`); stored with an APPROVED or PENDING decision, ignored with a
     /// REJECTED one (the reply keeps its risk). Approving a reply the screen
     /// found HIGH needs it (`422 VALIDATION_FAILED riskLevel: required`).
     pub risk_level: Option<RiskLevel>,
     /// Trimmed, at most `validation.staffReasonMax` (`GET /config/public`)
-    /// UTF-16 units; blank means none.
+    /// UTF-16 units; required (min 2) for `RESTORE_FALSE_POSITIVE`, blank means none otherwise.
     pub reason: Option<String>,
+    /// Optional spam rejection marker (used with `status: REJECTED` on `MODERATE`).
+    #[serde(default)]
+    pub spam: Option<bool>,
 }
 
 /// `POST /admin/letters/{id}/risk`.

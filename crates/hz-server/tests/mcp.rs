@@ -461,7 +461,7 @@ async fn resonance_status_counts_pool_and_leases() {
         let responder = app.onboard().await;
         let first = approved_letter(&app, &writer).await;
         approved_letter(&app, &writer).await;
-        submitted_letter(&app, &writer, LETTER).await;
+        submitted_letter(&app, &writer, &format!("{LETTER} Pending MCP check.")).await;
         // A letter of someone aged 14 to 17 is counselors', never in the peer counts.
         let young = app.onboard_minor().await;
         let theirs = submitted_letter(&app, &young, LETTER).await;

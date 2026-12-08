@@ -7,6 +7,7 @@ import { ArrowLeft, HeartHandshake, Inbox, PenLine, Waves } from "lucide-react";
 import { CounselorOnlyPanel } from "@/components/counselor-only-panel";
 import { LeaseExpiredPanel, LeaseStatus } from "@/components/lease-status";
 import { ReplyComposer } from "@/components/reply-composer";
+import { TrustRestrictedPanel } from "@/components/trust-restricted-panel";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
@@ -38,7 +39,8 @@ const PANEL_CODES = new Set([
   "LOCKED_BY_ANOTHER",
   "ALREADY_REPLIED",
   "RESONANCE_LIMIT_REACHED",
-  "MINOR_PEER_REPLY"
+  "MINOR_PEER_REPLY",
+  "TRUST_RESTRICTED"
 ]);
 
 function ClaimPanel({
@@ -148,6 +150,7 @@ export function ReplyComposeView() {
     const error = claim.error;
     const code = error instanceof ApiError ? error.code : null;
     if (code === "MINOR_PEER_REPLY") return <CounselorOnlyPanel />;
+    if (code === "TRUST_RESTRICTED") return <TrustRestrictedPanel />;
     if (isNotFoundError(error) || (code && NOT_FOUND_CODES.has(code))) return <NotFoundView />;
     if (code === "LOCKED_BY_ANOTHER") {
       return (

@@ -130,6 +130,8 @@ pub const NUMBER_BOUNDS: &[(&str, Bounds)] = &[
     ("writeLetterWindowSeconds", Bounds::new(10, 3600)),
     ("coachReplyMaxRequests", Bounds::new(1, 100)),
     ("coachReplyWindowSeconds", Bounds::new(10, 3600)),
+    ("trustCautionThreshold", Bounds::new(0, 50)),
+    ("trustReplyBlockThreshold", Bounds::new(0, 49)),
     ("originRetentionMonths", Bounds::new(3, 12)),
     ("troublingRetentionMonths", Bounds::new(12, 36)),
     ("staffAccessLogRetentionMonths", Bounds::new(24, 60)),
@@ -220,6 +222,13 @@ pub struct EditableSystemSettings {
     pub write_letter_window_seconds: u32,
     pub coach_reply_max_requests: u32,
     pub coach_reply_window_seconds: u32,
+    /// Internal safety trust score below which active peer reply leases narrow
+    /// to 1 (`0..=50`, default `30`). Never shown to users.
+    pub trust_caution_threshold: u32,
+    /// Internal safety trust score below which peer reply pool access is paused
+    /// (`0..=49`, `<= trustCautionThreshold`, default `15`). Own letters, inbox
+    /// and EXIT support always remain open.
+    pub trust_reply_block_threshold: u32,
     /// Months an ordinary origin record (one per letter, reply and comment, its network
     /// origin sealed) is kept before the scheduler deletes it.
     pub origin_retention_months: u32,
@@ -346,6 +355,8 @@ impl EditableSystemSettings {
             write_letter_window_seconds: 60,
             coach_reply_max_requests: 10,
             coach_reply_window_seconds: 60,
+            trust_caution_threshold: 30,
+            trust_reply_block_threshold: 15,
             origin_retention_months: 3,
             troubling_retention_months: 12,
             staff_access_log_retention_months: 24,
@@ -547,6 +558,12 @@ impl EditableSystemSettings {
                 "below_default_max_replies",
             ));
         }
+        if self.trust_reply_block_threshold > self.trust_caution_threshold {
+            errors.push(FieldError::new(
+                "trustReplyBlockThreshold",
+                "above_trust_caution_threshold",
+            ));
+        }
 
         if errors.is_empty() {
             Ok(())
@@ -640,6 +657,7 @@ pub struct SettingsFile {
     pub streaming: StreamingSection,
     pub delivery: DeliverySection,
     pub security: SecuritySection,
+    pub trust: TrustSection,
     pub staff: StaffSection,
     pub compliance: ComplianceSection,
     pub privacy: PrivacySection,
@@ -719,6 +737,14 @@ pub struct SecuritySection {
     pub admin_login: RateLimitSection,
     pub write_letter: RateLimitSection,
     pub coach_reply: RateLimitSection,
+}
+
+/// `[trust]`: internal safety trust thresholds (never shown to users).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TrustSection {
+    pub caution_threshold: Option<u32>,
+    pub reply_block_threshold: Option<u32>,
 }
 
 /// `[staff]`: personal staff accounts (three-word sign-in).
@@ -903,6 +929,11 @@ impl SettingsFile {
         set!(
             s.coach_reply_window_seconds,
             self.security.coach_reply.window_seconds
+        );
+        set!(s.trust_caution_threshold, self.trust.caution_threshold);
+        set!(
+            s.trust_reply_block_threshold,
+            self.trust.reply_block_threshold
         );
         set!(
             s.origin_retention_months,
@@ -1466,6 +1497,8 @@ mod tests {
         assert_eq!(s.sse_max_streams_per_ip, 128);
         assert_eq!(s.comment_max_per_user, 20);
         assert_eq!(s.staff_enrollment_days, 7);
+        assert_eq!(s.trust_caution_threshold, 30);
+        assert_eq!(s.trust_reply_block_threshold, 15);
         assert!(
             SettingsFile::parse(&std::fs::read_to_string(&path).unwrap())
                 .unwrap()
@@ -1757,5 +1790,44 @@ mod tests {
             (45, 15, 90)
         );
         applied.validate().unwrap();
+    }
+
+    #[test]
+    fn trust_thresholds_are_bounded_and_ordered() {
+        let s = EditableSystemSettings::factory();
+        assert_eq!(
+            (s.trust_caution_threshold, s.trust_reply_block_threshold),
+            (30, 15)
+        );
+        let mut inverted = s.clone();
+        inverted.trust_caution_threshold = 20;
+        inverted.trust_reply_block_threshold = 25;
+        let Err(SettingsError::Invalid(errors)) = inverted.validate() else {
+            panic!("expected ordering error")
+        };
+        assert_eq!(
+            errors,
+            vec![FieldError::new(
+                "trustReplyBlockThreshold",
+                "above_trust_caution_threshold"
+            )]
+        );
+        let mut equal = s.clone();
+        equal.trust_caution_threshold = 20;
+        equal.trust_reply_block_threshold = 20;
+        equal.validate().unwrap();
+        let file =
+            SettingsFile::parse("[trust]\ncaution_threshold = 35\nreply_block_threshold = 10\n")
+                .unwrap();
+        let applied = file.apply_to(&s);
+        assert_eq!(
+            (
+                applied.trust_caution_threshold,
+                applied.trust_reply_block_threshold
+            ),
+            (35, 10)
+        );
+        applied.validate().unwrap();
+        assert!(SettingsFile::parse("[trust]\nunknown_key = 1\n").is_err());
     }
 }

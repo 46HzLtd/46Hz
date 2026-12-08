@@ -15,12 +15,13 @@ import { CRISIS_HOTLINES } from "@/lib/resources/hotlines";
 import { useSession } from "@/lib/session/provider";
 
 /**
- * Why the person was sent here: `?routed=reply` (the screen held back a reply), any other `?routed` or `?suspended`
- * (a letter, or a closed letterbox), else nothing. Read in Suspense so the rest of the crisis page prerenders into the
- * static HTML.
+ * Why the person was sent here: `?routed=blocked` (blocked by safety policy), `?routed=reply` (the screen held back a
+ * reply), any other `?routed` or `?suspended` (a crisis letter, or a closed letterbox), else nothing. Read in Suspense
+ * so the rest of the crisis page prerenders into the static HTML.
  */
-export function routedKind(params: { get(name: string): string | null }): "reply" | "letter" | null {
+export function routedKind(params: { get(name: string): string | null }): "blocked" | "reply" | "letter" | null {
   const routed = params.get("routed");
+  if (routed === "blocked") return "blocked";
   if (routed === "reply") return "reply";
   return routed || params.get("suspended") ? "letter" : null;
 }
@@ -34,7 +35,13 @@ function IntroText() {
   const kind = routedKind(useSearchParams());
   return (
     <p className="mt-3.5 text-xs leading-relaxed text-emerald-50/85 sm:text-sm">
-      {kind === "reply" ? t("resources.highRiskReplyNotice") : kind === "letter" ? t("resources.highRiskNotice") : t("resources.intro")}
+      {kind === "blocked"
+        ? t("resources.blockedNotice")
+        : kind === "reply"
+          ? t("resources.highRiskReplyNotice")
+          : kind === "letter"
+            ? t("resources.highRiskNotice")
+            : t("resources.intro")}
     </p>
   );
 }

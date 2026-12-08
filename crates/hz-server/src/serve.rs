@@ -34,6 +34,7 @@ use crate::secrets::{
     PendingTextCipher, PepperSource, SecretError, SettingsCipher, resolve_code_hasher,
 };
 use crate::settings_store::{SettingsPaths, SettingsStore, SettingsStoreError};
+use crate::spam_guard::SpamGuard;
 use crate::sse::{Revocations, StreamSlots};
 use crate::staff::StaffCrypto;
 use crate::state::AppState;
@@ -398,6 +399,7 @@ pub async fn build_state(
         local_pii,
         pending_cipher,
         asn,
+        spam_guard: Arc::new(SpamGuard::new()),
     })
 }
 

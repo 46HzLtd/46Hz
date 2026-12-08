@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BLOCKED_ROUTED_PATH,
   REPLY_ROUTED_PATH,
   REPLY_SUBMITTED_PATH,
   getLetterRouting,
@@ -81,6 +82,9 @@ describe("reply routing (hz-core reply_routing)", () => {
 
   it("sends the writer to the support resources only when the server says the reply was held back", () => {
     expect(replySubmitDestination({ routedToSupport: true })).toBe(REPLY_ROUTED_PATH);
+    expect(replySubmitDestination({ routedToSupport: true, reply: { status: "PENDING" } })).toBe(REPLY_ROUTED_PATH);
+    expect(replySubmitDestination({ routedToSupport: true, reply: { status: "REJECTED" } })).toBe(BLOCKED_ROUTED_PATH);
+    expect(BLOCKED_ROUTED_PATH).toBe("/support-resources?routed=blocked");
     expect(REPLY_ROUTED_PATH).toBe("/support-resources?routed=reply");
     expect(replySubmitDestination({ routedToSupport: false })).toBe(REPLY_SUBMITTED_PATH);
     // An older server sends no flag: the inbox, as before.

@@ -26,6 +26,7 @@ fn held() -> RiskClassificationResult {
         reasons: vec![HOLD_REASON.to_owned()],
         peer_safe: false,
         support_message: None,
+        spam: false,
     }
 }
 

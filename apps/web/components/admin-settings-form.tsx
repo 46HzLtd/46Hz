@@ -96,6 +96,19 @@ const SECURITY_RATE_FIELDS: NumberField[] = [
   { name: "sseMaxStreamsPerIp", labelKey: "admin.settingsSseMaxStreamsPerIpLabel", descKey: "admin.settingsSseMaxStreamsPerIpDesc" }
 ];
 
+const SECURITY_TRUST_FIELDS: NumberField[] = [
+  {
+    name: "trustCautionThreshold",
+    labelKey: "admin.settingsTrustCautionThresholdLabel",
+    descKey: "admin.settingsTrustCautionThresholdDesc"
+  },
+  {
+    name: "trustReplyBlockThreshold",
+    labelKey: "admin.settingsTrustReplyBlockThresholdLabel",
+    descKey: "admin.settingsTrustReplyBlockThresholdDesc"
+  }
+];
+
 const SECURITY_RETENTION_FIELDS: NumberField[] = [
   // Staff sign-in: how long newly issued or reset three-word passphrases remain valid until first sign-in.
   {
@@ -217,6 +230,8 @@ const FIELD_TABS: Record<keyof SystemSettings, SettingsTab> = {
   claimWindowSeconds: "security",
   claimMaxPerClient: "security",
   sseMaxStreamsPerIp: "security",
+  trustCautionThreshold: "security",
+  trustReplyBlockThreshold: "security",
   staffEnrollmentDays: "security",
   originRetentionMonths: "security",
   troublingRetentionMonths: "security",
@@ -380,7 +395,11 @@ const snake = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}
  * `operator_name`, `staffEnrollmentDays` → `enrollment_days`).
  */
 function tomlKey(section: string, key: string): string {
-  if ((section === "privacy" || section === "staff") && key.startsWith(section) && key.length > section.length) {
+  if (
+    (section === "privacy" || section === "staff" || section === "trust") &&
+    key.startsWith(section) &&
+    key.length > section.length
+  ) {
     const rest = key.slice(section.length);
     return snake(rest.charAt(0).toLowerCase() + rest.slice(1));
   }
@@ -410,6 +429,7 @@ export function settingsPreview(draft: SystemSettings): string {
         "coachReplyWindowSeconds"
       ]
     ],
+    ["trust", ["trustCautionThreshold", "trustReplyBlockThreshold"]],
     ["staff", ["staffEnrollmentDays"]],
     [
       "compliance",
@@ -1334,6 +1354,11 @@ export function AdminSettingsForm({
               <fieldset className="space-y-3 border-0 p-0">
                 <legend className={LEGEND}>{t("admin.settingsSecSecurityRatesGroup")}</legend>
                 <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">{SECURITY_RATE_FIELDS.map(numberInput)}</div>
+              </fieldset>
+
+              <fieldset className="space-y-3 border-0 border-t border-border/50 p-0 pt-5">
+                <legend className={LEGEND}>{t("admin.settingsTrustGroup")}</legend>
+                <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">{SECURITY_TRUST_FIELDS.map(numberInput)}</div>
               </fieldset>
 
               <fieldset className="space-y-3 border-0 border-t border-border/50 p-0 pt-5">

@@ -67,6 +67,8 @@ export const SETTINGS: SystemSettings = {
   staffAccessLogRetentionMonths: 24,
   staffEnrollmentDays: 7,
   troublingRetentionMonths: 12,
+  trustCautionThreshold: 30,
+  trustReplyBlockThreshold: 15,
   writeLetterMaxRequests: 10,
   writeLetterWindowSeconds: 60
 };

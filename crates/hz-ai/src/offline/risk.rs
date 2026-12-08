@@ -211,6 +211,7 @@ fn offline_result(level: RiskLevel, language: &str) -> RiskClassificationResult 
         reasons: vec![reason],
         peer_safe: false,
         support_message,
+        spam: false,
     }
 }
 
@@ -221,6 +222,7 @@ pub fn held_for_review_risk(language: &str) -> RiskClassificationResult {
         reasons: vec![offline_text(language, "ai.offline.risk.held")],
         peer_safe: false,
         support_message: None,
+        spam: false,
     }
 }
 
@@ -276,6 +278,9 @@ pub fn merge_with_screen(
         }
     }
     llm.peer_safe = llm.level == RiskLevel::Normal && llm.peer_safe;
+    if matches!(llm.level, RiskLevel::High | RiskLevel::Blocked) {
+        llm.spam = false;
+    }
     llm
 }
 

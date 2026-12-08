@@ -1,0 +1,387 @@
+//! End-to-end integration tests for:
+//! - 3-stage spam protection (offline heuristics, duplicate guard, AI spam flag,
+//!   crisis override, and moderator spam rejection)
+//! - `BLOCKED` letter trust deduction and explicit `RESTORE_FALSE_POSITIVE` recovery
+//! - Internal safety trust score thresholds (caution lease narrowing, reply-pool
+//!   restriction while preserving own letters/inbox/EXIT, and below-50 approval recovery)
+
+mod flow;
+
+use chrono::Duration;
+use flow::*;
+use hz_core::{LetterStatus, StaffRole};
+use hz_server::testing::TestApp;
+use hz_storage::ModerateLetter;
+use serde_json::json;
+
+#[tokio::test]
+async fn spam_protection_stages_preserve_crisis_routing_and_avoid_false_drafts() {
+    for app in TestApp::engines().await {
+        let user = app.onboard().await;
+        let calls_before = app.fake_ai.calls();
+
+        // 1. Offline repetitive flood -> 422 SPAM_DETECTED (spam_repetitive), 0 AI calls.
+        let rep = app
+            .post("/api/v1/letters/preview")
+            .user(&user)
+            .json(&json!({ "rawText": "ㅋ".repeat(45) }))
+            .send()
+            .await;
+        rep.assert_error(422, "SPAM_DETECTED");
+        assert_eq!(fields(&rep), vec![field("rawText", "spam_repetitive")]);
+        assert_eq!(app.fake_ai.calls(), calls_before);
+
+        // 2. Offline invite/promotional link -> 422 SPAM_DETECTED (spam_links), 0 AI calls.
+        let link = app
+            .post("/api/v1/letters/preview")
+            .user(&user)
+            .json(&json!({
+                "rawText": "외로우신 분들 지금 바로 들어오세요 open.kakao.com/o/gSpamRoom 무료 대화방입니다"
+            }))
+            .send()
+            .await;
+        link.assert_error(422, "SPAM_DETECTED");
+        assert_eq!(fields(&link), vec![field("rawText", "spam_links")]);
+        assert_eq!(app.fake_ai.calls(), calls_before);
+
+        // 3. Crisis ALWAYS overrides spam (offline HIGH + spam link -> 201 HIGH draft, NOT spam).
+        let crisis = app
+            .post("/api/v1/letters/preview")
+            .user(&user)
+            .json(&json!({
+                "rawText": "죽고 싶어요 너무 힘들어서 견딜 수가 없어요 open.kakao.com/o/somechat 여기라도 찾고 있어요"
+            }))
+            .send()
+            .await;
+        crisis.assert_status(201);
+        assert_eq!(crisis.json()["riskLevel"], "HIGH");
+
+        // 4. Cancelled draft is NOT recorded as a duplicate.
+        let genuine = "오늘 하루가 너무 길고 외로웠어요. 누군가에게 조용히 기대고 싶은 밤이에요.";
+        let first_draft = preview(&app, &user, genuine).await;
+        let first_id = first_draft["id"].as_str().unwrap();
+        app.delete(&format!("/api/v1/letters/{first_id}/draft"))
+            .user(&user)
+            .send()
+            .await
+            .assert_status(204);
+        // Re-previewing and confirming succeeds cleanly.
+        let confirmed_id = submitted_letter(&app, &user, genuine).await;
+        assert!(!confirmed_id.is_empty());
+
+        // 5. Same user re-submitting identical confirmed text within 30m -> spam_duplicate.
+        let dup = app
+            .post("/api/v1/letters/preview")
+            .user(&user)
+            .json(&json!({ "rawText": genuine }))
+            .send()
+            .await;
+        dup.assert_error(422, "SPAM_DETECTED");
+        assert_eq!(fields(&dup), vec![field("rawText", "spam_duplicate")]);
+
+        // After 31 minutes, the same user may submit again.
+        app.advance(Duration::minutes(31));
+        let later = app
+            .post("/api/v1/letters/preview")
+            .user(&user)
+            .json(&json!({ "rawText": genuine }))
+            .send()
+            .await;
+        later.assert_status(201);
+
+        // 6. Global 3-account copy-paste flood within 10m -> 4th account blocked as spam_duplicate.
+        let flood = "특별한 무료 이벤트 참여 안내드립니다. 지금 바로 확인하시고 혜택을 받아가세요.";
+        for _ in 0..3 {
+            let u = app.onboard().await;
+            submitted_letter(&app, &u, flood).await;
+        }
+        let fourth = app.onboard().await;
+        let global_dup = app
+            .post("/api/v1/letters/preview")
+            .user(&fourth)
+            .json(&json!({ "rawText": flood }))
+            .send()
+            .await;
+        global_dup.assert_error(422, "SPAM_DETECTED");
+        assert_eq!(
+            fields(&global_dup),
+            vec![field("rawText", "spam_duplicate")]
+        );
+
+        // 7. Stage 2 AI spam signal (`[SPAM]`) -> 422 SPAM_DETECTED (spam_ai), 0 draft stored.
+        let ai_spam = app
+            .post("/api/v1/letters/preview")
+            .user(&fourth)
+            .json(&json!({
+                "rawText": "[SPAM] 오늘만 특별 할인 중입니다 지금 바로 문의하시면 혜택을 드립니다."
+            }))
+            .send()
+            .await;
+        ai_spam.assert_error(422, "SPAM_DETECTED");
+        assert_eq!(fields(&ai_spam), vec![field("rawText", "spam_ai")]);
+
+        // AI `[HIGH] [SPAM]` MUST NEVER be dropped as spam — routes to crisis support.
+        let ai_high_spam = app
+            .post("/api/v1/letters/preview")
+            .user(&fourth)
+            .json(&json!({
+                "rawText": "[HIGH] [SPAM] 오늘 하루가 너무 버겁고 무너질 것 같아 이야기를 남깁니다."
+            }))
+            .send()
+            .await;
+        ai_high_spam.assert_status(201);
+        assert_eq!(ai_high_spam.json()["riskLevel"], "HIGH");
+
+        app.close().await;
+    }
+}
+
+#[tokio::test]
+async fn blocked_letter_deducts_trust_and_false_positive_restore_recovers_it() {
+    for app in TestApp::engines().await {
+        app.set_settings(|s| s.delivery_delay_seconds = 120);
+        let writer = app.onboard().await;
+        let admin = app.staff_token(StaffRole::Admin);
+
+        // Confirming a BLOCKED letter rejects it, routes to support, and deducts -15 trust (50 -> 35).
+        let blocked_text = format!("{LETTER} [BLOCKED] figurative frustration test");
+        let id = submitted_letter(&app, &writer, &blocked_text).await;
+        let after_block = app.storage().get_user(&writer.id).await.unwrap().unwrap();
+        assert_eq!(after_block.trust_score, 35, "50 - 15 for BLOCKED");
+
+        // Normal MODERATE Rejected -> Approved is STILL refused with 409 INVALID_TRANSITION.
+        app.post("/api/v1/admin/moderate")
+            .staff(&admin)
+            .json(&json!({
+                "targetType": "LETTER",
+                "targetId": id,
+                "status": "APPROVED",
+                "riskLevel": "NORMAL"
+            }))
+            .send()
+            .await
+            .assert_error(409, "INVALID_TRANSITION");
+
+        // RESTORE_FALSE_POSITIVE requires a reason and a safe risk level (NORMAL/SENSITIVE).
+        let no_reason = app
+            .post("/api/v1/admin/moderate")
+            .staff(&admin)
+            .json(&json!({
+                "targetType": "LETTER",
+                "targetId": id,
+                "action": "RESTORE_FALSE_POSITIVE",
+                "riskLevel": "NORMAL"
+            }))
+            .send()
+            .await;
+        no_reason.assert_error(422, "VALIDATION_FAILED");
+
+        let bad_risk = app
+            .post("/api/v1/admin/moderate")
+            .staff(&admin)
+            .json(&json!({
+                "targetType": "LETTER",
+                "targetId": id,
+                "action": "RESTORE_FALSE_POSITIVE",
+                "riskLevel": "HIGH",
+                "reason": "Testing invalid risk"
+            }))
+            .send()
+            .await;
+        bad_risk.assert_error(422, "VALIDATION_FAILED");
+
+        // Valid RESTORE_FALSE_POSITIVE approves, restarts Schumann buffer, audits FALSE_POSITIVE_RESTORED,
+        // and restores +15 trust (35 -> 50).
+        let restored = app
+            .post("/api/v1/admin/moderate")
+            .staff(&admin)
+            .json(&json!({
+                "targetType": "LETTER",
+                "targetId": id,
+                "action": "RESTORE_FALSE_POSITIVE",
+                "riskLevel": "NORMAL",
+                "reason": "Figurative venting, not a real threat"
+            }))
+            .send()
+            .await;
+        restored.assert_status(200);
+        let body = restored.json();
+        assert_eq!(body["status"], "APPROVED");
+        assert_eq!(body["riskLevel"], "NORMAL");
+        assert_eq!(body["event"]["action"], "FALSE_POSITIVE_RESTORED");
+        assert_eq!(body["event"]["previousStatus"], "REJECTED/BLOCKED");
+        assert_eq!(body["event"]["newStatus"], "APPROVED/NORMAL");
+
+        let after_restore = app.storage().get_user(&writer.id).await.unwrap().unwrap();
+        assert_eq!(after_restore.trust_score, 50, "35 + 15 restored");
+
+        // Stage 3 moderator spam rejection deducts -8 and keeps ordinary origin retention (not troubling).
+        let spam_letter = submitted_letter(
+            &app,
+            &writer,
+            "조용한 편지인 척 보냈지만 실제로는 수동 스팸으로 확인된 홍보성 테스트 문구입니다.",
+        )
+        .await;
+        let spam_res = app
+            .post("/api/v1/admin/moderate")
+            .staff(&admin)
+            .json(&json!({
+                "targetType": "LETTER",
+                "targetId": spam_letter,
+                "status": "REJECTED",
+                "spam": true
+            }))
+            .send()
+            .await;
+        spam_res.assert_status(200);
+        assert_eq!(spam_res.json()["event"]["reason"], "Rejected as spam");
+        let after_spam = app.storage().get_user(&writer.id).await.unwrap().unwrap();
+        assert_eq!(after_spam.trust_score, 42, "50 - 8 for spam rejection");
+        let author_view = get_json(&app, &writer, &format!("/api/v1/letters/{spam_letter}")).await;
+        assert_eq!(
+            author_view["retainedOnDelete"], false,
+            "spam rejection does not pollute TROUBLING retention"
+        );
+
+        // Gentle below-50 approval recovery (+1: 42 -> 43).
+        let good_letter = submitted_letter(
+            &app,
+            &writer,
+            "이번에는 정말 진심을 담아 제 마음을 적어 보냈어요. 따뜻한 답장을 기다려요.",
+        )
+        .await;
+        approve_letter(&app, &good_letter).await;
+        let after_recovery = app.storage().get_user(&writer.id).await.unwrap().unwrap();
+        assert_eq!(after_recovery.trust_score, 43, "42 + 1 gentle recovery");
+
+        app.close().await;
+    }
+}
+
+#[tokio::test]
+async fn trust_thresholds_narrow_leases_and_pause_peer_pool_without_blocking_own_support() {
+    for app in TestApp::engines().await {
+        app.set_settings(|s| {
+            s.delivery_delay_seconds = 0;
+            s.claim_max_active_per_responder = 2;
+            s.trust_caution_threshold = 30;
+            s.trust_reply_block_threshold = 15;
+        });
+
+        let author = app.onboard().await;
+        let responder = app.onboard().await;
+        let l1 = approved_letter(&app, &author).await;
+        let l2 = approved_letter(&app, &author).await;
+
+        // Drop responder trust below caution threshold (50 -> 35 -> 20 via 2 BLOCKED letters: 20 < 30, >= 15).
+        for idx in 1..=2 {
+            let text = format!("{LETTER} [BLOCKED] caution drop #{idx}");
+            submitted_letter(&app, &responder, &text).await;
+        }
+        let u = app
+            .storage()
+            .get_user(&responder.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(u.trust_score, 20);
+
+        // Caution band (20 < 30): first claim succeeds, second simultaneous claim is refused (narrowed to 1).
+        claim(&app, &responder, &l1).await.assert_status(200);
+        let second = claim(&app, &responder, &l2).await;
+        second.assert_error(409, "CONFLICT");
+        assert_eq!(fields(&second), vec![field("claim", "too_many_active")]);
+
+        // Release l1, then drop trust below reply block threshold (20 -> 5 via 1 more BLOCKED letter: 5 < 15).
+        app.post(&format!("/api/v1/letters/{l1}/release"))
+            .user(&responder)
+            .send()
+            .await
+            .assert_status(204);
+        let blocked_3 = format!("{LETTER} [BLOCKED] restriction drop #3");
+        submitted_letter(&app, &responder, &blocked_3).await;
+        let u = app
+            .storage()
+            .get_user(&responder.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(u.trust_score, 5);
+
+        // Restricted band (5 < 15): reply pool returns empty + trustRestricted: true.
+        let pool = get_json(&app, &responder, "/api/v1/reply-pool").await;
+        assert_eq!(pool["letters"], json!([]));
+        assert_eq!(pool["trustRestricted"], true);
+        assert_eq!(pool["counselorOnly"], false);
+
+        // Claim, reply-context, coach, and submit all return 403 TRUST_RESTRICTED with localized message.
+        for res in [
+            claim(&app, &responder, &l1).await,
+            app.get(&format!("/api/v1/letters/{l1}/reply-context"))
+                .user(&responder)
+                .send()
+                .await,
+            app.post("/api/v1/replies/coach")
+                .user(&responder)
+                .json(&json!({ "letterId": l1, "replyText": REPLY }))
+                .send()
+                .await,
+            submit_reply(&app, &responder, &l1).await,
+        ] {
+            res.assert_error(403, "TRUST_RESTRICTED");
+            assert!(
+                res.json()["error"]["message"]
+                    .as_str()
+                    .is_some_and(|m| !m.is_empty()),
+                "localized message present"
+            );
+        }
+
+        // CRITICAL: Own letter writing, inbox, and EXIT support remain 100% open!
+        let own_letter = submitted_letter(
+            &app,
+            &responder,
+            "저도 지금 너무 힘들어서 제 이야기를 쓰고 싶어요. 도움을 받을 수 있을까요.",
+        )
+        .await;
+        let stored = app
+            .storage()
+            .get_letter(&own_letter)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.status, LetterStatus::Pending);
+        get_json(&app, &responder, "/api/v1/letters/inbox").await;
+        app.get("/api/v1/support-resources")
+            .user(&responder)
+            .send()
+            .await
+            .assert_status(200);
+
+        // Normal rejection (-5) on a normal letter from a moderator works cleanly too.
+        let admin_actor = hz_storage::testing::test_actor(StaffRole::Admin);
+        app.storage()
+            .moderate_letter(
+                ModerateLetter {
+                    letter_id: own_letter,
+                    status: LetterStatus::Rejected,
+                    risk_level: hz_core::RiskLevel::Normal,
+                    reason: Some("off-topic".into()),
+                    actor: admin_actor,
+                },
+                app.now(),
+                0,
+            )
+            .await
+            .unwrap();
+        let after_mod_reject = app
+            .storage()
+            .get_user(&responder.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(after_mod_reject.trust_score, 0, "5 - 5 clamped to 0");
+
+        app.close().await;
+    }
+}

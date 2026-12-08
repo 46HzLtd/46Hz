@@ -51,9 +51,60 @@ pub const TRUST_MIN: i32 = 0;
 pub const TRUST_MAX: i32 = 100;
 pub const TRUST_DEFAULT: i32 = 50;
 
+/// Trust score penalty when a confirmed letter or submitted reply is `BLOCKED`.
+pub const TRUST_DELTA_BLOCKED_CONTENT: i32 = -15;
+/// Trust score penalty when a moderator rejects a letter or reply as spam.
+pub const TRUST_DELTA_SPAM_REJECTED: i32 = -8;
+/// Trust score penalty when a moderator rejects a letter or reply (non-spam).
+pub const TRUST_DELTA_MOD_REJECTED: i32 = -5;
+/// Gentle recovery when a letter or reply is approved while the writer's
+/// trust score is below the neutral baseline (`TRUST_DEFAULT`).
+pub const TRUST_DELTA_APPROVED_RECOVERY: i32 = 1;
+/// Trust restoration when a moderator restores a `REJECTED`/`BLOCKED` letter
+/// as a false positive (reversing `TRUST_DELTA_BLOCKED_CONTENT`).
+pub const TRUST_DELTA_FALSE_POSITIVE_RESTORED: i32 = 15;
+
+/// `clamp(TRUST_MIN, TRUST_MAX, current + delta)`.
+pub fn apply_trust_delta(current: i32, delta: i32) -> i32 {
+    current.saturating_add(delta).clamp(TRUST_MIN, TRUST_MAX)
+}
+
+/// Gently recovers a below-baseline trust score by `+1` on moderator approval,
+/// without inflating scores already at or above `TRUST_DEFAULT` (scores above
+/// `TRUST_DEFAULT` come only from positive peer feedback).
+pub fn recover_trust_on_approval(current: i32) -> i32 {
+    if current < TRUST_DEFAULT {
+        (current + TRUST_DELTA_APPROVED_RECOVERY).min(TRUST_DEFAULT)
+    } else {
+        current
+    }
+}
+
+/// Explicit moderator recovery of an auto-rejected `BLOCKED` letter that turned
+/// out to be a false positive (e.g. figurative venting). Normal moderation
+/// (`can_transition_letter`) continues to forbid `Rejected -> Approved`; only
+/// this explicit action allows `Rejected + Blocked -> Approved + (Normal|Sensitive)`.
+pub const fn can_restore_blocked_letter(
+    from: LetterStatus,
+    current_risk: crate::domain::RiskLevel,
+    to: LetterStatus,
+    next_risk: crate::domain::RiskLevel,
+) -> bool {
+    use crate::domain::RiskLevel as R;
+    matches!(
+        (from, current_risk, to, next_risk),
+        (
+            LetterStatus::Rejected,
+            R::Blocked,
+            LetterStatus::Approved,
+            R::Normal | R::Sensitive
+        )
+    )
+}
+
 /// `clamp(0, 100, current + delta)`.
 pub fn next_responder_trust_score(current: i32, signals: FeedbackSignals) -> i32 {
-    (current + signals.delta()).clamp(TRUST_MIN, TRUST_MAX)
+    apply_trust_delta(current, signals.delta())
 }
 
 /// Stable audit action codes written to `moderation_events.action`.
@@ -81,6 +132,9 @@ pub mod action {
     /// A counselor answered a counselor-pool letter from the staff console
     /// (on the reply, and on the letter when the reply approved it).
     pub const COUNSELOR_REPLIED: &str = "COUNSELOR_REPLIED";
+    /// A moderator explicitly restored a `REJECTED` + `BLOCKED` letter as a
+    /// false positive (`APPROVED` with `NORMAL` or `SENSITIVE` risk).
+    pub const FALSE_POSITIVE_RESTORED: &str = "FALSE_POSITIVE_RESTORED";
 }
 
 /// Canonical audit reasons (byte-identical to v0.2.2 where they existed).
@@ -100,6 +154,9 @@ pub mod reason {
     pub const MIGRATION_CODE_REGENERATED: &str = "User regenerated migration code to prevent credential leakage or unauthorized account transfer.";
     pub const RISK_OVERRIDE_DEFAULT: &str = "Risk override";
     pub const ADMIN_SUSPENSION_DEFAULT: &str = "Admin suspension";
+    pub const SPAM_REJECTION_DEFAULT: &str = "Rejected as spam";
+    pub const FALSE_POSITIVE_RESTORED_DEFAULT: &str =
+        "Moderator confirmed false positive on blocked letter and restored it.";
     pub const SETTINGS_RESET: &str = "Restored system settings to factory default values";
 
     pub fn resonance_expanded(expanded_max_replies: i32) -> String {
@@ -296,6 +353,63 @@ mod tests {
         assert_eq!(bad.delta(), -16);
         assert_eq!(next_responder_trust_score(2, bad), 0);
         assert_eq!(next_responder_trust_score(99, good), 100);
+        assert_eq!(apply_trust_delta(50, TRUST_DELTA_BLOCKED_CONTENT), 35);
+        assert_eq!(apply_trust_delta(5, TRUST_DELTA_BLOCKED_CONTENT), 0);
+        assert_eq!(
+            apply_trust_delta(95, TRUST_DELTA_FALSE_POSITIVE_RESTORED),
+            100
+        );
+        assert_eq!(recover_trust_on_approval(20), 21);
+        assert_eq!(recover_trust_on_approval(49), 50);
+        assert_eq!(recover_trust_on_approval(50), 50);
+        assert_eq!(recover_trust_on_approval(62), 62);
+    }
+
+    #[test]
+    fn false_positive_restore_only_allows_rejected_blocked_to_approved_safe() {
+        use crate::domain::RiskLevel as R;
+        assert!(can_restore_blocked_letter(
+            L::Rejected,
+            R::Blocked,
+            L::Approved,
+            R::Normal
+        ));
+        assert!(can_restore_blocked_letter(
+            L::Rejected,
+            R::Blocked,
+            L::Approved,
+            R::Sensitive
+        ));
+        assert!(!can_restore_blocked_letter(
+            L::Rejected,
+            R::Blocked,
+            L::Approved,
+            R::High
+        ));
+        assert!(!can_restore_blocked_letter(
+            L::Rejected,
+            R::Blocked,
+            L::Approved,
+            R::Blocked
+        ));
+        assert!(!can_restore_blocked_letter(
+            L::Rejected,
+            R::Normal,
+            L::Approved,
+            R::Normal
+        ));
+        assert!(!can_restore_blocked_letter(
+            L::Pending,
+            R::Blocked,
+            L::Approved,
+            R::Normal
+        ));
+        assert!(!can_restore_blocked_letter(
+            L::Rejected,
+            R::Blocked,
+            L::Pending,
+            R::Normal
+        ));
     }
 
     #[test]
