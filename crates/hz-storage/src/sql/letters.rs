@@ -684,6 +684,15 @@ async fn confirm_draft_tx(
         escalate_origin_to_troubling_tx(conn, OriginTargetType::Letter, &letter.id, now, troubling)
             .await?;
     }
+    if risk == RiskLevel::Blocked {
+        super::moderation::adjust_user_trust_tx(
+            conn,
+            d,
+            &letter.author_id,
+            hz_core::moderation::TRUST_DELTA_BLOCKED_CONTENT,
+        )
+        .await?;
+    }
     // The pool follows the author's age band as stored now (it cannot
     // change after onboarding; read again in this transaction anyway).
     let pool = author_pool(conn, &letter.author_id).await?;

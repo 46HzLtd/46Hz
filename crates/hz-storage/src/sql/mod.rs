@@ -1239,7 +1239,28 @@ impl StorageEngine for SqlStorage {
         now: DateTime<Utc>,
         delivery_delay_seconds: u32,
     ) -> StorageResult<Letter> {
-        self.moderate_letter_impl(input, trunc(now), delivery_delay_seconds)
+        self.moderate_letter_impl(input, false, trunc(now), delivery_delay_seconds)
+            .await
+    }
+
+    async fn moderate_letter_with_spam(
+        &self,
+        input: ModerateLetter,
+        spam: bool,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Letter> {
+        self.moderate_letter_impl(input, spam, trunc(now), delivery_delay_seconds)
+            .await
+    }
+
+    async fn restore_blocked_letter(
+        &self,
+        input: RestoreBlockedLetter,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Letter> {
+        self.restore_blocked_letter_impl(input, trunc(now), delivery_delay_seconds)
             .await
     }
 
@@ -1268,7 +1289,18 @@ impl StorageEngine for SqlStorage {
         now: DateTime<Utc>,
         delivery_delay_seconds: u32,
     ) -> StorageResult<Reply> {
-        self.moderate_reply_impl(input, trunc(now), delivery_delay_seconds)
+        self.moderate_reply_impl(input, false, trunc(now), delivery_delay_seconds)
+            .await
+    }
+
+    async fn moderate_reply_with_spam(
+        &self,
+        input: ModerateReply,
+        spam: bool,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Reply> {
+        self.moderate_reply_impl(input, spam, trunc(now), delivery_delay_seconds)
             .await
     }
 

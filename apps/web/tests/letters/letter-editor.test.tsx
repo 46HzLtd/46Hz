@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { LetterEditor } from "@/components/letter-editor";
+import { ApiError } from "@/lib/api/client";
 import { getPublicConfig, previewLetter } from "@/lib/api/endpoints";
 import { ConfigValidationDefaults, type PublicConfig } from "@/lib/api/types.gen";
 import { ConfigProvider } from "@/lib/config/provider";
@@ -282,6 +283,127 @@ describe("LetterEditor inline validation feedback", () => {
     });
     expect(textarea.getAttribute("aria-invalid")).toBe("true");
     expect(container.querySelector("#rawText-error")?.getAttribute("role")).toBe("status");
+
+    act(() => root.unmount());
+    container.remove();
+  });
+});
+
+describe("LetterEditor spam protection & clipboard preservation", () => {
+  const koLabels = {
+    title: "편지 쓰기",
+    subtitle: "익명으로 따뜻한 마음을 전해보세요.",
+    label: "편지 내용",
+    placeholder: "솔직한 마음을 적어보세요...",
+    review: "편지 검토하기"
+  };
+
+  async function typeText(textarea: HTMLTextAreaElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(textarea, value);
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  it.each([
+    ["spam_links", "write.spamReasonLinks"],
+    ["spam_repetitive", "write.spamReasonRepetitive"],
+    ["spam_duplicate", "write.spamReasonDuplicate"],
+    ["spam_ai", "write.spamReasonAi"]
+  ] as const)(
+    "preserves the original letter, auto-copies to clipboard, and explains %s on SPAM_DETECTED",
+    async (fieldCode, reasonKey) => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true
+      });
+      vi.mocked(previewLetter).mockRejectedValueOnce(
+        new ApiError(422, "SPAM_DETECTED", [{ field: "rawText", code: fieldCode }])
+      );
+
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      await act(async () => {
+        root.render(<LetterEditor locale="ko_KR" labels={koLabels} />);
+      });
+
+      const original =
+        "오늘 마음이 너무 무거워서 누군가에게 진심을 털어놓고 싶었는데 우연히 링크가 들어갔어요.";
+      const textarea = container.querySelector("textarea#rawText") as HTMLTextAreaElement;
+      const form = container.querySelector("form") as HTMLFormElement;
+      await typeText(textarea, original);
+
+      await act(async () => {
+        form.requestSubmit();
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      // Original text MUST stay intact in the editor AND be auto-copied to clipboard.
+      expect(textarea.value).toBe(original);
+      expect(writeText).toHaveBeenCalledWith(original);
+
+      const notice = container.querySelector('[data-testid="spam-blocked-notice"]');
+      expect(notice?.getAttribute("role")).toBe("alert");
+      expect(notice?.textContent).toContain(translate("ko_KR", "write.spamNoticeTitle"));
+      expect(container.querySelector('[data-testid="spam-blocked-reason"]')?.textContent).toBe(
+        translate("ko_KR", reasonKey)
+      );
+      expect(container.querySelector('[data-testid="spam-clipboard-status"]')?.textContent).toContain(
+        translate("ko_KR", "write.spamClipboardCopied")
+      );
+      expect(notice?.textContent).toContain(translate("ko_KR", "write.spamReassurance"));
+
+      // Manual copy button copies again and confirms feedback.
+      const copyBtn = container.querySelector('[data-testid="spam-copy-button"]') as HTMLButtonElement;
+      await act(async () => {
+        copyBtn.click();
+      });
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(copyBtn.textContent).toContain(translate("ko_KR", "write.spamCopiedButton"));
+
+      act(() => root.unmount());
+      container.remove();
+    }
+  );
+
+  it("shows calm clipboard fallback when browser clipboard write is denied while keeping original text", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("permission denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true
+    });
+    vi.mocked(previewLetter).mockRejectedValueOnce(
+      new ApiError(422, "SPAM_DETECTED", [{ field: "rawText", code: "spam_duplicate" }])
+    );
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<LetterEditor locale="ko_KR" labels={koLabels} />);
+    });
+
+    const original = "방금 보낸 편지를 조금 고쳐서 다시 보내려던 참이었는데 내용이 거의 같았어요.";
+    const textarea = container.querySelector("textarea#rawText") as HTMLTextAreaElement;
+    const form = container.querySelector("form") as HTMLFormElement;
+    await typeText(textarea, original);
+
+    await act(async () => {
+      form.requestSubmit();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(textarea.value).toBe(original);
+    expect(container.querySelector('[data-testid="spam-clipboard-status"]')?.textContent).toContain(
+      translate("ko_KR", "write.spamClipboardFallback")
+    );
 
     act(() => root.unmount());
     container.remove();

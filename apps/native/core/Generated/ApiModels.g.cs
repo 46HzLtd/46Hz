@@ -3145,6 +3145,23 @@ public sealed record EditableSystemSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? TroublingRetentionMonths { get; init; }
 
+    /// <summary>
+    /// Internal safety trust score below which active peer reply leases narrow
+    /// to 1 (`0..=50`, default `30`). Never shown to users.
+    /// </summary>
+    [JsonPropertyName("trustCautionThreshold")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TrustCautionThreshold { get; init; }
+
+    /// <summary>
+    /// Internal safety trust score below which peer reply pool access is paused
+    /// (`0..=49`, `&lt;= trustCautionThreshold`, default `15`). Own letters, inbox
+    /// and EXIT support always remain open.
+    /// </summary>
+    [JsonPropertyName("trustReplyBlockThreshold")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TrustReplyBlockThreshold { get; init; }
+
     [JsonPropertyName("writeLetterMaxRequests")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? WriteLetterMaxRequests { get; init; }
@@ -3232,6 +3249,8 @@ public enum ErrorCode
     CommentLimitReached,
     CommentCrisisSignal,
     CommentBlocked,
+    SpamDetected,
+    TrustRestricted,
     DraftNotFound,
     FeedbackExists,
     AiUnavailable,
@@ -3273,6 +3292,8 @@ public sealed class ErrorCodeJsonConverter() : OpenEnumConverter<ErrorCode>(Erro
     ("COMMENT_LIMIT_REACHED", ErrorCode.CommentLimitReached),
     ("COMMENT_CRISIS_SIGNAL", ErrorCode.CommentCrisisSignal),
     ("COMMENT_BLOCKED", ErrorCode.CommentBlocked),
+    ("SPAM_DETECTED", ErrorCode.SpamDetected),
+    ("TRUST_RESTRICTED", ErrorCode.TrustRestricted),
     ("DRAFT_NOT_FOUND", ErrorCode.DraftNotFound),
     ("FEEDBACK_EXISTS", ErrorCode.FeedbackExists),
     ("AI_UNAVAILABLE", ErrorCode.AiUnavailable),
@@ -4235,14 +4256,18 @@ public sealed record MeResponse
 
 /// <summary>
 /// `POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`
-/// required, `riskLevel` defaults to the current risk) or `RISK_OVERRIDE`
-/// (`riskLevel` required). Replies: `status` required, `action` absent or
-/// `MODERATE`. `newStatus` is accepted as an alias of `status`.
+/// required, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`
+/// (`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`
+/// letters only: `riskLevel` NORMAL or SENSITIVE and non-empty `reason`
+/// required). Replies: `status` required, `action` absent or `MODERATE`.
+/// `newStatus` is accepted as an alias of `status`. Optional `spam: true` with
+/// a `REJECTED` decision applies the spam trust penalty and keeps ordinary
+/// origin retention.
 /// </summary>
 public sealed record ModerateRequest
 {
     /// <summary>
-    /// `MODERATE` | `RISK_OVERRIDE`.
+    /// `MODERATE` | `RISK_OVERRIDE` | `RESTORE_FALSE_POSITIVE`.
     /// </summary>
     [JsonPropertyName("action")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -4250,14 +4275,15 @@ public sealed record ModerateRequest
 
     /// <summary>
     /// Trimmed, at most `validation.staffReasonMax` (`GET /config/public`)
-    /// UTF-16 units; blank means none.
+    /// UTF-16 units; required (min 2) for `RESTORE_FALSE_POSITIVE`, blank means none otherwise.
     /// </summary>
     [JsonPropertyName("reason")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Reason { get; init; }
 
     /// <summary>
-    /// Letters: required with `MODERATE` and `RISK_OVERRIDE`. Replies: optional,
+    /// Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`
+    /// (`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). Replies: optional,
     /// NORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:
     /// invalid`); stored with an APPROVED or PENDING decision, ignored with a
     /// REJECTED one (the reply keeps its risk). Approving a reply the screen
@@ -4266,6 +4292,13 @@ public sealed record ModerateRequest
     [JsonPropertyName("riskLevel")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RiskLevel? RiskLevel { get; init; }
+
+    /// <summary>
+    /// Optional spam rejection marker (used with `status: REJECTED` on `MODERATE`).
+    /// </summary>
+    [JsonPropertyName("spam")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Spam { get; init; }
 
     /// <summary>
     /// LetterStatus (letters) or ReplyStatus (replies).
@@ -5023,6 +5056,17 @@ public sealed record PoolResponse
     /// </summary>
     [JsonPropertyName("recommendedIds")]
     public required IReadOnlyList<string> RecommendedIds { get; init; }
+
+    /// <summary>
+    /// `true` when the account's internal safety trust score is below
+    /// `trustReplyBlockThreshold`: peer reply pool access is paused (`letters`
+    /// is empty, claiming/replying returns `403 TRUST_RESTRICTED`), while own
+    /// letters, inbox and EXIT support remain open. Absent from older servers,
+    /// which means `false`.
+    /// </summary>
+    [JsonPropertyName("trustRestricted")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? TrustRestricted { get; init; }
 }
 
 /// <summary>
@@ -7359,6 +7403,25 @@ public sealed record SystemSettings
     [JsonPropertyName("troublingRetentionMonths")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? TroublingRetentionMonths { get; init; }
+
+    /// <summary>
+    /// Internal safety trust score below which active peer reply leases narrow
+    /// to 1 (`0..=50`, default `30`). Never shown to users.
+    /// </summary>
+    /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
+    [JsonPropertyName("trustCautionThreshold")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TrustCautionThreshold { get; init; }
+
+    /// <summary>
+    /// Internal safety trust score below which peer reply pool access is paused
+    /// (`0..=49`, `&lt;= trustCautionThreshold`, default `15`). Own letters, inbox
+    /// and EXIT support always remain open.
+    /// </summary>
+    /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
+    [JsonPropertyName("trustReplyBlockThreshold")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TrustReplyBlockThreshold { get; init; }
 
     [JsonPropertyName("writeLetterMaxRequests")]
     public required int WriteLetterMaxRequests { get; init; }

@@ -22,7 +22,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
-use hz_ai::offline::screen_risk_level;
+use hz_ai::offline::{screen_risk_level, screen_spam_offline};
 use hz_ai::pii_local::MaskKind;
 use hz_core::ai::{AiMode, AnonymizationInput, ProcessLetterInput, RiskClassificationInput};
 use hz_core::domain::{DEBUG_LOCALE, is_supported_locale};
@@ -183,7 +183,7 @@ fn count(n: usize) -> i64 {
         (status = 201, description = "DRAFT created from the AI-processed text (with the screening analysis)", body = LetterDraft),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "SUSPENDED", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`rawText` length_40_4000, `language` enum)", body = ErrorBody),
+        (status = 422, description = "VALIDATION_FAILED (`rawText` length_40_4000, `language` enum) | SPAM_DETECTED (`rawText` `spam_repetitive` / `spam_links` / `spam_duplicate` / `spam_ai`; never emitted when crisis risk is HIGH or BLOCKED)", body = ErrorBody),
         (status = 429, description = "RATE_LIMITED (write_letter)", body = ErrorBody)
     )
 )]
@@ -215,10 +215,30 @@ pub async fn preview(
         &settings.default_locale,
     );
 
-    // 1. Offline crisis screen on unmasked text.
+    // 1. Offline crisis screen on unmasked text (crisis ALWAYS overrides spam).
     let raw_screen = screen_risk_level(&raw_text);
-    // 2. Seal unmasked original text (`46hz-raw-v1`) before masking; never fails submission.
     let now = state.now();
+    let crisis_signal = matches!(raw_screen, Some(RiskLevel::High | RiskLevel::Blocked));
+    if !crisis_signal {
+        if let Some(reason) = screen_spam_offline(&raw_text) {
+            raw_text.zeroize();
+            return Err(ApiError::with_fields(
+                ErrorCode::SpamDetected,
+                vec![FieldError::new("rawText", reason.code())],
+            ));
+        }
+        if state
+            .spam_guard
+            .check_duplicate(ctx.user_id(), &raw_text, now)
+        {
+            raw_text.zeroize();
+            return Err(ApiError::with_fields(
+                ErrorCode::SpamDetected,
+                vec![FieldError::new("rawText", "spam_duplicate")],
+            ));
+        }
+    }
+    // 2. Seal unmasked original text (`46hz-raw-v1`) before masking; never fails submission.
     let letter_id = new_id();
     let raw_seal = origin::seal_raw_text(
         state.seal.as_deref(),
@@ -242,6 +262,17 @@ pub async fn preview(
     raw_text.zeroize();
 
     let masked_screen = screen_risk_level(&masked.text);
+    if !crisis_signal
+        && !matches!(masked_screen, Some(RiskLevel::High | RiskLevel::Blocked))
+        && state
+            .spam_guard
+            .check_duplicate(ctx.user_id(), &masked.text, now)
+    {
+        return Err(ApiError::with_fields(
+            ErrorCode::SpamDetected,
+            vec![FieldError::new("rawText", "spam_duplicate")],
+        ));
+    }
     let ai_input = ProcessLetterInput {
         text: masked.text.clone(),
         language: locale.clone(),
@@ -271,6 +302,13 @@ pub async fn preview(
             result.risk.support_message =
                 hz_ai::offline::fail_safe_risk(&masked.text, &locale).support_message;
         }
+    }
+    // Stage 2 AI spam signal: only honored when risk is NOT HIGH or BLOCKED.
+    if matches!(final_risk, RiskLevel::Normal | RiskLevel::Sensitive) && result.risk.spam {
+        return Err(ApiError::with_fields(
+            ErrorCode::SpamDetected,
+            vec![FieldError::new("rawText", "spam_ai")],
+        ));
     }
     let flagged_terms =
         pii::merge_flagged_terms(masked.flagged_terms, result.anonymization.flagged_terms);
@@ -639,6 +677,16 @@ pub async fn confirm(
             now,
         )
         .await?;
+    if letter.status != LetterStatus::Rejected {
+        state
+            .spam_guard
+            .record_confirmed(ctx.user_id(), &origin_text, now);
+        if !draft.raw_text.is_empty() && draft.raw_text != origin_text {
+            state
+                .spam_guard
+                .record_confirmed(ctx.user_id(), &draft.raw_text, now);
+        }
+    }
     let routed_to_support = should_show_support_resources(letter.risk_level);
     if letter.mask_state == MaskState::Full {
         if routed_to_support {

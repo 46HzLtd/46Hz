@@ -71,15 +71,26 @@ export function replyApprovalNeedsLowerRisk(riskLevel: RiskLevel | null | undefi
 
 /** Support resources page for a reply the screen held back. */
 export const REPLY_ROUTED_PATH = "/support-resources?routed=reply";
+/** Support resources page for a letter or reply blocked by safety policy. */
+export const BLOCKED_ROUTED_PATH = "/support-resources?routed=blocked";
 /** Inbox with the "reply sent" banner. */
 export const REPLY_SUBMITTED_PATH = "/inbox?replySubmitted=1";
 
 /**
  * Where the writer goes after `POST /replies`: the support resources when the screen held the reply back
- * (`routedToSupport`), else the inbox. An older server sends no flag, which means false.
+ * (`routedToSupport`, distinguishing `REJECTED`/blocked from `HIGH` hold), else the inbox. An older server sends no
+ * flag, which means false.
  */
-export function replySubmitDestination(response: Pick<SubmitReplyResponse, "routedToSupport"> | null | undefined): string {
-  return response?.routedToSupport === true ? REPLY_ROUTED_PATH : REPLY_SUBMITTED_PATH;
+export function replySubmitDestination(
+  response:
+    | (Pick<SubmitReplyResponse, "routedToSupport"> & {
+        reply?: Pick<SubmitReplyResponse["reply"], "status"> | null;
+      })
+    | null
+    | undefined
+): string {
+  if (response?.routedToSupport !== true) return REPLY_SUBMITTED_PATH;
+  return response.reply?.status === "REJECTED" ? BLOCKED_ROUTED_PATH : REPLY_ROUTED_PATH;
 }
 
 export function isPeerMatchable(input: { status: LetterStatus; riskLevel: RiskLevel }): boolean {

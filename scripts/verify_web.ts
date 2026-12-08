@@ -1121,7 +1121,7 @@ async function flow(origin: string, hz: Hz, nextProc: Proc | null): Promise<void
   );
 
   const troublingDraft = await writer.json("POST", "/api/v1/letters/preview", 201, "troubling letter preview", {
-    rawText: LETTER,
+    rawText: "오늘 저녁에도 마음이 복잡해서 두 번째 편지를 남겨요. 조용히 제 이야기를 적고 있어요.",
     language: "ko_KR"
   });
   const troublingLetterId: string = troublingDraft.json.id;

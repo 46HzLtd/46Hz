@@ -23,6 +23,7 @@ use crate::origin::OriginSeal;
 use crate::rate_limit::RateLimiter;
 use crate::secrets::PendingTextCipher;
 use crate::settings_store::SettingsStore;
+use crate::spam_guard::SpamGuard;
 use crate::sse::{Revocations, StreamSlots};
 use crate::staff::StaffCrypto;
 use crate::web::AssetSource;
@@ -65,6 +66,8 @@ pub struct AppState {
     pub pending_cipher: Arc<PendingTextCipher>,
     /// Offline IP-to-ASN lookup table (`HZ_ASN_DATA_PATH`).
     pub asn: Arc<AsnTable>,
+    /// Process-local salted digest cache for recent duplicate-letter spam checks.
+    pub spam_guard: Arc<SpamGuard>,
 }
 
 impl AppState {

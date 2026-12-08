@@ -163,6 +163,7 @@ describe("SupportResourcesView", () => {
   });
 
   it.each([
+    ["routed=blocked", "resources.blockedNotice", true],
     ["routed=reply", "resources.highRiskReplyNotice", true],
     ["routed=1", "resources.highRiskNotice", true],
     ["suspended=1", "resources.highRiskNotice", true],
@@ -174,7 +175,12 @@ describe("SupportResourcesView", () => {
     await act(async () => Promise.resolve());
     const text = container.textContent ?? "";
     expect(text).toContain(translate("en_US", key));
-    for (const other of ["resources.highRiskReplyNotice", "resources.highRiskNotice", "resources.intro"].filter((k) => k !== key)) {
+    for (const other of [
+      "resources.blockedNotice",
+      "resources.highRiskReplyNotice",
+      "resources.highRiskNotice",
+      "resources.intro"
+    ].filter((k) => k !== key)) {
       expect(text, other).not.toContain(translate("en_US", other));
     }
     expect(text.includes(translate("en_US", "resources.supportCounselorAvailableNotice"))).toBe(routed);
@@ -183,6 +189,7 @@ describe("SupportResourcesView", () => {
   });
 
   it("reads the reason from the query", () => {
+    expect(routedKind(new URLSearchParams("routed=blocked"))).toBe("blocked");
     expect(routedKind(new URLSearchParams("routed=reply"))).toBe("reply");
     expect(routedKind(new URLSearchParams("routed=1"))).toBe("letter");
     expect(routedKind(new URLSearchParams("suspended=1"))).toBe("letter");

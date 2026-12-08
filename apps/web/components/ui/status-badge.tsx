@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 
 export type StatusBadgeTone = "neutral" | "good" | "warning" | "danger";
 
-export interface StatusBadgeProps {
+export interface StatusBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   children: React.ReactNode;
   tone?: StatusBadgeTone;
   className?: string;
@@ -11,10 +11,12 @@ export interface StatusBadgeProps {
 export function StatusBadge({
   children,
   tone = "neutral",
-  className
+  className,
+  ...rest
 }: StatusBadgeProps) {
   return (
     <span
+      {...rest}
       className={cn(
         "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-sans font-semibold tracking-tight select-none",
         tone === "neutral" &&

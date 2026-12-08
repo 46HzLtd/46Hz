@@ -1519,6 +1519,19 @@ export interface EditableSystemSettings {
    * @format int32
    */
   troublingRetentionMonths?: number;
+  /**
+   * Internal safety trust score below which active peer reply leases narrow
+   * to 1 (`0..=50`, default `30`). Never shown to users.
+   * @format int32
+   */
+  trustCautionThreshold?: number;
+  /**
+   * Internal safety trust score below which peer reply pool access is paused
+   * (`0..=49`, `<= trustCautionThreshold`, default `15`). Own letters, inbox
+   * and EXIT support always remain open.
+   * @format int32
+   */
+  trustReplyBlockThreshold?: number;
   /** @format int32 */
   writeLetterMaxRequests?: number;
   /** @format int32 */
@@ -1551,8 +1564,8 @@ export interface ErrorBody {
 }
 
 /** Stable UPPER_SNAKE error codes returned as `{ "error": { "code": ... } }`. */
-export type ErrorCode = "BAD_REQUEST" | "VALIDATION_FAILED" | "UNAUTHENTICATED" | "FORBIDDEN" | "SUSPENDED" | "UNDER_14" | "NOT_FOUND" | "CONFLICT" | "RATE_LIMITED" | "INVALID_CODE" | "EMPTY_CODE" | "INVALID_PASSCODE" | "INVALID_CREDENTIALS" | "ENROLLMENT_EXPIRED" | "LOGIN_ID_TAKEN" | "LAST_ADMIN" | "SELF_CHANGE_REFUSED" | "CANNOT_REPLY_OWN_LETTER" | "MINOR_PEER_REPLY" | "INELIGIBLE_LETTER" | "ALREADY_REPLIED" | "RESONANCE_LIMIT_REACHED" | "LOCKED_BY_ANOTHER" | "LEASE_REQUIRED" | "INVALID_TRANSITION" | "ALREADY_EXPANDED" | "LETTER_MASKED" | "COMMENT_LIMIT_REACHED" | "COMMENT_CRISIS_SIGNAL" | "COMMENT_BLOCKED" | "DRAFT_NOT_FOUND" | "FEEDBACK_EXISTS" | "AI_UNAVAILABLE" | "INTERNAL" | "CLIENT_UPDATE_REQUIRED";
-export const ErrorCodeValues = ["BAD_REQUEST", "VALIDATION_FAILED", "UNAUTHENTICATED", "FORBIDDEN", "SUSPENDED", "UNDER_14", "NOT_FOUND", "CONFLICT", "RATE_LIMITED", "INVALID_CODE", "EMPTY_CODE", "INVALID_PASSCODE", "INVALID_CREDENTIALS", "ENROLLMENT_EXPIRED", "LOGIN_ID_TAKEN", "LAST_ADMIN", "SELF_CHANGE_REFUSED", "CANNOT_REPLY_OWN_LETTER", "MINOR_PEER_REPLY", "INELIGIBLE_LETTER", "ALREADY_REPLIED", "RESONANCE_LIMIT_REACHED", "LOCKED_BY_ANOTHER", "LEASE_REQUIRED", "INVALID_TRANSITION", "ALREADY_EXPANDED", "LETTER_MASKED", "COMMENT_LIMIT_REACHED", "COMMENT_CRISIS_SIGNAL", "COMMENT_BLOCKED", "DRAFT_NOT_FOUND", "FEEDBACK_EXISTS", "AI_UNAVAILABLE", "INTERNAL", "CLIENT_UPDATE_REQUIRED"] as const;
+export type ErrorCode = "BAD_REQUEST" | "VALIDATION_FAILED" | "UNAUTHENTICATED" | "FORBIDDEN" | "SUSPENDED" | "UNDER_14" | "NOT_FOUND" | "CONFLICT" | "RATE_LIMITED" | "INVALID_CODE" | "EMPTY_CODE" | "INVALID_PASSCODE" | "INVALID_CREDENTIALS" | "ENROLLMENT_EXPIRED" | "LOGIN_ID_TAKEN" | "LAST_ADMIN" | "SELF_CHANGE_REFUSED" | "CANNOT_REPLY_OWN_LETTER" | "MINOR_PEER_REPLY" | "INELIGIBLE_LETTER" | "ALREADY_REPLIED" | "RESONANCE_LIMIT_REACHED" | "LOCKED_BY_ANOTHER" | "LEASE_REQUIRED" | "INVALID_TRANSITION" | "ALREADY_EXPANDED" | "LETTER_MASKED" | "COMMENT_LIMIT_REACHED" | "COMMENT_CRISIS_SIGNAL" | "COMMENT_BLOCKED" | "SPAM_DETECTED" | "TRUST_RESTRICTED" | "DRAFT_NOT_FOUND" | "FEEDBACK_EXISTS" | "AI_UNAVAILABLE" | "INTERNAL" | "CLIENT_UPDATE_REQUIRED";
+export const ErrorCodeValues = ["BAD_REQUEST", "VALIDATION_FAILED", "UNAUTHENTICATED", "FORBIDDEN", "SUSPENDED", "UNDER_14", "NOT_FOUND", "CONFLICT", "RATE_LIMITED", "INVALID_CODE", "EMPTY_CODE", "INVALID_PASSCODE", "INVALID_CREDENTIALS", "ENROLLMENT_EXPIRED", "LOGIN_ID_TAKEN", "LAST_ADMIN", "SELF_CHANGE_REFUSED", "CANNOT_REPLY_OWN_LETTER", "MINOR_PEER_REPLY", "INELIGIBLE_LETTER", "ALREADY_REPLIED", "RESONANCE_LIMIT_REACHED", "LOCKED_BY_ANOTHER", "LEASE_REQUIRED", "INVALID_TRANSITION", "ALREADY_EXPANDED", "LETTER_MASKED", "COMMENT_LIMIT_REACHED", "COMMENT_CRISIS_SIGNAL", "COMMENT_BLOCKED", "SPAM_DETECTED", "TRUST_RESTRICTED", "DRAFT_NOT_FOUND", "FEEDBACK_EXISTS", "AI_UNAVAILABLE", "INTERNAL", "CLIENT_UPDATE_REQUIRED"] as const;
 
 export interface ErrorDetail {
   /** Stable error code; clients render the `error.<CODE>` locale key. */
@@ -2016,26 +2029,33 @@ export interface MeResponse {
 
 /**
  * `POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`
- * required, `riskLevel` defaults to the current risk) or `RISK_OVERRIDE`
- * (`riskLevel` required). Replies: `status` required, `action` absent or
- * `MODERATE`. `newStatus` is accepted as an alias of `status`.
+ * required, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`
+ * (`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`
+ * letters only: `riskLevel` NORMAL or SENSITIVE and non-empty `reason`
+ * required). Replies: `status` required, `action` absent or `MODERATE`.
+ * `newStatus` is accepted as an alias of `status`. Optional `spam: true` with
+ * a `REJECTED` decision applies the spam trust penalty and keeps ordinary
+ * origin retention.
  */
 export interface ModerateRequest {
-  /** `MODERATE` | `RISK_OVERRIDE`. */
+  /** `MODERATE` | `RISK_OVERRIDE` | `RESTORE_FALSE_POSITIVE`. */
   action?: string | null;
   /**
    * Trimmed, at most `validation.staffReasonMax` (`GET /config/public`)
-   * UTF-16 units; blank means none.
+   * UTF-16 units; required (min 2) for `RESTORE_FALSE_POSITIVE`, blank means none otherwise.
    */
   reason?: string | null;
   /**
-   * Letters: required with `MODERATE` and `RISK_OVERRIDE`. Replies: optional,
+   * Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`
+   * (`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). Replies: optional,
    * NORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:
    * invalid`); stored with an APPROVED or PENDING decision, ignored with a
    * REJECTED one (the reply keeps its risk). Approving a reply the screen
    * found HIGH needs it (`422 VALIDATION_FAILED riskLevel: required`).
    */
   riskLevel?: RiskLevel | null;
+  /** Optional spam rejection marker (used with `status: REJECTED` on `MODERATE`). */
+  spam?: boolean | null;
   /** LetterStatus (letters) or ReplyStatus (replies). */
   status?: string | null;
   targetId: string;
@@ -2419,6 +2439,14 @@ export interface PoolResponse {
   matchReasons: Record<string, string>;
   /** Subset of `letters` ids; empty unless `aiRanked`. */
   recommendedIds: string[];
+  /**
+   * `true` when the account's internal safety trust score is below
+   * `trustReplyBlockThreshold`: peer reply pool access is paused (`letters`
+   * is empty, claiming/replying returns `403 TRUST_RESTRICTED`), while own
+   * letters, inbox and EXIT support remain open. Absent from older servers,
+   * which means `false`.
+   */
+  trustRestricted?: boolean;
 }
 
 /** `PATCH /session/preferences` (all optional; at least one required). */
@@ -3515,6 +3543,19 @@ export interface SystemSettings {
    * @format int32
    */
   troublingRetentionMonths: number;
+  /**
+   * Internal safety trust score below which active peer reply leases narrow
+   * to 1 (`0..=50`, default `30`). Never shown to users.
+   * @format int32
+   */
+  trustCautionThreshold: number;
+  /**
+   * Internal safety trust score below which peer reply pool access is paused
+   * (`0..=49`, `<= trustCautionThreshold`, default `15`). Own letters, inbox
+   * and EXIT support always remain open.
+   * @format int32
+   */
+  trustReplyBlockThreshold: number;
   /** @format int32 */
   writeLetterMaxRequests: number;
   /** @format int32 */

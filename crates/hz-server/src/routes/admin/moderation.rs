@@ -26,7 +26,9 @@ use hz_core::{
     ErrorCode, Letter, LetterPool, LetterStatus, MatchStatus, ModerationTargetType, ReplyStatus,
     RiskLevel,
 };
-use hz_storage::{ModerateLetter, ModerateReply, OverrideLetterRisk, StorageError};
+use hz_storage::{
+    ModerateLetter, ModerateReply, OverrideLetterRisk, RestoreBlockedLetter, StorageError,
+};
 use utoipa::OpenApi;
 
 use crate::access_log::TrackedAccess;
@@ -34,6 +36,7 @@ use crate::api::admin::{
     ModerateRequest, ModerateResponse, ModerationEventDto, RiskOverrideRequest,
 };
 use crate::api::common::ErrorBody;
+use crate::api::limits::STAFF_REASON_MAX;
 use crate::api::{rfc3339, rfc3339_opt};
 use crate::auth::{Moderator, StaffSession};
 use crate::error::{ApiError, ApiResult};
@@ -44,6 +47,7 @@ use crate::state::AppState;
 
 pub const ACTION_MODERATE: &str = "MODERATE";
 pub const ACTION_RISK_OVERRIDE: &str = "RISK_OVERRIDE";
+pub const ACTION_RESTORE_FALSE_POSITIVE: &str = "RESTORE_FALSE_POSITIVE";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -108,6 +112,7 @@ async fn letter_response(state: &AppState, letter: &Letter) -> ApiResult<Moderat
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn moderate_letter(
     state: &AppState,
     staff: StaffSession,
@@ -115,6 +120,43 @@ async fn moderate_letter(
     id: String,
     status: LetterStatus,
     risk: Option<RiskLevel>,
+    reason: Option<String>,
+    spam: bool,
+) -> ApiResult<ModerateResponse> {
+    let before = state
+        .storage
+        .get_letter(&id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    tracked.set_target("LETTER", Some(&before.id), Some(&before.author_id));
+    let after = state
+        .storage
+        .moderate_letter_with_spam(
+            ModerateLetter {
+                letter_id: id,
+                status,
+                risk_level: risk.unwrap_or(before.risk_level),
+                reason,
+                actor: staff.actor(),
+            },
+            spam,
+            state.now(),
+            state.settings().delivery_delay_seconds,
+        )
+        .await
+        .map_err(moderation_error)?;
+    let response = letter_response(state, &after).await?;
+    let action = response.event.as_ref().map_or("", |e| e.action.as_str());
+    publish_letter_effects(state, &before, &after, action);
+    Ok(response)
+}
+
+async fn restore_false_positive_letter(
+    state: &AppState,
+    staff: StaffSession,
+    tracked: &TrackedAccess,
+    id: String,
+    risk: RiskLevel,
     reason: Option<String>,
 ) -> ApiResult<ModerateResponse> {
     let before = state
@@ -125,11 +167,10 @@ async fn moderate_letter(
     tracked.set_target("LETTER", Some(&before.id), Some(&before.author_id));
     let after = state
         .storage
-        .moderate_letter(
-            ModerateLetter {
+        .restore_blocked_letter(
+            RestoreBlockedLetter {
                 letter_id: id,
-                status,
-                risk_level: risk.unwrap_or(before.risk_level),
+                risk_level: risk,
                 reason,
                 actor: staff.actor(),
             },
@@ -178,6 +219,7 @@ async fn override_letter_risk(
     Ok(response)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn moderate_reply(
     state: &AppState,
     staff: StaffSession,
@@ -186,11 +228,12 @@ async fn moderate_reply(
     status: ReplyStatus,
     risk: Option<RiskLevel>,
     reason: Option<String>,
+    spam: bool,
 ) -> ApiResult<ModerateResponse> {
     tracked.set_target("REPLY", Some(&id), None);
     let reply = state
         .storage
-        .moderate_reply(
+        .moderate_reply_with_spam(
             ModerateReply {
                 reply_id: id,
                 status,
@@ -198,6 +241,7 @@ async fn moderate_reply(
                 reason,
                 actor: staff.actor(),
             },
+            spam,
             state.now(),
             state.settings().delivery_delay_seconds,
         )
@@ -255,6 +299,7 @@ pub async fn moderate(
         .opt_enum("action", |v| match v.to_ascii_uppercase().as_str() {
             ACTION_MODERATE => Some(ACTION_MODERATE),
             ACTION_RISK_OVERRIDE => Some(ACTION_RISK_OVERRIDE),
+            ACTION_RESTORE_FALSE_POSITIVE => Some(ACTION_RESTORE_FALSE_POSITIVE),
             _ => None,
         })
         .unwrap_or(ACTION_MODERATE);
@@ -263,24 +308,43 @@ pub async fn moderate(
     } else {
         "status"
     };
-    let reason = opt_reason(&mut f);
+    let spam = f.opt_bool("spam").unwrap_or(false);
+    let reason = if action == ACTION_RESTORE_FALSE_POSITIVE
+        && target_type == Some(ModerationTargetType::Letter)
+    {
+        f.string_len("reason", 2, STAFF_REASON_MAX)
+    } else {
+        opt_reason(&mut f)
+    };
     let request = match (target_type, action) {
-        (Some(ModerationTargetType::Reply), ACTION_RISK_OVERRIDE) => {
+        (
+            Some(ModerationTargetType::Reply),
+            ACTION_RISK_OVERRIDE | ACTION_RESTORE_FALSE_POSITIVE,
+        ) => {
             f.push("action", "enum");
             None
         }
         (Some(ModerationTargetType::Reply), _) => {
             let status = f.enum_value(status_key, upper(ReplyStatus::parse));
             let risk = f.opt_enum("riskLevel", upper(RiskLevel::parse));
-            status.map(|s| Target::Reply(s, risk))
+            status.map(|s| Target::Reply(s, risk, spam))
         }
         (Some(_), ACTION_RISK_OVERRIDE) => f
             .enum_value("riskLevel", upper(RiskLevel::parse))
             .map(Target::Risk),
+        (Some(_), ACTION_RESTORE_FALSE_POSITIVE) => {
+            let risk = f.enum_value("riskLevel", upper(RiskLevel::parse));
+            if let Some(r) = risk
+                && !matches!(r, RiskLevel::Normal | RiskLevel::Sensitive)
+            {
+                f.push("riskLevel", "invalid");
+            }
+            risk.map(Target::RestoreFalsePositive)
+        }
         (Some(_), _) => {
             let status = f.enum_value(status_key, upper(LetterStatus::parse));
             let risk = f.opt_enum("riskLevel", upper(RiskLevel::parse));
-            status.map(|s| Target::Letter(s, risk))
+            status.map(|s| Target::Letter(s, risk, spam))
         }
         (None, _) => None,
     };
@@ -289,23 +353,27 @@ pub async fn moderate(
         return Err(ApiError::field("*", "type"));
     };
     let response = match request {
-        Target::Letter(status, risk) => {
-            moderate_letter(&state, staff, &tracked, id, status, risk, reason).await?
+        Target::Letter(status, risk, spam) => {
+            moderate_letter(&state, staff, &tracked, id, status, risk, reason, spam).await?
         }
         Target::Risk(risk) => {
             override_letter_risk(&state, staff, &tracked, id, risk, reason).await?
         }
-        Target::Reply(status, risk) => {
-            moderate_reply(&state, staff, &tracked, id, status, risk, reason).await?
+        Target::RestoreFalsePositive(risk) => {
+            restore_false_positive_letter(&state, staff, &tracked, id, risk, reason).await?
+        }
+        Target::Reply(status, risk, spam) => {
+            moderate_reply(&state, staff, &tracked, id, status, risk, reason, spam).await?
         }
     };
     Ok(Json(response))
 }
 
 enum Target {
-    Letter(LetterStatus, Option<RiskLevel>),
+    Letter(LetterStatus, Option<RiskLevel>, bool),
     Risk(RiskLevel),
-    Reply(ReplyStatus, Option<RiskLevel>),
+    RestoreFalsePositive(RiskLevel),
+    Reply(ReplyStatus, Option<RiskLevel>, bool),
 }
 
 #[utoipa::path(

@@ -2,10 +2,10 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Heart, PenLine, Shield, Sparkles } from "lucide-react";
+import { AlertCircle, Check, ClipboardCheck, Copy, Heart, PenLine, Shield, ShieldAlert, Sparkles } from "lucide-react";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { WritingSparksHelper } from "@/components/writing-sparks-helper";
-import { errorKey } from "@/lib/api/client";
+import { ApiError, errorKey } from "@/lib/api/client";
 import { previewLetter } from "@/lib/api/endpoints";
 import { useConfig } from "@/lib/config/provider";
 import { createTranslator, type Locale } from "@/lib/i18n";
@@ -20,6 +20,39 @@ const PROMPT_KEYS = [
 ] as const;
 
 const RAW_TEXT_ERROR_ID = "rawText-error";
+
+interface SpamNoticeState {
+  reasonCode: string | null;
+  copied: boolean;
+  manualCopied: boolean;
+}
+
+function spamReasonKey(code: string | null): string {
+  switch (code) {
+    case "spam_repetitive":
+      return "write.spamReasonRepetitive";
+    case "spam_links":
+      return "write.spamReasonLinks";
+    case "spam_duplicate":
+      return "write.spamReasonDuplicate";
+    case "spam_ai":
+      return "write.spamReasonAi";
+    default:
+      return "write.spamReasonGeneric";
+  }
+}
+
+async function copyLetterToClipboard(value: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // Clipboard permission denied or unavailable; fallback copy button stays visible.
+  }
+  return false;
+}
 
 export function LetterEditor({
   locale,
@@ -39,6 +72,7 @@ export function LetterEditor({
   const [text, setText] = useState("");
   const [insertedStarter, setInsertedStarter] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [spamNotice, setSpamNotice] = useState<SpamNoticeState | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Validation feedback appears only after blur (when edited) or a failed submit—never prematurely on initial load.
   const [showValidation, setShowValidation] = useState(false);
@@ -65,6 +99,7 @@ export function LetterEditor({
     event.preventDefault();
     if (submitting) return;
     setError(null);
+    setSpamNotice(null);
 
     const issue = validateLetterLength(text, minLength, maxLength);
     if (issue) {
@@ -83,10 +118,24 @@ export function LetterEditor({
       });
       router.push(`/write/review?id=${encodeURIComponent(draft.id)}`);
     } catch (failure) {
-      setError(failure);
+      if (failure instanceof ApiError && failure.code === "SPAM_DETECTED") {
+        // NEVER clear the user's text on spam detection: preserve it in the editor AND
+        // copy the original letter to the clipboard so false positives never lose prose.
+        const reasonCode =
+          failure.fields?.find((f) => f.field === "rawText")?.code ?? failure.fields?.[0]?.code ?? null;
+        const copied = await copyLetterToClipboard(text);
+        setSpamNotice({ reasonCode, copied, manualCopied: false });
+      } else {
+        setError(failure);
+      }
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleManualCopyOriginal() {
+    const ok = await copyLetterToClipboard(text);
+    setSpamNotice((prev) => (prev ? { ...prev, copied: prev.copied || ok, manualCopied: ok } : prev));
   }
 
   function handleChange(nextValue: string) {
@@ -258,6 +307,58 @@ export function LetterEditor({
           <Shield className="h-4 w-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
           <span>{t("write.privacyAssurance")}</span>
         </div>
+
+        {spamNotice ? (
+          <div
+            role="alert"
+            data-testid="spam-blocked-notice"
+            className="mt-4 rounded-2xl border border-amber-500/45 bg-amber-500/10 p-4 sm:p-5 text-sm leading-relaxed text-foreground shadow-2xs"
+          >
+            <div className="flex items-start gap-2.5">
+              <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <p className="font-bold text-foreground">{t("write.spamNoticeTitle")}</p>
+                <p data-testid="spam-blocked-reason" className="text-xs sm:text-sm font-medium text-foreground/90">
+                  {t(spamReasonKey(spamNotice.reasonCode))}
+                </p>
+                <p className="text-xs text-muted-foreground">{t("write.spamReassurance")}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                  <span
+                    data-testid="spam-clipboard-status"
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
+                      spamNotice.copied || spamNotice.manualCopied
+                        ? "border border-emerald-500/35 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300"
+                        : "border border-amber-500/35 bg-background/70 text-muted-foreground"
+                    )}
+                  >
+                    <ClipboardCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {spamNotice.copied || spamNotice.manualCopied
+                        ? t("write.spamClipboardCopied")
+                        : t("write.spamClipboardFallback")}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="spam-copy-button"
+                    onClick={() => void handleManualCopyOriginal()}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted/70 active:scale-[0.98]"
+                  >
+                    {spamNotice.manualCopied ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {spamNotice.manualCopied ? t("write.spamCopiedButton") : t("write.spamCopyOriginal")}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         {error ? (
           <p role="alert" className="mt-4 flex items-start gap-2 text-sm font-semibold text-danger">

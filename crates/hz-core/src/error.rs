@@ -89,6 +89,15 @@ error_codes! {
     CommentLimitReached => "COMMENT_LIMIT_REACHED", 409;
     CommentCrisisSignal => "COMMENT_CRISIS_SIGNAL", 422;
     CommentBlocked => "COMMENT_BLOCKED", 422;
+    // Preview rejected as spam (offline repetitive/promotional heuristic,
+    // recent duplicate, or AI spam signal; never used when crisis risk is
+    // HIGH or BLOCKED). Clients keep the writer's original text intact and
+    // copy it to the clipboard while explaining the reason in `fields`.
+    SpamDetected => "SPAM_DETECTED", 422;
+    // Peer reply pool paused because the account's internal safety trust
+    // score fell below `trustReplyBlockThreshold`. Own letters, inbox and
+    // EXIT support remain available.
+    TrustRestricted => "TRUST_RESTRICTED", 403;
     DraftNotFound => "DRAFT_NOT_FOUND", 404;
     FeedbackExists => "FEEDBACK_EXISTS", 409;
     AiUnavailable => "AI_UNAVAILABLE", 503;
@@ -155,6 +164,8 @@ mod tests {
             (ErrorCode::InvalidCredentials, "INVALID_CREDENTIALS", 401),
             (ErrorCode::EnrollmentExpired, "ENROLLMENT_EXPIRED", 401),
             (ErrorCode::MinorPeerReply, "MINOR_PEER_REPLY", 403),
+            (ErrorCode::SpamDetected, "SPAM_DETECTED", 422),
+            (ErrorCode::TrustRestricted, "TRUST_RESTRICTED", 403),
         ] {
             assert_eq!((code.as_str(), code.http_status()), (wire, status));
         }

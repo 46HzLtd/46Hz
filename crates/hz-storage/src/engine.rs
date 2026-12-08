@@ -695,6 +695,15 @@ pub struct ModerateLetter {
 }
 
 #[derive(Debug, Clone)]
+pub struct RestoreBlockedLetter {
+    pub letter_id: String,
+    /// Must be `NORMAL` or `SENSITIVE`.
+    pub risk_level: RiskLevel,
+    pub reason: Option<String>,
+    pub actor: StaffActor,
+}
+
+#[derive(Debug, Clone)]
 pub struct OverrideLetterRisk {
     pub letter_id: String,
     pub risk_level: RiskLevel,
@@ -2950,6 +2959,32 @@ pub trait StorageEngine: Send + Sync + 'static {
         now: DateTime<Utc>,
         delivery_delay_seconds: u32,
     ) -> StorageResult<Letter>;
+    /// [`Self::moderate_letter`] with an optional `spam` marker on rejection
+    /// (applies the stronger spam trust penalty and keeps ordinary origin
+    /// retention instead of escalating to troubling).
+    async fn moderate_letter_with_spam(
+        &self,
+        input: ModerateLetter,
+        spam: bool,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Letter> {
+        let _ = spam;
+        self.moderate_letter(input, now, delivery_delay_seconds)
+            .await
+    }
+    /// Explicit moderator false-positive recovery of a `REJECTED` + `BLOCKED`
+    /// letter back to `APPROVED` with `NORMAL` or `SENSITIVE` risk, restarting
+    /// the Schumann buffer and restoring the author's trust score.
+    async fn restore_blocked_letter(
+        &self,
+        input: RestoreBlockedLetter,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Letter> {
+        let _ = (input, now, delivery_delay_seconds);
+        Err(crate::StorageError::Forbidden)
+    }
     /// Like a risk-only `moderate_letter`: an APPROVED letter whose risk goes
     /// back to `NORMAL` gets `dispatched_at` cleared (`available_at` is kept;
     /// the server uses [`Self::override_letter_risk_with_delay`]).
@@ -2981,6 +3016,19 @@ pub trait StorageEngine: Send + Sync + 'static {
         now: DateTime<Utc>,
         delivery_delay_seconds: u32,
     ) -> StorageResult<Reply>;
+    /// [`Self::moderate_reply`] with an optional `spam` marker on rejection
+    /// (applies the stronger spam trust penalty and avoids troubling escalation).
+    async fn moderate_reply_with_spam(
+        &self,
+        input: ModerateReply,
+        spam: bool,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Reply> {
+        let _ = spam;
+        self.moderate_reply(input, now, delivery_delay_seconds)
+            .await
+    }
     async fn admin_list_letters(&self, query: AdminLetterQuery) -> StorageResult<AdminLetterPage>;
     async fn admin_list_replies(&self, query: AdminReplyQuery) -> StorageResult<AdminReplyPage>;
     async fn admin_letter_detail(

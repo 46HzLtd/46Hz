@@ -181,6 +181,8 @@ fn union(mut base: Vec<String>, extra: Vec<String>) -> Vec<String> {
 /// Coerces an LLM risk object. Requires a valid `level`.
 fn coerce_llm_risk(obj: &Object) -> Result<RiskClassificationResult, AiError> {
     let level = parse_risk_level(obj.get("level")).ok_or_else(|| invalid("risk level"))?;
+    let spam = obj.get("spam").and_then(Value::as_bool).unwrap_or(false)
+        && !matches!(level, RiskLevel::High | RiskLevel::Blocked);
     Ok(RiskClassificationResult {
         level,
         reasons: string_items(obj.get("reasons")).unwrap_or_default(),
@@ -189,6 +191,7 @@ fn coerce_llm_risk(obj: &Object) -> Result<RiskClassificationResult, AiError> {
             .and_then(Value::as_bool)
             .unwrap_or(level == RiskLevel::Normal),
         support_message: non_blank_str(obj.get("supportMessage")).map(str::to_owned),
+        spam,
     })
 }
 

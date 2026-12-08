@@ -6,6 +6,7 @@ pub(crate) mod fold;
 mod jsre;
 mod pii;
 mod risk;
+mod spam;
 
 use hz_core::ai::{AiMode, ProcessLetterInput, ProcessedLetterResult};
 
@@ -16,6 +17,7 @@ pub use risk::{
     merge_with_screen, screen_reply_risk_level, screen_reply_risk_offline, screen_risk_level,
     screen_risk_offline,
 };
+pub use spam::{OfflineSpamReason, screen_spam_offline};
 
 /// v0.2.2 `toOfflineLocale`: `en*` → `en_US`, `zh*` → `zh_CN`, anything else
 /// (including empty, `ko`, `debug`, `ja`) → `ko_KR`.
@@ -53,4 +55,5 @@ pub fn offline_processed_letter(input: &ProcessLetterInput, mode: AiMode) -> Pro
 pub fn warm_up() {
     pii::warm_up();
     risk::warm_up();
+    spam::warm_up();
 }

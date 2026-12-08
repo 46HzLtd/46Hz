@@ -173,6 +173,8 @@ impl FakeAi {
 
     fn classify(text: &str) -> RiskClassificationResult {
         let level = Self::risk_of(text);
+        let spam = text.to_ascii_uppercase().contains("[SPAM]")
+            && !matches!(level, RiskLevel::High | RiskLevel::Blocked);
         RiskClassificationResult {
             level,
             reasons: if level == RiskLevel::Normal {
@@ -182,6 +184,7 @@ impl FakeAi {
             },
             peer_safe: level == RiskLevel::Normal,
             support_message: None,
+            spam,
         }
     }
 }

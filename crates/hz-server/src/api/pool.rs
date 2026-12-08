@@ -80,6 +80,13 @@ pub struct PoolResponse {
     /// from older servers, which means `false`.
     #[serde(default)]
     pub counselor_only: bool,
+    /// `true` when the account's internal safety trust score is below
+    /// `trustReplyBlockThreshold`: peer reply pool access is paused (`letters`
+    /// is empty, claiming/replying returns `403 TRUST_RESTRICTED`), while own
+    /// letters, inbox and EXIT support remain open. Absent from older servers,
+    /// which means `false`.
+    #[serde(default)]
+    pub trust_restricted: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, IntoParams)]

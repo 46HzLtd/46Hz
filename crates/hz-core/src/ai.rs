@@ -123,6 +123,10 @@ impl std::fmt::Debug for AiConnectionOverrides {
 
 // ───────────────────────────── outputs ─────────────────────────────
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskClassificationResult {
@@ -131,6 +135,11 @@ pub struct RiskClassificationResult {
     pub peer_safe: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub support_message: Option<String>,
+    /// True only when the classifier clearly identifies unsolicited
+    /// commercial/promotional spam or meaningless filler. Always `false` when
+    /// `level` is `HIGH` or `BLOCKED` (crisis safety always overrides spam).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub spam: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -380,10 +389,22 @@ mod tests {
             reasons: vec!["held".into()],
             peer_safe: false,
             support_message: None,
+            spam: false,
         };
         let json = serde_json::to_value(&risk).unwrap();
         assert_eq!(json["peerSafe"], false);
         assert!(json.get("supportMessage").is_none());
+        assert!(json.get("spam").is_none());
+        let spam_risk = RiskClassificationResult {
+            spam: true,
+            ..risk.clone()
+        };
+        let spam_json = serde_json::to_value(&spam_risk).unwrap();
+        assert_eq!(spam_json["spam"], true);
+        assert_eq!(
+            serde_json::from_value::<RiskClassificationResult>(json).unwrap(),
+            risk
+        );
         assert_eq!(
             serde_json::to_string(&ReframingTone::Grounding).unwrap(),
             "\"grounding\""

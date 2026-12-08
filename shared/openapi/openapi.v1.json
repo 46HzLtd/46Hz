@@ -4456,7 +4456,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`rawText` length_40_4000, `language` enum)",
+            "description": "VALIDATION_FAILED (`rawText` length_40_4000, `language` enum) | SPAM_DETECTED (`rawText` `spam_repetitive` / `spam_links` / `spam_duplicate` / `spam_ai`; never emitted when crisis risk is HIGH or BLOCKED)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4654,7 +4654,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`)",
+            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5112,7 +5112,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`)",
+            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5479,7 +5479,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`)",
+            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5587,7 +5587,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`)",
+            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9874,6 +9874,20 @@
             "default": 12,
             "minimum": 0
           },
+          "trustCautionThreshold": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Internal safety trust score below which active peer reply leases narrow\nto 1 (`0..=50`, default `30`). Never shown to users.",
+            "default": 30,
+            "minimum": 0
+          },
+          "trustReplyBlockThreshold": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Internal safety trust score below which peer reply pool access is paused\n(`0..=49`, `<= trustCautionThreshold`, default `15`). Own letters, inbox\nand EXIT support always remain open.",
+            "default": 15,
+            "minimum": 0
+          },
           "writeLetterMaxRequests": {
             "type": "integer",
             "format": "int32",
@@ -9978,6 +9992,8 @@
           "COMMENT_LIMIT_REACHED",
           "COMMENT_CRISIS_SIGNAL",
           "COMMENT_BLOCKED",
+          "SPAM_DETECTED",
+          "TRUST_RESTRICTED",
           "DRAFT_NOT_FOUND",
           "FEEDBACK_EXISTS",
           "AI_UNAVAILABLE",
@@ -11100,7 +11116,7 @@
       },
       "ModerateRequest": {
         "type": "object",
-        "description": "`POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`\nrequired, `riskLevel` defaults to the current risk) or `RISK_OVERRIDE`\n(`riskLevel` required). Replies: `status` required, `action` absent or\n`MODERATE`. `newStatus` is accepted as an alias of `status`.",
+        "description": "`POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`\nrequired, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`\n(`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`\nletters only: `riskLevel` NORMAL or SENSITIVE and non-empty `reason`\nrequired). Replies: `status` required, `action` absent or `MODERATE`.\n`newStatus` is accepted as an alias of `status`. Optional `spam: true` with\na `REJECTED` decision applies the spam trust penalty and keeps ordinary\norigin retention.",
         "required": [
           "targetType",
           "targetId"
@@ -11111,14 +11127,14 @@
               "string",
               "null"
             ],
-            "description": "`MODERATE` | `RISK_OVERRIDE`."
+            "description": "`MODERATE` | `RISK_OVERRIDE` | `RESTORE_FALSE_POSITIVE`."
           },
           "reason": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Trimmed, at most `validation.staffReasonMax` (`GET /config/public`)\nUTF-16 units; blank means none."
+            "description": "Trimmed, at most `validation.staffReasonMax` (`GET /config/public`)\nUTF-16 units; required (min 2) for `RESTORE_FALSE_POSITIVE`, blank means none otherwise."
           },
           "riskLevel": {
             "oneOf": [
@@ -11127,9 +11143,16 @@
               },
               {
                 "$ref": "#/components/schemas/RiskLevel",
-                "description": "Letters: required with `MODERATE` and `RISK_OVERRIDE`. Replies: optional,\nNORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:\ninvalid`); stored with an APPROVED or PENDING decision, ignored with a\nREJECTED one (the reply keeps its risk). Approving a reply the screen\nfound HIGH needs it (`422 VALIDATION_FAILED riskLevel: required`)."
+                "description": "Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`\n(`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). Replies: optional,\nNORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:\ninvalid`); stored with an APPROVED or PENDING decision, ignored with a\nREJECTED one (the reply keeps its risk). Approving a reply the screen\nfound HIGH needs it (`422 VALIDATION_FAILED riskLevel: required`)."
               }
             ]
+          },
+          "spam": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Optional spam rejection marker (used with `status: REJECTED` on `MODERATE`)."
           },
           "status": {
             "type": [
@@ -11864,6 +11887,10 @@
               "type": "string"
             },
             "description": "Subset of `letters` ids; empty unless `aiRanked`."
+          },
+          "trustRestricted": {
+            "type": "boolean",
+            "description": "`true` when the account's internal safety trust score is below\n`trustReplyBlockThreshold`: peer reply pool access is paused (`letters`\nis empty, claiming/replying returns `403 TRUST_RESTRICTED`), while own\nletters, inbox and EXIT support remain open. Absent from older servers,\nwhich means `false`."
           }
         }
       },
@@ -14016,6 +14043,8 @@
           "staffAccessLogRetentionMonths",
           "staffEnrollmentDays",
           "troublingRetentionMonths",
+          "trustCautionThreshold",
+          "trustReplyBlockThreshold",
           "writeLetterMaxRequests",
           "writeLetterWindowSeconds"
         ],
@@ -14351,6 +14380,20 @@
             "format": "int32",
             "description": "Months a troubling origin record (and any sealed copy of a deleted troubling letter) is kept\nfrom the day it became troubling before the scheduler deletes it.",
             "default": 12,
+            "minimum": 0
+          },
+          "trustCautionThreshold": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Internal safety trust score below which active peer reply leases narrow\nto 1 (`0..=50`, default `30`). Never shown to users.",
+            "default": 30,
+            "minimum": 0
+          },
+          "trustReplyBlockThreshold": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Internal safety trust score below which peer reply pool access is paused\n(`0..=49`, `<= trustCautionThreshold`, default `15`). Own letters, inbox\nand EXIT support always remain open.",
+            "default": 15,
             "minimum": 0
           },
           "writeLetterMaxRequests": {

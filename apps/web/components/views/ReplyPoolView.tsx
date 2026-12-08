@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { HeartHandshake, Sparkles } from "lucide-react";
 import { CounselorOnlyPanel } from "@/components/counselor-only-panel";
 import { LetterCard } from "@/components/letter-card";
+import { TrustRestrictedPanel } from "@/components/trust-restricted-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
@@ -68,6 +69,12 @@ export function ReplyPoolView() {
     (pool.error instanceof ApiError && pool.error.code === "MINOR_PEER_REPLY")
   ) {
     return <CounselorOnlyPanel />;
+  }
+  if (
+    pool.data?.trustRestricted === true ||
+    (pool.error instanceof ApiError && pool.error.code === "TRUST_RESTRICTED")
+  ) {
+    return <TrustRestrictedPanel />;
   }
   if (pool.error && !pool.data) return <ErrorPanel error={pool.error} onRetry={() => void pool.refetch()} />;
   if (!pool.data) return <PageSkeleton />;

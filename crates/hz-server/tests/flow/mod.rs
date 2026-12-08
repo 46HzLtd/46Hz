@@ -76,9 +76,24 @@ pub async fn approve_letter(app: &TestApp, id: &str) {
         .unwrap();
 }
 
+static APPROVED_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// A letter by `author` that peers can reply to (delivery delay permitting).
+/// Uses `LETTER` verbatim when it would not trip the duplicate-letter guard for
+/// `author`, otherwise adds a distinct suffix so tests creating multiple
+/// letters from one author exercise the full HTTP pipeline cleanly.
 pub async fn approved_letter(app: &TestApp, author: &TestUser) -> String {
-    let id = submitted_letter(app, author, LETTER).await;
+    let text = if app
+        .state
+        .spam_guard
+        .check_duplicate(&author.id, LETTER, app.now())
+    {
+        let seq = APPROVED_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        format!("{LETTER} (entry #{seq})")
+    } else {
+        LETTER.to_owned()
+    };
+    let id = submitted_letter(app, author, &text).await;
     approve_letter(app, &id).await;
     id
 }
