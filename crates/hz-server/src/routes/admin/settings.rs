@@ -15,7 +15,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use hz_core::EditableSystemSettings;
-use hz_core::ai::{AiConnectionOverrides, AiConnectionTestResult};
+use hz_core::ai::{
+    AiConnectionOverrides, AiConnectionTestResult, AiModelOption, AiModelsListResult,
+};
 use hz_core::domain::{SUPPORTED_LOCALES, SUPPORTED_THEMES};
 use hz_core::settings::{
     Bounds, REDACTED_SECRET, SUPPORTED_AI_PROVIDERS, SUPPORTED_GEMINI_MODELS,
@@ -25,7 +27,8 @@ use serde_json::Value;
 use utoipa::OpenApi;
 
 use crate::api::admin::{
-    AdminSettingsResponse, AiTestConnectionRequest, SettingsOptions, SettingsSavedResponse,
+    AdminSettingsResponse, AiModelsListRequest, AiTestConnectionRequest, SettingsOptions,
+    SettingsSavedResponse,
 };
 use crate::api::common::ErrorBody;
 use crate::auth::Admin;
@@ -43,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/admin/settings/reset", post(reset_settings))
         .route("/api/v1/admin/ai/test-connection", post(test_connection))
+        .route("/api/v1/admin/ai/models", post(list_ai_models))
 }
 
 fn strings(list: &[&str]) -> Vec<String> {
@@ -222,15 +226,47 @@ pub async fn test_connection(
     (status, Json(result))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/ai/models",
+    tag = "admin",
+    operation_id = "listAdminAiModels",
+    request_body(content = AiModelsListRequest, description = "Optional unsaved provider, API key and base URL"),
+    security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "Curated provider models merged with live fetched models when configured and reachable", body = AiModelsListResult),
+        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody)
+    )
+)]
+pub async fn list_ai_models(
+    Admin(_admin): Admin,
+    State(state): State<AppState>,
+    body: Result<JsonBody, ApiError>,
+) -> Json<AiModelsListResult> {
+    let body = body.map(|b| b.0).unwrap_or_default();
+    let overrides = connection_overrides(&body, &state.settings());
+    Json(state.ai.list_models(overrides).await)
+}
+
 #[derive(OpenApi)]
 #[openapi(
-    paths(get_settings, put_settings, reset_settings, test_connection),
+    paths(
+        get_settings,
+        put_settings,
+        reset_settings,
+        test_connection,
+        list_ai_models
+    ),
     components(schemas(
         AdminSettingsResponse,
         SettingsSavedResponse,
         SettingsOptions,
         AiTestConnectionRequest,
         AiConnectionTestResult,
+        AiModelsListRequest,
+        AiModelOption,
+        AiModelsListResult,
         EditableSystemSettings,
         Bounds
     ))

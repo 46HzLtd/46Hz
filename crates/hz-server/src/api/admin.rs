@@ -1234,6 +1234,27 @@ pub struct AiTestConnectionRequest {
     pub system_prompt: Option<String>,
 }
 
+/// Optional unsaved overrides for `POST /admin/ai/models`.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AiModelsListRequest {
+    /// `openai` or `bedrock`; anything else is `gemini`.
+    pub provider: Option<String>,
+    pub api_key: Option<String>,
+    pub base_url: Option<String>,
+}
+
+// `Debug` hides the typed key and base URL.
+impl std::fmt::Debug for AiModelsListRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AiModelsListRequest")
+            .field("provider", &self.provider)
+            .field("api_key", &redacted_presence(&self.api_key))
+            .field("base_url", &redacted_presence(&self.base_url))
+            .finish()
+    }
+}
+
 // `Debug` hides the typed key and the base URL (it may carry credentials).
 impl std::fmt::Debug for AiTestConnectionRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

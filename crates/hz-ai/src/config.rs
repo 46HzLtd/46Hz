@@ -19,7 +19,7 @@
 
 use std::fmt;
 
-use hz_core::ai::AiConnectionOverrides;
+use hz_core::ai::{AiConnectionOverrides, AiModelOption};
 use hz_core::settings::{
     DEFAULT_AI_PROMPT_ANONYMIZATION, DEFAULT_AI_PROMPT_REPLY_COACH,
     DEFAULT_AI_PROMPT_RESONANCE_MATCH, DEFAULT_AI_PROMPT_RISK_SAFETY,
@@ -514,6 +514,21 @@ impl ResolvedConfig {
         }
     }
 
+    /// URL used by the admin model-list fetcher (`GET /models` or Bedrock
+    /// control-plane `/foundation-models`).
+    pub fn models_endpoint(&self) -> String {
+        match self.provider {
+            Provider::Gemini => format!("{}/models?pageSize=100", self.base_url),
+            Provider::OpenAi => format!("{}/models", self.base_url),
+            Provider::Bedrock => {
+                let control = bedrock_control_plane_base_url(&self.base_url);
+                format!(
+                    "{control}/foundation-models?byOutputModality=TEXT&byInferenceType=ON_DEMAND"
+                )
+            }
+        }
+    }
+
     /// Endpoint with any userinfo, query and fragment removed (safe to show).
     pub fn display_endpoint(&self) -> String {
         sanitize_url(&self.endpoint())
@@ -554,6 +569,73 @@ fn is_valid_aws_region(region: &str) -> bool {
         && bytes
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+}
+
+/// Curated presets shown in the admin model selector before (or alongside) a
+/// live provider fetch, ordered from most balanced/recommended to specialized.
+pub fn curated_models_for(provider: Provider) -> Vec<AiModelOption> {
+    let items: &[(&str, &str, &str)] = match provider {
+        Provider::Gemini => &[
+            ("gemini-3.8-flash", "Gemini 3.8 Flash", "balanced"),
+            ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", "fast"),
+            ("gemini-4-argon", "Gemini 4 Argon", "flagship"),
+            ("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite", "fast"),
+            ("gemma-4-31b-it", "Gemma 4 31B", "fast"),
+        ],
+        Provider::Bedrock => &[
+            ("amazon.nova-lite-v1:0", "Amazon Nova Lite", "balanced"),
+            ("amazon.nova-micro-v1:0", "Amazon Nova Micro", "fast"),
+            ("amazon.nova-pro-v1:0", "Amazon Nova Pro", "flagship"),
+            (
+                "apac.amazon.nova-lite-v1:0",
+                "Amazon Nova Lite (APAC CRIS)",
+                "balanced",
+            ),
+            (
+                "apac.amazon.nova-pro-v1:0",
+                "Amazon Nova Pro (APAC CRIS)",
+                "flagship",
+            ),
+            (
+                "apac.anthropic.claude-sonnet-4-20250514-v1:0",
+                "Claude Sonnet 4 (APAC CRIS)",
+                "flagship",
+            ),
+            (
+                "apac.anthropic.claude-3-5-sonnet-20241022-v2:0",
+                "Claude 3.5 Sonnet v2 (APAC CRIS)",
+                "balanced",
+            ),
+            ("google.gemma-3-27b-it", "Gemma 3 27B (Bedrock)", "fast"),
+        ],
+        Provider::OpenAi => &[
+            ("gpt-4o-mini", "GPT-4o mini", "fast"),
+            ("gpt-4.1-mini", "GPT-4.1 mini", "balanced"),
+            ("gpt-4.1", "GPT-4.1", "flagship"),
+        ],
+    };
+    items
+        .iter()
+        .map(|(id, label, tier)| AiModelOption {
+            id: (*id).to_owned(),
+            label: (*label).to_owned(),
+            tier: Some((*tier).to_owned()),
+            source: "curated".to_owned(),
+        })
+        .collect()
+}
+
+/// Maps `https://bedrock-runtime.<region>.amazonaws.com` to the Bedrock control
+/// plane `https://bedrock.<region>.amazonaws.com`; custom proxy URLs pass
+/// through unchanged so tests and private gateways can serve `/foundation-models`.
+pub fn bedrock_control_plane_base_url(runtime_base_url: &str) -> String {
+    let trimmed = runtime_base_url.trim_end_matches('/');
+    if let Some(rest) = trimmed.strip_prefix("https://bedrock-runtime.")
+        && rest.ends_with(".amazonaws.com")
+    {
+        return format!("https://bedrock.{rest}");
+    }
+    trimmed.to_owned()
 }
 
 /// Default Bedrock runtime URL for `region`, falling back to

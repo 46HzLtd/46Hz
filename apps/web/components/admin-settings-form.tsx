@@ -26,6 +26,7 @@ import {
   Undo2,
   Waves
 } from "lucide-react";
+import { AiModelSelector, PROVIDER_DEFAULT_MODELS } from "@/components/ai-model-selector";
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import type { TactileIconName } from "@/components/ui/icon";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -300,14 +301,6 @@ const AI_FUNCTIONS: ReadonlyArray<{ flag: BooleanKey; prompt: StringKey; labelKe
   { flag: "enableAiResonanceMatch", prompt: "aiPromptResonanceMatch", labelKey: "admin.settingsAiResonanceMatchLabel", descKey: "admin.settingsAiPromptResonanceMatchDesc" }
 ];
 
-const MODEL_LABELS: Record<string, string> = {
-  "gemini-3.8-flash": "admin.settingsAiModelFlash",
-  "gemini-3.5-flash-lite": "admin.settingsAiModelFlashLite",
-  "gemini-4-argon": "admin.settingsAiModelArgon",
-  "gemini-3.1-flash-lite": "admin.settingsAiModelFlashLite31",
-  "gemma-4-31b-it": "admin.settingsAiModelGemma"
-};
-
 const THINKING_LABELS: Record<string, string> = {
   minimal: "admin.settingsAiThinkingMinimal",
   low: "admin.settingsAiThinkingLow",
@@ -322,23 +315,6 @@ const PROVIDER_LABELS: Record<string, string> = {
   openai: "admin.settingsAiProviderOpenAi",
   bedrock: "admin.settingsAiProviderBedrock"
 };
-const CUSTOM_MODEL = "custom";
-
-const PROVIDER_DEFAULT_MODELS: Record<string, string> = {
-  gemini: "gemini-3.8-flash",
-  openai: "gpt-4o-mini",
-  bedrock: "amazon.nova-lite-v1:0"
-};
-
-const BEDROCK_MODEL_SUGGESTIONS = [
-  "amazon.nova-lite-v1:0",
-  "amazon.nova-micro-v1:0",
-  "amazon.nova-pro-v1:0",
-  "google.gemma-3-27b-it",
-  "apac.anthropic.claude-sonnet-4-20250514-v1:0"
-] as const;
-
-const OPENAI_MODEL_SUGGESTIONS = ["gpt-4o-mini", "gpt-4.1-mini"] as const;
 
 /**
  * `privacyAiProcessingRegion`: the values `PUT /admin/settings` accepts (hz-core `SUPPORTED_PRIVACY_AI_REGIONS`; empty
@@ -552,8 +528,7 @@ export function AdminSettingsForm({
   const options = initial.options;
   /** What `PUT` validates for `name`: the value range of a number, the trimmed length of a text. */
   const bound = (name: keyof SystemSettings): Bounds | undefined => initial.bounds?.[name];
-  const models = options.geminiModels.length > 0 ? options.geminiModels : Object.keys(MODEL_LABELS);
-  const [customModel, setCustomModel] = useState(!models.includes(initial.settings.aiModel));
+  const models = options.geminiModels;
   const [showApiKey, setShowApiKey] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [aiTest, setAiTest] = useState<AiConnectionTestResult | null>(null);
@@ -702,7 +677,6 @@ export function AdminSettingsForm({
     setDraft(baseline);
     setInvalid(new Set());
     setSubmitError(null);
-    setCustomModel(!models.includes(baseline.aiModel));
   }
 
   function handleReset() {
@@ -714,7 +688,6 @@ export function AdminSettingsForm({
         setInvalid(new Set());
         setBaseline(saved.settings);
         setDraft(saved.settings);
-        setCustomModel(!models.includes(saved.settings.aiModel));
         onReset(saved.settings);
       } catch (failure) {
         setSubmitError(failure);
@@ -854,24 +827,34 @@ export function AdminSettingsForm({
   );
 
   const aiMessage = aiTest ? aiTestMessage(aiTest.message) : null;
-  const selectValue = customModel ? CUSTOM_MODEL : draft.aiModel;
   const panel = (id: SettingsTab) => ({ idPrefix: SETTINGS_TAB_PREFIX, id, selected: activeTab === id });
   const isGemini = draft.aiDefaultProvider === "gemini";
   const isBedrock = draft.aiDefaultProvider === "bedrock";
   const isOpenAi = draft.aiDefaultProvider === "openai";
-  const modelSuggestions = isBedrock ? BEDROCK_MODEL_SUGGESTIONS : isOpenAi ? OPENAI_MODEL_SUGGESTIONS : [];
 
   function handleProviderChange(provider: string) {
-    const builtInDefaults = new Set([...models, ...Object.values(PROVIDER_DEFAULT_MODELS)]);
     const suggested = PROVIDER_DEFAULT_MODELS[provider];
-    const current = draft.aiModel.trim();
-    const nextModel = suggested && (!current || builtInDefaults.has(current)) ? suggested : draft.aiModel;
+    const switchedFromDifferent = draft.aiDefaultProvider !== provider;
+    const nextModel = switchedFromDifferent && suggested ? suggested : draft.aiModel;
     setDraft((previous) => ({
       ...previous,
       aiDefaultProvider: provider,
       aiModel: nextModel
     }));
-    setCustomModel(provider === "gemini" ? !models.includes(nextModel) : true);
+  }
+
+  function handleModelChange(nextModel: string) {
+    setDraft((previous) => ({
+      ...previous,
+      aiModel: nextModel,
+      // v0.2.2: the large Gemini model needs a bigger budget and at least `low` thinking.
+      ...(previous.aiDefaultProvider === "gemini" && nextModel === "gemini-4-argon"
+        ? {
+            aiMaxTokens: Math.max(32768, previous.aiMaxTokens),
+            aiThinkingLevel: previous.aiThinkingLevel === "minimal" ? "low" : previous.aiThinkingLevel
+          }
+        : {})
+    }));
   }
 
   return (
@@ -1103,100 +1086,22 @@ export function AdminSettingsForm({
                   </p>
                 </div>
 
-                <div className="flex flex-col gap-1.5">
-                  <label
-                    htmlFor={isGemini ? "aiModelSelect" : "aiModel"}
-                    className="block text-xs font-semibold leading-snug text-foreground"
-                  >
-                    {t("admin.settingsAiModelLabel")}
-                  </label>
-                  {isGemini ? (
-                    <>
-                      <select
-                        id="aiModelSelect"
-                        disabled={disabled}
-                        value={selectValue}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          if (value === CUSTOM_MODEL) {
-                            setCustomModel(true);
-                            return;
-                          }
-                          setCustomModel(false);
-                          setDraft((previous) => ({
-                            ...previous,
-                            aiModel: value,
-                            // v0.2.2: the large model needs a bigger budget and at least `low` thinking.
-                            ...(value === "gemini-4-argon"
-                              ? {
-                                  aiMaxTokens: Math.max(32768, previous.aiMaxTokens),
-                                  aiThinkingLevel: previous.aiThinkingLevel === "minimal" ? "low" : previous.aiThinkingLevel
-                                }
-                              : {})
-                          }));
-                        }}
-                        className={SELECT}
-                      >
-                        {models.map((value) => (
-                          <option key={value} value={value}>
-                            {MODEL_LABELS[value] ? t(MODEL_LABELS[value]) : value}
-                          </option>
-                        ))}
-                        <option value={CUSTOM_MODEL}>{t("admin.settingsAiModelCustom")}</option>
-                      </select>
-                      {customModel ? (
-                        <input
-                          id="aiModel"
-                          name="aiModel"
-                          type="text"
-                          required
-                          minLength={bound("aiModel")?.min}
-                          maxLength={bound("aiModel")?.max}
-                          disabled={disabled}
-                          value={draft.aiModel}
-                          aria-label={t("admin.settingsAiModelLabel")}
-                          autoCorrect="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          placeholder={t("admin.settingsAiCustomModelPlaceholder")}
-                          onChange={(event) => set("aiModel", event.target.value)}
-                          {...fieldEvents("aiModel")}
-                        />
-                      ) : (
-                        <input type="hidden" name="aiModel" value={draft.aiModel} />
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <input
-                        id="aiModel"
-                        name="aiModel"
-                        type="text"
-                        required
-                        list="ai-model-suggestions"
-                        minLength={bound("aiModel")?.min}
-                        maxLength={bound("aiModel")?.max}
-                        disabled={disabled}
-                        value={draft.aiModel}
-                        autoCorrect="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        placeholder={
-                          isBedrock
-                            ? t("admin.settingsAiBedrockModelPlaceholder")
-                            : t("admin.settingsAiOpenAiModelPlaceholder")
-                        }
-                        onChange={(event) => set("aiModel", event.target.value)}
-                        {...fieldEvents("aiModel")}
-                      />
-                      <datalist id="ai-model-suggestions">
-                        {modelSuggestions.map((modelId) => (
-                          <option key={modelId} value={modelId} />
-                        ))}
-                      </datalist>
-                    </>
-                  )}
-                </div>
+                <AiModelSelector
+                  provider={draft.aiDefaultProvider}
+                  value={draft.aiModel}
+                  apiKey={draft.aiApiKey && draft.aiApiKey !== REDACTED_KEY ? draft.aiApiKey : null}
+                  baseUrl={draft.aiBaseUrl.trim() || null}
+                  serverGeminiModels={models}
+                  disabled={disabled}
+                  minLength={bound("aiModel")?.min}
+                  maxLength={bound("aiModel")?.max}
+                  invalid={invalid.has("aiModel")}
+                  onChange={handleModelChange}
+                  onBlur={(event) => markInvalid("aiModel", blocksSave(event.currentTarget.validity))}
+                  onInput={(event) => {
+                    if (invalid.has("aiModel")) markInvalid("aiModel", blocksSave(event.currentTarget.validity));
+                  }}
+                />
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="aiApiKey" className="block text-xs font-semibold leading-snug text-foreground">

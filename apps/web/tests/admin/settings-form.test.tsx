@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 vi.mock("@/lib/api/endpoints", () => ({
+  listAdminAiModels: vi.fn(),
   updateAdminSettings: vi.fn(),
   resetAdminSettings: vi.fn(),
   testAiConnection: vi.fn()
@@ -23,7 +24,7 @@ import {
   type SettingsTab
 } from "@/components/admin-settings-form";
 import { ApiError } from "@/lib/api/client";
-import { updateAdminSettings } from "@/lib/api/endpoints";
+import { listAdminAiModels, updateAdminSettings } from "@/lib/api/endpoints";
 import type { AdminSettingsResponse, SystemSettings } from "@/lib/api/types.gen";
 import { I18nProvider, locales, translate, type StandardLocale } from "@/lib/i18n";
 import { BOUNDS, RESPONSE, SETTINGS, withoutServed } from "./settings-fixtures";
@@ -465,16 +466,18 @@ describe("AdminSettingsForm", () => {
       provider.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
-    expect(container.querySelector("#aiModelSelect")).toBeNull();
+    const bedrockSelect = container.querySelector("#aiModelSelect") as HTMLSelectElement | null;
+    expect(bedrockSelect).not.toBeNull();
+    expect(bedrockSelect?.classList.contains("hz-select")).toBe(true);
+    expect(bedrockSelect?.value).toBe("amazon.nova-lite-v1:0");
+    expect(Array.from(bedrockSelect?.options ?? []).some((opt) => opt.value === "apac.amazon.nova-lite-v1:0")).toBe(true);
     expect(geminiFieldset.hidden).toBe(true);
     expect(container.querySelector("#aiDefaultProvider-desc")?.textContent).toBe(
       translate("en_US", "admin.settingsAiBedrockHint")
     );
-    const model = container.querySelector('input[name="aiModel"]') as HTMLInputElement;
-    expect(model.type).toBe("text");
-    expect(model.value).toBe("amazon.nova-lite-v1:0");
-    expect(model.placeholder).toBe(translate("en_US", "admin.settingsAiBedrockModelPlaceholder"));
-    expect(container.querySelectorAll("#ai-model-suggestions option").length).toBeGreaterThanOrEqual(4);
+    const modelHidden = container.querySelector('input[name="aiModel"]') as HTMLInputElement;
+    expect(modelHidden.type).toBe("hidden");
+    expect(modelHidden.value).toBe("amazon.nova-lite-v1:0");
     const baseUrl = container.querySelector('input[name="aiBaseUrl"]') as HTMLInputElement;
     expect(baseUrl.placeholder).toBe("https://bedrock-runtime.ap-northeast-2.amazonaws.com");
     expect(container.querySelector("#aiBaseUrl-desc")?.textContent).toBe(
@@ -485,11 +488,50 @@ describe("AdminSettingsForm", () => {
       model: "amazon.nova-lite-v1:0"
     });
 
+    // Choosing custom reveals the bounded monospace model ID input with provider-specific placeholder.
+    await act(async () => {
+      bedrockSelect!.value = "__custom__";
+      bedrockSelect!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const customInput = container.querySelector('input[name="aiModel"]') as HTMLInputElement;
+    expect(customInput.type).toBe("text");
+    expect(customInput.placeholder).toBe(translate("en_US", "admin.settingsAiBedrockModelPlaceholder"));
+    expect(customInput.maxLength).toBe(BOUNDS.aiModel.max);
+
+    // Fetching live models populates a live optgroup cleanly and reports the count.
+    vi.mocked(listAdminAiModels).mockResolvedValueOnce({
+      ok: true,
+      provider: "bedrock",
+      liveFetched: true,
+      message: "OK",
+      models: [
+        { id: "amazon.nova-lite-v1:0", label: "Amazon Nova Lite", tier: "balanced", source: "curated" },
+        { id: "amazon.nova-2-lite-v1:0", label: "Nova 2 Lite", tier: "live", source: "live" }
+      ]
+    });
+    const fetchBtn = container.querySelector('[data-testid="ai-model-fetch-btn"]') as HTMLButtonElement;
+    await act(async () => {
+      fetchBtn.click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(listAdminAiModels).toHaveBeenCalledWith({
+      provider: "bedrock",
+      apiKey: null,
+      baseUrl: null
+    });
+    expect(Array.from(bedrockSelect?.options ?? []).some((opt) => opt.value === "amazon.nova-2-lite-v1:0")).toBe(true);
+    expect(container.querySelector('[data-testid="ai-model-fetch-status"]')?.textContent).toBe(
+      translate("en_US", "admin.settingsAiModelFetchSuccess", { count: "1" })
+    );
+
     await act(async () => {
       provider.value = "openai";
       provider.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(container.querySelector("#aiModelSelect")).toBeNull();
+    const openAiSelect = container.querySelector("#aiModelSelect") as HTMLSelectElement | null;
+    expect(openAiSelect?.value).toBe("gpt-4o-mini");
     expect(geminiFieldset.hidden).toBe(true);
     expect((container.querySelector('input[name="aiModel"]') as HTMLInputElement).value).toBe("gpt-4o-mini");
     expect(container.querySelector('label[for="aiApiKey"]')?.textContent).toBe(
@@ -503,7 +545,7 @@ describe("AdminSettingsForm", () => {
       provider.value = "gemini";
       provider.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(container.querySelector("#aiModelSelect")).not.toBeNull();
+    expect((container.querySelector("#aiModelSelect") as HTMLSelectElement | null)?.value).toBe("gemini-3.8-flash");
     expect(geminiFieldset.hidden).toBe(false);
     expect((container.querySelector('input[name="aiModel"]') as HTMLInputElement).value).toBe("gemini-3.8-flash");
   });

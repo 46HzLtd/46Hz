@@ -10,17 +10,17 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use hz_core::ai::{
-    AiConnectionOverrides, AiConnectionTestResult, AiMiddleware, AiMode, AnonymizationInput,
-    AnonymizationResult, CoachReplyInput, CoachedReplyResult, ProcessLetterInput,
-    ProcessedLetterResult, ReframingTone, ReplyReframing, ResonanceMatchInput,
-    ResonanceMatchResult, RiskClassificationInput, RiskClassificationResult, ToneMetrics,
-    WritingSpark, WritingSparksInput, WritingSparksResult,
+    AiConnectionOverrides, AiConnectionTestResult, AiMiddleware, AiMode, AiModelOption,
+    AiModelsListResult, AnonymizationInput, AnonymizationResult, CoachReplyInput,
+    CoachedReplyResult, ProcessLetterInput, ProcessedLetterResult, ReframingTone, ReplyReframing,
+    ResonanceMatchInput, ResonanceMatchResult, RiskClassificationInput, RiskClassificationResult,
+    ToneMetrics, WritingSpark, WritingSparksInput, WritingSparksResult,
 };
 use hz_core::domain::{ReplyType, RiskLevel};
 use hz_core::settings::{EditableSystemSettings, SharedSettings, snapshot};
 use serde_json::{Map, Value};
 
-use crate::config::{AiEnv, ResolvedConfig};
+use crate::config::{AiEnv, ResolvedConfig, curated_models_for};
 use crate::offline::{
     anonymize_offline, fail_safe_reply_risk, fail_safe_risk, merge_with_screen,
     offline_processed_letter, offline_text, screen_reply_risk_offline, screen_risk_offline,
@@ -659,5 +659,55 @@ impl AiMiddleware for LlmMiddleware {
             }
         }
         result
+    }
+
+    async fn list_models(&self, overrides: AiConnectionOverrides) -> AiModelsListResult {
+        let settings = snapshot(&self.settings);
+        let cfg = ResolvedConfig::resolve(&settings, &self.env, Some(&overrides));
+        let curated = curated_models_for(cfg.provider);
+        if !cfg.is_configured() {
+            return AiModelsListResult {
+                ok: true,
+                provider: cfg.provider.as_str().to_owned(),
+                models: curated,
+                live_fetched: false,
+                message: "UNCONFIGURED".to_owned(),
+                error: None,
+            };
+        }
+        match transport::list_models(&self.http, &cfg).await {
+            Ok(live) => {
+                let mut merged: Vec<AiModelOption> = curated;
+                for model in live {
+                    if !merged.iter().any(|existing| existing.id == model.id) {
+                        merged.push(model);
+                    }
+                }
+                AiModelsListResult {
+                    ok: true,
+                    provider: cfg.provider.as_str().to_owned(),
+                    models: merged,
+                    live_fetched: true,
+                    message: "OK".to_owned(),
+                    error: None,
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    target: "hz_ai",
+                    provider = cfg.provider.as_str(),
+                    error = %err.code(),
+                    "admin AI model-list fetch failed"
+                );
+                AiModelsListResult {
+                    ok: false,
+                    provider: cfg.provider.as_str().to_owned(),
+                    models: curated,
+                    live_fetched: false,
+                    message: err.code(),
+                    error: Some(err.probe_detail()),
+                }
+            }
+        }
     }
 }

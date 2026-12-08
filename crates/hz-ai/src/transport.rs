@@ -9,6 +9,7 @@ use std::fmt;
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use hz_core::ai::AiModelOption;
 use hz_core::domain::RedactedText;
 use regex::Regex;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
@@ -341,6 +342,191 @@ pub(crate) async fn call(
         Provider::OpenAi => extract_chat_output_text(&data),
         Provider::Bedrock => extract_converse_output_text(&data),
     }
+}
+
+/// Fetches the live text-generation model list from the configured provider.
+pub(crate) async fn list_models(
+    http: &reqwest::Client,
+    cfg: &ResolvedConfig,
+) -> Result<Vec<AiModelOption>, AiError> {
+    if !cfg.is_configured() {
+        return Err(AiError::Unconfigured(cfg.provider));
+    }
+    let timeout = Duration::from_millis(cfg.timeout_ms.max(1));
+    let url = cfg.models_endpoint();
+    let request = match cfg.provider {
+        Provider::Gemini => http
+            .get(&url)
+            .timeout(timeout)
+            .header("x-goog-api-key", secret_header(cfg.api_key().to_owned())?),
+        Provider::OpenAi | Provider::Bedrock => http.get(&url).timeout(timeout).header(
+            AUTHORIZATION,
+            secret_header(format!("Bearer {}", cfg.api_key()))?,
+        ),
+    };
+
+    let mut response = request.send().await.map_err(|e| network_error(&e))?;
+    let status = response.status();
+    if !status.is_success() {
+        let body = read_capped(&mut response, MAX_ERROR_BODY_BYTES, true)
+            .await
+            .unwrap_or_default();
+        let body = String::from_utf8_lossy(&body);
+        return Err(AiError::Http {
+            provider: cfg.provider,
+            status: status.as_u16(),
+            body: truncate(body.trim_matches(JS_TRIM), ERROR_BODY_LIMIT),
+        });
+    }
+    let bytes = read_capped(&mut response, MAX_RESPONSE_BYTES, false).await?;
+    let data: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| AiError::InvalidResponse("response body is not JSON".into()))?;
+    parse_model_list(cfg.provider, &data)
+}
+
+fn is_non_text_model_id(id: &str) -> bool {
+    let lower = id.to_ascii_lowercase();
+    [
+        "embedding",
+        "embed-",
+        "aqa",
+        "imagen",
+        "veo",
+        "lyria",
+        "tts",
+        "whisper",
+        "dall-e",
+        "moderation",
+        "audio",
+        "realtime",
+        "transcribe",
+        "speech",
+        "robotics",
+        "computer-use",
+        "rerank",
+        "titan-embed",
+        "titan-image",
+        "nova-canvas",
+        "nova-reel",
+        "nova-sonic",
+        "stable-diffusion",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn parse_model_list(provider: Provider, data: &Value) -> Result<Vec<AiModelOption>, AiError> {
+    let mut out = Vec::new();
+    match provider {
+        Provider::Gemini => {
+            let models = data
+                .get("models")
+                .and_then(Value::as_array)
+                .ok_or_else(|| AiError::InvalidResponse("missing models array".into()))?;
+            for item in models {
+                let Some(raw_name) = item.get("name").and_then(Value::as_str) else {
+                    continue;
+                };
+                let id = raw_name.strip_prefix("models/").unwrap_or(raw_name).trim();
+                if id.is_empty() || is_non_text_model_id(id) {
+                    continue;
+                }
+                if let Some(methods) = item
+                    .get("supportedGenerationMethods")
+                    .and_then(Value::as_array)
+                {
+                    let can_generate = methods.iter().any(|m| {
+                        matches!(
+                            m.as_str(),
+                            Some("generateContent" | "createInteraction" | "bidiGenerateContent")
+                        )
+                    });
+                    if !methods.is_empty() && !can_generate {
+                        continue;
+                    }
+                }
+                let label = item
+                    .get("displayName")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(id);
+                out.push(AiModelOption {
+                    id: id.to_owned(),
+                    label: label.to_owned(),
+                    tier: Some("live".to_owned()),
+                    source: "live".to_owned(),
+                });
+            }
+        }
+        Provider::OpenAi => {
+            let items = data
+                .get("data")
+                .and_then(Value::as_array)
+                .ok_or_else(|| AiError::InvalidResponse("missing data array".into()))?;
+            for item in items {
+                let Some(id) = item
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    continue;
+                };
+                if is_non_text_model_id(id) {
+                    continue;
+                }
+                out.push(AiModelOption {
+                    id: id.to_owned(),
+                    label: id.to_owned(),
+                    tier: Some("live".to_owned()),
+                    source: "live".to_owned(),
+                });
+            }
+        }
+        Provider::Bedrock => {
+            let items = data
+                .get("modelSummaries")
+                .and_then(Value::as_array)
+                .ok_or_else(|| AiError::InvalidResponse("missing modelSummaries array".into()))?;
+            for item in items {
+                let Some(id) = item
+                    .get("modelId")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    continue;
+                };
+                if is_non_text_model_id(id) {
+                    continue;
+                }
+                if item
+                    .get("modelLifecycle")
+                    .and_then(|lc| lc.get("status"))
+                    .and_then(Value::as_str)
+                    == Some("LEGACY")
+                {
+                    continue;
+                }
+                let label = item
+                    .get("modelName")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(id);
+                out.push(AiModelOption {
+                    id: id.to_owned(),
+                    label: label.to_owned(),
+                    tier: Some("live".to_owned()),
+                    source: "live".to_owned(),
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out.dedup_by(|a, b| a.id == b.id);
+    Ok(out)
 }
 
 /// Reads at most `limit` body bytes. A declared or streamed body above the
