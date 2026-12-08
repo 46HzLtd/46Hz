@@ -1592,3 +1592,186 @@ async fn bedrock_converse_test_connection_and_fail_safe_on_unfinished_stop_reaso
         assert!(!processed.risk.peer_safe, "{reason}");
     }
 }
+
+#[tokio::test]
+async fn list_models_returns_curated_presets_and_merges_live_provider_models() {
+    // 1. Unconfigured returns curated presets for each provider without making network calls.
+    let (ai, _) = engine(EditableSystemSettings::factory());
+    for (provider, expected_id) in [
+        ("gemini", "gemini-3.8-flash"),
+        ("bedrock", "amazon.nova-lite-v1:0"),
+        ("openai", "gpt-4o-mini"),
+    ] {
+        let res = ai
+            .list_models(AiConnectionOverrides {
+                provider: Some(provider.into()),
+                ..Default::default()
+            })
+            .await;
+        assert!(res.ok, "{provider}: {res:?}");
+        assert!(!res.live_fetched);
+        assert_eq!(res.message, "UNCONFIGURED");
+        assert!(
+            res.models
+                .iter()
+                .any(|m| m.id == expected_id && m.source == "curated")
+        );
+    }
+
+    // 2. Gemini live fetch strips `models/`, drops embeddings/imagen, keeps curated tiers.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/models"))
+        .and(header("x-goog-api-key", "gem-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "models": [
+                {
+                    "name": "models/gemini-3.8-flash",
+                    "displayName": "Gemini 3.8 Flash",
+                    "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                    "name": "models/gemini-4.5-pro",
+                    "displayName": "Gemini 4.5 Pro",
+                    "supportedGenerationMethods": ["generateContent"]
+                },
+                {
+                    "name": "models/text-embedding-004",
+                    "displayName": "Text Embedding",
+                    "supportedGenerationMethods": ["embedContent"]
+                },
+                {
+                    "name": "models/imagen-4.0-generate",
+                    "displayName": "Imagen 4",
+                    "supportedGenerationMethods": ["generateContent"]
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    let res = ai
+        .list_models(AiConnectionOverrides {
+            provider: Some("gemini".into()),
+            api_key: Some("gem-key".into()),
+            base_url: Some(server.uri()),
+            ..Default::default()
+        })
+        .await;
+    assert!(res.ok && res.live_fetched, "{res:?}");
+    assert!(
+        res.models
+            .iter()
+            .any(|m| m.id == "gemini-4.5-pro" && m.source == "live")
+    );
+    assert!(
+        res.models
+            .iter()
+            .any(|m| m.id == "gemini-3.8-flash" && m.source == "curated")
+    );
+    assert!(
+        !res.models
+            .iter()
+            .any(|m| m.id.contains("embedding") || m.id.contains("imagen"))
+    );
+
+    // 3. OpenAI live fetch parses `data[].id` and filters out audio/embedding models.
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/models"))
+        .and(header("authorization", "Bearer sk-test"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {"id": "gpt-4o-mini"},
+                {"id": "o4-mini"},
+                {"id": "whisper-1"},
+                {"id": "text-embedding-3-small"}
+            ]
+        })))
+        .mount(&server)
+        .await;
+    let res = ai
+        .list_models(AiConnectionOverrides {
+            provider: Some("openai".into()),
+            api_key: Some("sk-test".into()),
+            base_url: Some(server.uri()),
+            ..Default::default()
+        })
+        .await;
+    assert!(res.ok && res.live_fetched, "{res:?}");
+    assert!(
+        res.models
+            .iter()
+            .any(|m| m.id == "o4-mini" && m.source == "live")
+    );
+    assert!(
+        !res.models
+            .iter()
+            .any(|m| m.id == "whisper-1" || m.id.contains("embedding"))
+    );
+
+    // 4. Bedrock live fetch parses `modelSummaries`, skips LEGACY/embed, and maps control-plane host.
+    assert_eq!(
+        hz_ai::config::bedrock_control_plane_base_url(
+            "https://bedrock-runtime.ap-southeast-2.amazonaws.com"
+        ),
+        "https://bedrock.ap-southeast-2.amazonaws.com"
+    );
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/foundation-models"))
+        .and(header("authorization", "Bearer ABSK-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "modelSummaries": [
+                {
+                    "modelId": "amazon.nova-2-lite-v1:0",
+                    "modelName": "Nova 2 Lite",
+                    "modelLifecycle": {"status": "ACTIVE"}
+                },
+                {
+                    "modelId": "amazon.titan-text-express-v1",
+                    "modelName": "Old Titan",
+                    "modelLifecycle": {"status": "LEGACY"}
+                },
+                {
+                    "modelId": "amazon.titan-embed-text-v2:0",
+                    "modelName": "Titan Embed",
+                    "modelLifecycle": {"status": "ACTIVE"}
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    let res = ai
+        .list_models(AiConnectionOverrides {
+            provider: Some("bedrock".into()),
+            api_key: Some("ABSK-key".into()),
+            base_url: Some(server.uri()),
+            ..Default::default()
+        })
+        .await;
+    assert!(res.ok && res.live_fetched, "{res:?}");
+    assert!(res.models.iter().any(|m| m.id == "amazon.nova-2-lite-v1:0"
+        && m.label == "Nova 2 Lite"
+        && m.source == "live"));
+    assert!(!res.models.iter().any(|m| m.id.contains("titan")));
+
+    // 5. Provider HTTP error falls back to curated presets without echoing provider response text.
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/foundation-models"))
+        .respond_with(ResponseTemplate::new(403).set_body_string("SECRET_UPSTREAM_LEAK"))
+        .mount(&server)
+        .await;
+    let res = ai
+        .list_models(AiConnectionOverrides {
+            provider: Some("bedrock".into()),
+            api_key: Some("ABSK-key".into()),
+            base_url: Some(server.uri()),
+            ..Default::default()
+        })
+        .await;
+    assert!(!res.ok && !res.live_fetched);
+    assert_eq!(res.message, "HTTP_403");
+    assert!(res.models.iter().any(|m| m.id == "amazon.nova-lite-v1:0"));
+    assert!(!format!("{res:?}").contains("SECRET_UPSTREAM_LEAK"));
+}

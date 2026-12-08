@@ -262,6 +262,34 @@ pub struct AiConnectionTestResult {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AiModelOption {
+    /// Model identifier sent to the provider (e.g. `gemini-3.8-flash`, `amazon.nova-lite-v1:0`).
+    pub id: String,
+    /// Human-readable display name.
+    pub label: String,
+    /// Optional tier tag (`fast`, `balanced`, `flagship`, `live`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+    /// Where this entry came from (`curated` or `live`).
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AiModelsListResult {
+    pub ok: bool,
+    pub provider: String,
+    pub models: Vec<AiModelOption>,
+    /// True when the provider's live model-list API answered cleanly.
+    pub live_fetched: bool,
+    /// Stable status code (`OK`, `UNCONFIGURED`, `HTTP_401`, `TIMEOUT`, ...).
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 // ───────────────────────────── trait ─────────────────────────────
 
 /// The AI middleware. Implementations must:
@@ -294,6 +322,17 @@ pub trait AiMiddleware: Send + Sync + 'static {
     async fn match_resonant_letters(&self, input: ResonanceMatchInput) -> ResonanceMatchResult;
     /// Admin probe; works even when AI is disabled (v0.2.2 parity).
     async fn test_connection(&self, overrides: AiConnectionOverrides) -> AiConnectionTestResult;
+    /// Lists curated and (when configured) live provider models for the admin selector.
+    async fn list_models(&self, overrides: AiConnectionOverrides) -> AiModelsListResult {
+        AiModelsListResult {
+            ok: true,
+            provider: overrides.provider.unwrap_or_else(|| "gemini".to_owned()),
+            models: Vec::new(),
+            live_fetched: false,
+            message: "UNCONFIGURED".to_owned(),
+            error: None,
+        }
+    }
 }
 
 #[cfg(test)]

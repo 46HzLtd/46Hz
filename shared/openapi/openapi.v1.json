@@ -321,6 +321,68 @@
         ]
       }
     },
+    "/api/v1/admin/ai/models": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "listAdminAiModels",
+        "requestBody": {
+          "description": "Optional unsaved provider, API key and base URL",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiModelsListRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Curated provider models merged with live fetched models when configured and reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiModelsListResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (MODERATOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/ai/test-connection": {
       "post": {
         "tags": [
@@ -7074,6 +7136,98 @@
           "OFFLINE_FALLBACK",
           "DISABLED"
         ]
+      },
+      "AiModelOption": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Model identifier sent to the provider (e.g. `gemini-3.8-flash`, `amazon.nova-lite-v1:0`)."
+          },
+          "label": {
+            "type": "string",
+            "description": "Human-readable display name."
+          },
+          "source": {
+            "type": "string",
+            "description": "Where this entry came from (`curated` or `live`)."
+          },
+          "tier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional tier tag (`fast`, `balanced`, `flagship`, `live`)."
+          }
+        }
+      },
+      "AiModelsListRequest": {
+        "type": "object",
+        "description": "Optional unsaved overrides for `POST /admin/ai/models`.",
+        "properties": {
+          "apiKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "baseUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`openai` or `bedrock`; anything else is `gemini`."
+          }
+        }
+      },
+      "AiModelsListResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "provider",
+          "models",
+          "liveFetched",
+          "message"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "liveFetched": {
+            "type": "boolean",
+            "description": "True when the provider's live model-list API answered cleanly."
+          },
+          "message": {
+            "type": "string",
+            "description": "Stable status code (`OK`, `UNCONFIGURED`, `HTTP_401`, `TIMEOUT`, ...)."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiModelOption"
+            }
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": "string"
+          }
+        }
       },
       "AiProcessingRegion": {
         "type": "string",

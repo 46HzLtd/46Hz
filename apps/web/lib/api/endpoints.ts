@@ -14,6 +14,8 @@ import type {
   AdminSettingsResponse,
   AdminUserListResponse,
   AiConnectionTestResult,
+  AiModelsListRequest,
+  AiModelsListResult,
   AiTestConnectionRequest,
   ClaimResponse,
   CoachRequest,
@@ -475,3 +477,7 @@ export const resetAdminSettings = (o?: RequestOptions) =>
 /** `POST /admin/ai/test-connection` (ADMIN) */
 export const testAiConnection = (body: AiTestConnectionRequest, o?: RequestOptions) =>
   api<AiConnectionTestResult>("/admin/ai/test-connection", { ...o, method: "POST", body });
+
+/** `POST /admin/ai/models` (ADMIN) */
+export const listAdminAiModels = (body: AiModelsListRequest, o?: RequestOptions) =>
+  api<AiModelsListResult>("/admin/ai/models", { ...o, method: "POST", body });

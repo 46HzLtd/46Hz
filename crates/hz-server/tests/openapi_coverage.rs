@@ -209,6 +209,7 @@ fn spec_route_list() -> Vec<Operation> {
         op("PUT", "/admin/settings"),
         op("POST", "/admin/settings/reset"),
         op("POST", "/admin/ai/test-connection"),
+        op("POST", "/admin/ai/models"),
         op("GET", "/admin/access-log"),
         op("POST", "/admin/access-log/reviews"),
         // Requests from authorities (compliance P9): the representative only.
@@ -294,6 +295,7 @@ fn admin_request_body(method: &str, path: &str) -> Option<Value> {
         })),
         ("PUT", "/api/v1/admin/settings") => Some(json!({"brandName": "46Hz"})),
         ("POST", "/api/v1/admin/ai/test-connection") => Some(json!({})),
+        ("POST", "/api/v1/admin/ai/models") => Some(json!({})),
         ("POST", "/api/v1/admin/compliance-packet") => Some(json!({"targetId": "probe-id"})),
         ("POST", "/api/v1/admin/account/passphrase") => {
             Some(json!({"currentPassphrase": "not their words"}))
