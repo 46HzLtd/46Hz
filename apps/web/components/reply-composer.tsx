@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, CheckCircle2, Heart, HeartHandshake, RotateCcw, Sparkles } from "lucide-react";
+import { Activity, AlertCircle, CheckCircle2, Heart, HeartHandshake, RotateCcw, Sparkles } from "lucide-react";
 import { OriginNotice } from "@/components/origin-notice";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { buttonVariants } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import type { ConfigValidation, ReplyReframing, ToneMetrics } from "@/lib/api/ty
 import { useConfig } from "@/lib/config/provider";
 import { useAuthErrorHandler } from "@/lib/guards";
 import { createTranslator, formatToneFlag, type Locale } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 /**
  * Coach and send failures of the draft map onto the v0.2.2 reply copy (§5.5); everything else is the generic
@@ -121,6 +122,12 @@ export function ReplyComposer({
     setCoachError(null);
     setCoachNotice(null);
     const replyText = String(formData.get("replyText") ?? "");
+    const bounds = { min: String(validation.replyMin), max: String(validation.replyMax) };
+    if (replyText.trim().length === 0) {
+      setCoachError(t("reply.errorTooShort", bounds));
+      draftRef.current?.focus();
+      return;
+    }
     try {
       const result = await coachReply({
         letterId,
@@ -148,12 +155,8 @@ export function ReplyComposer({
     } catch (failure) {
       if (handleAuthError(failure, "user")) return;
       if (failure instanceof ApiError && failure.code === "LEASE_REQUIRED") onLeaseRequired?.();
-      setCoachError(
-        t(coachErrorKey(failure, replyText, validation), {
-          min: String(validation.replyMin),
-          max: String(validation.replyMax)
-        })
-      );
+      setCoachError(t(coachErrorKey(failure, replyText, validation), bounds));
+      draftRef.current?.focus();
     }
   }
 
@@ -168,6 +171,7 @@ export function ReplyComposer({
     const length = replyText.trim().length;
     if (length < validation.replyMin || length > validation.replyMax) {
       setCoachError(t(length < validation.replyMin ? "reply.errorTooShort" : "reply.errorTooLong", bounds));
+      draftRef.current?.focus();
       return;
     }
     try {
@@ -182,6 +186,7 @@ export function ReplyComposer({
           ? errorKey(failure)
           : coachErrorKey(failure, replyText, validation);
       setCoachError(t(key, bounds));
+      draftRef.current?.focus();
     }
   }
 
@@ -197,6 +202,7 @@ export function ReplyComposer({
   return (
     <div className="space-y-6">
       <form
+        noValidate
         action={sendsDraft ? handleSendDraft : handleCoach}
         className="rounded-2xl border border-border/85 bg-surface p-6 shadow-soft transition-all"
       >
@@ -206,14 +212,25 @@ export function ReplyComposer({
           <label className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2" htmlFor="replyText">
             <HeartHandshake className="h-4 w-4 text-accent" aria-hidden="true" />
             <span>{labels.yourReply}</span>
+            <span
+              className="rounded-md bg-danger/12 px-1.5 py-0.5 text-2xs font-bold text-danger"
+              aria-hidden="true"
+            >
+              {t("common.requiredTag")}
+            </span>
           </label>
 
           {/* Passive: read with the textarea (aria-describedby), never announced on each keystroke. */}
           <span
             id="reply-counter"
-            className={`text-xs font-mono transition-colors ${
-              charCount >= replyMin ? "text-accent font-medium" : "text-muted-foreground"
-            }`}
+            className={cn(
+              "text-xs font-mono transition-colors",
+              coachError
+                ? "font-semibold text-danger"
+                : charCount >= replyMin
+                  ? "text-accent font-medium"
+                  : "text-muted-foreground"
+            )}
           >
             {t("reply.counter", { current: String(charCount), min: String(replyMin) })}
           </span>
@@ -228,16 +245,30 @@ export function ReplyComposer({
           rows={7}
           required
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            if (coachError) setCoachError(null);
+          }}
           aria-invalid={coachError ? true : undefined}
           aria-describedby={coachError ? "reply-counter reply-error" : "reply-counter"}
-          className="mt-3.5 font-letter w-full resize-y rounded-xl border border-input bg-background/60 p-4 text-base leading-relaxed transition-all focus:border-accent focus:bg-background break-words"
+          className={cn(
+            "mt-3.5 font-letter w-full resize-y rounded-xl border p-4 text-base leading-relaxed transition-all break-words",
+            coachError
+              ? "border-2 border-danger bg-danger/5 focus:border-danger"
+              : "border-input bg-background/60 focus:border-accent focus:bg-background"
+          )}
           placeholder={labels.placeholder}
         />
 
         {coachError ? (
-          <p id="reply-error" role="alert" aria-live="assertive" className="mt-3 text-sm text-danger">
-            {coachError}
+          <p
+            id="reply-error"
+            role="alert"
+            aria-live="assertive"
+            className="mt-3 flex items-start gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-sm font-semibold text-danger"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{coachError}</span>
           </p>
         ) : null}
 
@@ -293,16 +324,25 @@ function CoachedReplyWorkbench({
 }) {
   const router = useRouter();
   const handleAuthError = useAuthErrorHandler();
+  const { validation } = useConfig().config;
   const [currentText, setCurrentText] = useState(state.coachedText);
   const [appliedTone, setAppliedTone] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<unknown>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const coachedRef = useRef<HTMLTextAreaElement>(null);
   const t = createTranslator(locale);
 
   async function handleSubmit(formData: FormData) {
     if (disabled) return;
     setSubmitError(null);
+    const coachedText = String(formData.get("coachedText") ?? "");
+    const bounds = { min: String(validation.replyMin), max: String(validation.replyMax) };
+    const length = coachedText.trim().length;
+    if (length < validation.replyMin || length > validation.replyMax) {
+      setSubmitError(t(length < validation.replyMin ? "reply.errorTooShort" : "reply.errorTooLong", bounds));
+      coachedRef.current?.focus();
+      return;
+    }
     try {
-      const coachedText = String(formData.get("coachedText") ?? "");
       const result = await submitReply({ letterId: state.letterId, rawText: state.rawText, coachedText });
       // The screen held the reply back (HIGH waits for a moderator, BLOCKED is rejected): support resources instead
       // of "submitted". The screened text is never shown back.
@@ -310,12 +350,14 @@ function CoachedReplyWorkbench({
     } catch (failure) {
       if (handleAuthError(failure, "user")) return;
       if (failure instanceof ApiError && failure.code === "LEASE_REQUIRED") onLeaseRequired?.();
-      setSubmitError(failure);
+      setSubmitError(t(errorKey(failure)));
+      coachedRef.current?.focus();
     }
   }
 
   return (
     <form
+      noValidate
       action={handleSubmit}
       role="region"
       aria-label={labels.coachSuggestions}
@@ -389,6 +431,7 @@ function CoachedReplyWorkbench({
                   onClick={() => {
                     setCurrentText(reframe.text);
                     setAppliedTone(reframe.tone);
+                    if (submitError) setSubmitError(null);
                   }}
                   className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs transition-all ${
                     isApplied
@@ -422,26 +465,47 @@ function CoachedReplyWorkbench({
         ) : null}
       </div>
 
-      <label className="mt-5 block text-sm font-semibold tracking-tight text-foreground" htmlFor="coachedText">
-        {labels.finalReply}
+      <label className="mt-5 flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground" htmlFor="coachedText">
+        <span>{labels.finalReply}</span>
+        <span
+          className="rounded-md bg-danger/12 px-1.5 py-0.5 text-2xs font-bold text-danger"
+          aria-hidden="true"
+        >
+          {t("common.requiredTag")}
+        </span>
       </label>
       <p className="mt-0.5 text-xs text-muted-foreground">{labels.coachEditableNote || t("reply.coachEditableNote")}</p>
 
       <textarea
+        ref={coachedRef}
         id="coachedText"
         name="coachedText"
         rows={7}
         required
         value={currentText}
-        onChange={(e) => setCurrentText(e.target.value)}
+        onChange={(e) => {
+          setCurrentText(e.target.value);
+          if (submitError) setSubmitError(null);
+        }}
         aria-invalid={submitError ? true : undefined}
         aria-describedby={submitError ? "reply-submit-error" : undefined}
-        className="mt-3 font-letter w-full resize-y rounded-xl border border-input bg-background p-4 text-base leading-relaxed transition-all focus:border-accent break-words"
+        className={cn(
+          "mt-3 font-letter w-full resize-y rounded-xl border p-4 text-base leading-relaxed transition-all break-words",
+          submitError
+            ? "border-2 border-danger bg-danger/5 focus:border-danger"
+            : "border-input bg-background focus:border-accent"
+        )}
       />
 
       {submitError ? (
-        <p id="reply-submit-error" role="alert" aria-live="assertive" className="mt-3 text-sm text-danger">
-          {t(errorKey(submitError))}
+        <p
+          id="reply-submit-error"
+          role="alert"
+          aria-live="assertive"
+          className="mt-3 flex items-start gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-sm font-semibold text-danger"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{submitError}</span>
         </p>
       ) : null}
 

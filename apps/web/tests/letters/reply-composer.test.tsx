@@ -469,4 +469,26 @@ describe("ReplyComposer", () => {
     expect(draft.value).toBe(LONG_ENOUGH);
     act(() => root.unmount());
   });
+
+  it("blocks an empty reply with a clear inline error, focuses the textarea, and clears the error on typing", async () => {
+    const { container, root, draft } = await renderWithConfig({
+      enabled: true,
+      replyCoach: true,
+      resonanceMatch: false,
+      writingSparks: false
+    });
+    expect(draft.form?.noValidate).toBe(true);
+    await submit(draft.form as HTMLFormElement);
+    expect(coachReply).not.toHaveBeenCalled();
+    expect(container.querySelector("#reply-error")?.textContent).toBe(
+      translate("en_US", "reply.errorTooShort", { min: String(ConfigValidationDefaults.replyMin) })
+    );
+    expect(draft.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(draft);
+
+    await setValue(draft, "Starting a warm reply");
+    expect(container.querySelector("#reply-error")).toBeNull();
+    expect(draft.getAttribute("aria-invalid")).toBeNull();
+    act(() => root.unmount());
+  });
 });

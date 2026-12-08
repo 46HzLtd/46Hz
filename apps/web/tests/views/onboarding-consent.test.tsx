@@ -6,9 +6,10 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() };
+let search = new URLSearchParams();
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => search,
   usePathname: () => "/onboarding"
 }));
 vi.mock("@/lib/api/endpoints", () => ({
@@ -126,6 +127,7 @@ afterEach(() => {
   unmount();
   document.cookie = `${UNDER14_COOKIE}=; Path=${UNDER14_COOKIE_PATH}; Max-Age=0`;
   window.history.replaceState(null, "", "/");
+  search = new URLSearchParams();
   vi.clearAllMocks();
 });
 
@@ -212,9 +214,32 @@ describe("onboarding consent", () => {
     expect(document.activeElement).toBe(box);
 
     // Checking the box clears the message.
+    const consentLabel = box?.closest("label");
+    expect(consentLabel?.getAttribute("data-invalid")).toBe("true");
+    expect(container.querySelector('[data-testid="onboarding-submit-blocker"]')?.textContent).toContain(
+      translate("en_US", "onboarding.consentSubmitHint")
+    );
+
     await act(async () => box?.click());
     expect(alerts()).toEqual([]);
     expect(consentBox()?.getAttribute("aria-invalid")).toBe("false");
+    expect(consentLabel?.getAttribute("data-invalid")).toBe("false");
+    expect(container.querySelector('[data-testid="onboarding-submit-blocker"]')).toBeNull();
+  });
+
+  it("keeps the returning-user recovery section collapsed and optional by default, opening it on invalid_code", async () => {
+    await render();
+    const disclosure = container.querySelector('[data-testid="onboarding-restore-disclosure"]') as HTMLDetailsElement | null;
+    expect(disclosure).not.toBeNull();
+    expect(disclosure?.open).toBe(false);
+    expect(disclosure?.querySelector("summary")?.textContent).toContain(translate("en_US", "onboarding.restoreOptionalBadge"));
+    expect(container.textContent).toContain(translate("en_US", "onboarding.restoreFirstTimeHint"));
+    unmount();
+
+    search = new URLSearchParams("error=invalid_code");
+    await render();
+    const opened = container.querySelector('[data-testid="onboarding-restore-disclosure"]') as HTMLDetailsElement | null;
+    expect(opened?.open).toBe(true);
   });
 
   it("sends the consent and the version of the wording that was shown", async () => {
@@ -269,8 +294,11 @@ describe("onboarding under 14", () => {
     expect(exit?.textContent).toContain(translate("en_US", "onboarding.under14Support"));
     // Focus moves to the notice the answer brought up.
     expect(document.activeElement?.id).toBe("under14-notice-title");
-    // Restoring an existing letterbox with its code is not a sign-up and stays possible.
+    // Restoring an existing letterbox with its code is not a sign-up and stays possible (expanded immediately).
     expect(container.querySelector("#migrationCodeInput")).not.toBeNull();
+    expect(
+      (container.querySelector('[data-testid="onboarding-restore-disclosure"]') as HTMLDetailsElement | null)?.open
+    ).toBe(true);
   });
 
   it("answers under 14 before the consent is looked at, and never sends it", async () => {

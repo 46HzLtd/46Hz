@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, Clock, HeartHandshake, Inbox, PenLine, ShieldCheck, Waves } from "lucide-react";
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
+import { OperatorTrustCard } from "@/components/operator-trust-card";
 import { buttonVariants } from "@/components/ui/button";
 import { brandBadge, brandReplacements, configReplacements, useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
@@ -142,6 +143,8 @@ export function HomeView() {
           ))}
         </ol>
       </section>
+
+      <OperatorTrustCard variant="section" />
 
       <section className="stationery-card animate-entry border-emerald-600/25 bg-emerald-500/6 dark:border-emerald-400/25 dark:bg-emerald-500/10 p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-start gap-3.5">

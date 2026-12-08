@@ -1,15 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PenLine, Sparkles, Shield, Heart } from "lucide-react";
+import { AlertCircle, Heart, PenLine, Shield, Sparkles } from "lucide-react";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { WritingSparksHelper } from "@/components/writing-sparks-helper";
 import { errorKey } from "@/lib/api/client";
 import { previewLetter } from "@/lib/api/endpoints";
 import { useConfig } from "@/lib/config/provider";
 import { createTranslator, type Locale } from "@/lib/i18n";
-
-import { WritingSparksHelper } from "@/components/writing-sparks-helper";
+import { formatLetterLengthError, validateLetterLength } from "@/lib/letter-validation";
+import { cn } from "@/lib/utils";
 
 const PROMPT_KEYS = [
   "write.prompt1",
@@ -17,6 +18,8 @@ const PROMPT_KEYS = [
   "write.prompt3",
   "write.prompt4"
 ] as const;
+
+const RAW_TEXT_ERROR_ID = "rawText-error";
 
 export function LetterEditor({
   locale,
@@ -36,24 +39,73 @@ export function LetterEditor({
   const [text, setText] = useState("");
   const [insertedStarter, setInsertedStarter] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [submitting, setSubmitting] = useState(false);
+  // Validation feedback appears only after blur (when edited) or a failed submit—never prematurely on initial load.
+  const [showValidation, setShowValidation] = useState(false);
+  const [announceValidation, setAnnounceValidation] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const t = createTranslator(locale);
 
-  async function handleProcess(formData: FormData) {
+  const minLength = config.validation.letterMin;
+  const maxLength = config.validation.letterMax;
+  // Unicode-safe and whitespace-aware character counting
+  const currentLength = [...text.trim()].length;
+  const isSatisfied = currentLength >= minLength && text.trim().length <= maxLength;
+  const lengthIssue = validateLetterLength(text, minLength, maxLength);
+  const isInvalid = showValidation && lengthIssue !== null;
+  const validationMessage = isInvalid ? formatLetterLengthError(lengthIssue, t) : null;
+  const remainingChars =
+    lengthIssue?.kind === "tooShort"
+      ? lengthIssue.remaining
+      : lengthIssue?.kind === "empty"
+        ? lengthIssue.min
+        : 0;
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
     setError(null);
+
+    const issue = validateLetterLength(text, minLength, maxLength);
+    if (issue) {
+      setShowValidation(true);
+      setAnnounceValidation(true);
+      textareaRef.current?.focus();
+      textareaRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const draft = await previewLetter({
-        rawText: String(formData.get("rawText") ?? ""),
+        rawText: text,
         language: locale === "debug" ? null : locale
       });
       router.push(`/write/review?id=${encodeURIComponent(draft.id)}`);
     } catch (failure) {
       setError(failure);
+    } finally {
+      setSubmitting(false);
     }
   }
-  const minLength = config.validation.letterMin;
-  // Unicode-safe and whitespace-aware character counting
-  const currentLength = [...text.trim()].length;
-  const isSatisfied = currentLength >= minLength;
+
+  function handleChange(nextValue: string) {
+    setText(nextValue);
+    setError(null);
+    // Clear validation styling immediately once the draft satisfies the length bounds.
+    if (showValidation && validateLetterLength(nextValue, minLength, maxLength) === null) {
+      setShowValidation(false);
+      setAnnounceValidation(false);
+    }
+  }
+
+  function handleBlur() {
+    // Only validate on blur when the user has entered text; tabbing past an untouched empty field stays quiet.
+    if (text.trim().length > 0 && validateLetterLength(text, minLength, maxLength) !== null) {
+      setShowValidation(true);
+      setAnnounceValidation(false);
+    }
+  }
 
   const prompts = PROMPT_KEYS.map((key) => t(key));
 
@@ -67,7 +119,7 @@ export function LetterEditor({
   function handleSelectPrompt(prompt: string) {
     const formatted = `${prompt}...\n\n`;
     if (isUntouchedStarter) {
-      setText(formatted);
+      handleChange(formatted);
       setInsertedStarter(formatted);
     }
   }
@@ -75,10 +127,10 @@ export function LetterEditor({
   function handleSelectSpark(sparkText: string) {
     const formatted = `${sparkText} `;
     if (isUntouchedStarter) {
-      setText(formatted);
+      handleChange(formatted);
       setInsertedStarter(formatted);
     } else {
-      setText((prev) => `${prev.trim()}\n\n${sparkText} `);
+      handleChange(`${text.trim()}\n\n${sparkText} `);
     }
   }
 
@@ -123,7 +175,8 @@ export function LetterEditor({
 
       {/* Main Stationery Paper Form */}
       <form
-        action={handleProcess}
+        noValidate
+        onSubmit={(event) => void handleSubmit(event)}
         className="stationery-paper p-6 sm:p-8 transition-all"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
@@ -133,18 +186,33 @@ export function LetterEditor({
           >
             <PenLine className="h-4 w-4 text-accent" aria-hidden="true" />
             <span>{labels.label}</span>
+            <span
+              className="rounded-md bg-danger/12 px-1.5 py-0.5 text-2xs font-bold text-danger"
+              aria-hidden="true"
+            >
+              {t("common.requiredTag")}
+            </span>
           </label>
 
           {/* Passive: read with the textarea (aria-describedby), never announced on each keystroke. */}
-          <div className="flex items-center gap-2 text-xs font-mono">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
             <span
               id="rawText-counter"
-              className={`transition-colors font-medium ${
-                isSatisfied ? "text-accent" : "text-muted-foreground"
-              }`}
+              className={cn(
+                "transition-colors font-medium",
+                isInvalid ? "font-semibold text-danger" : isSatisfied ? "text-accent" : "text-muted-foreground"
+              )}
             >
               {t("write.counter", { current: String(currentLength), min: String(minLength) })}
             </span>
+            {isInvalid && remainingChars > 0 ? (
+              <span
+                data-testid="rawText-remaining-badge"
+                className="rounded-full bg-danger/12 px-2 py-0.5 font-sans text-2xs font-semibold text-danger"
+              >
+                {t("write.remainingBadge", { remaining: String(remainingChars) })}
+              </span>
+            ) : null}
             {isSatisfied && (
               <span aria-hidden="true" className="pulse-brief inline-block h-2 w-2 rounded-full bg-accent" />
             )}
@@ -152,17 +220,38 @@ export function LetterEditor({
         </div>
 
         <textarea
+          ref={textareaRef}
           id="rawText"
           name="rawText"
           rows={13}
           required
-          aria-describedby="rawText-counter"
+          aria-invalid={isInvalid ? "true" : "false"}
+          aria-describedby={isInvalid ? `rawText-counter ${RAW_TEXT_ERROR_ID}` : "rawText-counter"}
           minLength={minLength}
+          maxLength={maxLength}
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          className="mt-4 font-letter w-full resize-y rounded-xl border border-input bg-background/50 p-4 sm:p-5 text-base leading-relaxed text-foreground transition-all focus:border-accent focus:bg-background break-words"
+          onChange={(e) => handleChange(e.target.value)}
+          onBlur={handleBlur}
+          className={cn(
+            "mt-4 font-letter w-full resize-y rounded-xl border p-4 sm:p-5 text-base leading-relaxed text-foreground transition-all break-words",
+            isInvalid
+              ? "border-2 border-danger bg-danger/5 focus:border-danger"
+              : "border-input bg-background/50 focus:border-accent focus:bg-background"
+          )}
           placeholder={labels.placeholder}
         />
+
+        {validationMessage ? (
+          <div
+            id={RAW_TEXT_ERROR_ID}
+            role={announceValidation ? "alert" : "status"}
+            aria-live={announceValidation ? "assertive" : "polite"}
+            className="mt-3 flex items-start gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-sm font-semibold text-danger"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{validationMessage}</span>
+          </div>
+        ) : null}
 
         {/* Security & Anonymization Assurance */}
         <div className="mt-4 flex items-start gap-2.5 rounded-xl bg-muted/40 p-3.5 text-xs leading-relaxed text-muted-foreground">
@@ -171,8 +260,9 @@ export function LetterEditor({
         </div>
 
         {error ? (
-          <p role="alert" className="mt-4 text-sm font-semibold text-danger">
-            {t(errorKey(error))}
+          <p role="alert" className="mt-4 flex items-start gap-2 text-sm font-semibold text-danger">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{t(errorKey(error))}</span>
           </p>
         ) : null}
 
@@ -180,7 +270,7 @@ export function LetterEditor({
           <span className="text-xs text-muted-foreground">
             {t("write.peacePacing")}
           </span>
-          <SubmitButton>{labels.review}</SubmitButton>
+          <SubmitButton pending={submitting}>{labels.review}</SubmitButton>
         </div>
       </form>
     </div>
