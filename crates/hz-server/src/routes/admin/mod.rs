@@ -40,6 +40,7 @@ pub mod resources;
 pub mod session;
 pub mod settings;
 pub mod staff;
+pub mod translations;
 pub mod users;
 
 use axum::Router;
@@ -68,6 +69,7 @@ pub fn routes() -> Router<AppState> {
         .merge(compliance::routes())
         .merge(access_log::routes())
         .merge(requests::routes())
+        .merge(translations::routes())
 }
 
 /// The admin part of the OpenAPI document.
@@ -86,6 +88,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
         compliance::ComplianceApi::openapi(),
         access_log::AccessLogApi::openapi(),
         requests::RequestsApi::openapi(),
+        translations::AdminTranslationsApi::openapi(),
     ] {
         doc.merge(part);
     }

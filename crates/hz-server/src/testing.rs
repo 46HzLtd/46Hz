@@ -104,16 +104,38 @@ pub fn test_settings() -> EditableSystemSettings {
 #[derive(Debug, Default)]
 pub struct FakeAi {
     calls: AtomicUsize,
+    translate_calls: AtomicUsize,
+    fail_translations: std::sync::atomic::AtomicBool,
     /// The texts sent to `process_letter`, in order.
     letter_texts: std::sync::Mutex<Vec<String>>,
     /// The texts sent to `classify_reply_risk`, in order.
     reply_risk_texts: std::sync::Mutex<Vec<String>>,
+    /// The `(target_locale, text)` pairs sent to `translate_text`, in order.
+    translation_requests: std::sync::Mutex<Vec<(String, String)>>,
 }
 
 impl FakeAi {
     /// Total middleware calls so far.
     pub fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)
+    }
+
+    /// Total `translate_text` calls so far.
+    pub fn translate_calls(&self) -> usize {
+        self.translate_calls.load(Ordering::SeqCst)
+    }
+
+    /// Force `translate_text` to simulate provider failure (`OfflineFallback`).
+    pub fn set_fail_translations(&self, fail: bool) {
+        self.fail_translations.store(fail, Ordering::SeqCst);
+    }
+
+    /// Every `(target_locale, text)` sent to `translate_text` so far.
+    pub fn translation_requests(&self) -> Vec<(String, String)> {
+        self.translation_requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Every text sent to `process_letter` so far.
@@ -283,6 +305,40 @@ impl AiMiddleware for FakeAi {
                 .map(|id| BTreeMap::from([(id, "fake-match".to_owned())]))
                 .unwrap_or_default(),
             ai_ranked: true,
+            ai_mode: AiMode::Online,
+        }
+    }
+
+    async fn translate_text(
+        &self,
+        input: hz_core::ai::TranslateTextInput,
+    ) -> hz_core::ai::TranslateTextResult {
+        self.hit();
+        self.translate_calls.fetch_add(1, Ordering::SeqCst);
+        self.translation_requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((input.target_locale.clone(), input.text.clone()));
+        if self.fail_translations.load(Ordering::SeqCst) {
+            return hz_core::ai::TranslateTextResult {
+                translated_text: None,
+                detected_locale: None,
+                model: None,
+                ai_mode: AiMode::OfflineFallback,
+            };
+        }
+        let prefix = match input.target_locale.as_str() {
+            "ko_KR" => "[KO] ",
+            "en_US" => "[EN] ",
+            "zh_CN" => "[ZH] ",
+            _ => "[TR] ",
+        };
+        hz_core::ai::TranslateTextResult {
+            translated_text: Some(format!("{prefix}{}", input.text.trim())),
+            detected_locale: hz_core::text::detect_text_locale(&input.text)
+                .map(str::to_owned)
+                .or(input.source_locale),
+            model: Some("fake-translator".into()),
             ai_mode: AiMode::Online,
         }
     }

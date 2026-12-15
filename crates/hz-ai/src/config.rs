@@ -23,8 +23,8 @@ use hz_core::ai::{AiConnectionOverrides, AiModelOption};
 use hz_core::settings::{
     DEFAULT_AI_PROMPT_ANONYMIZATION, DEFAULT_AI_PROMPT_REPLY_COACH,
     DEFAULT_AI_PROMPT_RESONANCE_MATCH, DEFAULT_AI_PROMPT_RISK_SAFETY,
-    DEFAULT_AI_PROMPT_WRITING_SPARKS, DEFAULT_AI_SYSTEM_PROMPT, EditableSystemSettings,
-    REDACTED_SECRET, SUPPORTED_THINKING_LEVELS,
+    DEFAULT_AI_PROMPT_TRANSLATION, DEFAULT_AI_PROMPT_WRITING_SPARKS, DEFAULT_AI_SYSTEM_PROMPT,
+    EditableSystemSettings, REDACTED_SECRET, SUPPORTED_THINKING_LEVELS,
 };
 
 pub const GEMINI_DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
@@ -311,6 +311,7 @@ pub struct ResolvedConfig {
     pub prompt_reply_coach: String,
     pub prompt_writing_sparks: String,
     pub prompt_resonance_match: String,
+    pub prompt_translation: String,
 }
 
 impl fmt::Debug for ResolvedConfig {
@@ -487,6 +488,10 @@ impl ResolvedConfig {
             prompt_resonance_match: prompt_or(
                 &settings.ai_prompt_resonance_match,
                 DEFAULT_AI_PROMPT_RESONANCE_MATCH,
+            ),
+            prompt_translation: prompt_or(
+                &settings.ai_prompt_translation,
+                DEFAULT_AI_PROMPT_TRANSLATION,
             ),
         }
     }

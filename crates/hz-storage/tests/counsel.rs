@@ -1000,7 +1000,7 @@ async fn upgrade_to_v16_keeps_passkeys_and_moves_minors_letters(s: SqlStorage) {
             .unwrap();
     assert_eq!(passkey_rows, 1);
 
-    assert_eq!(s.run_migrations().await.unwrap(), 20);
+    assert_eq!(s.run_migrations().await.unwrap(), 21);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 
@@ -1149,7 +1149,7 @@ async fn upgrade_to_v20_unifies_counselor_into_moderator(s: SqlStorage) {
     .await
     .unwrap();
 
-    assert_eq!(s.run_migrations().await.unwrap(), 20);
+    assert_eq!(s.run_migrations().await.unwrap(), 21);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 

@@ -36,6 +36,7 @@ mod sessions;
 mod settings;
 mod staff;
 mod support;
+mod translations;
 mod users;
 
 pub(crate) use disclosure::verify_register_on;
@@ -51,9 +52,9 @@ use chrono::{DateTime, Utc};
 use hz_core::compliance::{IncidentSource, IncidentTargetType};
 use hz_core::lease::ClaimGrant;
 use hz_core::{
-    ActorRole, Letter, LetterComment, LetterRetentionInfo, Match, ModerationEvent,
-    ModerationTargetType, OriginTargetType, Reply, ReplyType, StaffActor, SupportResource, User,
-    new_id,
+    ActorRole, ContentTranslation, Letter, LetterComment, LetterRetentionInfo, Match,
+    ModerationEvent, ModerationTargetType, OriginTargetType, Reply, ReplyType, StaffActor,
+    SupportResource, TranslationTargetType, User, new_id,
 };
 use sqlx::any::AnyRow;
 use sqlx::error::ErrorKind;
@@ -1858,6 +1859,34 @@ impl StorageEngine for SqlStorage {
     ) -> StorageResult<bool> {
         self.complete_pending_comment_masking_impl(update, trunc(now))
             .await
+    }
+
+    async fn get_translation(
+        &self,
+        target_type: TranslationTargetType,
+        target_id: &str,
+        target_locale: &str,
+    ) -> StorageResult<Option<ContentTranslation>> {
+        self.get_translation_impl(target_type, target_id, target_locale)
+            .await
+    }
+
+    async fn list_translations(
+        &self,
+        target_type: TranslationTargetType,
+        target_ids: &[String],
+        target_locale: Option<&str>,
+    ) -> StorageResult<Vec<ContentTranslation>> {
+        self.list_translations_impl(target_type, target_ids, target_locale)
+            .await
+    }
+
+    async fn upsert_translation(
+        &self,
+        input: NewContentTranslation,
+        now: DateTime<Utc>,
+    ) -> StorageResult<ContentTranslation> {
+        self.upsert_translation_impl(input, trunc(now)).await
     }
 }
 

@@ -14,9 +14,9 @@ use hz_core::events::{EventBus, HzEvent};
 use hz_core::lease::ClaimGrant;
 use hz_core::settings::{SharedSettings, shared};
 use hz_core::{
-    EditableSystemSettings, Letter, LetterComment, LetterPool, LetterRetentionInfo, Match,
-    ModerationEvent, OriginTargetType, Reply, ReplyStatus, ReplyType, RiskLevel, StaffActor,
-    StaffRole, SupportResource, User,
+    ContentTranslation, EditableSystemSettings, Letter, LetterComment, LetterPool,
+    LetterRetentionInfo, Match, ModerationEvent, OriginTargetType, Reply, ReplyStatus, ReplyType,
+    RiskLevel, StaffActor, StaffRole, SupportResource, TranslationTargetType, User,
 };
 use hz_scheduler::{Clock, ManualClock, Scheduler};
 use hz_storage::testing;
@@ -29,18 +29,19 @@ use hz_storage::{
     DisclosureCaseDetail, DisclosureExport, DisclosureReport, DynStorage, EngineKind,
     ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome, LetterDetail,
     LetterDispatch, LetterPreview, ModerateLetter, ModerateReply, ModerationLogQuery, NewComment,
-    NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog, NewStaffAccessLogReview,
-    NewStaffAccount, NewUser, OriginRecord, OriginStats, OverrideLetterRisk, PendingMaskingComment,
-    PendingMaskingCounts, PendingMaskingLetter, PendingMaskingReply, PoolLetter, PreferencesPatch,
-    PreservationHold, RawSealData, ReceivedReply, RegisterActor, RegisterEntry,
-    RegisterVerification, ReplyContext, ReplyDispatch, ReportRow, SealCopyFactory, SealCopyFn,
-    SealedItemRecord, SentReply, SessionClient, SettingsAudit, SqlStorage, StaffAccessLogEntry,
-    StaffAccessLogPage, StaffAccessLogQuery, StaffAccessLogReview, StaffAccount, StaffAccountEvent,
-    StaffAccountUpdate, StaffLoginSuccess, StaffPassphrase, StaffTokenRevocation, StorageEngine,
-    StorageError, StorageResult, SubmitCounselorReply, SubmitFeedback, SubmitReply,
-    SubmittedCounselorReply, SupportResourceInput, SupportResourceOrder, UnsealedRawComment,
-    UnsealedRawCounts, UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure,
-    UserRecords, UserSession,
+    NewContentTranslation, NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog,
+    NewStaffAccessLogReview, NewStaffAccount, NewUser, OriginRecord, OriginStats,
+    OverrideLetterRisk, PendingMaskingComment, PendingMaskingCounts, PendingMaskingLetter,
+    PendingMaskingReply, PoolLetter, PreferencesPatch, PreservationHold, RawSealData,
+    ReceivedReply, RegisterActor, RegisterEntry, RegisterVerification, ReplyContext, ReplyDispatch,
+    ReportRow, SealCopyFactory, SealCopyFn, SealedItemRecord, SentReply, SessionClient,
+    SettingsAudit, SqlStorage, StaffAccessLogEntry, StaffAccessLogPage, StaffAccessLogQuery,
+    StaffAccessLogReview, StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffLoginSuccess,
+    StaffPassphrase, StaffTokenRevocation, StorageEngine, StorageError, StorageResult,
+    SubmitCounselorReply, SubmitFeedback, SubmitReply, SubmittedCounselorReply,
+    SupportResourceInput, SupportResourceOrder, UnsealedRawComment, UnsealedRawCounts,
+    UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords,
+    UserSession,
 };
 use tokio::sync::broadcast;
 
@@ -1419,5 +1420,32 @@ impl StorageEngine for TestStorage {
         self.inner()
             .complete_pending_comment_masking(update, now)
             .await
+    }
+    async fn get_translation(
+        &self,
+        target_type: TranslationTargetType,
+        target_id: &str,
+        target_locale: &str,
+    ) -> StorageResult<Option<ContentTranslation>> {
+        self.inner()
+            .get_translation(target_type, target_id, target_locale)
+            .await
+    }
+    async fn list_translations(
+        &self,
+        target_type: TranslationTargetType,
+        target_ids: &[String],
+        target_locale: Option<&str>,
+    ) -> StorageResult<Vec<ContentTranslation>> {
+        self.inner()
+            .list_translations(target_type, target_ids, target_locale)
+            .await
+    }
+    async fn upsert_translation(
+        &self,
+        input: NewContentTranslation,
+        now: DateTime<Utc>,
+    ) -> StorageResult<ContentTranslation> {
+        self.inner().upsert_translation(input, now).await
     }
 }

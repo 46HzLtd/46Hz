@@ -514,6 +514,20 @@ pub const TABLES: &[TableSpec] = &[
         &[text("token_digest"), int("expires_at")],
     ),
     table("scheduler_clock", &[int("id"), int("kept_at")]),
+    table(
+        "content_translations",
+        &[
+            text("id"),
+            text("target_type"),
+            text("target_id"),
+            text("target_locale"),
+            text("source_locale"),
+            text("source_hash"),
+            text("translated_text"),
+            text("model"),
+            int("created_at"),
+        ],
+    ),
 ];
 
 /// TEXT columns that hold a JSON array (PostgreSQL casts them with `::json`
@@ -2414,7 +2428,7 @@ mod tests {
 
     #[test]
     fn the_table_list_is_well_formed() {
-        assert_eq!(TABLES.len(), 23);
+        assert_eq!(TABLES.len(), 24);
         let names: BTreeSet<&str> = TABLES.iter().map(|spec| spec.name).collect();
         assert_eq!(names.len(), TABLES.len(), "a table is listed twice");
         assert!(!names.contains(LEDGER_TABLE), "the ledger is never copied");

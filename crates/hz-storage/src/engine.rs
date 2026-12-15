@@ -31,11 +31,12 @@ use hz_core::compliance::{
 };
 use hz_core::lease::ClaimGrant;
 use hz_core::{
-    AccessLogOutcome, AgeRange, DisclosureGround, DisclosureItemKind, HoldEnd, HoldTargetType,
-    Letter, LetterComment, LetterPool, LetterRetentionInfo, LetterStatus, MaskState, Match,
-    ModerationEvent, ModerationTargetType, OriginTargetType, OriginTier, OsFamily, RawSealState,
-    RegisterEntryKind, Reply, ReplyStatus, ReplyType, RiskLevel, SealState, SealedCopyTargetType,
-    StaffAccountStatus, StaffActor, StaffEventAction, StaffRole, SupportResource, User,
+    AccessLogOutcome, AgeRange, ContentTranslation, DisclosureGround, DisclosureItemKind, HoldEnd,
+    HoldTargetType, Letter, LetterComment, LetterPool, LetterRetentionInfo, LetterStatus,
+    MaskState, Match, ModerationEvent, ModerationTargetType, OriginTargetType, OriginTier,
+    OsFamily, RawSealState, RegisterEntryKind, Reply, ReplyStatus, ReplyType, RiskLevel, SealState,
+    SealedCopyTargetType, StaffAccountStatus, StaffActor, StaffEventAction, StaffRole,
+    SupportResource, TranslationTargetType, User,
 };
 use serde::Serialize;
 
@@ -526,6 +527,33 @@ impl std::fmt::Debug for CompletePendingReply {
             .field("raw_text", &REDACTED)
             .field("coached_text", &REDACTED)
             .field("risk_level", &self.risk_level)
+            .finish()
+    }
+}
+
+/// Write input for caching an AI translation (`content_translations`).
+/// `Debug` hides `translated_text`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NewContentTranslation {
+    pub target_type: TranslationTargetType,
+    pub target_id: String,
+    pub target_locale: String,
+    pub source_locale: Option<String>,
+    pub source_hash: String,
+    pub translated_text: String,
+    pub model: String,
+}
+
+impl std::fmt::Debug for NewContentTranslation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewContentTranslation")
+            .field("target_type", &self.target_type)
+            .field("target_id", &self.target_id)
+            .field("target_locale", &self.target_locale)
+            .field("source_locale", &self.source_locale)
+            .field("source_hash", &self.source_hash)
+            .field("translated_text", &REDACTED)
+            .field("model", &self.model)
             .finish()
     }
 }
@@ -3560,6 +3588,31 @@ pub trait StorageEngine: Send + Sync + 'static {
         update: CompletePendingComment,
         now: DateTime<Utc>,
     ) -> StorageResult<bool>;
+
+    // ────────────────────────── cached translations ──────────────────────────
+
+    /// Reads one cached translation for `(target_type, target_id, target_locale)`.
+    async fn get_translation(
+        &self,
+        target_type: TranslationTargetType,
+        target_id: &str,
+        target_locale: &str,
+    ) -> StorageResult<Option<ContentTranslation>>;
+
+    /// Batch-reads cached translations for `target_ids` (optionally filtered to one `target_locale`).
+    async fn list_translations(
+        &self,
+        target_type: TranslationTargetType,
+        target_ids: &[String],
+        target_locale: Option<&str>,
+    ) -> StorageResult<Vec<ContentTranslation>>;
+
+    /// Inserts or replaces the cached translation for `(target_type, target_id, target_locale)`.
+    async fn upsert_translation(
+        &self,
+        input: NewContentTranslation,
+        now: DateTime<Utc>,
+    ) -> StorageResult<ContentTranslation>;
 }
 
 #[cfg(test)]

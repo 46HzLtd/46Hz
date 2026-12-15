@@ -223,6 +223,10 @@ pub struct ConfigAi {
     pub writing_sparks: bool,
     pub reply_coach: bool,
     pub resonance_match: bool,
+    /// True when AI translation is active (both `enableAi` and `enableAiTranslation`).
+    /// Absent from older servers (`false`).
+    #[serde(default)]
+    pub translation: bool,
 }
 
 /// Text length rules the server enforces, in UTF-16 code units after trimming.
@@ -339,6 +343,7 @@ impl PublicConfig {
                 writing_sparks: s.enable_ai && s.enable_ai_writing_sparks,
                 reply_coach: s.enable_ai && s.enable_ai_reply_coach,
                 resonance_match: s.enable_ai && s.enable_ai_resonance_match,
+                translation: s.enable_ai && s.enable_ai_translation,
             },
             validation: ConfigValidation::default(),
             counselor_pool: true,

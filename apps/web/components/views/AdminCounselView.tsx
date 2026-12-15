@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Calendar, CheckCircle2, EyeOff, MessageCircleHeart, ShieldAlert } from "lucide-react";
 import { AdminNav } from "@/components/admin-nav";
 import { fieldErrorCode } from "@/components/staff-form-fields";
+import { TranslatedContentBox } from "@/components/translated-content-box";
 import { riskLabelKey, riskTone } from "@/components/views/AdminRepliesView";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorPanel } from "@/components/ui/error-panel";
@@ -268,6 +269,8 @@ function CounselComposer({ letterId, onSent }: { letterId: string; onSent: () =>
 
 function CounselLetterPanel({ id, state }: { id: string; state: CounselQueueState }) {
   const { t, locale } = useI18n();
+  const { publicConfig } = useConfig();
+  const translationEnabled = publicConfig?.ai?.translation === true;
   const languageLabel = useLanguageLabel();
   const [sent, setSent] = useState(false);
   const sentRef = useRef<HTMLDivElement>(null);
@@ -349,9 +352,19 @@ function CounselLetterPanel({ id, state }: { id: string; state: CounselQueueStat
             <EyeOff className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{t("admin.counselMaskedNote")}</span>
           </p>
-          <div className="mt-3 rounded-xl border border-border/70 bg-background/60 p-4 font-letter text-base leading-relaxed text-foreground/90 whitespace-pre-wrap break-words">
-            {letter.processedText}
-          </div>
+          <TranslatedContentBox
+            className="mt-3"
+            variant="card"
+            originalText={letter.processedText}
+            initialTranslation={letter.koreanTranslation}
+            targetType="LETTER"
+            targetId={letter.id}
+            targetLocale="ko_KR"
+            scope="admin"
+            translationEnabled={translationEnabled}
+            autoBadge={Boolean(letter.koreanTranslation)}
+            testId="admin-counsel-letter-translation"
+          />
         </article>
 
         <div className="space-y-5">

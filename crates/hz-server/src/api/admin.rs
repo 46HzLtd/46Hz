@@ -16,6 +16,7 @@ use hz_core::{
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use crate::api::translations::ContentTranslationView;
 use crate::api::{rfc3339, rfc3339_opt};
 
 // ───────────────────────────── staff session ─────────────────────────────
@@ -774,6 +775,9 @@ pub struct AdminLetterDetail {
     /// Statuses a moderator may move this letter to (the current status is
     /// always allowed for risk-only edits and is not listed).
     pub allowed_status_transitions: Vec<LetterStatus>,
+    /// Cached Korean translation of `processedText` when available in DB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub korean_translation: Option<ContentTranslationView>,
 }
 
 /// One row of `GET /admin/replies`.
@@ -857,6 +861,12 @@ pub struct AdminReplyDetail {
     pub responder_handle: String,
     pub responder_trust_score: i32,
     pub allowed_status_transitions: Vec<ReplyStatus>,
+    /// Cached Korean translation of `coachedText` when available in DB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub korean_translation: Option<ContentTranslationView>,
+    /// Cached Korean translation of the parent letter's `processedText` when available in DB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letter_korean_translation: Option<ContentTranslationView>,
 }
 
 // ───────────────────────────── moderation ─────────────────────────────

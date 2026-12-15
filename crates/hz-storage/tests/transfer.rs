@@ -445,6 +445,21 @@ async fn fill(s: &SqlStorage) -> Filled {
     .await
     .unwrap();
 
+    s.upsert_translation(
+        hz_storage::NewContentTranslation {
+            target_type: hz_core::TranslationTargetType::Letter,
+            target_id: letter.id.clone(),
+            target_locale: "en_US".into(),
+            source_locale: Some("ko_KR".into()),
+            source_hash: hz_core::crypto::sha256_hex(&letter.processed_text),
+            translated_text: "Translated letter body for transfer test.".into(),
+            model: "test-model".into(),
+        },
+        mins(26),
+    )
+    .await
+    .unwrap();
+
     Filled {
         user_ids: vec![
             author.id,
@@ -809,7 +824,7 @@ async fn every_row_of_every_table_arrives_and_the_target_serves() {
             let counts = row_counts(&source).await;
             let empty: Vec<_> = counts.iter().filter(|(_, n)| **n == 0).collect();
             assert!(empty.is_empty(), "tables the fixture left empty: {empty:?}");
-            assert_eq!(counts.len(), 23);
+            assert_eq!(counts.len(), 24);
             let database = stop(source, &dir).await;
             let before = fingerprint(&database);
 
@@ -1021,7 +1036,7 @@ async fn a_dry_run_writes_nothing() {
                 hz_storage::Dialect::Postgres
             ))
         );
-        assert!(detail(&planned, check_code::TARGET_EMPTY).contains("23 tables are empty"));
+        assert!(detail(&planned, check_code::TARGET_EMPTY).contains("24 tables are empty"));
         assert!(
             !planned
                 .checks

@@ -32,7 +32,7 @@ use hz_core::routing::{should_mask_letter_content, should_show_support_resources
 use hz_core::settings::FieldError;
 use hz_core::{
     ErrorCode, LetterPool, LetterStatus, MaskState, MatchStatus, ModerationTargetType,
-    OriginTargetType, ReplyType, RiskLevel, new_id,
+    OriginTargetType, ReplyType, RiskLevel, TranslationTargetType, new_id,
 };
 use hz_storage::{ConfirmDraft, NewDraft};
 use utoipa::OpenApi;
@@ -371,6 +371,21 @@ pub async fn preview(
         // can review and confirm while readable DB columns remain empty.
         draft_dto.raw_text = preview_raw;
         draft_dto.processed_text = preview_processed;
+    } else if masked.external_ai_allowed {
+        // Non-Korean drafts get a best-effort Korean translation right after
+        // Stage 1+2 masking, cached in DB so /write/review and staff screens
+        // show the Korean translation with a dropdown for the original text.
+        draft_dto.korean_translation = crate::translations::auto_translate_best_effort(
+            &state,
+            TranslationTargetType::Letter,
+            &letter.id,
+            &letter.processed_text,
+            Some(&letter.language),
+            "ko_KR",
+            MaskKind::Letter,
+            true,
+        )
+        .await;
     }
     Ok((StatusCode::CREATED, Json(draft_dto)))
 }
@@ -411,6 +426,16 @@ pub async fn get_draft(
         dto.raw_text = std::mem::take(&mut payload.raw_text);
         dto.processed_text = std::mem::take(&mut payload.processed_text);
         payload.zeroize();
+    } else if draft.mask_state == MaskState::Full {
+        dto.korean_translation = crate::translations::load_cached_view(
+            &state,
+            TranslationTargetType::Letter,
+            &draft.id,
+            "ko_KR",
+            &draft.processed_text,
+            draft.mask_state,
+        )
+        .await;
     }
     Ok(Json(dto))
 }
@@ -687,6 +712,24 @@ pub async fn confirm(
                 .record_confirmed(ctx.user_id(), &draft.raw_text, now);
         }
     }
+    // If the author edited the draft (or local PII masking just completed),
+    // refresh the cached Korean translation for non-Korean letters. Unchanged
+    // drafts keep the DB-cached translation written during preview (0 AI calls).
+    if (reprocessed || draft.mask_state == MaskState::Pending)
+        && letter.mask_state == MaskState::Full
+    {
+        let _ = crate::translations::auto_translate_best_effort(
+            &state,
+            TranslationTargetType::Letter,
+            &letter.id,
+            &letter.processed_text,
+            Some(&letter.language),
+            "ko_KR",
+            MaskKind::Letter,
+            crate::translations::external_ai_allowed_for_stored(&state, letter.mask_state),
+        )
+        .await;
+    }
     let routed_to_support = should_show_support_resources(letter.risk_level);
     if letter.mask_state == MaskState::Full {
         if routed_to_support {
@@ -757,10 +800,42 @@ pub async fn inbox(
         state.storage.list_sent_replies(me, sent_limit),
         state.storage.list_received_replies(me, now, received_limit),
     )?;
+    let letter_locales: std::collections::HashMap<&str, String> = letters
+        .iter()
+        .map(|l| {
+            (
+                l.id.as_str(),
+                hz_core::text::effective_letter_locale(&l.processed_text, &l.language),
+            )
+        })
+        .collect();
+    let received_ids: Vec<String> = received.iter().map(|r| r.id.clone()).collect();
+    let cached_reply_translations = if received_ids.is_empty() {
+        Vec::new()
+    } else {
+        state
+            .storage
+            .list_translations(TranslationTargetType::Reply, &received_ids, None)
+            .await
+            .unwrap_or_default()
+    };
+    let received_replies: Vec<ReceivedReplyDto> = received
+        .iter()
+        .map(|r| {
+            let mut dto = ReceivedReplyDto::from_row(r);
+            if let Some(target_locale) = letter_locales.get(r.letter_id.as_str()) {
+                dto.auto_translation = cached_reply_translations
+                    .iter()
+                    .find(|tr| tr.target_id == r.id && tr.target_locale == *target_locale)
+                    .and_then(|tr| crate::translations::view_if_fresh(tr, &r.coached_text));
+            }
+            dto
+        })
+        .collect();
     Ok(Json(InboxResponse {
         letters: letters.iter().map(InboxLetter::from_preview).collect(),
         sent_replies: sent.iter().map(SentReplyDto::from_row).collect(),
-        received_replies: received.iter().map(ReceivedReplyDto::from_row).collect(),
+        received_replies,
     }))
 }
 
@@ -795,7 +870,35 @@ pub async fn detail(
     let pending_masking = letter.mask_state == MaskState::Pending;
     // A masked letter shows no replies or comments, except that the author of
     // a counselor-pool letter always reads its delivered counselor replies.
-    let replies = ReplyView::visible(&detail.replies, masked, letter.pool, is_author);
+    let mut replies = ReplyView::visible(&detail.replies, masked, letter.pool, is_author);
+    if is_author && !pending_masking && !replies.is_empty() {
+        let author_locale =
+            hz_core::text::effective_letter_locale(&letter.processed_text, &letter.language);
+        let reply_ids: Vec<String> = replies
+            .iter()
+            .filter(|r| !r.is_mine && r.mask_state == Some(MaskState::Full))
+            .map(|r| r.id.clone())
+            .collect();
+        if !reply_ids.is_empty()
+            && let Ok(cached) = state
+                .storage
+                .list_translations(
+                    TranslationTargetType::Reply,
+                    &reply_ids,
+                    Some(&author_locale),
+                )
+                .await
+        {
+            for reply in &mut replies {
+                if !reply.is_mine {
+                    reply.auto_translation = cached
+                        .iter()
+                        .find(|tr| tr.target_id == reply.id)
+                        .and_then(|tr| crate::translations::view_if_fresh(tr, &reply.coached_text));
+                }
+            }
+        }
+    }
     let comments: Vec<CommentView> = if masked {
         Vec::new()
     } else {

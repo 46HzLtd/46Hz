@@ -1813,3 +1813,77 @@ async fn process_letter_spam_flag_is_honored_and_never_overrides_crisis() {
     assert_eq!(r_crisis.risk.level, RiskLevel::High);
     assert!(!r_crisis.risk.spam, "crisis always overrides spam");
 }
+
+#[tokio::test]
+async fn translate_text_returns_translation_and_handles_disabled_and_failure() {
+    let server = MockServer::start().await;
+    mount_gemini(
+        &server,
+        gemini_text(&json!({
+            "translatedText": "오늘 [이름]님과 이야기하고 마음이 무거웠어요.",
+            "detectedLanguage": "en_US"
+        })),
+    )
+    .await;
+    let (ai, shared) = engine(settings(&server.uri(), "k"));
+
+    let ok = ai
+        .translate_text(hz_core::ai::TranslateTextInput {
+            text: "I talked to [이름] today and felt heavy.".into(),
+            target_locale: "ko_KR".into(),
+            source_locale: Some("en_US".into()),
+        })
+        .await;
+    assert_eq!(ok.ai_mode, AiMode::Online);
+    assert_eq!(
+        ok.translated_text.as_deref(),
+        Some("오늘 [이름]님과 이야기하고 마음이 무거웠어요.")
+    );
+    assert_eq!(ok.detected_locale.as_deref(), Some("en_US"));
+    assert_eq!(ok.model.as_deref(), Some("gemini-3.8-flash"));
+
+    // Feature toggle off -> Disabled with 0 calls.
+    {
+        let mut guard = shared.write().unwrap();
+        guard.enable_ai_translation = false;
+    }
+    let disabled = ai
+        .translate_text(hz_core::ai::TranslateTextInput {
+            text: "Hello world".into(),
+            target_locale: "ko_KR".into(),
+            source_locale: None,
+        })
+        .await;
+    assert_eq!(disabled.ai_mode, AiMode::Disabled);
+    assert!(disabled.translated_text.is_none());
+    assert_eq!(requests(&server).await.len(), 1);
+
+    // Unconfigured provider -> OfflineFallback with None (never fabricated).
+    let (unconfigured, _) = engine(EditableSystemSettings::factory());
+    let off = unconfigured
+        .translate_text(hz_core::ai::TranslateTextInput {
+            text: "Hello world".into(),
+            target_locale: "ko_KR".into(),
+            source_locale: None,
+        })
+        .await;
+    assert_eq!(off.ai_mode, AiMode::OfflineFallback);
+    assert!(off.translated_text.is_none());
+
+    // Upstream HTTP error -> OfflineFallback with None.
+    let failing_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&failing_server)
+        .await;
+    let (failing_ai, _) = engine(settings(&failing_server.uri(), "k"));
+    let failed = failing_ai
+        .translate_text(hz_core::ai::TranslateTextInput {
+            text: "Hello world".into(),
+            target_locale: "ko_KR".into(),
+            source_locale: None,
+        })
+        .await;
+    assert_eq!(failed.ai_mode, AiMode::OfflineFallback);
+    assert!(failed.translated_text.is_none());
+}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Ban, Calendar, FileText, RotateCcw, ShieldAlert, Sparkles, Tag, User } from "lucide-react";
 import { AdminNav } from "@/components/admin-nav";
 import { ModerationSelect, type ModerationOption } from "@/components/moderation-select";
+import { TranslatedContentBox } from "@/components/translated-content-box";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
@@ -58,7 +59,9 @@ export function AdminLetterDetailView() {
   const id = useRouteParam("admin/letters");
   const { t, locale } = useI18n();
   const headingRef = usePageTitle(t("admin.letterReviewTitle"));
-  const { staffReasonMax } = useConfig().config.validation;
+  const { config, publicConfig } = useConfig();
+  const { staffReasonMax } = config.validation;
+  const translationEnabled = publicConfig?.ai?.translation === true;
   const handleAuthError = useAuthErrorHandler();
   const ready = guard.status === "ready";
   const letterId = id.status === "ready" ? id.value : null;
@@ -237,9 +240,20 @@ export function AdminLetterDetailView() {
               <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
               {t("admin.processedTextSection")}
             </h2>
-            <div className="mt-2.5 font-letter rounded-xl border border-border/80 bg-background/50 p-4 text-sm leading-relaxed text-foreground whitespace-pre-wrap break-words">
-              {letter.processedText}
-            </div>
+            <TranslatedContentBox
+              className="mt-2.5"
+              variant="card"
+              compact
+              originalText={letter.processedText}
+              initialTranslation={letter.koreanTranslation}
+              targetType="LETTER"
+              targetId={letter.id}
+              targetLocale="ko_KR"
+              scope="admin"
+              translationEnabled={translationEnabled}
+              autoBadge={Boolean(letter.koreanTranslation)}
+              testId="admin-letter-processed-translation"
+            />
           </div>
 
           <div className="mt-6">

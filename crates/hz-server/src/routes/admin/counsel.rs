@@ -21,8 +21,9 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use hz_ai::pii_local::MaskKind;
 use hz_core::settings::FieldError;
-use hz_core::{OriginTargetType, new_id};
+use hz_core::{MaskState, OriginTargetType, TranslationTargetType, new_id};
 use hz_storage::{CounselQuery, CounselState, StorageError, SubmitCounselorReply};
 use utoipa::OpenApi;
 
@@ -134,6 +135,15 @@ pub async fn letter_detail(
     // never sees the author).
     tracked.set_target("LETTER", Some(&detail.letter.id), Some(&detail.author_id));
     let letter = &detail.letter;
+    let korean_translation = crate::translations::load_cached_view(
+        &state,
+        TranslationTargetType::Letter,
+        &letter.id,
+        "ko_KR",
+        &letter.processed_text,
+        MaskState::Full,
+    )
+    .await;
     Ok(Json(CounselLetterDetailResponse {
         id: letter.id.clone(),
         created_at: rfc3339(letter.created_at),
@@ -148,6 +158,7 @@ pub async fn letter_detail(
             .iter()
             .map(|r| CounselReplyView::from_row(&letter.id, r))
             .collect(),
+        korean_translation,
     }))
 }
 
@@ -241,6 +252,25 @@ pub async fn reply(
     // reply (ADMIN-only; the counselor never sees the author).
     let reply = submitted.reply;
     tracked.set_target("REPLY", Some(&reply.id), Some(&submitted.letter_author_id));
+    // Auto-translate the counselor's reply into the letter author's language
+    // when written in another language (cached in DB; fail-safe).
+    if reply.mask_state == MaskState::Full
+        && let Ok(Some(parent)) = state.storage.get_letter(&reply.letter_id).await
+    {
+        let target_locale =
+            hz_core::text::effective_letter_locale(&parent.processed_text, &parent.language);
+        let _ = crate::translations::auto_translate_best_effort(
+            &state,
+            TranslationTargetType::Reply,
+            &reply.id,
+            &reply.coached_text,
+            None,
+            &target_locale,
+            MaskKind::Reply,
+            crate::translations::external_ai_allowed_for_stored(&state, reply.mask_state),
+        )
+        .await;
+    }
     Ok((
         StatusCode::CREATED,
         Json(CounselReplyResponse {

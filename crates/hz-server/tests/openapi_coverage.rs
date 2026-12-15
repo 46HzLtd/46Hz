@@ -168,6 +168,7 @@ fn spec_route_list() -> Vec<Operation> {
         op("DELETE", "/comments/{id}"),
         op("POST", "/ai/writing-sparks"),
         op("POST", "/ai/anonymize"),
+        op("POST", "/translations"),
         op("GET", "/support-resources"),
         op("GET", "/events/stream"),
         op("GET", "/events/letters/{id}"),
@@ -210,6 +211,7 @@ fn spec_route_list() -> Vec<Operation> {
         op("POST", "/admin/settings/reset"),
         op("POST", "/admin/ai/test-connection"),
         op("POST", "/admin/ai/models"),
+        op("POST", "/admin/translations"),
         op("GET", "/admin/access-log"),
         op("POST", "/admin/access-log/reviews"),
         // Requests from authorities (compliance P9): the representative only.

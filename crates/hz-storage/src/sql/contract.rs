@@ -9,7 +9,7 @@ use hz_core::{
     HoldTargetType, LetterPool, LetterStatus, MaskState, MatchStatus, ModerationTargetType,
     OriginTargetType, OriginTier, OsFamily, RawSealState, RegisterEntryKind, ReplyStatus,
     ReplyType, RiskLevel, SealState, SealedCopyTargetType, StaffAccountStatus, StaffEventAction,
-    StaffRole, UserKind,
+    StaffRole, TranslationTargetType, UserKind,
 };
 
 use super::{Dialect, RowExt, SqlStorage};
@@ -19,6 +19,21 @@ use crate::migrate;
 
 /// Domain model → (table, required columns).
 const MODELS: &[(&str, &str, &[&str])] = &[
+    (
+        "ContentTranslation",
+        "content_translations",
+        &[
+            "id",
+            "target_type",
+            "target_id",
+            "target_locale",
+            "source_locale",
+            "source_hash",
+            "translated_text",
+            "model",
+            "created_at",
+        ],
+    ),
     (
         "DisclosureCase",
         "disclosure_cases",
@@ -524,6 +539,14 @@ fn enum_contract() -> Vec<EnumContract> {
             &[("staff_accounts", "ck_staff_accounts_role")],
         ),
         (
+            "TranslationTargetType",
+            wire(TranslationTargetType::ALL, TranslationTargetType::as_str),
+            &[(
+                "content_translations",
+                "ck_content_translations_target_type",
+            )],
+        ),
+        (
             "UserKind",
             wire(UserKind::ALL, UserKind::as_str),
             &[("users", "ck_users_kind")],
@@ -741,8 +764,8 @@ mod tests {
     #[test]
     fn enum_contract_covers_every_db_enum() {
         let names: Vec<_> = enum_contract().into_iter().map(|(n, _, _)| n).collect();
-        assert_eq!(names.len(), 27);
-        assert_eq!(MODELS.len(), 20);
+        assert_eq!(names.len(), 28);
+        assert_eq!(MODELS.len(), 21);
         // Both lists are reported in this order.
         assert!(names.is_sorted());
         assert!(MODELS.iter().map(|(model, _, _)| *model).is_sorted());

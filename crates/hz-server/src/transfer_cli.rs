@@ -1423,7 +1423,7 @@ mod tests {
             "Start the service. The disclosure register is empty: `hz-server verify-register` must say so too."
         );
         assert_eq!(json["checks"][0]["code"], "SERVER_STOPPED");
-        assert_eq!(json["tables"].as_array().unwrap().len(), 23);
+        assert_eq!(json["tables"].as_array().unwrap().len(), 24);
         assert_eq!(json["nextSteps"].as_array().unwrap().len(), 4);
 
         // The transfer, with the server stopped.

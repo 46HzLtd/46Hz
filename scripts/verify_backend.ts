@@ -1514,7 +1514,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(health.status, "ok", "health status is ok");
     equal(health.service, "46hz-server", "service identifies a 46Hz server (the indexer relies on it)");
     check(typeof health.version === "string" && health.version.length > 0, "version reported", health);
-    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 20, "schema version >= 20 (unified moderator + counselor role)", health);
+    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 21, "schema version >= 21 (content_translations cache)", health);
     check(Number.isInteger(health.uptimeSeconds), "uptimeSeconds is an integer", health);
     if (ctx.spawned) {
       equal(health.dbEngine, ctx.spawned.engine, `database engine is ${ctx.spawned.engine}`);
@@ -1539,6 +1539,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(config.session.migrationCodePrefix, "46HZ-", "migration code prefix");
     equal(config.privacy.originRetentionMonths, 3, "origin records kept 3 months");
     equal(config.counselorPool, true, "the server has the counselor pool (counselorPool: people aged 14 to 17 are answered by counselors)");
+    check(typeof config.ai.translation === "boolean", "public config ai.translation flag is a boolean", config.ai);
     if (ctx.spawned) {
       equal(config.privacy.troublingRetentionMonths, 12, "troubling records default to 12 months");
       check(!("retentionAppealContact" in config.privacy), "blank retentionAppealContact is omitted from public config");

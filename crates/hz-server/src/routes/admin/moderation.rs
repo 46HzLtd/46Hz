@@ -20,11 +20,12 @@
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
+use hz_ai::pii_local::MaskKind;
 use hz_core::events::{HzEvent, LeaseUpdated, ModerationAlert};
 use hz_core::settings::FieldError;
 use hz_core::{
-    ErrorCode, Letter, LetterPool, LetterStatus, MatchStatus, ModerationTargetType, ReplyStatus,
-    RiskLevel,
+    ErrorCode, Letter, LetterPool, LetterStatus, MaskState, MatchStatus, ModerationTargetType,
+    ReplyStatus, RiskLevel, TranslationTargetType,
 };
 use hz_storage::{
     ModerateLetter, ModerateReply, OverrideLetterRisk, RestoreBlockedLetter, StorageError,
@@ -248,6 +249,26 @@ async fn moderate_reply(
         .await
         .map_err(moderation_error)?;
     tracked.set_target("REPLY", Some(&reply.id), Some(&reply.responder_id));
+    // Auto-translate an approved peer reply into the letter author's language
+    // when the reply is in another language (cached in DB; fail-safe).
+    if reply.status == ReplyStatus::Approved
+        && reply.mask_state == MaskState::Full
+        && let Ok(Some(parent)) = state.storage.get_letter(&reply.letter_id).await
+    {
+        let target_locale =
+            hz_core::text::effective_letter_locale(&parent.processed_text, &parent.language);
+        let _ = crate::translations::auto_translate_best_effort(
+            state,
+            TranslationTargetType::Reply,
+            &reply.id,
+            &reply.coached_text,
+            None,
+            &target_locale,
+            MaskKind::Reply,
+            crate::translations::external_ai_allowed_for_stored(state, reply.mask_state),
+        )
+        .await;
+    }
     let event = latest_event(state, ModerationTargetType::Reply, &reply.id).await?;
     Ok(ModerateResponse {
         target_type: ModerationTargetType::Reply,

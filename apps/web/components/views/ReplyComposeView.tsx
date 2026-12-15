@@ -7,6 +7,7 @@ import { ArrowLeft, HeartHandshake, Inbox, PenLine, Waves } from "lucide-react";
 import { CounselorOnlyPanel } from "@/components/counselor-only-panel";
 import { LeaseExpiredPanel, LeaseStatus } from "@/components/lease-status";
 import { ReplyComposer } from "@/components/reply-composer";
+import { TranslatedContentBox } from "@/components/translated-content-box";
 import { TrustRestrictedPanel } from "@/components/trust-restricted-panel";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
@@ -83,7 +84,9 @@ export function ReplyComposeView() {
   const id = useRouteParam("reply");
   const { t, locale } = useI18n();
   const headingRef = usePageTitle(t("reply.title"));
-  const { config } = useConfig();
+  const { config, publicConfig } = useConfig();
+  const uiLocale = locale === "debug" ? config.i18n.defaultLocale : locale;
+  const translationEnabled = publicConfig?.ai?.translation === true;
   const router = useRouter();
   const handleAuthError = useAuthErrorHandler();
   const [claim, setClaim] = useState<ClaimState>({ status: "loading" });
@@ -270,9 +273,16 @@ export function ReplyComposeView() {
           )}
         </div>
 
-        <div className="mt-5 font-letter whitespace-pre-wrap text-base leading-relaxed text-foreground/90 font-normal break-words">
-          {letter.processedText}
-        </div>
+        <TranslatedContentBox
+          className="mt-5"
+          originalText={letter.processedText}
+          targetType="LETTER"
+          targetId={letter.id}
+          targetLocale={uiLocale}
+          scope="user"
+          translationEnabled={translationEnabled}
+          testId="reply-compose-letter-translation"
+        />
       </article>
 
       <div className="mt-5 rounded-2xl border border-border/80 bg-surface/70 p-4 sm:p-5 text-xs sm:text-sm leading-relaxed text-muted-foreground shadow-2xs backdrop-blur-xs flex items-start gap-3">
