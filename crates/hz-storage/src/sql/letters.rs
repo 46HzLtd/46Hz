@@ -135,15 +135,27 @@ impl SqlStorage {
         letter_id: &str,
     ) -> StorageResult<bool> {
         let mut w = self.begin_write("cancel_draft").await?;
-        let result = sqlx::query(
-            "DELETE FROM letters WHERE id = $1 AND author_id = $2 AND status = 'DRAFT'",
-        )
-        .bind(letter_id)
-        .bind(author_id)
-        .execute(w.conn())
-        .await
-        .map(|done| done.rows_affected() > 0)
-        .map_err(StorageError::from);
+        let result = async {
+            let deleted = sqlx::query(
+                "DELETE FROM letters WHERE id = $1 AND author_id = $2 AND status = 'DRAFT'",
+            )
+            .bind(letter_id)
+            .bind(author_id)
+            .execute(w.conn())
+            .await?
+            .rows_affected()
+                > 0;
+            if deleted {
+                sqlx::query(
+                    "DELETE FROM content_translations WHERE target_type = 'LETTER' AND target_id = $1",
+                )
+                .bind(letter_id)
+                .execute(w.conn())
+                .await?;
+            }
+            Ok(deleted)
+        }
+        .await;
         w.finish(result).await
     }
 
@@ -1165,6 +1177,14 @@ async fn delete_letter_tx(
     )
     .bind(ModerationTargetType::Reply.as_str())
     .bind(action::REPORTED)
+    .bind(letter_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "DELETE FROM content_translations \
+         WHERE (target_type = 'LETTER' AND target_id = $1) \
+            OR (target_type = 'REPLY' AND target_id IN (SELECT id FROM replies WHERE letter_id = $1))",
+    )
     .bind(letter_id)
     .execute(&mut *conn)
     .await?;

@@ -146,6 +146,7 @@ enable_anonymization = true
 enable_reply_coach = true
 enable_writing_sparks = true
 enable_resonance_match = true
+enable_translation = true
 default_provider = "gemini"   # gemini | openai | bedrock
 model = "gemini-3.8-flash"
 # 20s gives structured JSON calls (long letters, 3 reframings, cross-region Bedrock/Gemini)

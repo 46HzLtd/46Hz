@@ -90,6 +90,8 @@ import type {
   SupportResourcesResponse,
   SuspensionRequest,
   SuspensionResponse,
+  TranslateContentRequest,
+  TranslateContentResponse,
   UpdateNoticeRequest,
   UpdateStaffRequest,
   WritingSparksRequest,
@@ -234,6 +236,10 @@ export const submitFeedback = (replyId: string, body: FeedbackRequest, o?: Reque
 export const writingSparks = (body: WritingSparksRequest, o?: RequestOptions) =>
   api<WritingSparksResponse>("/ai/writing-sparks", { ...o, method: "POST", body });
 
+/** `POST /translations` — on-demand user translation (DB-cached per target + locale). */
+export const translateContent = (body: TranslateContentRequest, o?: RequestOptions) =>
+  api<TranslateContentResponse>("/translations", { ...o, method: "POST", body });
+
 // ---------------------------------------------------------------------------------------------------------------
 // Staff
 
@@ -329,6 +335,10 @@ export const listAdminReplies = (query: AdminReplyQuery = {}, o?: RequestOptions
 /** `GET /admin/replies/{id}` */
 export const getAdminReply = (id: string, o?: RequestOptions) =>
   api<AdminReplyDetail>(`/admin/replies/${seg(id)}`, o);
+
+/** `POST /admin/translations` — on-demand staff translation (defaults to Korean `ko_KR`, DB-cached). */
+export const translateAdminContent = (body: TranslateContentRequest, o?: RequestOptions) =>
+  api<TranslateContentResponse>("/admin/translations", { ...o, method: "POST", body });
 
 // ---------------------------------------------------------------------------------------------------------------
 // Counselor console (COUNSELOR | ADMIN; a MODERATOR gets 403 `FORBIDDEN`). The letters of people aged 14 to 17: the

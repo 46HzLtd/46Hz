@@ -24,6 +24,7 @@ pub mod pool;
 pub mod replies;
 pub mod session;
 pub mod support;
+pub mod translations;
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, State};
@@ -55,6 +56,7 @@ pub fn api_routes(state: &AppState) -> Router<AppState> {
         .merge(comments::routes())
         .merge(ai::routes())
         .merge(support::routes())
+        .merge(translations::routes())
         .merge(admin::routes().route_layer(from_fn_with_state(
             state.clone(),
             crate::access_log::middleware,

@@ -140,6 +140,9 @@ pub mod keys {
     pub fn ai_anonymize(user_id: &str) -> String {
         format!("ai_anonymize:{user_id}")
     }
+    pub fn translate(user_id: &str) -> String {
+        format!("translate:{user_id}")
+    }
     pub fn claim(user_id: &str) -> String {
         format!("claim:{user_id}")
     }

@@ -15,6 +15,7 @@ use hz_storage::{DetailComment, DetailReply, LetterPreview, ReceivedReply, SentR
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use super::translations::ContentTranslationView;
 use super::{rfc3339, rfc3339_opt};
 
 /// A DRAFT as shown on the review screen (author only).
@@ -43,6 +44,12 @@ pub struct LetterDraft {
     /// model was temporarily unavailable). Absent from older servers (`FULL`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask_state: Option<MaskState>,
+    /// Cached Korean translation of `processedText` for non-Korean drafts
+    /// (generated after Stage 1+2 masking so authors & Korean staff can review
+    /// the Korean text with a dropdown for the original). Absent for Korean
+    /// drafts or when translation is disabled/unavailable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub korean_translation: Option<ContentTranslationView>,
 }
 
 impl LetterDraft {
@@ -62,6 +69,7 @@ impl LetterDraft {
             safety_routed: should_show_support_resources(letter.risk_level),
             analysis,
             mask_state: Some(letter.mask_state),
+            korean_translation: None,
         }
     }
 }
@@ -241,6 +249,11 @@ pub struct ReceivedReplyDto {
     /// Absent from older servers, which means `false`.
     #[serde(default)]
     pub from_counselor: bool,
+    /// Auto-cached translation of this reply into the letter author's language
+    /// when the reply was written in another language. Absent when already in
+    /// the author's language or unavailable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_translation: Option<ContentTranslationView>,
 }
 
 impl ReceivedReplyDto {
@@ -253,6 +266,7 @@ impl ReceivedReplyDto {
             created_at: rfc3339(r.created_at),
             feedback_given: r.feedback_given,
             from_counselor: r.from_counselor,
+            auto_translation: None,
         }
     }
 }
@@ -344,6 +358,10 @@ pub struct ReplyView {
     /// older servers (`FULL`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask_state: Option<MaskState>,
+    /// Auto-cached translation into the letter author's language (populated ONLY
+    /// for the letter author on replies written in another language).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_translation: Option<ContentTranslationView>,
 }
 
 impl ReplyView {
@@ -358,6 +376,7 @@ impl ReplyView {
             feedback_given: r.feedback_given,
             from_counselor: r.from_counselor,
             mask_state: Some(r.mask_state),
+            auto_translation: None,
         }
     }
 

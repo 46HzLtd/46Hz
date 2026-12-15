@@ -15,7 +15,7 @@ use hz_core::{
     HoldEnd, HoldTargetType, LetterPool, LetterStatus, MaskState, MatchStatus,
     ModerationTargetType, OnboardAgeRange, OriginTargetType, OriginTier, OsFamily,
     RegisterEntryKind, ReplyStatus, ReplyType, RiskLevel, StaffAccountStatus, StaffEventAction,
-    StaffRole,
+    StaffRole, TranslationTargetType,
 };
 use serde_json::Value;
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
@@ -35,6 +35,7 @@ use crate::routes::pool::PoolApi;
 use crate::routes::replies::RepliesApi;
 use crate::routes::session::SessionApi;
 use crate::routes::support::SupportApi;
+use crate::routes::translations::TranslationsApi;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -139,6 +140,10 @@ pub fn wire_enum_values() -> Vec<(&'static str, Vec<&'static str>)> {
             all(StaffEventAction::ALL, StaffEventAction::as_str),
         ),
         ("StaffRole", all(StaffRole::ALL, StaffRole::as_str)),
+        (
+            "TranslationTargetType",
+            all(TranslationTargetType::ALL, TranslationTargetType::as_str),
+        ),
     ]
 }
 
@@ -278,6 +283,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         CommentsApi::openapi(),
         AiApi::openapi(),
         SupportApi::openapi(),
+        TranslationsApi::openapi(),
         crate::routes::admin::openapi(),
         crate::mcp::McpApi::openapi(),
     ] {
@@ -490,6 +496,7 @@ mod tests {
             ("StaffAccountStatus", wire(StaffAccountStatus::ALL)),
             ("StaffEventAction", wire(StaffEventAction::ALL)),
             ("StaffRole", wire(StaffRole::ALL)),
+            ("TranslationTargetType", wire(TranslationTargetType::ALL)),
         ];
         assert_eq!(expected.len(), wire_enum_values().len());
         for (name, values) in &expected {

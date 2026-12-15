@@ -1368,12 +1368,13 @@ async fn data_contract_verifies(s: SqlStorage) {
             hz_storage::Dialect::Postgres => EngineKind::Postgres,
         }
     );
-    assert_eq!(report.schema_version, "20");
-    assert_eq!(s.schema_version().await.unwrap(), 20);
+    assert_eq!(report.schema_version, "21");
+    assert_eq!(s.schema_version().await.unwrap(), 21);
     assert_eq!(report.profile_hash, migrate::profile_hash(s.dialect()));
     assert_eq!(
         report.models,
         vec![
+            "ContentTranslation",
             "DisclosureCase",
             "DisclosureItem",
             "DisclosureRegisterEntry",
@@ -1425,6 +1426,7 @@ async fn data_contract_verifies(s: SqlStorage) {
             "StaffAccountStatus",
             "StaffEventAction",
             "StaffRole",
+            "TranslationTargetType",
             "UserKind"
         ]
     );
@@ -1506,7 +1508,7 @@ async fn data_contract_detects_drift(s: SqlStorage) {
         "{:?}",
         report.errors
     );
-    assert_eq!(report.models.len(), 19);
+    assert_eq!(report.models.len(), 20);
 }
 
 async fn migration_checksum_tamper_is_refused(s: SqlStorage) {

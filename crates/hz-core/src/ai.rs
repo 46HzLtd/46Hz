@@ -93,6 +93,17 @@ pub struct ResonanceMatchInput {
     pub available_letters: Vec<ResonanceCandidate>,
 }
 
+/// Request to translate already-masked text (`mask_state = FULL`) into one
+/// of the supported locales (`ko_KR`, `en_US`, `zh_CN`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateTextInput {
+    pub text: String,
+    pub target_locale: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_locale: Option<String>,
+}
+
 /// Optional overrides for an admin "test connection" probe (test unsaved
 /// settings). `None` fields use the live settings / environment.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -252,6 +263,20 @@ pub struct ResonanceMatchResult {
     pub ai_mode: AiMode,
 }
 
+/// Translation result. `translated_text` is `None` when AI translation is
+/// disabled, unconfigured, or fails — never fabricated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslateTextResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translated_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_locale: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub ai_mode: AiMode,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AiConnectionTestResult {
@@ -329,6 +354,16 @@ pub trait AiMiddleware: Send + Sync + 'static {
     async fn coach_reply(&self, input: CoachReplyInput) -> CoachedReplyResult;
     async fn generate_writing_sparks(&self, input: WritingSparksInput) -> WritingSparksResult;
     async fn match_resonant_letters(&self, input: ResonanceMatchInput) -> ResonanceMatchResult;
+    /// Translates already-masked text into a supported target locale (`ko_KR`,
+    /// `en_US`, `zh_CN`). Never fabricates output when disabled or failing.
+    async fn translate_text(&self, _input: TranslateTextInput) -> TranslateTextResult {
+        TranslateTextResult {
+            translated_text: None,
+            detected_locale: None,
+            model: None,
+            ai_mode: AiMode::Disabled,
+        }
+    }
     /// Admin probe; works even when AI is disabled (v0.2.2 parity).
     async fn test_connection(&self, overrides: AiConnectionOverrides) -> AiConnectionTestResult;
     /// Lists curated and (when configured) live provider models for the admin selector.

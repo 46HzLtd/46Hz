@@ -30,5 +30,6 @@ pub mod replies;
 pub mod requests;
 pub mod session;
 pub mod support;
+pub mod translations;
 
 pub use common::{ErrorBody, ErrorDetail, rfc3339, rfc3339_opt};

@@ -502,6 +502,14 @@ impl From<OriginTargetType> for HoldTargetType {
 }
 
 wire_enum! {
+    /// What a cached translation belongs to (`content_translations.target_type`).
+    TranslationTargetType {
+        Letter => "LETTER",
+        Reply => "REPLY",
+    }
+}
+
+wire_enum! {
     /// How a preservation request ended: released by the representative, or
     /// its period ran out.
     HoldEnd { Released => "RELEASED", Expired => "EXPIRED" }
@@ -836,6 +844,39 @@ pub struct LetterComment {
     pub mask_state: MaskState,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// Cached AI translation of a masked letter or reply (`content_translations`).
+/// `Debug` hides `translated_text` so letter/reply translations never leak to logs.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentTranslation {
+    pub id: String,
+    pub target_type: TranslationTargetType,
+    pub target_id: String,
+    pub target_locale: String,
+    pub source_locale: Option<String>,
+    /// Lowercase SHA-256 hex digest of the masked source text that was translated.
+    pub source_hash: String,
+    pub translated_text: String,
+    pub model: String,
+    pub created_at: DateTime<Utc>,
+}
+
+impl std::fmt::Debug for ContentTranslation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContentTranslation")
+            .field("id", &self.id)
+            .field("target_type", &self.target_type)
+            .field("target_id", &self.target_id)
+            .field("target_locale", &self.target_locale)
+            .field("source_locale", &self.source_locale)
+            .field("source_hash", &self.source_hash)
+            .field("translated_text", &RedactedText::of(&self.translated_text))
+            .field("model", &self.model)
+            .field("created_at", &self.created_at)
+            .finish()
+    }
 }
 
 /// Generates a new collision-resistant primary key (CUID2).

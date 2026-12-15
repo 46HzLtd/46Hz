@@ -7,6 +7,7 @@ import { DeleteLetterButton } from "@/components/delete-letter-button";
 import { DesiredReplyTypeEditor } from "@/components/desired-reply-type-editor";
 import { LetterInteractiveReader } from "@/components/letter-interactive-reader";
 import { ResonanceMeter } from "@/components/resonance-meter";
+import { TranslatedContentBox } from "@/components/translated-content-box";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
@@ -137,6 +138,9 @@ export function LetterDetailView() {
   const guard = useRequireUser();
   const id = useRouteParam("letters");
   const { t, locale } = useI18n();
+  const { config, publicConfig } = useConfig();
+  const uiLocale = locale === "debug" ? config.i18n.defaultLocale : locale;
+  const translationEnabled = publicConfig?.ai?.translation === true;
   const ready = guard.status === "ready";
   const letterId = id.status === "ready" ? id.value : null;
   const detail = useApiQuery(
@@ -256,6 +260,21 @@ export function LetterDetailView() {
         onCommentsChanged={refetch}
       />
 
+      {!isAuthor && !maskContent && !pendingMasking && letter.processedText ? (
+        <TranslatedContentBox
+          className="mt-4"
+          variant="card"
+          hideOriginalWhenUntranslated
+          originalText={letter.processedText}
+          targetType="LETTER"
+          targetId={letter.id}
+          targetLocale={uiLocale}
+          scope="user"
+          translationEnabled={translationEnabled}
+          testId="letter-detail-translation"
+        />
+      ) : null}
+
       {!maskContent && !counselorPool ? (
         <div className="mt-6">
           <ResonanceMeter
@@ -325,9 +344,24 @@ export function LetterDetailView() {
                 <time dateTime={new Date(reply.createdAt).toISOString()}>{formatDate(reply.createdAt, locale)}</time>
               </div>
 
-              <p className="mt-4 font-letter whitespace-pre-wrap text-base leading-relaxed text-foreground/90 font-normal break-words">
-                {reply.maskState === "PENDING" ? t("letter.maskingPendingNotice") : reply.coachedText}
-              </p>
+              {reply.maskState === "PENDING" ? (
+                <p className="mt-4 font-letter whitespace-pre-wrap text-base leading-relaxed text-foreground/90 font-normal break-words">
+                  {t("letter.maskingPendingNotice")}
+                </p>
+              ) : (
+                <TranslatedContentBox
+                  className="mt-4"
+                  originalText={reply.coachedText}
+                  initialTranslation={isAuthor && !reply.isMine ? reply.autoTranslation : null}
+                  targetType="REPLY"
+                  targetId={reply.id}
+                  targetLocale={uiLocale}
+                  scope="user"
+                  translationEnabled={translationEnabled}
+                  autoBadge={Boolean(isAuthor && !reply.isMine && reply.autoTranslation)}
+                  testId={`reply-translation-${reply.id}`}
+                />
+              )}
 
               {isAuthor && reply.status === "APPROVED" && !reply.isMine ? (
                 reply.feedbackGiven ? (

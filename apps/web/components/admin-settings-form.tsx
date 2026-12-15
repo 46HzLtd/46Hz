@@ -205,6 +205,7 @@ const FIELD_TABS: Record<keyof SystemSettings, SettingsTab> = {
   enableAiReplyCoach: "ai",
   enableAiWritingSparks: "ai",
   enableAiResonanceMatch: "ai",
+  enableAiTranslation: "ai",
   aiDefaultProvider: "ai",
   aiModel: "ai",
   aiThinkingLevel: "ai",
@@ -220,6 +221,7 @@ const FIELD_TABS: Record<keyof SystemSettings, SettingsTab> = {
   aiPromptReplyCoach: "ai",
   aiPromptWritingSparks: "ai",
   aiPromptResonanceMatch: "ai",
+  aiPromptTranslation: "ai",
   adminLoginMaxRequests: "security",
   adminLoginWindowSeconds: "security",
   writeLetterMaxRequests: "security",
@@ -313,7 +315,8 @@ const AI_FUNCTIONS: ReadonlyArray<{ flag: BooleanKey; prompt: StringKey; labelKe
   { flag: "enableAiAnonymization", prompt: "aiPromptAnonymization", labelKey: "admin.settingsAiAnonymizationLabel", descKey: "admin.settingsAiPromptAnonymizationDesc" },
   { flag: "enableAiReplyCoach", prompt: "aiPromptReplyCoach", labelKey: "admin.settingsAiReplyCoachLabel", descKey: "admin.settingsAiPromptReplyCoachDesc" },
   { flag: "enableAiWritingSparks", prompt: "aiPromptWritingSparks", labelKey: "admin.settingsAiWritingSparksLabel", descKey: "admin.settingsAiPromptWritingSparksDesc" },
-  { flag: "enableAiResonanceMatch", prompt: "aiPromptResonanceMatch", labelKey: "admin.settingsAiResonanceMatchLabel", descKey: "admin.settingsAiPromptResonanceMatchDesc" }
+  { flag: "enableAiResonanceMatch", prompt: "aiPromptResonanceMatch", labelKey: "admin.settingsAiResonanceMatchLabel", descKey: "admin.settingsAiPromptResonanceMatchDesc" },
+  { flag: "enableAiTranslation", prompt: "aiPromptTranslation", labelKey: "admin.settingsAiTranslationLabel", descKey: "admin.settingsAiPromptTranslationDesc" }
 ];
 
 const THINKING_LABELS: Record<string, string> = {
@@ -457,6 +460,7 @@ export function settingsPreview(draft: SystemSettings): string {
         "enableAiReplyCoach",
         "enableAiWritingSparks",
         "enableAiResonanceMatch",
+        "enableAiTranslation",
         "aiDefaultProvider",
         "aiModel",
         "aiThinkingLevel",

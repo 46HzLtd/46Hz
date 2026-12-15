@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { HeartHandshake, Sparkles } from "lucide-react";
 import { CounselorOnlyPanel } from "@/components/counselor-only-panel";
 import { LetterCard } from "@/components/letter-card";
+import { TranslatedContentBox } from "@/components/translated-content-box";
 import { TrustRestrictedPanel } from "@/components/trust-restricted-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorPanel } from "@/components/ui/error-panel";
@@ -32,7 +33,9 @@ export function ReplyPoolView() {
   const guard = useRequireUser();
   const { t, locale } = useI18n();
   const headingRef = usePageTitle(t("reply.opportunitiesTitle"));
-  const { config } = useConfig();
+  const { config, publicConfig } = useConfig();
+  const uiLocale = locale === "debug" ? config.i18n.defaultLocale : locale;
+  const translationEnabled = publicConfig?.ai?.translation === true;
   const counselorOnlyUser = guard.user?.counselorOnly === true;
   const ready = guard.status === "ready" && !counselorOnlyUser;
   const language = locale === "debug" ? undefined : locale;
@@ -110,7 +113,7 @@ export function ReplyPoolView() {
           // role="list": Safari drops the list semantics of a list styled without markers.
           <ul role="list" className="space-y-4">
             {letters.map((letter) => (
-              <li key={letter.id}>
+              <li key={letter.id} className="space-y-2">
                 <LetterCard
                   letter={{ ...letter, replies: letter.replyCount }}
                   href={`/reply/${encodeURIComponent(letter.id)}`}
@@ -120,6 +123,18 @@ export function ReplyPoolView() {
                   expandedMaxReplies={config.resonance.expandedMaxReplies}
                   locale={locale}
                   t={t}
+                />
+                <TranslatedContentBox
+                  variant="card"
+                  compact
+                  hideOriginalWhenUntranslated
+                  originalText={letter.processedText}
+                  targetType="LETTER"
+                  targetId={letter.id}
+                  targetLocale={uiLocale}
+                  scope="user"
+                  translationEnabled={translationEnabled}
+                  testId={`pool-letter-translation-${letter.id}`}
                 />
               </li>
             ))}

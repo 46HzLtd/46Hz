@@ -10,6 +10,7 @@ use hz_storage::{CounselLetterRow, CounselReplyRow};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+use super::translations::ContentTranslationView;
 use super::{rfc3339, rfc3339_opt};
 
 /// Characters of the processed text a queue item shows.
@@ -140,6 +141,9 @@ pub struct CounselLetterDetailResponse {
     pub answered_by_me: bool,
     /// Counselors' replies to it, oldest first (never a peer's).
     pub replies: Vec<CounselReplyView>,
+    /// Cached Korean translation of `processedText` for non-Korean letters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub korean_translation: Option<ContentTranslationView>,
 }
 
 /// `POST /admin/counsel/replies`.

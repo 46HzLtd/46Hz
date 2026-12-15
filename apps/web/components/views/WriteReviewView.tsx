@@ -7,6 +7,7 @@ import { AlertCircle, ArrowLeft } from "lucide-react";
 import { OperatorTrustCard } from "@/components/operator-trust-card";
 import { OriginNotice } from "@/components/origin-notice";
 import { ReviewComparisonViewer } from "@/components/review-comparison-viewer";
+import { TranslatedContentBox } from "@/components/translated-content-box";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
@@ -183,6 +184,19 @@ export function WriteReviewView() {
           </div>
           <p className="text-muted-foreground">{t(isBlocked ? "review.blockedNoticeBody" : "review.safetyRouted")}</p>
         </div>
+      ) : null}
+
+      {letter.koreanTranslation ? (
+        <TranslatedContentBox
+          className="mb-6"
+          variant="card"
+          originalText={letter.processedText}
+          initialTranslation={letter.koreanTranslation}
+          autoBadge
+          headerTitle={t("translation.koreanPreviewTitle")}
+          headerHint={t("translation.koreanPreviewHint")}
+          testId="review-korean-translation"
+        />
       ) : null}
 
       <div className="stationery-paper p-6 sm:p-8">

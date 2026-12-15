@@ -19,7 +19,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use hz_core::moderation::{can_transition_letter, can_transition_reply};
 use hz_core::settings::FieldError;
-use hz_core::{LetterPool, LetterStatus, ReplyStatus, RiskLevel};
+use hz_core::{LetterPool, LetterStatus, MaskState, ReplyStatus, RiskLevel, TranslationTargetType};
 use hz_storage::{AdminLetterQuery, AdminReplyQuery};
 use utoipa::OpenApi;
 
@@ -262,6 +262,15 @@ pub async fn letter_detail(
         .ok_or_else(ApiError::not_found)?;
     let l = &detail.letter;
     tracked.set_target("LETTER", Some(&l.id), Some(&l.author_id));
+    let korean_translation = crate::translations::load_cached_view(
+        &state,
+        TranslationTargetType::Letter,
+        &l.id,
+        "ko_KR",
+        &l.processed_text,
+        l.mask_state,
+    )
+    .await;
     Ok(Json(AdminLetterDetail {
         id: l.id.clone(),
         author_handle: detail.author_handle.clone(),
@@ -285,6 +294,7 @@ pub async fn letter_detail(
             .copied()
             .filter(|to| can_transition_letter(l.status, *to))
             .collect(),
+        korean_translation,
     }))
 }
 
@@ -382,6 +392,24 @@ pub async fn reply_detail(
         .ok_or_else(ApiError::not_found)?;
     let r = &detail.reply;
     tracked.set_target("REPLY", Some(&r.id), Some(&r.responder_id));
+    let (korean_translation, letter_korean_translation) = tokio::join!(
+        crate::translations::load_cached_view(
+            &state,
+            TranslationTargetType::Reply,
+            &r.id,
+            "ko_KR",
+            &r.coached_text,
+            r.mask_state,
+        ),
+        crate::translations::load_cached_view(
+            &state,
+            TranslationTargetType::Letter,
+            &r.letter_id,
+            "ko_KR",
+            &detail.letter_processed_text,
+            MaskState::Full,
+        ),
+    );
     Ok(Json(AdminReplyDetail {
         id: r.id.clone(),
         status: r.status,
@@ -401,6 +429,8 @@ pub async fn reply_detail(
             .copied()
             .filter(|to| can_transition_reply(r.status, *to))
             .collect(),
+        korean_translation,
+        letter_korean_translation,
     }))
 }
 

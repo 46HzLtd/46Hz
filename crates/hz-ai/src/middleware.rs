@@ -14,7 +14,8 @@ use hz_core::ai::{
     AiModelsListResult, AnonymizationInput, AnonymizationResult, CoachReplyInput,
     CoachedReplyResult, ProcessLetterInput, ProcessedLetterResult, ReframingTone, ReplyReframing,
     ResonanceMatchInput, ResonanceMatchResult, RiskClassificationInput, RiskClassificationResult,
-    ToneMetrics, WritingSpark, WritingSparksInput, WritingSparksResult,
+    ToneMetrics, TranslateTextInput, TranslateTextResult, WritingSpark, WritingSparksInput,
+    WritingSparksResult,
 };
 use hz_core::domain::{ReplyType, RiskLevel};
 use hz_core::settings::{EditableSystemSettings, SharedSettings, snapshot};
@@ -234,6 +235,48 @@ fn unranked(input: &ResonanceMatchInput, mode: AiMode) -> ResonanceMatchResult {
         ai_ranked: false,
         ai_mode: mode,
     }
+}
+
+fn no_translation(mode: AiMode) -> TranslateTextResult {
+    TranslateTextResult {
+        translated_text: None,
+        detected_locale: None,
+        model: None,
+        ai_mode: mode,
+    }
+}
+
+fn normalize_detected_locale(
+    raw: Option<&str>,
+    source_text: &str,
+    hint: Option<&str>,
+) -> Option<String> {
+    if let Some(tag) = raw.map(str::trim).filter(|s| !s.is_empty()) {
+        let lower = tag.to_ascii_lowercase();
+        if lower.starts_with("ko") {
+            return Some("ko_KR".to_owned());
+        }
+        if lower.starts_with("zh") {
+            return Some("zh_CN".to_owned());
+        }
+        if lower.starts_with("en") {
+            return Some("en_US".to_owned());
+        }
+        if tag.len() <= 16
+            && tag
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Some(tag.to_owned());
+        }
+    }
+    hz_core::text::detect_text_locale(source_text)
+        .map(str::to_owned)
+        .or_else(|| {
+            hint.map(str::trim)
+                .filter(|s| hz_core::is_supported_locale(s))
+                .map(str::to_owned)
+        })
 }
 
 /// JS-style numeric coercion for a 0..100 score: number or numeric string.
@@ -498,6 +541,30 @@ impl LlmMiddleware {
             ai_mode: AiMode::Online,
         })
     }
+
+    async fn try_translate_text(
+        &self,
+        cfg: &ResolvedConfig,
+        input: &TranslateTextInput,
+    ) -> Result<TranslateTextResult, AiError> {
+        let prompt = prompts::translate_text(cfg, input);
+        let parsed = self.ask(cfg, &prompt).await?;
+        let translated = non_blank_str(parsed.get("translatedText"))
+            .ok_or_else(|| invalid("translatedText"))?
+            .trim()
+            .to_owned();
+        let detected = normalize_detected_locale(
+            non_blank_str(parsed.get("detectedLanguage")),
+            &input.text,
+            input.source_locale.as_deref(),
+        );
+        Ok(TranslateTextResult {
+            translated_text: Some(translated),
+            detected_locale: detected,
+            model: Some(cfg.model.clone()),
+            ai_mode: AiMode::Online,
+        })
+    }
 }
 
 #[async_trait]
@@ -614,6 +681,26 @@ impl AiMiddleware for LlmMiddleware {
             Err(err) => {
                 warn_fallback("match_resonant_letters", &err);
                 unranked(&input, AiMode::OfflineFallback)
+            }
+        }
+    }
+
+    async fn translate_text(&self, input: TranslateTextInput) -> TranslateTextResult {
+        let (settings, cfg) = self.live();
+        if !settings.enable_ai || !settings.enable_ai_translation {
+            return no_translation(AiMode::Disabled);
+        }
+        if !cfg.is_configured() {
+            return no_translation(AiMode::OfflineFallback);
+        }
+        if !hz_core::is_supported_locale(&input.target_locale) || input.text.trim().is_empty() {
+            return no_translation(AiMode::OfflineFallback);
+        }
+        match self.try_translate_text(&cfg, &input).await {
+            Ok(result) => result,
+            Err(err) => {
+                warn_fallback("translate_text", &err);
+                no_translation(AiMode::OfflineFallback)
             }
         }
     }

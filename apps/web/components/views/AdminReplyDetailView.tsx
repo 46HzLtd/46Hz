@@ -5,6 +5,7 @@ import { Ban, Calendar, FileText, Mail, ShieldAlert, Sparkles, User } from "luci
 import { AdminNav } from "@/components/admin-nav";
 import { ModerationSelect, type ModerationOption } from "@/components/moderation-select";
 import { fieldErrorCode } from "@/components/staff-form-fields";
+import { TranslatedContentBox } from "@/components/translated-content-box";
 import { riskLabelKey, riskTone } from "@/components/views/AdminRepliesView";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
@@ -35,7 +36,9 @@ export function AdminReplyDetailView() {
   const id = useRouteParam("admin/replies");
   const { t, locale } = useI18n();
   const headingRef = usePageTitle(t("admin.replyReviewTitle"));
-  const { staffReasonMax } = useConfig().config.validation;
+  const { config, publicConfig } = useConfig();
+  const { staffReasonMax } = config.validation;
+  const translationEnabled = publicConfig?.ai?.translation === true;
   const handleAuthError = useAuthErrorHandler();
   const ready = guard.status === "ready";
   const replyId = id.status === "ready" ? id.value : null;
@@ -168,23 +171,57 @@ export function AdminReplyDetailView() {
             </div>
           </div>
 
-          {(
-            [
-              ["admin.coachedReplySection", Sparkles, "text-accent", reply.coachedText, "border-border/80 bg-background/50 text-sm text-foreground"],
-              ["admin.rawReplySection", FileText, "text-muted-foreground", reply.rawText, "border-border/60 bg-muted/40 text-xs text-muted-foreground"],
-              ["admin.letterContextSection", Mail, "text-accent", reply.letterProcessedText ?? "", "border-border/60 bg-muted/20 text-xs text-muted-foreground"]
-            ] as const
-          ).map(([key, Icon, iconColor, text, box]) => (
-            <div key={key} className="mt-6">
-              <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                <Icon className={`h-4 w-4 ${iconColor}`} aria-hidden="true" />
-                {t(key)}
-              </h2>
-              <div className={`mt-2.5 font-letter rounded-xl border p-4 leading-relaxed whitespace-pre-wrap break-words ${box}`}>
-                {text}
-              </div>
+          <div className="mt-6">
+            <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+              <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
+              {t("admin.coachedReplySection")}
+            </h2>
+            <TranslatedContentBox
+              className="mt-2.5"
+              variant="card"
+              compact
+              originalText={reply.coachedText}
+              initialTranslation={reply.koreanTranslation}
+              targetType="REPLY"
+              targetId={reply.id}
+              targetLocale="ko_KR"
+              scope="admin"
+              translationEnabled={translationEnabled}
+              autoBadge={Boolean(reply.koreanTranslation)}
+              testId="admin-reply-coached-translation"
+            />
+          </div>
+
+          <div className="mt-6">
+            <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+              <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              {t("admin.rawReplySection")}
+            </h2>
+            <div className="mt-2.5 font-letter rounded-xl border border-border/60 bg-muted/40 p-4 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap break-words">
+              {reply.rawText}
             </div>
-          ))}
+          </div>
+
+          <div className="mt-6">
+            <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+              <Mail className="h-4 w-4 text-accent" aria-hidden="true" />
+              {t("admin.letterContextSection")}
+            </h2>
+            <TranslatedContentBox
+              className="mt-2.5"
+              variant="card"
+              compact
+              originalText={reply.letterProcessedText ?? ""}
+              initialTranslation={reply.letterKoreanTranslation}
+              targetType="LETTER"
+              targetId={reply.letterId}
+              targetLocale="ko_KR"
+              scope="admin"
+              translationEnabled={translationEnabled}
+              autoBadge={Boolean(reply.letterKoreanTranslation)}
+              testId="admin-reply-letter-translation"
+            />
+          </div>
         </article>
 
         <div>

@@ -83,6 +83,7 @@ pub mod state;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod transfer_cli;
+pub mod translations;
 pub mod web;
 
 pub use config::ServerConfig;
