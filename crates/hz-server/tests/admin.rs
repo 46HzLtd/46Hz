@@ -438,6 +438,10 @@ async fn staff_login_rate_limit_session_and_logout() {
             .send()
             .await;
         out.assert_status(204);
+        assert_eq!(
+            out.header("clear-site-data"),
+            Some("\"cookies\", \"storage\", \"cache\"")
+        );
         assert!(
             out.set_cookie("46hz_admin")
                 .unwrap()

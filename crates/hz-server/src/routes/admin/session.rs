@@ -24,7 +24,8 @@
 //! Revocations are persisted and reloaded at boot (see [`crate::auth::StaffTokens`]).
 
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::http::{HeaderMap, Uri};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
@@ -221,7 +222,7 @@ pub async fn logout(
     headers: HeaderMap,
     uri: Uri,
     cookies: PendingCookies,
-) -> StatusCode {
+) -> Response {
     if let Some(session) = staff {
         revoke(&state, &session).await;
         tracing::info!(account = %session.account_id, "staff signed out");
@@ -230,7 +231,7 @@ pub async fn logout(
     for cleared in clear_credential(Credential::Staff, secure(&state, &headers, &uri)) {
         cookies.push(cleared);
     }
-    StatusCode::NO_CONTENT
+    crate::security::logout_response()
 }
 
 #[utoipa::path(

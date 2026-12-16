@@ -134,12 +134,20 @@ describe("CopyButton", () => {
 });
 
 describe("PageSkeleton", () => {
-  it("is a named, indeterminate progress bar and not a live region", async () => {
+  it("announces loading through a sibling status region and hides the busy inert silhouette", async () => {
     await render(<PageSkeleton />);
-    const skeleton = container.firstElementChild as HTMLElement;
-    expect(skeleton.getAttribute("role")).toBe("progressbar");
-    expect(skeleton.getAttribute("aria-label")).toBe(translate("en_US", "common.loadingAria"));
-    expect(skeleton.hasAttribute("aria-valuenow")).toBe(false);
-    expect(container.querySelector("[aria-live], [role='status']")).toBeNull();
+    const status = container.querySelector("[role='status']") as HTMLElement | null;
+    const busy = container.querySelector("[aria-busy='true']") as HTMLElement | null;
+    expect(status).not.toBeNull();
+    expect(busy).not.toBeNull();
+    expect(busy?.contains(status)).toBe(false);
+    expect(busy?.getAttribute("aria-hidden")).toBe("true");
+    expect(busy?.hasAttribute("inert")).toBe(true);
+    expect(status?.textContent).toBe("");
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(status?.textContent?.trim()).toBe(translate("en_US", "common.loadingAria"));
   });
 });

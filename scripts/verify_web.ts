@@ -446,7 +446,7 @@ const decode = (html: string) =>
 
 /** Static routes and a marker each one prerenders (guarded views prerender their loading skeleton). */
 function pageRoutes(ko: Record<string, string>, trailingSlash = false): Array<[string, string[]]> {
-  const loading = [ko["common.loadingAria"]];
+  const loading = ['aria-busy="true"', 'role="status"'];
   const id = randomBytes(6).toString("hex");
   return [
     ["/", [ko["home.title"], ko["home.crisisButton"], trailingSlash ? 'href="/diagnosis/"' : 'href="/diagnosis"']],
@@ -524,6 +524,7 @@ async function checkSecurityHeaders(browser: Browser, label: string): Promise<vo
   );
   check(res.headers.get("x-frame-options")?.toUpperCase() === "DENY", `${label}: X-Frame-Options DENY`);
   check(res.headers.get("x-content-type-options") === "nosniff", `${label}: X-Content-Type-Options nosniff`);
+  check(res.headers.get("x-xss-protection") === null, `${label}: X-XSS-Protection omitted`);
   // Pages ask for the device model and OS version that origin records seal (compliance P3, origin records v2).
   check(
     res.headers.get("accept-ch") === "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version",
@@ -1232,6 +1233,11 @@ async function flow(origin: string, hz: Hz, nextProc: Proc | null): Promise<void
   const logout = await writer.request("POST", "/api/v1/session/logout", { body: {} });
   await logout.arrayBuffer();
   check(logout.status === 204, `writer logout (${logout.status})`);
+  check(
+    logout.headers.get("clear-site-data") === '"cookies", "storage", "cache"',
+    "writer logout sends Clear-Site-Data for cookies, storage, and cache",
+    `got ${JSON.stringify(logout.headers.get("clear-site-data"))}`
+  );
   const after = await writer.json("GET", "/api/v1/session/me", 200, "/session/me after logout");
   check(after.json?.user === null, "session cleared after logout");
   await myRecords(writer, "signed-out writer", 401);
@@ -1682,6 +1688,11 @@ async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<vo
   const holderLogout = await holder.request("POST", "/api/v1/admin/logout", { body: {} });
   await holderLogout.arrayBuffer();
   check(holderLogout.status === 204 && !holder.jar.has("46hz_admin"), `holder signs out (${holderLogout.status})`);
+  check(
+    holderLogout.headers.get("clear-site-data") === '"cookies", "storage", "cache"',
+    "staff logout sends Clear-Site-Data for cookies, storage, and cache",
+    `got ${JSON.stringify(holderLogout.headers.get("clear-site-data"))}`
+  );
   await staffLogin(holder, words, "the holder signs in again with the three words");
   const otherDevice = new Browser(origin);
   await staffLogin(otherDevice, words, "the holder signs in on another browser");

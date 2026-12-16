@@ -43,7 +43,7 @@ export interface RttSummary {
 export function summarizeRtt(samples: readonly number[]): RttSummary | null {
   const valid = samples.filter((value) => typeof value === "number" && Number.isFinite(value) && value >= 0);
   if (valid.length === 0) return null;
-  const sorted = [...valid].sort((a, b) => a - b);
+  const sorted = valid.toSorted((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   const median = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   return {
