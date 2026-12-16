@@ -34,12 +34,13 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     private readonly ServerConfigService _config;
     private readonly OfflineSafetyPreview _safety;
     private readonly INavigator _navigator;
+    private readonly IClipboard _clipboard;
     private readonly IMainThread _mainThread;
     private readonly TimeProvider _time;
     private ITimer? _debounce;
 
     public WriteLetterViewModel(HzApiClient api, ServerConfigService config, OfflineSafetyPreview safety, INavigator navigator,
-        IMainThread mainThread, IMessenger messenger, I18nService i18n, TimeProvider? timeProvider = null)
+        IMainThread mainThread, IMessenger messenger, I18nService i18n, IClipboard clipboard, TimeProvider? timeProvider = null)
         : base(i18n)
     {
         _api = api ?? throw new ArgumentNullException(nameof(api));
@@ -47,6 +48,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
         _safety = safety ?? throw new ArgumentNullException(nameof(safety));
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
         _mainThread = mainThread ?? throw new ArgumentNullException(nameof(mainThread));
+        _clipboard = clipboard;
         _time = timeProvider ?? TimeProvider.System;
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<LetterSubmittedMessage>(this);
@@ -57,12 +59,45 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CharacterCount), nameof(CounterText), nameof(CanReview), nameof(IsTooShort))]
+    [NotifyPropertyChangedFor(nameof(CharacterCount), nameof(CounterText), nameof(CanReview), nameof(IsTooShort), nameof(LengthHint))]
     [NotifyCanExecuteChangedFor(nameof(ReviewCommand))]
     public partial string Text { get; set; } = string.Empty;
 
     /// <summary>UTF-16 code units, like the web's <c>value.length</c>.</summary>
-    public int CharacterCount => Text.Length;
+    public int CharacterCount => Text.Trim().Length;
+
+    public string LengthHint => LetterPresentation.LengthHint(I18n, _config, Text);
+
+    public string OperatorTrust => LetterPresentation.Trust(I18n, _config);
+
+    [ObservableProperty]
+    public partial bool ShowTrust { get; private set; }
+
+    [RelayCommand]
+    private void ToggleTrust() => ShowTrust = !ShowTrust;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSpamNotice))]
+    public partial string? SpamNotice { get; private set; }
+
+    public bool HasSpamNotice => SpamNotice is not null;
+
+    [ObservableProperty]
+    public partial string? CopyStatus { get; private set; }
+
+    [RelayCommand]
+    private async Task CopyOriginalAsync()
+    {
+        try
+        {
+            await _clipboard.SetTextAsync(Text);
+            CopyStatus = T(LocaleKeys.WriteSpamClipboardCopied);
+        }
+        catch (Exception)
+        {
+            CopyStatus = T(LocaleKeys.WriteSpamDeviceFallback);
+        }
+    }
 
     public int MinLength => _config.LetterMin;
 
@@ -116,6 +151,11 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     public override async Task OnAppearingAsync()
     {
         await _config.GetAsync();
+        OnPropertyChanged(nameof(OperatorTrust));
+        OnPropertyChanged(nameof(LengthHint));
+        OnPropertyChanged(nameof(MaxLength));
+        OnPropertyChanged(nameof(IsTooShort));
+        ReviewCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(SparksEnabled));
         OnPropertyChanged(nameof(MinLength));
         OnPropertyChanged(nameof(CounterText));
@@ -130,6 +170,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
 
     partial void OnTextChanged(string value)
     {
+        SpamNotice = CopyStatus = null;
         _debounce?.Dispose();
         _debounce = _time.CreateTimer(_ => _mainThread.BeginInvoke(AssessNow), null, SafetyDebounce, Timeout.InfiniteTimeSpan);
     }
@@ -234,13 +275,29 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     [RelayCommand(CanExecute = nameof(CanReview))]
     private async Task ReviewAsync()
     {
+        if (!CanReview) return;
+        var submitted = Text;
+        SpamNotice = null;
         AssessNow();
         LetterDraft? draft = null;
         await RunAsync(async () => draft = await _api.PreviewLetterAsync(new PreviewRequest
         {
-            RawText = Text,
+            RawText = submitted,
             Language = I18n.CurrentLocale,
-        }));
+        }), ex =>
+        {
+            if (ex.Code != ErrorCode.SpamDetected) return false;
+            SpamNotice = T(ex.Fields.FirstOrDefault()?.Code switch
+            {
+                "spam_links" => LocaleKeys.WriteSpamReasonLinks,
+                "spam_repetitive" => LocaleKeys.WriteSpamReasonRepetitive,
+                "spam_duplicate" => LocaleKeys.WriteSpamReasonDuplicate,
+                "spam_ai" => LocaleKeys.WriteSpamReasonAi,
+                _ => LocaleKeys.WriteSpamReasonGeneric,
+            });
+            return true;
+        });
+        if (HasSpamNotice && Text == submitted) await CopyOriginalAsync();
         if (draft is not null)
         {
             await _navigator.GoToAsync(AppRoutes.Review, new Dictionary<string, object> { [NavParams.Draft] = draft });

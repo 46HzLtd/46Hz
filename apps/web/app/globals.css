@@ -1003,3 +1003,19 @@ input::placeholder {
 html[data-locale-pending] body {
   visibility: hidden;
 }
+
+/* Keep the surrounding staff console out of printed summaries. */
+@media print {
+  body:has(details[open] .ops-sheet) *:has(.ops-sheet) > :not(.ops-sheet):not(:has(.ops-sheet)),
+  body:has(details[open] .ops-sheet) > :not(:has(.ops-sheet)) {
+    display: none !important;
+  }
+  body:has(details[open] .ops-sheet) *:has(.ops-sheet) {
+    display: block;
+    overflow: visible;
+    height: auto;
+    margin: 0;
+    padding: 0;
+  }
+  .ops-sheet th { padding-block: 3pt; }
+}

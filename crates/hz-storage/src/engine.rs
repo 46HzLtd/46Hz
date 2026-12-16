@@ -1756,6 +1756,35 @@ pub struct DashboardMetrics {
     pub pending_masking_count: i64,
 }
 
+/// Content-free operational counts over `[from, to)` for institutional
+/// accounting and quarterly/annual reports (never carries letter text, tags or
+/// per-person records).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationsReportCounts {
+    /// Confirmed letters created in `[from, to)` (`status != 'DRAFT'`).
+    pub submitted_letters: i64,
+    pub peer_pool_letters: i64,
+    pub counselor_pool_letters: i64,
+    pub approved_letters: i64,
+    pub routed_to_support_letters: i64,
+    pub rejected_letters: i64,
+    pub pending_letters: i64,
+    /// Confirmed letters created in `[from, to)` with at least one delivered
+    /// approved reply as of `now`.
+    pub answered_letters: i64,
+    pub submitted_replies: i64,
+    pub approved_peer_replies: i64,
+    pub counselor_replies: i64,
+    pub delivered_replies: i64,
+    pub rejected_replies: i64,
+    pub moderation_actions: i64,
+    pub created_mailboxes: i64,
+    /// Raw distinct `PERSON` authors and responders active in `[from, to)`
+    /// (the caller applies small-group suppression before exposing it).
+    pub active_participants_raw: i64,
+}
+
 /// Which letters of the counselor queue to list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CounselState {
@@ -3074,6 +3103,13 @@ pub trait StorageEngine: Send + Sync + 'static {
         &self,
         today_start: DateTime<Utc>,
     ) -> StorageResult<DashboardMetrics>;
+    /// Content-free operational counts over `[from, to)` evaluated as of `now`.
+    async fn operations_report(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<OperationsReportCounts>;
     /// Newest first.
     async fn list_reports(&self, limit: u32) -> StorageResult<Vec<ReportRow>>;
     /// Newest first.

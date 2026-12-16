@@ -16,8 +16,8 @@
 
     <ApplicationTitle>46Hz</ApplicationTitle>
     <ApplicationId>kr.hz46.letterbox</ApplicationId>
-    <ApplicationDisplayVersion>1.1.0</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.2.0</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
 
     <!-- Android 9 (API 28), the floor of the major Korean messengers (.NET 11 itself needs 24). Target: Android 17
          (API 37), what net11.0-android binds and targets. -->
@@ -26,13 +26,13 @@
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">17.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
-  <!-- Android: a signed APK in every configuration (the debug keystore unless AndroidSigningKeyStore is given). -->
+  <!-- Android: APK by default, AAB on request (the debug keystore unless AndroidSigningKeyStore is given). -->
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
     <!-- Material 3 on Android (MAUI 11): the native controls, including Entry, Switch, ImageButton, Slider, the date
          and time pickers and the Shell tab bars, use their Material 3 handlers; the brand colors and the Expressive
          parent come from the theme in Platforms/Android/Resources/values/themes.xml. -->
     <UseMaterial3>true</UseMaterial3>
-    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidPackageFormat Condition="'$(AndroidPackageFormat)' == ''">apk</AndroidPackageFormat>
     <AndroidKeyStore Condition="'$(AndroidSigningKeyStore)' != ''">true</AndroidKeyStore>
     <!-- Optional ABI subset, e.g. -p:HzAndroidRuntimeIdentifiers=android-arm64 for a smaller phone-only APK. -->
     <RuntimeIdentifiers Condition="'$(HzAndroidRuntimeIdentifiers)' != ''">$(HzAndroidRuntimeIdentifiers)</RuntimeIdentifiers>

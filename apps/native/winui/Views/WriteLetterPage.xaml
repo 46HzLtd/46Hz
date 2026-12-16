@@ -51,7 +51,6 @@
                         AutomationProperties.HelpText="{x:Bind Strings.WritePeacePacing, Mode=OneWay}"
                         Description="{x:Bind Vm.CounterText, Mode=OneWay}"
                         Header="{x:Bind Strings.WriteLabel, Mode=OneWay}"
-                        MaxLength="{x:Bind Vm.MaxLength, Mode=OneWay}"
                         PlaceholderText="{x:Bind Strings.WritePlaceholder, Mode=OneWay}"
                         PreviewKeyDown="LetterBox_PreviewKeyDown"
                         Style="{StaticResource HzLetterTextBoxStyle}"
@@ -69,6 +68,15 @@
                     <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.WritePrivacyAssurance, Mode=OneWay}" />
                 </StackPanel>
 
+                <StackPanel Spacing="6" Visibility="{x:Bind Vm.HasSpamNotice, Mode=OneWay}">
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.WriteSpamNoticeTitle, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.SpamNotice, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.CopyStatus, Mode=OneWay}" />
+                    <Button MinHeight="44" MinWidth="44" AutomationProperties.Name="{x:Bind Strings.WriteSpamCopyOriginal, Mode=OneWay}" Content="{x:Bind Strings.WriteSpamCopyOriginal, Mode=OneWay}" Command="{x:Bind Vm.CopyOriginalCommand, Mode=OneWay}" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.LengthHint, Mode=OneWay}" />
+                <Button MinHeight="44" MinWidth="44" AutomationProperties.Name="{x:Bind Strings.TrustCompactSummary, Mode=OneWay}" Content="{x:Bind Strings.TrustCompactSummary, Mode=OneWay}" Command="{x:Bind Vm.ToggleTrustCommand, Mode=OneWay}" />
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.OperatorTrust, Mode=OneWay}" Visibility="{x:Bind Vm.ShowTrust, Mode=OneWay}" />
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <Button
                         x:Name="ReviewButton"

@@ -155,15 +155,38 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDraft))]
+    [NotifyPropertyChangedFor(nameof(HasDraft), nameof(PreviewTranslationKo), nameof(HasPreviewTranslationKo))]
     public partial LetterDraft? Draft { get; private set; }
+
+    public string LengthHint => LetterPresentation.LengthHint(I18n, _config, ProcessedText);
+
+    public string OperatorTrust => LetterPresentation.Trust(I18n, _config);
+
+    [ObservableProperty]
+    public partial bool ShowTrust { get; private set; }
+
+    [RelayCommand]
+    private void ToggleTrust() => ShowTrust = !ShowTrust;
+
+    public string? PreviewTranslationKo => !IsEdited ? Draft?.KoreanTranslation?.TranslatedText : null;
+
+    public bool HasPreviewTranslationKo => !string.IsNullOrWhiteSpace(PreviewTranslationKo);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OriginalAction))]
+    public partial bool ShowOriginal { get; private set; }
+
+    public string OriginalAction => T(ShowOriginal ? LocaleKeys.TranslationHideOriginal : LocaleKeys.TranslationShowOriginal);
+
+    [RelayCommand]
+    private void ToggleOriginal() => ShowOriginal = !ShowOriginal;
 
     public bool HasDraft => Draft is not null;
 
     public string RawText => Draft?.RawText ?? string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsEdited), nameof(CanConfirm))]
+    [NotifyPropertyChangedFor(nameof(IsEdited), nameof(CanConfirm), nameof(LengthHint), nameof(PreviewTranslationKo), nameof(HasPreviewTranslationKo))]
     [NotifyCanExecuteChangedFor(nameof(ConfirmCommand))]
     public partial string ProcessedText { get; set; } = string.Empty;
 
@@ -204,7 +227,7 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
     /// <c>originRetentionMonths</c>), said once before the confirm button.</summary>
     public string OriginNoticeText => F(LocaleKeys.PrivacyOriginNotice, ("months", _config.OriginRetentionMonths));
 
-    public bool CanConfirm => Draft is not null && !string.IsNullOrWhiteSpace(ProcessedText) && !IsBusy;
+    public bool CanConfirm => Draft is not null && LengthHint.Length == 0 && !IsBusy;
 
     public override void ApplyParameters(IReadOnlyDictionary<string, object> parameters)
     {
@@ -222,6 +245,10 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
     public override async Task OnAppearingAsync()
     {
         await _config.GetAsync();
+        OnPropertyChanged(nameof(OperatorTrust));
+        OnPropertyChanged(nameof(LengthHint));
+        OnPropertyChanged(nameof(CanConfirm));
+        ConfirmCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(DeliveryNoteText));
         OnPropertyChanged(nameof(OriginNoticeText));
     }
@@ -281,7 +308,7 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanConfirm))]
     private async Task ConfirmAsync()
     {
-        if (Draft is not { } draft || _active.Origin is not { } origin)
+        if (!CanConfirm || Draft is not { } draft || _active.Origin is not { } origin)
         {
             return;
         }
@@ -308,7 +335,8 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
         _messenger.Send(new LetterSubmittedMessage(confirmed.Letter.Id));
         if (confirmed.RoutedToSupport)
         {
-            await _navigator.GoToRootAsync(AppRoutes.Exit, new Dictionary<string, object> { [NavParams.Notice] = LocaleKeys.ResourcesHighRiskNotice });
+            await _navigator.GoToRootAsync(AppRoutes.Exit, new Dictionary<string, object> { [NavParams.Notice] = confirmed.Letter.RiskLevel == RiskLevel.Blocked
+                ? LocaleKeys.ResourcesBlockedNotice : LocaleKeys.ResourcesHighRiskNotice });
         }
         else
         {

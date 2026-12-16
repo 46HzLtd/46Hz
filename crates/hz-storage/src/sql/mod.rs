@@ -1339,6 +1339,15 @@ impl StorageEngine for SqlStorage {
         self.dashboard_metrics_impl(today_start).await
     }
 
+    async fn operations_report(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<OperationsReportCounts> {
+        self.operations_report_impl(from, to, now).await
+    }
+
     async fn list_reports(&self, limit: u32) -> StorageResult<Vec<ReportRow>> {
         self.list_reports_impl(limit).await
     }

@@ -14,6 +14,39 @@ public sealed class ReplyPoolViewModelTests : IDisposable
 
     public void Dispose() => _vm.Dispose();
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Trust_restriction_is_distinct_from_a_minor_or_empty_pool(bool refusal)
+    {
+        if (refusal)
+            _vm.OnError("GET", "/api/v1/reply-pool", HttpStatusCode.Forbidden, "TRUST_RESTRICTED");
+        else
+            _vm.OnJson("GET", "/api/v1/reply-pool", M.Pool() with { TrustRestricted = true }, HzJsonContext.Default.PoolResponse);
+        var vm = Create();
+        await vm.OnAppearingAsync();
+        Assert.True(vm.IsTrustRestricted);
+        Assert.False(vm.IsCounselorOnly || vm.IsEmpty || vm.ShowsPool);
+    }
+
+    [Fact]
+    public async Task Translations_toggle_without_repeating_the_request()
+    {
+        var cached = new ContentTranslationView { TranslatedText = "번역" };
+        var reply = new TranslationViewModel(_vm.I18n, "source", cached: cached);
+        Assert.Equal("번역", reply.DisplayText);
+        await reply.ToggleCommand.ExecuteAsync(null);
+        Assert.Equal("source", reply.DisplayText);
+        _vm.OnJson("POST", "/api/v1/translations", new TranslateContentResponse { Translation = cached },
+            HzJsonContext.Default.TranslateContentResponse);
+        var letter = new TranslationViewModel(_vm.I18n, "letter", _vm.Api, "id");
+        await letter.ToggleCommand.ExecuteAsync(null);
+        Assert.Equal("번역", letter.DisplayText);
+        await letter.ToggleCommand.ExecuteAsync(null);
+        Assert.Equal("letter", letter.DisplayText);
+        Assert.Single(_vm.Requests("POST", "/api/v1/translations"));
+    }
+
     private ReplyPoolViewModel Create() => new(_vm.Api, _vm.Config, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n, _vm.Clock);
 
     [Fact]

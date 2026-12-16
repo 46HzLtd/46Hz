@@ -272,6 +272,24 @@ public sealed class ServerConfigService
 
     public int LeaseMinutes => Current?.Claiming.LeaseDurationMinutes ?? BuildDefaults.LeaseDurationMinutes;
 
+    private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    public bool TranslationEnabled => Current?.Ai is { Enabled: true, Translation: true };
+
+    public string BrandName => NonBlank(Current?.Brand.Name) ?? BuildDefaults.BrandName;
+
+    public string? RunningCommit => NonBlank(Current?.Brand.Commit);
+
+    public string? SourceUrl => NonBlank(Current?.Brand.SourceUrl);
+
+    public string? OperatorName => NonBlank(Current?.Privacy?.OperatorName);
+
+    public string? OfficerName => NonBlank(Current?.Privacy?.OfficerName);
+
+    public string? PrivacyContact => NonBlank(Current?.Privacy?.Contact);
+
+    public int? StaffAccessLogRetentionMonths => Current?.Privacy?.StaffAccessLogRetentionMonths;
+
     public bool WritingSparksEnabled => Current is { } c && c.Ai.Enabled && c.Ai.WritingSparks;
 
     public bool ReplyCoachEnabled => Current is not { } c || (c.Ai.Enabled && c.Ai.ReplyCoach);

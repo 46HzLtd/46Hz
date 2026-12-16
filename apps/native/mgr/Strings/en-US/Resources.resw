@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The server manager's English text (the manager is an English-only operator tool and does not use shared/locales).
+  The server manager's English text (the manager uses its own resources).
   Entries with a dot are x:Uid properties of the XAML pages; the others are read by the view models through
   Hz46.Mgr.Core.Services.TextKeys (keep the two in step: Hz46.Tests checks it). {0}, {1} are filled in by the code.
 -->
@@ -907,7 +907,7 @@
     <value>The server&apos;s signing key and the representative&apos;s public keys. The key that opens a seal never belongs on this PC.</value>
   </data>
   <data name="GroupAiDescription" xml:space="preserve">
-    <value>The original letter text is sent to the provider you choose here. The web console&apos;s AI settings apply when these are not set.</value>
+    <value>Masked text is sent to the external provider you choose here. The web console&apos;s AI settings apply when these are not set.</value>
   </data>
   <data name="GroupRetiredDescription" xml:space="preserve">
     <value>hz-server ignores these. Remove them from the file.</value>

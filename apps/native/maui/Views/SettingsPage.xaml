@@ -128,6 +128,32 @@
                 </VerticalStackLayout>
             </Border>
 
+            <Border>
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=settings.aboutTitle}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=settings.version}" Style="{StaticResource Strong}" />
+                    <Label x:Name="AppVersion" />
+                    <Label Text="{Binding ServerBuild}" />
+                    <Label Text="{i18n:Translate Key=license.fontAttributionBanner}" />
+                    <Label Text="{i18n:Translate Key=license.chineseFontCopyright}" />
+                    <Button Text="{i18n:Translate Key=license.agplViewFullText}" CommandParameter="LICENSE" Clicked="ViewLicense"
+                            MinimumHeightRequest="44" MinimumWidthRequest="44" Style="{StaticResource SecondaryButton}"
+                            SemanticProperties.Description="{i18n:Translate Key=license.agplViewFullText}" />
+                    <Button Text="{i18n:Translate Key=settings.openNotices}" CommandParameter="THIRD_PARTY_NOTICES.md" Clicked="ViewLicense"
+                            MinimumHeightRequest="44" MinimumWidthRequest="44" Style="{StaticResource SecondaryButton}"
+                            SemanticProperties.Description="{i18n:Translate Key=settings.openNotices}" />
+                    <Button Text="{i18n:Translate Key=license.fontOfficialLinkLabel}" CommandParameter="NAVER-fonts-LICENSE.txt" Clicked="ViewLicense"
+                            MinimumHeightRequest="44" MinimumWidthRequest="44" Style="{StaticResource SecondaryButton}"
+                            SemanticProperties.Description="{i18n:Translate Key=license.fontOfficialLinkLabel}" />
+                    <Button Text="{i18n:Translate Key=license.chineseFontLinkLabel}" CommandParameter="OFL-ResourceHanRounded.txt" Clicked="ViewLicense"
+                            MinimumHeightRequest="44" MinimumWidthRequest="44" Style="{StaticResource SecondaryButton}"
+                            SemanticProperties.Description="{i18n:Translate Key=license.chineseFontLinkLabel}" />
+                    <Button Text="{i18n:Translate Key=license.apacheFullText}" CommandParameter="Apache-2.0.txt" Clicked="ViewLicense"
+                            MinimumHeightRequest="44" MinimumWidthRequest="44" Style="{StaticResource SecondaryButton}"
+                            SemanticProperties.Description="{i18n:Translate Key=license.apacheFullText}" />
+                </VerticalStackLayout>
+            </Border>
+
             <!-- Session -->
             <Button Text="{i18n:Translate Key=settings.leave}" Command="{Binding LogoutCommand}" Style="{StaticResource SecondaryButton}" />
             <Button Text="{i18n:Translate Key=settings.logoutEverywhere}" Command="{Binding LogoutEverywhereCommand}" Style="{StaticResource DangerButton}" />

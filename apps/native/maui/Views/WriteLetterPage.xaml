@@ -26,7 +26,6 @@
             <Label Text="{i18n:Translate Key=write.label}" Style="{StaticResource Heading}" />
             <Border Style="{StaticResource LetterCard}" Padding="10,4">
                 <Editor Text="{Binding Text}" Placeholder="{i18n:Translate Key=write.placeholder}"
-                        MaxLength="{Binding MaxLength}"
                         SemanticProperties.Description="{i18n:Translate Key=write.label}"
                         SemanticProperties.Hint="{i18n:Translate Key=write.peacePacing}" />
             </Border>
@@ -48,6 +47,15 @@
             </Border>
 
             <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+            <VerticalStackLayout Spacing="6" IsVisible="{Binding HasSpamNotice}">
+                <Label Text="{i18n:Translate Key=write.spamNoticeTitle}" />
+                <Label Text="{Binding SpamNotice}" />
+                <Label Text="{Binding CopyStatus}" />
+                <Button MinimumHeightRequest="44" MinimumWidthRequest="44" SemanticProperties.Description="{i18n:Translate Key=write.spamCopyOriginal}" Text="{i18n:Translate Key=write.spamCopyOriginal}" Command="{Binding CopyOriginalCommand}" Style="{StaticResource SecondaryButton}" />
+            </VerticalStackLayout>
+            <Label Text="{Binding LengthHint}" />
+            <Button MinimumHeightRequest="44" MinimumWidthRequest="44" SemanticProperties.Description="{i18n:Translate Key=trust.compactSummary}" Text="{i18n:Translate Key=trust.compactSummary}" Command="{Binding ToggleTrustCommand}" Style="{StaticResource SecondaryButton}" />
+            <Label Text="{Binding OperatorTrust}" IsVisible="{Binding ShowTrust}" />
             <Button Text="{i18n:Translate Key=write.review}" Command="{Binding ReviewCommand}" />
             <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
                                SemanticProperties.Description="{i18n:Translate Key=common.processingSrOnly}" />

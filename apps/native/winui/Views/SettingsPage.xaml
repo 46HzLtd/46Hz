@@ -296,6 +296,7 @@
                     </toolkit:SettingsCard.HeaderIcon>
                     <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind AppVersion}" />
                 </toolkit:SettingsCard>
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.ServerBuild, Mode=OneWay}" />
                 <toolkit:SettingsExpander Description="{x:Bind Strings.LicenseFontSectionBadge, Mode=OneWay}" Header="{x:Bind Strings.LicenseFontSectionTitle, Mode=OneWay}">
                     <toolkit:SettingsExpander.HeaderIcon>
                         <FontIcon Glyph="&#xE8D2;" />

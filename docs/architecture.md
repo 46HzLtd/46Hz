@@ -36,7 +36,7 @@
 | `apps/native/tests` | `Hz46.Tests`: `Hz46.Core` 단위 및 종단 간 테스트, 서버 관리 앱 핵심(`Hz46.Mgr.Core`) 단위 테스트(`Manager/`), 열쇠 PC 앱 핵심(`Hz46.Unseal.Core`) 단위·통합 테스트(`Unseal/`) |
 | `apps/native/maui` | `Hz46.Maui` ([`Hz46.Maui.sln`](../apps/native/Hz46.Maui.sln)): .NET MAUI Android 앱(Windows 헤드 없음; iOS/Mac Catalyst는 macOS 전용) |
 | `apps/native/winui` | `Hz46.WinUI` ([`Hz46.WinUI.sln`](../apps/native/Hz46.WinUI.sln)): 네이티브 WinUI 3 Windows 앱(`win-arm64` · `win-x64`) |
-| `apps/native/mgr` | `Hz46.Mgr` ([`Hz46.Mgr.sln`](../apps/native/Hz46.Mgr.sln)): 서버 PC용 WinUI 3 서버 관리 앱 `Hz46.Mgr.exe`(영어 화면, 관리자 권한). 로직은 `Core/`(`Hz46.Mgr.Core`)에 있고 `hz-server` · `hz-indexer`의 `--json` 명령만 불러요([Windows 서버 운영](operations/windows.md)) |
+| `apps/native/mgr` | `Hz46.Mgr` ([`Hz46.Mgr.sln`](../apps/native/Hz46.Mgr.sln)): 서버 PC용 WinUI 3 서버 관리 앱 `Hz46.Mgr.exe`(한국어·영어 화면, 관리자 권한). 로직은 `Core/`(`Hz46.Mgr.Core`)에 있고 `hz-server` · `hz-indexer`의 `--json` 명령만 불러요([Windows 서버 운영](operations/windows.md)) |
 | `apps/native/unseal` | `Hz46.Unseal` ([`Hz46.Unseal.sln`](../apps/native/Hz46.Unseal.sln)): 대표의 오프라인 열쇠 PC용 WinUI 3 앱 `Hz46.Unseal.exe`(한국어 우선, `win-arm64` · `win-x64`). 열쇠 만들기, 복원 연습, 묶음 열기를 안내하고 키트의 `hz-unseal --json`만 불러요. 네트워크 코드가 없어요([출처 봉인과 열쇠 PC](operations/origin-seal.md)) |
 
 ## 공유 계약

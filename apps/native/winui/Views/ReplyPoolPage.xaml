@@ -71,6 +71,10 @@
             <StackPanel x:Name="ListColumn" MaxWidth="760" Padding="24,0,24,32" Spacing="12">
                 <!-- 14 to 17 on a server with the counselor pool: no peer letters to answer; counselors answer theirs.
                      The section stays in the navigation (no runtime changes there): this card stands in for the list. -->
+                <StackPanel Spacing="6" Visibility="{x:Bind Vm.IsTrustRestricted, Mode=OneWay}">
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReplyTrustRestrictedTitle, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReplyTrustRestrictedBody, Mode=OneWay}" />
+                </StackPanel>
                 <Border Style="{StaticResource HzCardStyle}" Visibility="{x:Bind Vm.IsCounselorOnly, Mode=OneWay}">
                     <StackPanel Spacing="6">
                         <TextBlock

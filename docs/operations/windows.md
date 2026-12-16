@@ -50,7 +50,7 @@ Start-Service hz-server
 
 ## 서버 관리 앱 (`Hz46.Mgr.exe`)
 
-서버 PC에서 아이콘 하나로 `hz-server`와 `hz-indexer`를 관리하고 지켜보는 WinUI 3 앱이에요([`apps/native/mgr`](../../apps/native/mgr)). 운영자 도구라서 화면은 영어만 쓰고, 문구는 앱 자체의 [`Strings/en-US/Resources.resw`](../../apps/native/mgr/Strings/en-US/Resources.resw)에 있어요(이용자·운영진 화면의 `shared/locales` 규칙의 예외). 설정 항목 설명과 검사 메시지는 `hz-server`가 영어로 내려 주는 것을 그대로 보여 줘요.
+서버 PC에서 아이콘 하나로 `hz-server`와 `hz-indexer`를 관리하고 지켜보는 WinUI 3 앱이에요([`apps/native/mgr`](../../apps/native/mgr)). 한국어 Windows에서는 한국어로, 그 밖의 환경에서는 영어로 열려요. 실행 파일에 `--lang ko-KR` 또는 `--lang en-US`를 붙여 화면 언어를 지정할 수 있어요. 설정 항목 설명과 검사 메시지는 `hz-server`가 영어로 내려 주는 것을 그대로 보여 줘요.
 
 | 화면 | 하는 일 |
 | :--- | :--- |

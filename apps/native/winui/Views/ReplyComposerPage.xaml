@@ -107,7 +107,9 @@
                 Visibility="{x:Bind local:ReplyComposerPage.HasLetter(Vm.Letter), Mode=OneWay}">
                 <StackPanel Spacing="10">
                     <TextBlock AutomationProperties.HeadingLevel="Level2" Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterOthersTitle, Mode=OneWay}" />
-                    <TextBlock Style="{StaticResource HzLetterTextStyle}" Text="{x:Bind Vm.LetterText, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzLetterTextStyle}" Text="{x:Bind Vm.Translation.DisplayText, Mode=OneWay}" />
+                    <Button MinHeight="44" MinWidth="44" AutomationProperties.Name="{x:Bind Vm.Translation.ActionText, Mode=OneWay}" Content="{x:Bind Vm.Translation.ActionText, Mode=OneWay}" Command="{x:Bind Vm.Translation.ToggleCommand, Mode=OneWay}" Visibility="{x:Bind Vm.Translation.Available, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.Translation.Failure, Mode=OneWay}" />
                     <Border HorizontalAlignment="Left" Style="{StaticResource HzBadgeStyle}">
                         <TextBlock
                             FontSize="13"

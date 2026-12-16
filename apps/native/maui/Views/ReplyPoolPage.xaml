@@ -18,6 +18,10 @@
 
                 <!-- 14 to 17 on a server with the counselor pool: no peer letters to answer; counselors answer theirs.
                      The tab stays (no runtime tab changes): this card stands in for the list. -->
+                <VerticalStackLayout Spacing="6" IsVisible="{Binding IsTrustRestricted}">
+                    <Label Text="{i18n:Translate Key=reply.trustRestrictedTitle}" />
+                    <Label Text="{i18n:Translate Key=reply.trustRestrictedBody}" />
+                </VerticalStackLayout>
                 <Border IsVisible="{Binding IsCounselorOnly}">
                     <VerticalStackLayout Spacing="6">
                         <Label Text="{i18n:Translate Key=reply.counselorOnlyTitle}" Style="{StaticResource Heading}" />

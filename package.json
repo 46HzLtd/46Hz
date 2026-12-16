@@ -1,6 +1,6 @@
 {
   "name": "46hz",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "46Hz Letterbox — Trinity monorepo (Rust server + TypeScript web client + .NET MAUI & WinUI native clients)",
   "license": "AGPL-3.0-or-later",
@@ -41,6 +41,9 @@
     "verify:maui": "node scripts/verify_maui.ts",
     "verify:winui": "node scripts/verify_winui.ts",
     "verify:mgr": "node scripts/verify_mgr.ts",
+    "package:client": "node scripts/package_client.ts",
+    "package:client:winui": "node scripts/package_client.ts winui",
+    "package:client:android": "node scripts/package_client.ts android",
     "package:windows": "node scripts/package_windows.ts",
     "package:windows:x64": "node scripts/package_windows.ts --target x86_64-pc-windows-gnullvm",
     "package:keypc": "node scripts/package_keypc.ts"

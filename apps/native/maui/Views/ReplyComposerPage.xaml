@@ -65,7 +65,9 @@
             <Border IsVisible="{Binding Letter, Converter={StaticResource HasValue}}" Style="{StaticResource LetterCard}">
                 <VerticalStackLayout Spacing="8">
                     <Label Text="{i18n:Translate Key=letter.othersTitle}" Style="{StaticResource Muted}" />
-                    <Label Text="{Binding LetterText}" Style="{StaticResource LetterText}" />
+                    <Label Text="{Binding Translation.DisplayText}" Style="{StaticResource LetterText}" />
+                    <Button MinimumHeightRequest="44" MinimumWidthRequest="44" SemanticProperties.Description="{Binding Translation.ActionText}" Text="{Binding Translation.ActionText}" Command="{Binding Translation.ToggleCommand}" Style="{StaticResource SecondaryButton}" IsVisible="{Binding Translation.Available}" />
+                    <Label Text="{Binding Translation.Failure}" />
                     <Label Text="{Binding DesiredReplyTypeText}" Style="{StaticResource Strong}" />
                 </VerticalStackLayout>
             </Border>

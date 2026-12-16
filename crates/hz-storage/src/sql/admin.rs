@@ -19,7 +19,7 @@ use super::{
 use crate::engine::{
     AdminLetterDetail, AdminLetterPage, AdminLetterQuery, AdminLetterRow, AdminReplyDetail,
     AdminReplyPage, AdminReplyQuery, AdminReplyRow, ComplianceCandidate, DashboardMetrics,
-    ModerationLogQuery, ReplyRow, ReportRow,
+    ModerationLogQuery, OperationsReportCounts, ReplyRow, ReportRow,
 };
 use crate::error::StorageResult;
 
@@ -361,6 +361,67 @@ impl SqlStorage {
             counselor_queue: row.int("counselor_queue")?,
             active_counselors: row.int("active_counselors")?,
             pending_masking_count: row.int("pending_masking_count")?,
+        })
+    }
+
+    pub(super) async fn operations_report_impl(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<OperationsReportCounts> {
+        let row = sqlx::query(
+            "SELECT \
+             (SELECT COUNT(*) FROM letters WHERE status <> 'DRAFT' AND created_at >= $1 AND created_at < $2) AS submitted_letters, \
+             (SELECT COUNT(*) FROM letters WHERE status <> 'DRAFT' AND pool = 'PEER' AND created_at >= $1 AND created_at < $2) AS peer_pool_letters, \
+             (SELECT COUNT(*) FROM letters WHERE status <> 'DRAFT' AND pool = 'COUNSELOR' AND created_at >= $1 AND created_at < $2) AS counselor_pool_letters, \
+             (SELECT COUNT(*) FROM letters WHERE status = 'APPROVED' AND created_at >= $1 AND created_at < $2) AS approved_letters, \
+             (SELECT COUNT(*) FROM letters WHERE status = 'ROUTED_TO_SUPPORT' AND created_at >= $1 AND created_at < $2) AS routed_to_support_letters, \
+             (SELECT COUNT(*) FROM letters WHERE status = 'REJECTED' AND created_at >= $1 AND created_at < $2) AS rejected_letters, \
+             (SELECT COUNT(*) FROM letters WHERE status = 'PENDING' AND created_at >= $1 AND created_at < $2) AS pending_letters, \
+             (SELECT COUNT(*) FROM letters l WHERE l.status <> 'DRAFT' AND l.created_at >= $1 AND l.created_at < $2 \
+              AND EXISTS (SELECT 1 FROM replies r WHERE r.letter_id = l.id AND r.status = 'APPROVED' \
+              AND r.mask_state = 'FULL' AND r.delivered_at IS NOT NULL AND r.delivered_at <= $3)) AS answered_letters, \
+             (SELECT COUNT(*) FROM replies WHERE created_at >= $1 AND created_at < $2) AS submitted_replies, \
+             (SELECT COUNT(*) FROM replies r JOIN users u ON u.id = r.responder_id \
+              WHERE u.kind = 'PERSON' AND r.status = 'APPROVED' AND r.created_at >= $1 AND r.created_at < $2) AS approved_peer_replies, \
+             (SELECT COUNT(*) FROM replies r JOIN users u ON u.id = r.responder_id \
+              WHERE u.kind = 'COUNSELOR' AND r.status = 'APPROVED' AND r.created_at >= $1 AND r.created_at < $2) AS counselor_replies, \
+             (SELECT COUNT(*) FROM replies WHERE status = 'APPROVED' AND mask_state = 'FULL' \
+              AND delivered_at IS NOT NULL AND delivered_at <= $3 AND created_at >= $1 AND created_at < $2) AS delivered_replies, \
+             (SELECT COUNT(*) FROM replies WHERE status = 'REJECTED' AND created_at >= $1 AND created_at < $2) AS rejected_replies, \
+             (SELECT COUNT(*) FROM moderation_events WHERE created_at >= $1 AND created_at < $2) AS moderation_actions, \
+             (SELECT COUNT(*) FROM users WHERE kind = 'PERSON' AND created_at >= $1 AND created_at < $2) AS created_mailboxes, \
+             (SELECT COUNT(*) FROM ( \
+                SELECT l.author_id AS uid FROM letters l JOIN users u ON u.id = l.author_id \
+                WHERE u.kind = 'PERSON' AND l.status <> 'DRAFT' AND l.created_at >= $1 AND l.created_at < $2 \
+                UNION \
+                SELECT r.responder_id AS uid FROM replies r JOIN users u ON u.id = r.responder_id \
+                WHERE u.kind = 'PERSON' AND r.created_at >= $1 AND r.created_at < $2 \
+              ) active_u) AS active_participants_raw",
+        )
+        .bind(ms(from))
+        .bind(ms(to))
+        .bind(ms(now))
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(OperationsReportCounts {
+            submitted_letters: row.int("submitted_letters")?,
+            peer_pool_letters: row.int("peer_pool_letters")?,
+            counselor_pool_letters: row.int("counselor_pool_letters")?,
+            approved_letters: row.int("approved_letters")?,
+            routed_to_support_letters: row.int("routed_to_support_letters")?,
+            rejected_letters: row.int("rejected_letters")?,
+            pending_letters: row.int("pending_letters")?,
+            answered_letters: row.int("answered_letters")?,
+            submitted_replies: row.int("submitted_replies")?,
+            approved_peer_replies: row.int("approved_peer_replies")?,
+            counselor_replies: row.int("counselor_replies")?,
+            delivered_replies: row.int("delivered_replies")?,
+            rejected_replies: row.int("rejected_replies")?,
+            moderation_actions: row.int("moderation_actions")?,
+            created_mailboxes: row.int("created_mailboxes")?,
+            active_participants_raw: row.int("active_participants_raw")?,
         })
     }
 

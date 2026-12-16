@@ -97,7 +97,11 @@ public sealed partial class ReplyPoolViewModel : ViewModelBase, IRecipient<HzEve
 
     /// <summary>The pool's own notes (which letters are shown, how long a reservation lasts): not for
     /// <see cref="IsCounselorOnly"/>.</summary>
-    public bool ShowsPool => !IsCounselorOnly;
+    public bool ShowsPool => !IsCounselorOnly && !IsTrustRestricted;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsPool))]
+    public partial bool IsTrustRestricted { get; private set; }
 
     [ObservableProperty]
     public partial int LeaseMinutes { get; private set; } = BuildDefaults.LeaseDurationMinutes;
@@ -126,23 +130,34 @@ public sealed partial class ReplyPoolViewModel : ViewModelBase, IRecipient<HzEve
         _stale = false;
         PoolResponse? pool = null;
         var refused = false;
+        var restricted = false;
         await RunAsync(async () => pool = await _api.GetReplyPoolAsync(language: null), ex =>
         {
             // A server that refuses the pool outright rather than answering counselorOnly: the same state, no error.
             refused = ex.Code == ErrorCode.MinorPeerReply;
-            return refused;
+            restricted = ex.Code == ErrorCode.TrustRestricted;
+            return refused || restricted;
         });
+        if (restricted || pool?.TrustRestricted == true)
+        {
+            Letters.Clear();
+            IsEmpty = IsCounselorOnly = false;
+            IsTrustRestricted = true;
+            return;
+        }
         if (refused || pool?.CounselorOnly == true)
         {
+            IsTrustRestricted = false;
             ShowCounselorOnly();
             return;
         }
         if (pool is null)
         {
             // A failed refresh keeps what the page showed: a counselor-only page stays one (the band never changes).
-            IsEmpty = !IsCounselorOnly && Letters.Count == 0;
+            IsEmpty = ShowsPool && Letters.Count == 0;
             return;
         }
+        IsTrustRestricted = false;
         IsCounselorOnly = false;
         LeaseMinutes = pool.LeaseDurationMinutes;
         OnPropertyChanged(nameof(ReservedNoteText));
@@ -163,7 +178,7 @@ public sealed partial class ReplyPoolViewModel : ViewModelBase, IRecipient<HzEve
 
     [RelayCommand]
     private Task OpenAsync(PoolLetterItemViewModel? item) =>
-        item is null || IsCounselorOnly
+        item is null || !ShowsPool
             ? Task.CompletedTask
             : _navigator.GoToAsync(AppRoutes.Composer, new Dictionary<string, object> { [NavParams.LetterId] = item.Id });
 
