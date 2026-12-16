@@ -925,6 +925,80 @@ input::placeholder {
   }
 }
 
+/* Modern Web Guidance: skeleton. Surface-derived oklab tones, viewport-synced shimmer under no-preference motion,
+   and forced-colors opt-out on placeholder shapes only so the card border stays in system colors. */
+.hz-skeleton[aria-busy="true"] {
+  --skeleton-tone: color-mix(in oklab, hsl(var(--foreground)) 11%, hsl(var(--surface)));
+  --skeleton-highlight: color-mix(in oklab, hsl(var(--foreground)) 4%, hsl(var(--surface)));
+}
+
+.hz-skeleton[aria-busy="true"] .hz-skeleton-shape {
+  background-color: var(--skeleton-tone);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hz-skeleton[aria-busy="true"] .hz-skeleton-shape {
+    background-image: linear-gradient(
+      110deg,
+      transparent 30%,
+      var(--skeleton-highlight) 50%,
+      transparent 70%
+    );
+    background-size: 200% 100%;
+    background-attachment: fixed;
+    animation: hz-skeleton-shimmer 1.8s linear infinite;
+  }
+}
+
+@keyframes hz-skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .hz-skeleton[aria-busy="true"] {
+    --skeleton-tone: GrayText;
+    --skeleton-highlight: GrayText;
+  }
+
+  .hz-skeleton[aria-busy="true"] .hz-skeleton-shape {
+    forced-color-adjust: none;
+  }
+
+  /* Switch track and thumb keep distinct system-color contrast in Windows Forced Colors mode. */
+  button[role="switch"] .hz-switch-track {
+    forced-color-adjust: none;
+    border: 1px solid ButtonText;
+    background-color: Canvas;
+  }
+
+  button[role="switch"][aria-checked="true"] .hz-switch-track {
+    border-color: Highlight;
+    background-color: Highlight;
+  }
+
+  button[role="switch"][aria-disabled="true"] .hz-switch-track {
+    border-color: GrayText;
+  }
+
+  button[role="switch"] .hz-switch-thumb {
+    forced-color-adjust: none;
+    background-color: ButtonText;
+  }
+
+  button[role="switch"][aria-checked="true"] .hz-switch-thumb {
+    background-color: HighlightText;
+  }
+
+  button[role="switch"][aria-disabled="true"] .hz-switch-thumb {
+    background-color: GrayText;
+  }
+}
+
 /* Boot script: hide the page until React renders the locale resolved before first paint (1.5 s fail-open). */
 html[data-locale-pending] body {
   visibility: hidden;

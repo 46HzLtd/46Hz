@@ -37,6 +37,7 @@
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::response::Response;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use chrono::Duration;
@@ -584,7 +585,7 @@ pub async fn logout(
     uri: Uri,
     cookies: PendingCookies,
     JsonBody(body): JsonBody,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let from_query = query_pairs(uri.query())
         .get("all")
         .and_then(|v| parse_bool_param(v))
@@ -609,7 +610,7 @@ pub async fn logout(
                 .publish(Revocation::Session(c.session.token_hash.clone()));
         }
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(crate::security::logout_response())
 }
 
 #[utoipa::path(

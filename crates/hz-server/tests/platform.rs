@@ -456,7 +456,7 @@ async fn embedded_web_export_with_spa_fallbacks() {
     home.assert_status(200);
     assert_eq!(home.text(), "<!doctype html>home");
     assert_eq!(home.header("content-security-policy"), Some(HTML_CSP));
-    assert_eq!(home.header("x-xss-protection"), Some("1; mode=block"));
+    assert_eq!(home.header("x-xss-protection"), None);
     assert_eq!(
         home.header("accept-ch"),
         Some("Sec-CH-UA-Model, Sec-CH-UA-Platform-Version"),

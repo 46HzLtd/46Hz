@@ -103,13 +103,13 @@ export function CrisisAlertToggle({ compact = false, className }: { compact?: bo
         <span
           aria-hidden="true"
           className={cn(
-            "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
+            "hz-switch-track relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
             on ? "bg-accent" : "bg-muted"
           )}
         >
           <span
             className={cn(
-              "inline-block h-4 w-4 rounded-full bg-background shadow-xs transition-transform",
+              "hz-switch-thumb inline-block h-4 w-4 rounded-full bg-background shadow-xs transition-transform",
               on ? "translate-x-4.5" : "translate-x-0.5"
             )}
           />

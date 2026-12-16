@@ -6,7 +6,7 @@
 //!   `Cross-Origin-Resource-Policy: same-origin`, HSTS over https; HTML gets
 //!   the page CSP (the web export sets its own per-page CSP with the hashes
 //!   of its inline scripts, [`page_csp`]), `Cross-Origin-Opener-Policy:
-//!   same-origin`, `X-XSS-Protection` and `Accept-CH`; `/api/*` gets
+//!   same-origin` and `Accept-CH`; `/api/*` gets
 //!   `default-src 'none'` and `Cache-Control: no-store` (unless set, e.g. SSE).
 //! - [`cors_layer`]: credentialed CORS for `HZ_CORS_ORIGINS` only.
 //! - [`origin_guard`]: Fetch Metadata resource isolation for `/api/v1/*`
@@ -15,7 +15,7 @@
 //! - [`request_id`]: `X-Request-Id` (valid incoming id kept, else generated).
 
 use axum::extract::{FromRef, Request, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -42,6 +42,21 @@ pub const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'";
 pub const PERMISSIONS_POLICY: &str = "camera=(), microphone=(), geolocation=(), browsing-topics=()";
 pub const HSTS: &str = "max-age=63072000; includeSubDomains; preload";
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
+pub const CLEAR_SITE_DATA_HEADER: HeaderName = HeaderName::from_static("clear-site-data");
+/// Logout cleanup directive so browsers clear cookies, web storage, and cached pages together.
+pub const CLEAR_SITE_DATA_LOGOUT: &str = "\"cookies\", \"storage\", \"cache\"";
+
+/// `204 No Content` with `Clear-Site-Data` for logout endpoints.
+pub fn logout_response() -> Response {
+    (
+        StatusCode::NO_CONTENT,
+        [(
+            CLEAR_SITE_DATA_HEADER,
+            HeaderValue::from_static(CLEAR_SITE_DATA_LOGOUT),
+        )],
+    )
+        .into_response()
+}
 
 /// The CSP of one HTML page whose inline scripts hash to `script_hashes`
 /// (`'sha256-…'` sources, see [`crate::web::inline_script_hashes`]).
@@ -127,7 +142,6 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
         // No window of another origin keeps a reference to these pages (or
         // they to it); the app opens no cross-origin popup.
         set_default(h, CROSS_ORIGIN_OPENER_POLICY, "same-origin");
-        set_default(h, header::X_XSS_PROTECTION, "1; mode=block");
         // The device model and OS version for origin records (crate::device).
         set_default(h, HeaderName::from_static("accept-ch"), ACCEPT_CH);
     } else if api {

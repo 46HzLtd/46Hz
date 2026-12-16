@@ -960,6 +960,10 @@ async fn logout_revokes_this_device_or_all_of_them() {
             .send()
             .await;
         out.assert_status(204);
+        assert_eq!(
+            out.header("clear-site-data"),
+            Some("\"cookies\", \"storage\", \"cache\"")
+        );
         assert_eq!(out.cookie_value("46hz_session").as_deref(), Some(""));
         assert!(
             out.set_cookie("46hz_session")
@@ -1024,6 +1028,10 @@ async fn logout_revokes_this_device_or_all_of_them() {
         );
         let anonymous = app.post("/api/v1/session/logout").send().await;
         anonymous.assert_status(204);
+        assert_eq!(
+            anonymous.header("clear-site-data"),
+            Some("\"cookies\", \"storage\", \"cache\"")
+        );
         assert_eq!(anonymous.cookie_value("46hz_session").as_deref(), Some(""));
         app.close().await;
     }
