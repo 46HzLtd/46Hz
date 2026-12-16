@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   ShieldX
 } from "lucide-react";
+import { OperationsReport } from "./OperationsReport";
 import { AdminNav } from "@/components/admin-nav";
 import { PasswordInput, fieldErrorCode } from "@/components/staff-form-fields";
 import { buttonVariants } from "@/components/ui/button";
@@ -423,6 +424,7 @@ function Dashboard({ role }: { role: StaffRole }) {
           </StatusBadge>
         </Link>
       </div>
+      <OperationsReport zone={data.timeZone} />
     </section>
   );
 }

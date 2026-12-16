@@ -45,7 +45,9 @@
                 <Border IsVisible="{Binding IsProcessedMode}" Style="{StaticResource LetterCard}">
                     <VerticalStackLayout Spacing="6">
                         <Label Text="{i18n:Translate Key=letter.processedBadge}" Style="{StaticResource Muted}" />
-                        <Label Text="{Binding ProcessedText}" Style="{StaticResource LetterText}" />
+                        <Label Text="{Binding Translation.DisplayText}" Style="{StaticResource LetterText}" />
+                        <Button MinimumHeightRequest="44" MinimumWidthRequest="44" SemanticProperties.Description="{Binding Translation.ActionText}" Text="{Binding Translation.ActionText}" Command="{Binding Translation.ToggleCommand}" Style="{StaticResource SecondaryButton}" IsVisible="{Binding Translation.Available}" />
+                        <Label Text="{Binding Translation.Failure}" />
                     </VerticalStackLayout>
                 </Border>
                 <Border IsVisible="{Binding IsRawMode}" Style="{StaticResource LetterCard}">
@@ -148,7 +150,9 @@
                                         <Label Text="{Binding BadgeText}" Style="{StaticResource Strong}" />
                                         <Label Grid.Column="1" Text="{Binding DateText}" Style="{StaticResource Muted}" />
                                     </Grid>
-                                    <Label Text="{Binding Text}" Style="{StaticResource LetterText}" />
+                                    <Label Text="{Binding Translation.DisplayText}" Style="{StaticResource LetterText}" />
+                                    <Button MinimumHeightRequest="44" MinimumWidthRequest="44" SemanticProperties.Description="{Binding Translation.ActionText}" Text="{Binding Translation.ActionText}" Command="{Binding Translation.ToggleCommand}" Style="{StaticResource SecondaryButton}" IsVisible="{Binding Translation.Available}" />
+                                    <Label Text="{Binding Translation.Failure}" />
                                     <Label Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={StaticResource HasValue}}" Style="{StaticResource Muted}" />
 
                                     <VerticalStackLayout Spacing="4" IsVisible="{Binding CanGiveFeedback}">

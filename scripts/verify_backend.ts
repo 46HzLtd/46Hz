@@ -1699,6 +1699,9 @@ async function verify(ctx: Context): Promise<void> {
     check(fieldCodes(missing).includes("passphrase/type"), "the refusal names passphrase/type", fieldCodes(missing));
 
     const dashboard = expectStatus(await get("/api/v1/admin/dashboard?tz=UTC", { staff: ctx.moderator }), 200, "MODERATOR dashboard (Bearer)");
+    const summary = expectStatus(await get("/api/v1/admin/operations-report?tz=UTC", { staff: ctx.moderator }), 200, "operations report");
+    equal(summary.timeZone, "UTC", "report uses the requested calendar");
+    check(typeof summary.submittedLetters === "number" && !("items" in summary), "summary counts without individual items", Object.keys(summary));
     check(!("asnTableUpdatedAt" in dashboard), "the dashboard says nothing about the ASN table (it serves /diagnosis only)", Object.keys(dashboard));
     info(
       `letters today ${dashboard.letters.lettersToday}, pending ${dashboard.pendingModeration}, users ${dashboard.totalUsers}`

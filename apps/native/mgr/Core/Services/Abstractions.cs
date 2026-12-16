@@ -4,7 +4,7 @@ namespace Hz46.Mgr.Core.Services;
 
 /// <summary>
 /// The manager's own English text (<c>apps/native/mgr/Strings/en-US/Resources.resw</c>, read by the app through MRT).
-/// The manager is an English-only operator tool: it does not use <c>shared/locales</c>, and the descriptions and check
+/// The manager is a Korean and English operator tool: it does not use <c>shared/locales</c>, and the descriptions and check
 /// messages hz-server prints are shown as they come. Keys are the constants of <see cref="TextKeys"/>.
 /// </summary>
 public interface IMgrText

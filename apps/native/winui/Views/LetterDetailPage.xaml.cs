@@ -415,6 +415,9 @@ public sealed partial class LetterDetailPage : HzPage
 
     // ---- comment on a selected passage ----
 
+    // A quoted passage must be taken from the same text the server validates.
+    private void TranslationToggle_Click(object sender, RoutedEventArgs e) => HideQuoteBar();
+
     private void LetterBody_SelectionChanged(object sender, RoutedEventArgs e)
     {
         var passage = LetterBody.SelectedText?.Trim() ?? string.Empty;
@@ -423,7 +426,8 @@ public sealed partial class LetterDetailPage : HzPage
             // Clicking the button below clears the selection: keep the offer until another passage is chosen.
             return;
         }
-        if (Vm.ShowsComments && !Vm.IsOffline && passage.Length is >= QuoteMinLength and <= QuoteMaxLength)
+        if (Vm.ShowsComments && !Vm.IsOffline && Vm.Translation?.ShowingTranslation != true
+            && passage.Length is >= QuoteMinLength and <= QuoteMaxLength)
         {
             _selectedPassage = passage;
             QuotePreview.Text = "“" + passage + "”";

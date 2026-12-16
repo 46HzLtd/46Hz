@@ -52,6 +52,8 @@ namespace Hz46.Core.Api;
 [JsonSerializable(typeof(FeedbackResponse))]
 [JsonSerializable(typeof(CreateCommentRequest))]
 [JsonSerializable(typeof(CommentView))]
+[JsonSerializable(typeof(TranslateContentRequest))]
+[JsonSerializable(typeof(TranslateContentResponse))]
 [JsonSerializable(typeof(WritingSparksRequest))]
 [JsonSerializable(typeof(WritingSparksResponse))]
 [JsonSerializable(typeof(LeaseUpdated))]

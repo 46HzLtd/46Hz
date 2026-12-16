@@ -2,8 +2,8 @@
   <!--
     Hz46.Mgr.exe, the server manager (private spec: .agents/progress/handoff/server-manager-spec.md). A WinUI 3 operator
     tool for the server PC: it calls hz-server.exe and hz-indexer.exe next to it with their JSON commands and shows
-    the result, so every rule stays in Rust. Stock WinUI 3 controls, no paper theme, English only (its own
-    Strings/en-US/Resources.resw, not shared/locales). Its testable logic is Core/ (Hz46.Mgr.Core), tested by
+    the result, so every rule stays in Rust. Stock WinUI 3 controls, no paper theme, Korean and English (its own
+    Strings/*/Resources.resw, not shared/locales). Its testable logic is Core/ (Hz46.Mgr.Core), tested by
     apps/native/tests. It runs elevated (app.manifest): the service environment file is readable only by
     Administrators, SYSTEM and the service, and controlling a service needs the rights.
   -->
@@ -17,7 +17,7 @@
     <AssemblyTitle>46Hz Server Manager</AssemblyTitle>
     <Product>46Hz</Product>
     <!-- Kept in step with the Cargo workspace version, like the other native apps. -->
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- The brand icon, linked from the WinUI letter app (never copied). -->
     <ApplicationIcon>$(HzRepoRoot)apps\native\winui\Assets\AppIcon.ico</ApplicationIcon>
@@ -37,7 +37,7 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
     <PublishTrimmed>false</PublishTrimmed>
-    <!-- English only: the resource index has one language, and every other display language falls back to it. -->
+    <!-- Korean follows Windows. Other unsupported languages fall back to English. -->
     <DefaultLanguage>en-US</DefaultLanguage>
     <!-- Core/ is its own project (Hz46.Mgr.Core): keep its sources and build output out of this project's globs. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Core\**</DefaultItemExcludes>

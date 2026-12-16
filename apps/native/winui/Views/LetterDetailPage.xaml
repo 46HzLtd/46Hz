@@ -167,7 +167,9 @@
                             x:Name="LetterBody"
                             SelectionChanged="LetterBody_SelectionChanged"
                             Style="{StaticResource HzLetterTextStyle}"
-                            Text="{x:Bind Vm.ProcessedText, Mode=OneWay}" />
+                            Text="{x:Bind Vm.Translation.DisplayText, Mode=OneWay}" />
+                            <Button MinHeight="44" MinWidth="44" AutomationProperties.Name="{x:Bind Vm.Translation.ActionText, Mode=OneWay}" Content="{x:Bind Vm.Translation.ActionText, Mode=OneWay}" Click="TranslationToggle_Click" Command="{x:Bind Vm.Translation.ToggleCommand, Mode=OneWay}" Visibility="{x:Bind Vm.Translation.Available, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.Translation.Failure, Mode=OneWay}" />
                         <!-- The button sits beside a short quote and moves under a long one (a column of its own
                              squeezed the quote away at a large text size). -->
                         <Border
@@ -354,7 +356,9 @@
                                             Style="{StaticResource HzCaptionTextStyle}"
                                             Text="{x:Bind DateText, Mode=OneWay}" />
                                     </controls:HzWrapPanel>
-                                    <TextBlock Style="{StaticResource HzLetterTextStyle}" Text="{x:Bind Text}" />
+                                    <TextBlock Style="{StaticResource HzLetterTextStyle}" Text="{x:Bind Translation.DisplayText, Mode=OneWay}" />
+                                    <Button MinHeight="44" MinWidth="44" AutomationProperties.Name="{x:Bind Translation.ActionText, Mode=OneWay}" Content="{x:Bind Translation.ActionText, Mode=OneWay}" Command="{x:Bind Translation.ToggleCommand, Mode=OneWay}" Visibility="{x:Bind Translation.Available, Mode=OneWay}" />
+                                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Translation.Failure, Mode=OneWay}" />
                                     <TextBlock
                                         Style="{StaticResource HzCaptionTextStyle}"
                                         Text="{x:Bind StatusText, Mode=OneWay}"

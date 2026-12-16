@@ -279,3 +279,14 @@ describe("launch helpers", () => {
     assert.equal(powerShellQuote("a'b\u2019c"), "'a''b\u2019\u2019c'");
   });
 });
+
+it("supports Korean navigation and preserves every resource and format argument", () => {
+  const ko = reswStrings(readFileSync(join(REPO_ROOT, "apps/native/mgr/Strings/ko-KR/Resources.resw"), "utf8"));
+  assert.deepEqual([...ko.keys()], [...RESW.keys()]);
+  assert.equal(pageSpecs(SHELL, ko, {})[0].name, "개요");
+  assert.equal(failureTexts(ko).length, failureTexts(RESW).length);
+  for (const [key, value] of ko) {
+    assert.ok(value.trim(), key);
+    assert.deepEqual(value.match(/\{\d+\}/g)?.sort(), RESW.get(key)?.match(/\{\d+\}/g)?.sort(), key);
+  }
+});

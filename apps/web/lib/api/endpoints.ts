@@ -36,6 +36,7 @@ import type {
   CreateProvisionRequest,
   CreateStaffRequest,
   DashboardResponse,
+  OperationsReportResponse,
   DiagnosisPing,
   DiagnosisResponse,
   DisclosureCaseDto,
@@ -289,6 +290,9 @@ export const resetStaffAccount = (id: string, o?: RequestOptions) =>
 /** `GET /admin/staff/{id}/events` (ADMIN) — newest first. */
 export const listStaffAccountEvents = (id: string, o?: RequestOptions) =>
   api<StaffEventListResponse>(`/admin/staff/${seg(id)}/events`, o);
+
+export const getAdminOperationsReport = (query: { from?: string; to?: string; tz?: string }, o?: RequestOptions) =>
+  api<OperationsReportResponse>("/admin/operations-report", { ...o, query });
 
 /** `GET /admin/dashboard` (`tz` = browser IANA zone, `month` = `YYYY-MM`). */
 export const getAdminDashboard = (query: { tz?: string; month?: string } = {}, o?: RequestOptions) =>

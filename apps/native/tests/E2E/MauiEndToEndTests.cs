@@ -176,7 +176,7 @@ internal sealed class E2EDevice : IDisposable
 
     public OnboardingViewModel Onboarding() => new(Api, Sessions, Active, Config, Store, Clipboard, new FakeDialer(), Privacy, Navigator, Shell, I18n);
 
-    public WriteLetterViewModel Writer() => new(Api, Config, new OfflineSafetyPreview(I18n.Catalog), Navigator, MainThread, Messenger, I18n);
+    public WriteLetterViewModel Writer() => new(Api, Config, new OfflineSafetyPreview(I18n.Catalog), Navigator, MainThread, Messenger, I18n, Clipboard);
 
     public ReviewDiffViewModel Review() => new(Api, Active, Config, Vault, Navigator, new ScriptedDialogs(), Messenger, Haptics, I18n);
 

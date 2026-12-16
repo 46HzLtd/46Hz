@@ -40,6 +40,7 @@ public sealed partial class ReplyItemViewModel : LocalizedObject
     {
         Id = id;
         Text = text;
+        Translation = new TranslationViewModel(i18n, text);
         CreatedAt = createdAt;
         DeliveredAt = deliveredAt;
         IsMine = isMine;
@@ -51,6 +52,8 @@ public sealed partial class ReplyItemViewModel : LocalizedObject
     public string Id { get; }
 
     public string Text { get; }
+
+    public TranslationViewModel Translation { get; init; }
 
     public DateTimeOffset CreatedAt { get; }
 
@@ -254,6 +257,9 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
             return string.Join("\n\n", parts.Where(static p => !string.IsNullOrEmpty(p)));
         }
     }
+
+    [ObservableProperty]
+    public partial TranslationViewModel? Translation { get; private set; }
 
     [ObservableProperty]
     public partial string ProcessedText { get; private set; } = string.Empty;
@@ -505,6 +511,8 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
             IsConfirmingRetainedDelete = false;
         }
         ProcessedText = detail.ProcessedText ?? string.Empty;
+        Translation = new TranslationViewModel(I18n, ProcessedText,
+            !detail.Masked && _config.TranslationEnabled && detail.Language != I18n.CurrentLocale ? _api : null, detail.Id);
         RawText = detail.IsAuthor ? detail.RawText : null;
         OnPropertyChanged(nameof(HasRawText));
         if (RawText is { } raw)
@@ -534,6 +542,9 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
             var item = new ReplyItemViewModel(I18n, reply.Id, reply.CoachedText, reply.CreatedAt, reply.DeliveredAt, reply.IsMine,
                 reply.FeedbackGiven, reply.IsMine ? reply.Status : null, isFromCounselor: reply.FromCounselor == true)
             {
+                Translation = new TranslationViewModel(I18n, reply.CoachedText,
+                    _config.TranslationEnabled && !reply.IsMine ? _api : null, reply.Id,
+                    TranslationTargetType.Reply, detail.IsAuthor ? reply.AutoTranslation : null),
                 CanGiveFeedback = detail.IsAuthor && !reply.IsMine,
                 IsKept = await SafeContainsReplyAsync(origin, reply.Id),
             };
@@ -609,6 +620,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         IsMasked = false;
         NoticeKey = LocaleKeys.VaultOfflineNotice;
         ProcessedText = entry.Letter.ProcessedText;
+        Translation = new TranslationViewModel(I18n, ProcessedText);
         RawText = null;
         OnPropertyChanged(nameof(HasRawText));
         Status = entry.Letter.Status;

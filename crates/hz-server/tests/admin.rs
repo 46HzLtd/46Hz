@@ -72,6 +72,7 @@ fn admin_routes() -> Vec<Route> {
     });
     vec![
         route(Method::GET, "/api/v1/admin/dashboard", None, Staff),
+        route(Method::GET, "/api/v1/admin/operations-report", None, Staff),
         route(Method::GET, "/api/v1/admin/letters", None, Staff),
         route(
             Method::GET,
@@ -768,6 +769,101 @@ async fn feedback(app: &TestApp, author: &TestUser, reply_id: &str, body: Value)
         .send()
         .await
         .assert_status(201);
+}
+
+#[tokio::test]
+async fn operations_report_counts_and_privacy() {
+    const PATH: &str = "/api/v1/admin/operations-report";
+    async fn report(app: &TestApp) -> Value {
+        let res = app.get(&format!("{PATH}?tz=UTC")).moderator().send().await;
+        res.assert_status(200);
+        res.json()
+    }
+
+    for app in TestApp::engines().await {
+        for invalid in [
+            "from=wrong",
+            "to=2026-02-29",
+            "from=2026-03-02&to=2026-03-01",
+            "from=2024-01-01&to=2025-01-01",
+            "tz=Mars/Base",
+        ] {
+            app.get(&format!("{PATH}?{invalid}"))
+                .admin()
+                .send()
+                .await
+                .assert_status(422);
+        }
+        app.get(&format!("{PATH}?from=2024-01-01&to=2024-12-31"))
+            .admin()
+            .send()
+            .await
+            .assert_status(200);
+        let writer = app.onboard().await;
+        preview(&app, &writer, NEUTRAL_LETTER).await;
+        let empty = report(&app).await;
+        assert_eq!(empty["submittedLetters"], 0);
+        assert_eq!(empty["activeParticipants"], 0);
+        assert_eq!(empty["participantsSuppressed"], false);
+        let peer = approved_letter(&app, &writer).await;
+        for n in 1..=4 {
+            let r = report(&app).await;
+            assert_eq!(r["participantsSuppressed"], true, "{n}");
+            assert_eq!(r.get("activeParticipants"), Some(&Value::Null));
+            assert_eq!(r["participantSuppressionFloor"], 5);
+            match n {
+                1 => {
+                    let reply = replied(&app, &app.onboard().await, &peer).await;
+                    approve_reply(&app, &reply).await;
+                }
+                2 => {
+                    let minor = app.onboard_minor().await;
+                    let id = submitted_letter(&app, &minor, ANXIOUS_LETTER).await;
+                    app.post("/api/v1/admin/counsel/replies")
+                        .moderator()
+                        .json(&json!({"letterId":id,"text":REPLY}))
+                        .send()
+                        .await
+                        .assert_status(201);
+                }
+                _ => {
+                    submitted_letter(&app, &app.onboard().await, NEUTRAL_LETTER).await;
+                }
+            }
+        }
+        let r = report(&app).await;
+        assert_eq!(r["submittedLetters"], 4, "{r}");
+        assert_eq!(r["peerPoolLetters"], 3);
+        assert_eq!(r["counselorPoolLetters"], 1);
+        assert_eq!(r["answeredLetters"], 2);
+        assert_eq!(r["submittedReplies"], 2);
+        assert_eq!(r["approvedPeerReplies"], 1);
+        assert_eq!(r["counselorReplies"], 1);
+        assert_eq!(r["deliveredReplies"], 2);
+        assert_eq!(r["createdMailboxes"], 5);
+        assert_eq!(r["activeParticipants"], 5);
+        assert_eq!(r["participantsSuppressed"], false);
+        // Five submission events, two peer approvals and two counselor events.
+        assert_eq!(r["moderationActions"], 9, "{r}");
+        assert_eq!(r["fromDate"], "2026-03-01");
+        assert_eq!(r["toDate"], "2026-03-01");
+        for (key, value) in r.as_object().unwrap() {
+            if !matches!(
+                key.as_str(),
+                "brandName"
+                    | "timeZone"
+                    | "generatedAt"
+                    | "fromDate"
+                    | "toDate"
+                    | "participantsSuppressed"
+            ) {
+                assert!(value.is_u64(), "{key}");
+            }
+        }
+        for secret in [LETTER, REPLY, "anxious", "lonely", "work", &writer.id] {
+            assert!(!r.to_string().contains(secret));
+        }
+    }
 }
 
 #[tokio::test]

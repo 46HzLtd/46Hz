@@ -522,6 +522,54 @@ pub struct DashboardQuery {
     pub month: Option<String>,
 }
 
+/// Query parameters for `GET /api/v1/admin/operations-report`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationsReportQuery {
+    /// Inclusive start local date `YYYY-MM-DD` (defaults to the first day of the end date's month).
+    pub from: Option<String>,
+    /// Inclusive end local date `YYYY-MM-DD` (defaults to today in `tz`; at most 366 days inclusive).
+    pub to: Option<String>,
+    /// IANA time zone for local date boundaries (default `HZ_TIMEZONE`, else `Asia/Seoul`).
+    pub tz: Option<String>,
+}
+
+/// Content-free operational summary over `[fromDate, toDate]` (inclusive local dates in `timeZone`).
+/// Never carries letter text, emotion/topic tags, handles, or per-user records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationsReportResponse {
+    pub brand_name: String,
+    pub time_zone: String,
+    pub from_date: String,
+    pub to_date: String,
+    #[schema(format = DateTime)]
+    pub generated_at: String,
+    /// Confirmed letters created in the window (`status != DRAFT`).
+    pub submitted_letters: i64,
+    pub peer_pool_letters: i64,
+    pub counselor_pool_letters: i64,
+    pub approved_letters: i64,
+    pub routed_to_support_letters: i64,
+    pub rejected_letters: i64,
+    pub pending_letters: i64,
+    /// Confirmed letters created in the window with at least one delivered approved reply.
+    pub answered_letters: i64,
+    pub submitted_replies: i64,
+    pub approved_peer_replies: i64,
+    pub counselor_replies: i64,
+    pub delivered_replies: i64,
+    pub rejected_replies: i64,
+    pub moderation_actions: i64,
+    pub created_mailboxes: i64,
+    /// Distinct active person mailboxes in the window; `null` when suppressed (`1..participantSuppressionFloor`).
+    #[schema(required = true)]
+    pub active_participants: Option<i64>,
+    pub participants_suppressed: bool,
+    pub participant_suppression_floor: i64,
+}
+
 // ───────────────────────────── letters & replies ─────────────────────────────
 
 /// Letter counts per status over every letter of the listed pool (no other filter).

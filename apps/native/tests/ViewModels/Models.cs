@@ -101,7 +101,7 @@ internal static class M
         User = user ?? User(),
     };
 
-    public static LetterDraft Draft(string id = "d1", string raw = "제 이름은 홍길동이고 요즘 너무 힘들어요.", string processed = "제 이름은 [이름 비공개]이고 요즘 너무 힘들어요.",
+    public static LetterDraft Draft(string id = "d1", string raw = "제 이름은 홍길동이고 요즘 너무 힘들어요.", string processed = "제 이름은 [이름 비공개]이고 요즘 너무 힘들어요. 오늘은 누군가 제 이야기를 들어주면 좋겠어요.",
         bool routed = false, RiskLevel risk = RiskLevel.Normal) => new()
     {
         Analysis = new DraftAnalysis

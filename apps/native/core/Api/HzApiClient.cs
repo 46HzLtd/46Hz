@@ -240,6 +240,10 @@ public sealed class HzApiClient
 
     // ---- ai ----
 
+    public Task<TranslateContentResponse> TranslateAsync(TranslateContentRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "/api/v1/translations", request, HzJsonContext.Default.TranslateContentRequest,
+            Auth.User, HzJsonContext.Default.TranslateContentResponse, ct);
+
     public Task<WritingSparksResponse> GetWritingSparksAsync(WritingSparksRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "/api/v1/ai/writing-sparks", request, HzJsonContext.Default.WritingSparksRequest,
             Auth.User, HzJsonContext.Default.WritingSparksResponse, ct);

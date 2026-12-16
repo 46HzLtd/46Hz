@@ -137,3 +137,9 @@ npm test                                     # 단위 수준 전체 테스트 (c
   - 바깥 기여자의 풀 리퀘스트는 유지 관리자가 승인한 뒤에 CI가 돌 수 있어요. 풀 리퀘스트를 보내는 방법은 [`CONTRIBUTING.md`](../CONTRIBUTING.md)에 있어요.
 - **자체 호스팅 러너**: 공개 저장소에는 등록하지 않아요. 비공개 사본에서만 저장소 변수 `HZ_SELF_HOSTED_RUNNER` · `HZ_LINUX_RUNNER`로 써요.
 - **절차 스킬 (`.agents/skills/`)**: 작업별 세부 절차는 [`46hz-windows-shell`](../.agents/skills/46hz-windows-shell/SKILL.md), [`46hz-add-migration`](../.agents/skills/46hz-add-migration/SKILL.md), [`46hz-add-api-route`](../.agents/skills/46hz-add-api-route/SKILL.md), [`46hz-add-locale-key`](../.agents/skills/46hz-add-locale-key/SKILL.md), [`46hz-release`](../.agents/skills/46hz-release/SKILL.md)를 참고하세요.
+
+## 클라이언트 패키지
+
+Windows 개발 환경에서 `npm run package:client`를 실행하면 `target/package/`에 자체 포함 Windows ZIP 두 개와 Android AAB·APK, 각각의 SHA-256 파일을 만들어요. 한쪽만 만들 때는 `package:client:winui` 또는 `package:client:android`를 써요.
+
+Android 배포 서명은 환경 변수 `HZ_ANDROID_KEYSTORE`, `HZ_ANDROID_KEY_ALIAS`, `HZ_ANDROID_KEYSTORE_PASS`, `HZ_ANDROID_KEY_PASS`를 모두 제공할 때만 적용해요. 일부만 설정하면 중단해요. 모두 생략한 결과는 시험용이므로 배포하지 마세요.

@@ -13,7 +13,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/api/endpoints", () => ({
   adminLogin: vi.fn(),
   adminLogout: vi.fn(),
-  getAdminDashboard: vi.fn()
+  getAdminDashboard: vi.fn(),
+  getAdminOperationsReport: vi.fn()
 }));
 vi.mock("@/lib/events/provider", () => ({
   useHzEvent: vi.fn()
@@ -44,7 +45,7 @@ const session = {
 vi.mock("@/lib/session/provider", () => ({ useSession: () => session }));
 
 import { AdminView } from "@/components/views/AdminView";
-import { getAdminDashboard } from "@/lib/api/endpoints";
+import { getAdminDashboard, getAdminOperationsReport } from "@/lib/api/endpoints";
 import type { DashboardResponse, ModerationAlert } from "@/lib/api/types.gen";
 import { BUILD_DEFAULTS } from "@/lib/config/defaults";
 import { useHzEvent } from "@/lib/events/provider";
@@ -132,6 +133,27 @@ function alertHandler(): (alert: ModerationAlert) => void {
 }
 
 describe("AdminView dashboard notices", () => {
+  it("requests the report on demand and prints only counts with small participation suppressed", async () => {
+    vi.mocked(getAdminDashboard).mockResolvedValue(BASE_DASHBOARD);
+    vi.mocked(getAdminOperationsReport).mockResolvedValue({
+      brandName: "Demo", fromDate: "2026-01-01", toDate: "2026-01-04", timeZone: "Asia/Seoul",
+      generatedAt: "2026-01-05T00:00:00Z", activeParticipants: null, participantsSuppressed: true,
+      participantSuppressionFloor: 5, submittedLetters: 4, peerPoolLetters: 3, counselorPoolLetters: 1,
+      approvedLetters: 2, routedToSupportLetters: 0, rejectedLetters: 0, pendingLetters: 2,
+      answeredLetters: 1, submittedReplies: 1, approvedPeerReplies: 1, counselorReplies: 0,
+      deliveredReplies: 1, rejectedReplies: 0, moderationActions: 4, createdMailboxes: 0
+    });
+    await renderAdmin();
+    expect(getAdminOperationsReport).not.toHaveBeenCalled();
+    const form = container.querySelector("details form")!;
+    await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(getAdminOperationsReport).toHaveBeenCalledWith(expect.objectContaining({ tz: "Asia/Seoul" }));
+    expect(container.querySelector(".ops-sheet tbody tr:last-child td")?.textContent)
+      .toBe(translate("en_US", "admin.opsReportSuppressed", { floor: "5" }));
+    expect(container.querySelector("input[type=date]")?.getAttribute("value")).toBe("2026-01-01");
+    expect(container.querySelectorAll(".ops-sheet th[scope=row]")).toHaveLength(16);
+  });
+
   it("no longer shows an ASN table line (the table serves /diagnosis only)", async () => {
     vi.mocked(getAdminDashboard).mockResolvedValue(BASE_DASHBOARD);
     await renderAdmin("en_US");

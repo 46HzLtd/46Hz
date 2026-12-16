@@ -11,7 +11,7 @@
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "paths": {
     "/api/v1/admin/access-log": {
@@ -1481,6 +1481,96 @@
           },
           "422": {
             "description": "VALIDATION_FAILED (`limit` range_1_500, `targetType` enum, `targetId` length_1_128)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/operations-report": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "getAdminOperationsReport",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Inclusive start local date `YYYY-MM-DD` (defaults to the first day of the end date's month).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Inclusive end local date `YYYY-MM-DD` (defaults to today in `tz`; at most 366 days inclusive).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "description": "IANA time zone for local date boundaries (default `HZ_TIMEZONE`, else `Asia/Seoul`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Content-free operational summary counts over `[fromDate, toDate]` (no letter text, tags or user records)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsReportResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED (no staff session)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`tz` timezone, `from`/`to` date or range)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9910,7 +10000,7 @@
           },
           "brandVersion": {
             "type": "string",
-            "default": "1.1.0"
+            "default": "1.2.0"
           },
           "claimMaxActivePerResponder": {
             "type": "integer",
@@ -11906,6 +11996,130 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserProfile"
+          }
+        }
+      },
+      "OperationsReportResponse": {
+        "type": "object",
+        "description": "Content-free operational summary over `[fromDate, toDate]` (inclusive local dates in `timeZone`).\nNever carries letter text, emotion/topic tags, handles, or per-user records.",
+        "required": [
+          "brandName",
+          "timeZone",
+          "fromDate",
+          "toDate",
+          "generatedAt",
+          "submittedLetters",
+          "peerPoolLetters",
+          "counselorPoolLetters",
+          "approvedLetters",
+          "routedToSupportLetters",
+          "rejectedLetters",
+          "pendingLetters",
+          "answeredLetters",
+          "submittedReplies",
+          "approvedPeerReplies",
+          "counselorReplies",
+          "deliveredReplies",
+          "rejectedReplies",
+          "moderationActions",
+          "createdMailboxes",
+          "activeParticipants",
+          "participantsSuppressed",
+          "participantSuppressionFloor"
+        ],
+        "properties": {
+          "activeParticipants": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Distinct active person mailboxes in the window; `null` when suppressed (`1..participantSuppressionFloor`)."
+          },
+          "answeredLetters": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Confirmed letters created in the window with at least one delivered approved reply."
+          },
+          "approvedLetters": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "approvedPeerReplies": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "counselorPoolLetters": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "counselorReplies": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdMailboxes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deliveredReplies": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fromDate": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "moderationActions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "participantSuppressionFloor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "participantsSuppressed": {
+            "type": "boolean"
+          },
+          "peerPoolLetters": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pendingLetters": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rejectedLetters": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rejectedReplies": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "routedToSupportLetters": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "submittedLetters": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Confirmed letters created in the window (`status != DRAFT`)."
+          },
+          "submittedReplies": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "toDate": {
+            "type": "string"
           }
         }
       },
@@ -14461,7 +14675,7 @@
           },
           "brandVersion": {
             "type": "string",
-            "default": "1.1.0"
+            "default": "1.2.0"
           },
           "claimMaxActivePerResponder": {
             "type": "integer",

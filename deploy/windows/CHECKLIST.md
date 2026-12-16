@@ -4,7 +4,7 @@ Windows Server 한 대에서 같은 PC의 Caddy 뒤에 `hz-server` 서비스를 
 
 - 명령은 모두 **관리자 권한 PowerShell**에서 실행해요. 서비스 폴더는 `C:\46Hz`, Caddy 폴더는 `C:\Caddy`라고 가정해요.
 - 이 점검표와 스크립트(`Backup-Hz46.ps1`, `Register-AsnUpdateTask.ps1`, `Update-AsnData.ps1`, `Watch-CaddyBind.ps1`)는 Windows 릴리스 zip에 `hz-server.exe`와 함께 들어 있어요.
-- 서버 관리 앱도 들어 있어요. zip 맨 위의 `Hz46.Mgr.cmd`가 `mgr\Hz46.Mgr.exe`를 관리자 권한으로 열어요(화면은 영어). 여러 절의 명령은 앱 화면으로도 할 수 있어서 "앱에서" 줄로 적어 두었어요. 앱은 같은 폴더의 `hz-server.exe`와 `hz-indexer.exe`를 부를 뿐이라 결과는 명령과 같아요.
+- 서버 관리 앱도 들어 있어요. zip 맨 위의 `Hz46.Mgr.cmd`가 `mgr\Hz46.Mgr.exe`를 관리자 권한으로 열어요(한국어·영어 지원, 아래 메뉴 이름은 영어 기준). 여러 절의 명령은 앱 화면으로도 할 수 있어서 "앱에서" 줄로 적어 두었어요. 앱은 같은 폴더의 `hz-server.exe`와 `hz-indexer.exe`를 부를 뿐이라 결과는 명령과 같아요.
 - 법 해석이 들어간 항목(11절)은 변호사 확인 전이에요.
 
 ## 1. 서버 PC (가정용 PC에 Windows Server를 올린 경우)

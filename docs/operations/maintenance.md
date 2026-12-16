@@ -50,6 +50,8 @@
 - **없어진 환경 변수**: 프로그램을 바꾸기 전에 옛 `hz-server`로 지워요([설정과 환경 변수](configuration.md)).
 - **원문 봉인과 로컬 가림 (스키마 18)**: 스키마 17 이하에서 올리면 기존 미봉인 원문은 `hz-server seal-existing [--env-file <경로>] [--dry-run] [--json]`으로 일괄 봉인·가리기할 수 있어요([출처 봉인과 열쇠 PC](origin-seal.md)).
 - **운영진 세 단어 로그인 (스키마 19)**: 패스키 기반 판(스키마 18 이하)에서 올리면 `staff_passkeys` 표가 제거되고, 활성 운영진 계정마다 `hz-server staff reset <아이디>`로 세 단어를 새로 발급해야 해요. 없어진 `HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`는 환경 파일에서 지워요.
+- **운영진 역할 통합 (스키마 20)**: 기존 상담가 계정도 모더레이터가 돼요. 관리자와 모더레이터 모두 동료 편지 검토와 청소년 상담을 맡을 수 있으니 계정별 권한을 점검하세요.
+- **번역 캐시 (스키마 21)**: `content_translations`에 가린 편지와 답장의 번역문을 저장해요. 번역을 켜기 전에 AI 공급자와 처리방침을 확인하세요.
 - **Windows Server에서의 순서**: [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 2절의 "업그레이드"를 따라요.
 
 ### 공개 전 판의 데이터베이스 (스키마 16 이하)

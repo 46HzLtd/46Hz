@@ -113,6 +113,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     public partial bool HasSavedCode { get; private set; }
 
+    public string ServerBuild => string.Join("\n", new[] {
+        _config.RunningCommit is { } commit ? F(LocaleKeys.HomeRunningVersion, ("commit", commit)) : null,
+        _config.SourceUrl,
+    }.Where(value => value is not null));
+
     public override async Task OnAppearingAsync()
     {
         _syncing = true;
@@ -129,6 +134,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             HasSavedCode = await _sessions.GetMigrationCodeAsync(origin) is not null;
         }
         await _config.GetAsync();
+        OnPropertyChanged(nameof(ServerBuild));
         OnPropertyChanged(nameof(MaskedMigrationCode));
         MeResponse? me = null;
         await RunAsync(async () => me = await _api.GetMeAsync());

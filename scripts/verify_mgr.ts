@@ -15,7 +15,7 @@
 //      it. It must stay alive >= 10 s.
 //   4. UI Automation from a child powershell.exe (killed after a hard timeout) on the maximized manager window: it
 //      selects every page of the left navigation (order from Views/ShellPage.xaml, names from
-//      Strings/en-US/Resources.resw), waits until the page shows what proves the manager talked to the programs (the
+//      Strings/<language>/Resources.resw), waits until the page shows what proves the manager talked to the programs (the
 //      Overview the server's address, the Indexer page the indexer's key ID), then records the page at the top and,
 //      scrolled, at the bottom. On every page each on-screen, enabled Button, RadioButton, CheckBox, ComboBox, Edit,
 //      Hyperlink and navigation item needs a name and at least 44 x 44 device-independent pixels (the KWCAG 2.2 target
@@ -72,7 +72,7 @@ export const MANAGER_DIR = "apps/native/mgr";
 export const MANAGER_PROJECT = `${MANAGER_DIR}/Hz46.Mgr.csproj`;
 export const MANAGER_EXE = "Hz46.Mgr.exe";
 const SHELL_XAML = `${MANAGER_DIR}/Views/ShellPage.xaml`;
-const RESW = `${MANAGER_DIR}/Strings/en-US/Resources.resw`;
+const RESW = `${MANAGER_DIR}/Strings/<language>/Resources.resw`;
 const SERVER_ID = "mgr-check-1";
 export const KEY_ID = "mgr-check-key";
 /** The minimum target size in device-independent pixels (accessibility.touchTargetMin of shared/tokens). */
@@ -166,7 +166,7 @@ export interface PageSpec {
   expect: string[];
 }
 
-/** The pages to visit: every navigation item with its English name, and what each must show. */
+/** The pages to visit: every navigation item with its localized name, and what each must show. */
 export function pageSpecs(shellXaml: string, resw: ReadonlyMap<string, string>, expectations: Readonly<Record<string, readonly string[]>>): PageSpec[] {
   return navigationUids(shellXaml).map((uid) => {
     const name = resw.get(`${uid}.Content`);
@@ -885,9 +885,7 @@ interface Options {
 
 async function verify(options: Options, dirRef: { dir: string | null }): Promise<void> {
   const minDip = touchTargetMin();
-  const resw = reswStrings(readFileSync(join(REPO_ROOT, RESW), "utf8"));
   const shellXaml = readFileSync(join(REPO_ROOT, SHELL_XAML), "utf8");
-  const failures = failureTexts(resw);
 
   // 1. Builds
   if (options.build) {
@@ -943,68 +941,73 @@ async function verify(options: Options, dirRef: { dir: string | null }): Promise
   }
   record("installation", true, `hz-server 127.0.0.1:${installation.serverPort}, hz-indexer 127.0.0.1:${installation.indexerPort}`);
 
-  // 3. Launch: alive for 10 s
-  const image = basename(exe);
-  const others = parseTasklist(run("tasklist", ["/FI", `IMAGENAME eq ${image}`, "/FO", "CSV", "/NH"]).output, image);
-  if (others.length > 0) {
-    record("launch", false, `another ${image} is running`);
-    throw new CheckError(`${image} is already running (pid ${others.join(", ")}): close it first, this check launches its own instance`);
-  }
-  const argv = managerArgs({ toolsDir, envFile: installation.envFile, indexerConfig: installation.indexerConfig, preferences: join(dir, "preferences.json") });
-  log(`launching ${shown(exe)} (as invoker, without elevation)`);
-  // RunAsInvoker: the manifest's requireAdministrator would otherwise need a UAC prompt, and an elevated window cannot
-  // be read by this script's UI Automation.
-  const app = start("manager", exe, argv, dir, { ...cleanEnvironment(), __COMPAT_LAYER: "RunAsInvoker" }, true);
-  const launchedAt = Date.now();
-  while (Date.now() - launchedAt < ALIVE_MS && !exited(app)) await sleep(250);
-  if (exited(app)) {
-    const seconds = ((Date.now() - launchedAt) / 1000).toFixed(1);
-    const elevation = app.spawnError !== null && /EACCES|740|elevation/i.test(app.spawnError.message)
-      ? " (Windows asked for elevation: run this check from an elevated prompt)"
-      : "";
-    const how = app.spawnError ? `could not start: ${app.spawnError.message}${elevation}` : `exited after ${seconds} s (exit code ${describeExitCode(app.child.exitCode, app.child.signalCode)})`;
-    record("launch", false, how);
-    throw new CheckError(`the manager ${how}\n--- manager output ---\n${tail(app.logPath)}`);
-  }
-  record("launch", true, `alive ${ALIVE_MS / 1000} s`);
+  for (const language of ["ko-KR", "en-US"]) {
+    const resw = reswStrings(readFileSync(join(REPO_ROOT, RESW.replace("<language>", language)), "utf8"));
+    const failures = failureTexts(resw);
+    // 3. Launch: alive for 10 s
+    const image = basename(exe);
+    const others = parseTasklist(run("tasklist", ["/FI", `IMAGENAME eq ${image}`, "/FO", "CSV", "/NH"]).output, image);
+    if (others.length > 0) {
+      record("launch", false, `another ${image} is running`);
+      throw new CheckError(`${image} is already running (pid ${others.join(", ")}): close it first, this check launches its own instance`);
+    }
+    const argv = managerArgs({ toolsDir, envFile: installation.envFile, indexerConfig: installation.indexerConfig, preferences: join(dir, "preferences.json") });
+    argv.push("--lang", language);
+    log(`launching ${language} ${shown(exe)} (as invoker, without elevation)`);
+    // RunAsInvoker: the manifest's requireAdministrator would otherwise need a UAC prompt, and an elevated window cannot
+    // be read by this script's UI Automation.
+    const app = start("manager", exe, argv, dir, { ...cleanEnvironment(), __COMPAT_LAYER: "RunAsInvoker" }, true);
+    const launchedAt = Date.now();
+    while (Date.now() - launchedAt < ALIVE_MS && !exited(app)) await sleep(250);
+    if (exited(app)) {
+      const seconds = ((Date.now() - launchedAt) / 1000).toFixed(1);
+      const elevation = app.spawnError !== null && /EACCES|740|elevation/i.test(app.spawnError.message)
+        ? " (Windows asked for elevation: run this check from an elevated prompt)"
+        : "";
+      const how = app.spawnError ? `could not start: ${app.spawnError.message}${elevation}` : `exited after ${seconds} s (exit code ${describeExitCode(app.child.exitCode, app.child.signalCode)})`;
+      record("launch", false, how);
+      throw new CheckError(`the manager ${how}\n--- manager output ---\n${tail(app.logPath)}`);
+    }
+    record("launch", true, `alive ${ALIVE_MS / 1000} s`);
 
-  // 4. Every page through UI Automation
-  const pages = pageSpecs(shellXaml, resw, {
-    NavOverview: [`127.0.0.1:${installation.serverPort}`],
-    NavIndexer: [KEY_ID]
-  });
-  log(`visiting ${pages.length} pages through UI Automation: ${pages.map((page) => page.name).join(", ")}`);
-  let snapshot: MgrSnapshot;
-  try {
-    snapshot = await collectSnapshot(app.child.pid ?? 0, dir, pages);
-  } catch (error) {
-    record("pages", false, error instanceof Error ? (error.message.split("\n")[0] ?? error.message) : String(error));
-    throw error;
-  }
-  const reports = checkPages(snapshot, minDip, failures);
-  const problems = windowProblems(snapshot);
-  for (const line of formatPageReports(reports, snapshot, minDip)) log(line);
-  const failedPages = reports.filter((report) => report.problems.length > 0 || report.violations.length > 0);
-  const checked = reports.reduce((sum, report) => sum + report.checked.length, 0);
-  record(
-    "pages",
-    failedPages.length === 0 && problems.length === 0 && reports.length === pages.length,
-    `${reports.length} pages, ${checked} controls, ${failedPages.length} page(s) with problems${problems.length > 0 ? `, ${problems.length} window problem(s)` : ""}`
-  );
+    // 4. Every page through UI Automation
+    const pages = pageSpecs(shellXaml, resw, {
+      NavOverview: [`127.0.0.1:${installation.serverPort}`],
+      NavIndexer: [KEY_ID]
+    });
+    log(`visiting ${pages.length} pages through UI Automation: ${pages.map((page) => page.name).join(", ")}`);
+    let snapshot: MgrSnapshot;
+    try {
+      snapshot = await collectSnapshot(app.child.pid ?? 0, dir, pages);
+    } catch (error) {
+      record("pages", false, error instanceof Error ? (error.message.split("\n")[0] ?? error.message) : String(error));
+      throw error;
+    }
+    const reports = checkPages(snapshot, minDip, failures);
+    const problems = windowProblems(snapshot);
+    for (const line of formatPageReports(reports, snapshot, minDip)) log(line);
+    const failedPages = reports.filter((report) => report.problems.length > 0 || report.violations.length > 0);
+    const checked = reports.reduce((sum, report) => sum + report.checked.length, 0);
+    record(
+      "pages",
+      failedPages.length === 0 && problems.length === 0 && reports.length === pages.length,
+      `${reports.length} pages, ${checked} controls, ${failedPages.length} page(s) with problems${problems.length > 0 ? `, ${problems.length} window problem(s)` : ""}`
+    );
 
-  // 5. Still alive after the pass
-  const alive = !exited(app);
-  record("after UIA", alive, alive ? "still alive" : `the manager exited (exit code ${describeExitCode(app.child.exitCode, app.child.signalCode)})`);
-  await stop(app);
+    // 5. Still alive after the pass
+    const alive = !exited(app);
+    record("after UIA", alive, alive ? "still alive" : `the manager exited (exit code ${describeExitCode(app.child.exitCode, app.child.signalCode)})`);
+    await stop(app);
 
-  const messages: string[] = [];
-  if (problems.length > 0) messages.push(problems.join("; "));
-  if (reports.length !== pages.length) messages.push(`UI Automation recorded ${reports.length} of ${pages.length} pages`);
-  for (const report of failedPages) {
-    messages.push(`${report.name}: ${[...report.problems, ...report.violations.map((v) => `${describeControl(v)}: ${v.problems.join(", ")}`)].join("; ")}`);
+    const messages: string[] = [];
+    if (problems.length > 0) messages.push(problems.join("; "));
+    if (reports.length !== pages.length) messages.push(`UI Automation recorded ${reports.length} of ${pages.length} pages`);
+    for (const report of failedPages) {
+      messages.push(`${report.name}: ${[...report.problems, ...report.violations.map((v) => `${describeControl(v)}: ${v.problems.join(", ")}`)].join("; ")}`);
+    }
+    if (!alive) messages.push(`the manager exited during the UI Automation pass:\n${tail(app.logPath)}`);
+    if (messages.length > 0) throw new CheckError(messages.join("\n"));
   }
-  if (!alive) messages.push(`the manager exited during the UI Automation pass:\n${tail(app.logPath)}`);
-  if (messages.length > 0) throw new CheckError(messages.join("\n"));
 }
 
 async function main(): Promise<void> {

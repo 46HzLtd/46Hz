@@ -14,12 +14,17 @@ namespace Hz46.Mgr;
 /// <summary>
 /// Composition root of the server manager: the process runner, the two program wrappers (hz-server.exe and
 /// hz-indexer.exe found next to the app), the shared installation state, the trial run and the page view models.
-/// Command line (MgrStartupOptions): --tools-dir, --env-file, --indexer-config, --preferences.
+/// Command line (MgrStartupOptions): --tools-dir, --env-file, --indexer-config, --preferences, --lang.
 /// </summary>
 public partial class App : Application
 {
+    private readonly MgrStartupOptions _options = MgrStartupOptions.Parse(Environment.GetCommandLineArgs().Skip(1).ToArray());
+
     public App()
     {
+        var system = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+        Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride =
+            _options.Language ?? (system == "ko" ? "ko-KR" : "en-US");
         InitializeComponent();
     }
 
@@ -32,9 +37,8 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var options = MgrStartupOptions.Parse(Environment.GetCommandLineArgs().Skip(1).ToArray());
         var queue = DispatcherQueue.GetForCurrentThread();
-        Services = ConfigureServices(queue, options);
+        Services = ConfigureServices(queue, _options);
 
         var text = Services.GetRequiredService<IMgrText>();
         MainWindow = new MainWindow(text);

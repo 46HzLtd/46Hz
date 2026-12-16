@@ -114,6 +114,9 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
     [ObservableProperty]
     public partial ClaimLetter? Letter { get; private set; }
 
+    [ObservableProperty]
+    public partial TranslationViewModel? Translation { get; private set; }
+
     public string LetterText => Letter?.ProcessedText ?? string.Empty;
 
     public string? DesiredReplyTypeText => Letter is { } l ? T(LabelKeys.Of(l.DesiredReplyType)) : null;
@@ -236,6 +239,8 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         if (claim is not null)
         {
             Letter = claim.Letter;
+            Translation = new TranslationViewModel(I18n, LetterText,
+                _config.TranslationEnabled && Letter.Language != I18n.CurrentLocale ? _api : null, letterId);
             OnPropertyChanged(nameof(LetterText));
             OnPropertyChanged(nameof(DesiredReplyTypeText));
             OnPropertyChanged(nameof(Tags));
@@ -264,7 +269,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
                 State = ComposerState.ResonanceFull;
                 return true;
             // MINOR_PEER_REPLY: someone aged 14 to 17 answers no peer letter (counselors answer theirs); its text says so.
-            case ErrorCode.IneligibleLetter or ErrorCode.NotFound or ErrorCode.CannotReplyOwnLetter or ErrorCode.MinorPeerReply:
+            case ErrorCode.IneligibleLetter or ErrorCode.NotFound or ErrorCode.CannotReplyOwnLetter or ErrorCode.MinorPeerReply or ErrorCode.TrustRestricted:
                 StopTimer();
                 State = ComposerState.Unavailable;
                 ErrorKey = ex.LocaleKey;
@@ -276,9 +281,9 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
 
     /// <summary>A coach or submit refused because the writer is 14 to 17 (<c>MINOR_PEER_REPLY</c>, normally already
     /// answered by the claim): the letter cannot be answered here, and the typed drafts are kept.</summary>
-    private bool HandleMinorRefusal(ApiException ex)
+    private bool HandlePeerRefusal(ApiException ex)
     {
-        if (ex.Code != ErrorCode.MinorPeerReply)
+        if (ex.Code is not (ErrorCode.MinorPeerReply or ErrorCode.TrustRestricted))
         {
             return false;
         }
@@ -416,11 +421,11 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         {
             EndLease();
         }
-        catch (ApiException ex) when (ex.Code == ErrorCode.MinorPeerReply)
+        catch (ApiException ex) when (ex.Code is ErrorCode.MinorPeerReply or ErrorCode.TrustRestricted)
         {
             if (State == ComposerState.Writing && !Volatile.Read(ref _submitting))
             {
-                HandleMinorRefusal(ex);
+                HandlePeerRefusal(ex);
             }
         }
         catch (ApiException)
@@ -453,7 +458,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
             LetterId = letterId,
             ReplyText = ReplyText,
             Language = I18n.CurrentLocale,
-        }), ex => HandleLeaseError(ex) || HandleMinorRefusal(ex));
+        }), ex => HandleLeaseError(ex) || HandlePeerRefusal(ex));
         if (coach is null)
         {
             return;
@@ -527,7 +532,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
                 });
             }, ex =>
             {
-                if (HandleLeaseError(ex) || HandleMinorRefusal(ex))
+                if (HandleLeaseError(ex) || HandlePeerRefusal(ex))
                 {
                     return true;
                 }

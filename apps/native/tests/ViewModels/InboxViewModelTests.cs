@@ -299,6 +299,19 @@ public sealed class LetterDetailViewModelTests : IDisposable
 
     public void Dispose() => _vm.Dispose();
 
+    [Fact]
+    public async Task Received_reply_starts_translated_but_keeps_the_original_for_saving()
+    {
+        var reply = M.Reply("r1") with { AutoTranslation = new ContentTranslationView { TranslatedText = "번역" } };
+        var vm = await OpenAsync(M.Detail(LetterId, replies: [reply]));
+        var item = Assert.Single(vm.Replies);
+        Assert.Equal("번역", item.Translation.DisplayText);
+        Assert.Equal(reply.CoachedText, item.Text);
+        await item.Translation.ToggleCommand.ExecuteAsync(null);
+        Assert.Equal(reply.CoachedText, item.Translation.DisplayText);
+        Assert.Empty(_vm.Requests("POST", "/api/v1/translations"));
+    }
+
     private async Task<LetterDetailViewModel> OpenAsync(LetterDetailResponse? detail = null)
     {
         _vm.OnJson("GET", $"/api/v1/letters/{LetterId}", detail ?? M.Detail(LetterId), HzJsonContext.Default.LetterDetailResponse);

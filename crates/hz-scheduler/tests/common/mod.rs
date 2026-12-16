@@ -30,15 +30,15 @@ use hz_storage::{
     ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome, LetterDetail,
     LetterDispatch, LetterPreview, ModerateLetter, ModerateReply, ModerationLogQuery, NewComment,
     NewContentTranslation, NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog,
-    NewStaffAccessLogReview, NewStaffAccount, NewUser, OriginRecord, OriginStats,
-    OverrideLetterRisk, PendingMaskingComment, PendingMaskingCounts, PendingMaskingLetter,
-    PendingMaskingReply, PoolLetter, PreferencesPatch, PreservationHold, RawSealData,
-    ReceivedReply, RegisterActor, RegisterEntry, RegisterVerification, ReplyContext, ReplyDispatch,
-    ReportRow, SealCopyFactory, SealCopyFn, SealedItemRecord, SentReply, SessionClient,
-    SettingsAudit, SqlStorage, StaffAccessLogEntry, StaffAccessLogPage, StaffAccessLogQuery,
-    StaffAccessLogReview, StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffLoginSuccess,
-    StaffPassphrase, StaffTokenRevocation, StorageEngine, StorageError, StorageResult,
-    SubmitCounselorReply, SubmitFeedback, SubmitReply, SubmittedCounselorReply,
+    NewStaffAccessLogReview, NewStaffAccount, NewUser, OperationsReportCounts, OriginRecord,
+    OriginStats, OverrideLetterRisk, PendingMaskingComment, PendingMaskingCounts,
+    PendingMaskingLetter, PendingMaskingReply, PoolLetter, PreferencesPatch, PreservationHold,
+    RawSealData, ReceivedReply, RegisterActor, RegisterEntry, RegisterVerification, ReplyContext,
+    ReplyDispatch, ReportRow, SealCopyFactory, SealCopyFn, SealedItemRecord, SentReply,
+    SessionClient, SettingsAudit, SqlStorage, StaffAccessLogEntry, StaffAccessLogPage,
+    StaffAccessLogQuery, StaffAccessLogReview, StaffAccount, StaffAccountEvent, StaffAccountUpdate,
+    StaffLoginSuccess, StaffPassphrase, StaffTokenRevocation, StorageEngine, StorageError,
+    StorageResult, SubmitCounselorReply, SubmitFeedback, SubmitReply, SubmittedCounselorReply,
     SupportResourceInput, SupportResourceOrder, UnsealedRawComment, UnsealedRawCounts,
     UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords,
     UserSession,
@@ -910,6 +910,14 @@ impl StorageEngine for TestStorage {
         today_start: DateTime<Utc>,
     ) -> StorageResult<DashboardMetrics> {
         self.inner().dashboard_metrics(today_start).await
+    }
+    async fn operations_report(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<OperationsReportCounts> {
+        self.inner().operations_report(from, to, now).await
     }
     async fn list_reports(&self, limit: u32) -> StorageResult<Vec<ReportRow>> {
         self.inner().list_reports(limit).await

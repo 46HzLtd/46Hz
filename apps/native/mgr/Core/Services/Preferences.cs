@@ -112,6 +112,8 @@ public sealed class MgrStartupOptions
 
     public string? IndexerConfig { get; init; }
 
+    public string? Language { get; init; }
+
     public string? PreferencesFile { get; init; }
 
     /// <summary>Parses the arguments after the program name; unknown arguments are ignored (the app must start).</summary>
@@ -122,6 +124,7 @@ public sealed class MgrStartupOptions
         string? envFile = null;
         string? indexerConfig = null;
         string? preferences = null;
+        string? language = null;
         for (var i = 0; i < args.Count; i++)
         {
             var arg = args[i];
@@ -141,6 +144,10 @@ public sealed class MgrStartupOptions
             {
                 preferences = value;
             }
+            else if (TryValue(arg, "--lang", args, ref i, out value) && value is "ko-KR" or "en-US")
+            {
+                language = value;
+            }
         }
         return new MgrStartupOptions
         {
@@ -148,6 +155,7 @@ public sealed class MgrStartupOptions
             EnvFile = envFile,
             IndexerConfig = indexerConfig,
             PreferencesFile = preferences,
+            Language = language,
         };
     }
 

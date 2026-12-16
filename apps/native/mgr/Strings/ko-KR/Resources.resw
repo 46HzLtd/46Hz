@@ -1,0 +1,1917 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The server manager's Korean text (the manager uses its own resources).
+  Entries with a dot are x:Uid properties of the XAML pages; the others are read by the view models through
+  Hz46.Mgr.Core.Services.TextKeys (keep the two in step: Hz46.Tests checks it). {0}, {1} are filled in by the code.
+-->
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="NavOverview.Content" xml:space="preserve">
+    <value>개요</value>
+  </data>
+  <data name="NavLogs.Content" xml:space="preserve">
+    <value>로그</value>
+  </data>
+  <data name="OverviewTitle.Text" xml:space="preserve">
+    <value>개요</value>
+  </data>
+  <data name="OverviewRefreshButton.Content" xml:space="preserve">
+    <value>새로 고침</value>
+  </data>
+  <data name="ServerCardTitle.Text" xml:space="preserve">
+    <value>hz-server</value>
+  </data>
+  <data name="LabelService.Text" xml:space="preserve">
+    <value>서비스</value>
+  </data>
+  <data name="LabelHealth.Text" xml:space="preserve">
+    <value>이 PC의 응답 상태</value>
+  </data>
+  <data name="LabelVersion.Text" xml:space="preserve">
+    <value>버전</value>
+  </data>
+  <data name="LabelUptime.Text" xml:space="preserve">
+    <value>가동 시간</value>
+  </data>
+  <data name="LabelDatabase.Text" xml:space="preserve">
+    <value>데이터베이스</value>
+  </data>
+  <data name="LabelEnvFile.Text" xml:space="preserve">
+    <value>환경 파일</value>
+  </data>
+  <data name="LabelEnvironment.Text" xml:space="preserve">
+    <value>실행 환경</value>
+  </data>
+  <data name="StartServiceButton.Content" xml:space="preserve">
+    <value>시작</value>
+  </data>
+  <data name="StopServiceButton.Content" xml:space="preserve">
+    <value>중지</value>
+  </data>
+  <data name="RestartServiceButton.Content" xml:space="preserve">
+    <value>다시 시작</value>
+  </data>
+  <data name="OpenConsoleButton.Content" xml:space="preserve">
+    <value>웹 콘솔 열기</value>
+  </data>
+  <data name="OpenLogsButton.Content" xml:space="preserve">
+    <value>로그 보기</value>
+  </data>
+  <data name="EnvFileCardTitle.Text" xml:space="preserve">
+    <value>환경 파일</value>
+  </data>
+  <data name="EnvFileCardDescription.Text" xml:space="preserve">
+    <value>관리 도구는 hz-server 서비스 설치 시 지정한 파일을 사용합니다. 서비스 설치 전이나 별도 설치본에서 다른 파일을 쓰려면 여기에 경로를 입력하세요. 비밀값은 표시하지 않습니다.</value>
+  </data>
+  <data name="EnvFileBox.Header" xml:space="preserve">
+    <value>hz-server.env 경로</value>
+  </data>
+  <data name="EnvFileBox.PlaceholderText" xml:space="preserve">
+    <value>C:\46Hz\hz-server.env</value>
+  </data>
+  <data name="UseEnvFileButton.Content" xml:space="preserve">
+    <value>이 파일 사용</value>
+  </data>
+  <data name="UseServiceEnvFileButton.Content" xml:space="preserve">
+    <value>서비스에 지정된 파일 사용</value>
+  </data>
+  <data name="IndexerCardTitle.Text" xml:space="preserve">
+    <value>hz-indexer</value>
+  </data>
+  <data name="TrialCardTitle.Text" xml:space="preserve">
+    <value>시험 실행</value>
+  </data>
+  <data name="TrialCardDescription.Text" xml:space="preserve">
+    <value>서비스 설치 전에 이 창에서 hz-server 설정을 시험합니다. 실행을 중지하거나 관리 도구를 닫으면 서버도 종료됩니다. 출력은 로그 폴더에 저장되지 않고 로그 화면에 표시됩니다. 운영 환경에서는 Windows 서비스를 사용하세요.</value>
+  </data>
+  <data name="StartTrialButton.Content" xml:space="preserve">
+    <value>이 창에서 실행</value>
+  </data>
+  <data name="StopTrialButton.Content" xml:space="preserve">
+    <value>시험 중지</value>
+  </data>
+  <data name="ViewTrialOutputButton.Content" xml:space="preserve">
+    <value>출력 보기</value>
+  </data>
+  <data name="LogsTitle.Text" xml:space="preserve">
+    <value>로그</value>
+  </data>
+  <data name="LogSourceBox.Header" xml:space="preserve">
+    <value>프로그램</value>
+  </data>
+  <data name="LogLevelBox.Header" xml:space="preserve">
+    <value>수준</value>
+  </data>
+  <data name="LogSearchBox.Header" xml:space="preserve">
+    <value>포함할 문자열</value>
+  </data>
+  <data name="LogSearchBox.PlaceholderText" xml:space="preserve">
+    <value>검색할 내용</value>
+  </data>
+  <data name="LogFollowSwitch.Header" xml:space="preserve">
+    <value>새 로그 따라가기</value>
+  </data>
+  <data name="LogFollowSwitch.OnContent" xml:space="preserve">
+    <value>켬</value>
+  </data>
+  <data name="LogFollowSwitch.OffContent" xml:space="preserve">
+    <value>끔</value>
+  </data>
+  <data name="LogsRefreshButton.Content" xml:space="preserve">
+    <value>새로 고침</value>
+  </data>
+  <data name="LogsOpenFolderButton.Content" xml:space="preserve">
+    <value>폴더 열기</value>
+  </data>
+  <data name="LogList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>로그 내용</value>
+  </data>
+  <!-- x:Uid: Navigation (M3, M4) -->
+  <data name="NavSettings.Content" xml:space="preserve">
+    <value>설정</value>
+  </data>
+  <data name="NavStaff.Content" xml:space="preserve">
+    <value>운영진</value>
+  </data>
+  <data name="NavSeal.Content" xml:space="preserve">
+    <value>봉인 및 기록</value>
+  </data>
+  <data name="NavHistory.Content" xml:space="preserve">
+    <value>설정 변경 이력</value>
+  </data>
+  <data name="NavSetup.Content" xml:space="preserve">
+    <value>초기 설정</value>
+  </data>
+  <!-- x:Uid: Settings page -->
+  <data name="SettingsTitle.Text" xml:space="preserve">
+    <value>설정</value>
+  </data>
+  <data name="SettingsDescription.Text" xml:space="preserve">
+    <value>hz-server 환경 파일의 항목별 설명을 표시합니다. 저장할 때 구성을 먼저 검사하고 변경 이력을 남깁니다. 운영 한도와 프롬프트, AI 모델은 웹 콘솔에서 설정하세요.</value>
+  </data>
+  <data name="SettingsSaveButton.Content" xml:space="preserve">
+    <value>저장</value>
+  </data>
+  <data name="SettingsCheckButton.Content" xml:space="preserve">
+    <value>검사</value>
+  </data>
+  <data name="SettingsDiscardButton.Content" xml:space="preserve">
+    <value>변경 취소</value>
+  </data>
+  <data name="SettingsRefreshButton.Content" xml:space="preserve">
+    <value>새로 고침</value>
+  </data>
+  <data name="RestartBanner.Title" xml:space="preserve">
+    <value>다시 시작 필요</value>
+  </data>
+  <data name="RestartBannerButton.Content" xml:space="preserve">
+    <value>서비스 다시 시작</value>
+  </data>
+  <data name="SettingsSetupPrompt.Text" xml:space="preserve">
+    <value>아직 편집할 환경 파일이 없습니다. 초기 설정에서 비밀값과 환경 파일, 봉인 키를 만들고 서비스를 설치하세요.</value>
+  </data>
+  <data name="SettingsOpenSetupButton.Content" xml:space="preserve">
+    <value>초기 설정 열기</value>
+  </data>
+  <data name="SettingGenerateButton.Content" xml:space="preserve">
+    <value>생성</value>
+  </data>
+  <data name="SettingRemoveButton.Content" xml:space="preserve">
+    <value>제거</value>
+  </data>
+  <data name="SettingUndoButton.Content" xml:space="preserve">
+    <value>되돌리기</value>
+  </data>
+  <!-- x:Uid: First-run setup page -->
+  <data name="SetupTitle.Text" xml:space="preserve">
+    <value>초기 설정</value>
+  </data>
+  <data name="SetupRefreshButton.Content" xml:space="preserve">
+    <value>새로 고침</value>
+  </data>
+  <data name="SetupDescription.Text" xml:space="preserve">
+    <value>여섯 단계로 서버를 설정합니다. 단계마다 기존 설정을 확인할 수 있어 언제든지 이어서 진행할 수 있습니다. 기존 항목을 덮어쓰거나 비밀값을 표시하지 않습니다.</value>
+  </data>
+  <data name="SetupEnvFileIntro.Text" xml:space="preserve">
+    <value>환경 파일에는 서버 설정과 비밀값이 들어 있습니다. hz-server는 Administrators와 SYSTEM만 읽도록 파일을 만들고 세션 비밀값과 이전 코드용 페퍼를 생성합니다. 페퍼를 잃으면 모든 이용자의 이전 코드가 무효가 되므로 별도로 오프라인에 보관하세요.</value>
+  </data>
+  <data name="SetupEnvFileBox.Header" xml:space="preserve">
+    <value>환경 파일 경로</value>
+  </data>
+  <data name="SetupEnvFileBox.PlaceholderText" xml:space="preserve">
+    <value>C:\46Hz\hz-server.env</value>
+  </data>
+  <data name="SetupProductionSwitch.Header" xml:space="preserve">
+    <value>실행 환경</value>
+  </data>
+  <data name="SetupProductionSwitch.OnContent" xml:space="preserve">
+    <value>운영</value>
+  </data>
+  <data name="SetupProductionSwitch.OffContent" xml:space="preserve">
+    <value>개발(시험용 PC 전용)</value>
+  </data>
+  <data name="SetupEncryptionKeyBox.Content" xml:space="preserve">
+    <value>HZ_SETTINGS_ENCRYPTION_KEY도 생성(웹 콘솔에서 입력한 AI 키를 다시 시작한 뒤에도 유지)</value>
+  </data>
+  <data name="SetupCreateEnvFileButton.Content" xml:space="preserve">
+    <value>파일과 비밀값 생성</value>
+  </data>
+  <data name="SetupSealIntro.Text" xml:space="preserve">
+    <value>편지의 접속 출처는 서버 키로 서명한 뒤 대표의 공개키로 암호화합니다. 봉인은 대표의 오프라인 PC에서만 열 수 있습니다. 서버와 관리 도구에서는 열 수 없습니다.</value>
+  </data>
+  <data name="SetupSigningHeading.Text" xml:space="preserve">
+    <value>서버 서명 키</value>
+  </data>
+  <data name="SetupCreateSigningKeyButton.Content" xml:space="preserve">
+    <value>서명 키 생성</value>
+  </data>
+  <data name="SetupPublicKeysHeading.Text" xml:space="preserve">
+    <value>대표 공개키</value>
+  </data>
+  <data name="SetupPublicKeysIntro.Text" xml:space="preserve">
+    <value>열쇠 PC 앱은 비밀키 옆에 public.asc 파일을 만듭니다. 이 공개키 파일만 가져오세요. 파일을 한 개 또는 두 개 지정하면 환경 파일 옆 keys 폴더로 복사합니다. 비밀키가 포함된 파일은 거부됩니다.</value>
+  </data>
+  <data name="SetupPublicKeysBox.Header" xml:space="preserve">
+    <value>공개키 파일(두 개이면 세미콜론으로 구분)</value>
+  </data>
+  <data name="SetupPublicKeysBox.PlaceholderText" xml:space="preserve">
+    <value>E:\rep.asc</value>
+  </data>
+  <data name="SetupImportKeysButton.Content" xml:space="preserve">
+    <value>가져와서 검사</value>
+  </data>
+  <data name="SetupAddressIntro.Text" xml:space="preserve">
+    <value>hz-server 수신 주소와 포트, 서버 ID, 보안 쿠키를 설정합니다. 이 PC에서 Caddy를 함께 쓰면 주소를 127.0.0.1로 유지하세요. 저장할 때 파일 전체를 운영 기준으로 검사합니다.</value>
+  </data>
+  <data name="SetupBindBox.Header" xml:space="preserve">
+    <value>주소와 포트(HZ_BIND)</value>
+  </data>
+  <data name="SetupServerIdBox.Header" xml:space="preserve">
+    <value>서버 ID(HZ_SERVER_ID, 선택 사항)</value>
+  </data>
+  <data name="SetupServerIdBox.PlaceholderText" xml:space="preserve">
+    <value>kr-1</value>
+  </data>
+  <data name="SetupCookieSwitch.Header" xml:space="preserve">
+    <value>보안 쿠키(HZ_COOKIE_SECURE)</value>
+  </data>
+  <data name="SetupCookieSwitch.OnContent" xml:space="preserve">
+    <value>켜짐 시 HTTPS로 서비스 제공</value>
+  </data>
+  <data name="SetupCookieSwitch.OffContent" xml:space="preserve">
+    <value>끔</value>
+  </data>
+  <data name="SetupSaveAddressButton.Content" xml:space="preserve">
+    <value>저장 후 검사</value>
+  </data>
+  <data name="SetupServiceIntro.Text" xml:space="preserve">
+    <value>운영 환경에서는 hz-server를 Windows 서비스로 실행합니다. Windows와 함께 시작하고 장애 후 다시 시작하며 관리 도구를 닫거나 로그아웃해도 계속 실행됩니다. 설치 전에 설정과 봉인 키를 검사합니다.</value>
+  </data>
+  <data name="SetupInstallServiceButton.Content" xml:space="preserve">
+    <value>서비스 설치</value>
+  </data>
+  <data name="SetupStartServiceButton.Content" xml:space="preserve">
+    <value>서비스 시작</value>
+  </data>
+  <data name="SetupAdminIntro.Text" xml:space="preserve">
+    <value>웹 콘솔의 첫 관리자입니다. 계정 생성 직후 한 번만 표시되는 로그인 단어 세 개를 담당자에게 전달하세요. 담당자는 로그인 ID 없이 단어만 입력합니다. 기한 내에 사용하지 않으면 만료되며 한 번 로그인하면 계정 화면에서 교체하거나 재발급할 때까지 유효합니다.</value>
+  </data>
+  <data name="SetupAdminLoginBox.Header" xml:space="preserve">
+    <value>로그인 ID</value>
+  </data>
+  <data name="SetupAdminLoginBox.PlaceholderText" xml:space="preserve">
+    <value>lead</value>
+  </data>
+  <data name="SetupAdminNameBox.Header" xml:space="preserve">
+    <value>표시 이름(선택 사항)</value>
+  </data>
+  <data name="SetupAdminNameBox.PlaceholderText" xml:space="preserve">
+    <value>책임자</value>
+  </data>
+  <data name="SetupCreateAdminButton.Content" xml:space="preserve">
+    <value>관리자 생성</value>
+  </data>
+  <data name="SetupFinishIntro.Text" xml:space="preserve">
+    <value>서버 설정을 마쳤습니다. 관리자는 웹 콘솔에서 단어 세 개로 로그인해 운영 한도와 AI 모델, 프롬프트를 설정하세요. 서비스 상태는 개요에서 확인할 수 있습니다.</value>
+  </data>
+  <data name="SetupOpenConsoleButton.Content" xml:space="preserve">
+    <value>웹 콘솔 열기</value>
+  </data>
+  <data name="SetupOpenOverviewButton.Content" xml:space="preserve">
+    <value>개요로 이동</value>
+  </data>
+  <data name="SetupBackButton.Content" xml:space="preserve">
+    <value>이전</value>
+  </data>
+  <data name="SetupNextButton.Content" xml:space="preserve">
+    <value>다음</value>
+  </data>
+  <!-- x:Uid: Staff page -->
+  <data name="StaffTitle.Text" xml:space="preserve">
+    <value>운영진</value>
+  </data>
+  <data name="StaffRefreshButton.Content" xml:space="preserve">
+    <value>새로 고침</value>
+  </data>
+  <data name="StaffDescription.Text" xml:space="preserve">
+    <value>운영진은 ID 없이 발급된 단어 세 개로 로그인합니다. 계정 생성 또는 재발급 시 단어는 한 번만 표시됩니다. 기한 내에 로그인하지 않으면 만료되고, 한 번 사용하면 계정 화면에서 교체하거나 재발급할 때까지 유효합니다. 관리 도구에서도 다시 볼 수 없으므로 분실하거나 만료되면 재발급하세요.</value>
+  </data>
+  <data name="StaffAddHeading.Text" xml:space="preserve">
+    <value>새 계정</value>
+  </data>
+  <data name="StaffLoginBox.Header" xml:space="preserve">
+    <value>로그인 ID</value>
+  </data>
+  <data name="StaffLoginBox.PlaceholderText" xml:space="preserve">
+    <value>mira</value>
+  </data>
+  <data name="StaffNameBox.Header" xml:space="preserve">
+    <value>표시 이름(선택 사항)</value>
+  </data>
+  <data name="StaffNameBox.PlaceholderText" xml:space="preserve">
+    <value>미라</value>
+  </data>
+  <data name="StaffRoleBox.Header" xml:space="preserve">
+    <value>역할</value>
+  </data>
+  <data name="StaffAddButton.Content" xml:space="preserve">
+    <value>계정 추가</value>
+  </data>
+  <data name="StaffAccountsHeading.Text" xml:space="preserve">
+    <value>계정 목록</value>
+  </data>
+  <data name="StaffResetButton.Content" xml:space="preserve">
+    <value>단어 재발급</value>
+  </data>
+  <data name="StaffDisableButton.Content" xml:space="preserve">
+    <value>비활성화</value>
+  </data>
+  <data name="StaffEnableButton.Content" xml:space="preserve">
+    <value>활성화</value>
+  </data>
+  <!-- x:Uid: Seal and records page -->
+  <data name="SealTitle.Text" xml:space="preserve">
+    <value>봉인 및 기록</value>
+  </data>
+  <data name="SealRefreshButton.Content" xml:space="preserve">
+    <value>새로 고침</value>
+  </data>
+  <data name="SealNoOpenInfo.Title" xml:space="preserve">
+    <value>여기서는 봉인을 열 수 없습니다</value>
+  </data>
+  <data name="SealNoOpenInfo.Message" xml:space="preserve">
+    <value>출처 봉인을 여는 키는 대표의 오프라인 PC에만 있습니다. 서버와 관리 도구는 봉인을 열 수 없으며 지문과 건수만 표시합니다.</value>
+  </data>
+  <data name="SealKeysHeading.Text" xml:space="preserve">
+    <value>키</value>
+  </data>
+  <data name="SealRecordsHeading.Text" xml:space="preserve">
+    <value>출처 기록</value>
+  </data>
+  <data name="SealColumnState.Text" xml:space="preserve">
+    <value>봉인 상태</value>
+  </data>
+  <data name="SealColumn24Hours.Text" xml:space="preserve">
+    <value>24시간</value>
+  </data>
+  <data name="SealColumn30Days.Text" xml:space="preserve">
+    <value>30일</value>
+  </data>
+  <data name="SealColumnAllTime.Text" xml:space="preserve">
+    <value>전체</value>
+  </data>
+  <!-- x:Uid: Configuration history page -->
+  <data name="HistoryTitle.Text" xml:space="preserve">
+    <value>설정 변경 이력</value>
+  </data>
+  <data name="HistoryProgramBox.Header" xml:space="preserve">
+    <value>프로그램</value>
+  </data>
+  <data name="HistoryRefreshButton.Content" xml:space="preserve">
+    <value>새로 고침</value>
+  </data>
+  <data name="HistorySnapshotButton.Content" xml:space="preserve">
+    <value>스냅샷 기록</value>
+  </data>
+  <data name="HistoryRestoreButton.Content" xml:space="preserve">
+    <value>이 기록 복원</value>
+  </data>
+  <data name="HistoryDescription.Text" xml:space="preserve">
+    <value>설정 파일의 모든 변경 사항은 이 서버의 로컬 Git 저장소에만 기록됩니다. 원격 저장소는 없습니다. 비밀값은 설정 여부와 지문만 기록하므로 복원 대상에서 제외됩니다.</value>
+  </data>
+  <data name="HistoryList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>기록</value>
+  </data>
+  <data name="DiffList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>변경 내용</value>
+  </data>
+  <data name="AppTitle" xml:space="preserve">
+    <value>46Hz 서버 관리 도구</value>
+  </data>
+  <data name="BusyRefreshing" xml:space="preserve">
+    <value>설치 상태 확인 중…</value>
+  </data>
+  <data name="BusyRestarting" xml:space="preserve">
+    <value>{0} 서비스 다시 시작 중…</value>
+  </data>
+  <data name="BusyStarting" xml:space="preserve">
+    <value>{0} 서비스 시작 중…</value>
+  </data>
+  <data name="BusyStopping" xml:space="preserve">
+    <value>{0} 서비스 중지 중…</value>
+  </data>
+  <data name="BusyStoppingTrial" xml:space="preserve">
+    <value>시험 실행 중지 중…</value>
+  </data>
+  <data name="ClockMessage" xml:space="preserve">
+    <value>이 PC의 시계가 시간 서버와 동기화되지 않습니다({0}). 편지와 기록, 봉인에 시각이 기록되므로 Windows 시간 서비스와 시간 원본을 확인하세요(w32tm /query /status).</value>
+  </data>
+  <data name="ClockTitle" xml:space="preserve">
+    <value>시계가 동기화되지 않음</value>
+  </data>
+  <data name="ConfigCheckFailedTitle" xml:space="preserve">
+    <value>설정을 검사할 수 없음</value>
+  </data>
+  <data name="ConfigErrorTitle" xml:space="preserve">
+    <value>설정 오류 · {0}</value>
+  </data>
+  <data name="ConfigWarningTitle" xml:space="preserve">
+    <value>설정 경고 · {0}</value>
+  </data>
+  <data name="DatabaseValue" xml:space="preserve">
+    <value>{0}, 스키마 {1}</value>
+  </data>
+  <data name="DetailAccount" xml:space="preserve">
+    <value>계정 {0}</value>
+  </data>
+  <data name="DetailLastExit" xml:space="preserve">
+    <value>마지막 서비스 종료 코드 {0}</value>
+  </data>
+  <data name="DetailProcess" xml:space="preserve">
+    <value>프로세스 {0}</value>
+  </data>
+  <data name="DetailStartType" xml:space="preserve">
+    <value>시작 유형 {0}</value>
+  </data>
+  <data name="DialogCancel" xml:space="preserve">
+    <value>취소</value>
+  </data>
+  <data name="DialogClose" xml:space="preserve">
+    <value>닫기</value>
+  </data>
+  <data name="DiskMessage" xml:space="preserve">
+    <value>{0} 드라이브의 전체 용량 {2} 중 {1}을 사용할 수 있습니다. 데이터베이스와 일별 로그, 설정 변경 이력이 쌓이는 드라이브입니다.</value>
+  </data>
+  <data name="DiskTitle" xml:space="preserve">
+    <value>디스크 공간 부족</value>
+  </data>
+  <data name="DurationDaysHours" xml:space="preserve">
+    <value>{0}일 {1}시간</value>
+  </data>
+  <data name="DurationHoursMinutes" xml:space="preserve">
+    <value>{0}시간 {1}분</value>
+  </data>
+  <data name="DurationMinutes" xml:space="preserve">
+    <value>{0}분</value>
+  </data>
+  <data name="DurationSeconds" xml:space="preserve">
+    <value>{0}초</value>
+  </data>
+  <data name="EnvFileChosen" xml:space="preserve">
+    <value>{0}(직접 선택)</value>
+  </data>
+  <data name="EnvFileFromService" xml:space="preserve">
+    <value>{0}(서비스 지정)</value>
+  </data>
+  <data name="EnvFileInvalidTitle" xml:space="preserve">
+    <value>사용할 수 없는 경로입니다</value>
+  </data>
+  <data name="EnvFileNone" xml:space="preserve">
+    <value>설치된 서비스와 선택한 파일이 없습니다</value>
+  </data>
+  <data name="EnvFileUnknownMessage" xml:space="preserve">
+    <value>개요의 환경 파일에 hz-server.env 경로를 입력한 뒤 설정을 검사하거나 초기 설정에서 파일을 만드세요.</value>
+  </data>
+  <data name="EnvFileUnknownTitle" xml:space="preserve">
+    <value>환경 파일 없음</value>
+  </data>
+  <data name="EnvironmentInvalid" xml:space="preserve">
+    <value>HZ_ENV 값 오류</value>
+  </data>
+  <data name="FailureExitCode" xml:space="preserve">
+    <value>명령이 종료 코드 {0}으로 끝났습니다.</value>
+  </data>
+  <data name="FailureInvalidOutput" xml:space="preserve">
+    <value>프로그램의 응답을 읽을 수 없습니다({0}). 관리 도구와 서버 프로그램이 같은 버전인지 확인하세요.</value>
+  </data>
+  <data name="FailureStartFailed" xml:space="preserve">
+    <value>프로그램을 시작할 수 없습니다. {0}</value>
+  </data>
+  <data name="FailureTimedOut" xml:space="preserve">
+    <value>프로그램 응답 시간이 초과되었습니다.</value>
+  </data>
+  <data name="FailureToolMissing" xml:space="preserve">
+    <value>관리 도구와 같은 폴더에 {0} 파일이 없습니다.</value>
+  </data>
+  <data name="HealthDegradedMessage" xml:space="preserve">
+    <value>서버가 {0}에서 응답하지만 데이터베이스에 연결할 수 없습니다. 연결이 복구될 때까지 편지를 저장할 수 없습니다.</value>
+  </data>
+  <data name="HealthDegradedShort" xml:space="preserve">
+    <value>{0} 응답, 데이터베이스 연결 불가({1}ms)</value>
+  </data>
+  <data name="HealthDegradedTitle" xml:space="preserve">
+    <value>데이터베이스 연결 불가</value>
+  </data>
+  <data name="HealthNoAnswerMessage" xml:space="preserve">
+    <value>{0}에서 응답하지 않습니다. {1}. 오늘 로그에서 원인을 확인하세요.</value>
+  </data>
+  <data name="HealthNoAnswerShort" xml:space="preserve">
+    <value>{0} 응답 없음</value>
+  </data>
+  <data name="HealthNoAnswerTitle" xml:space="preserve">
+    <value>서비스가 실행 중이나 응답하지 않음</value>
+  </data>
+  <data name="HealthOk" xml:space="preserve">
+    <value>{0} 응답({1}ms)</value>
+  </data>
+  <data name="IndexerConfigTitle" xml:space="preserve">
+    <value>hz-indexer 설정 오류</value>
+  </data>
+  <data name="IndexerHealthOk" xml:space="preserve">
+    <value>{0} 응답, 서버 {2}대 중 {1}대 온라인</value>
+  </data>
+  <data name="IndexerHealthStarting" xml:space="preserve">
+    <value>{0} 응답, 시작 중</value>
+  </data>
+  <data name="IndexerHealthTitle" xml:space="preserve">
+    <value>hz-indexer가 실행 중이나 응답하지 않음</value>
+  </data>
+  <data name="IndexerNotIncluded" xml:space="preserve">
+    <value>관리 도구와 같은 폴더에 hz-indexer.exe 없음</value>
+  </data>
+  <data name="IndexerStatusFailedTitle" xml:space="preserve">
+    <value>hz-indexer 조회 실패</value>
+  </data>
+  <data name="IndexerVersion" xml:space="preserve">
+    <value>hz-indexer {0}</value>
+  </data>
+  <data name="IndexerWarningTitle" xml:space="preserve">
+    <value>hz-indexer</value>
+  </data>
+  <data name="LastUpdated" xml:space="preserve">
+    <value>{0} 갱신</value>
+  </data>
+  <data name="LogFilterAll" xml:space="preserve">
+    <value>모든 수준</value>
+  </data>
+  <data name="LogFilterErrors" xml:space="preserve">
+    <value>오류</value>
+  </data>
+  <data name="LogFilterInfo" xml:space="preserve">
+    <value>정보 이상</value>
+  </data>
+  <data name="LogFilterWarnings" xml:space="preserve">
+    <value>경고 및 오류</value>
+  </data>
+  <data name="LogsEmpty" xml:space="preserve">
+    <value>로그가 비어 있습니다.</value>
+  </data>
+  <data name="LogsFileTail" xml:space="preserve">
+    <value>{0}(최근 {1}줄)</value>
+  </data>
+  <data name="LogsFileWhole" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="LogsFiltered" xml:space="preserve">
+    <value>전체 {1}줄 중 {0}줄 표시</value>
+  </data>
+  <data name="LogsNoFile" xml:space="preserve">
+    <value>아직 {0}에 로그 파일이 없습니다.</value>
+  </data>
+  <data name="LogsOlderFile" xml:space="preserve">
+    <value>(오늘 파일이 없어 가장 최근 파일을 표시합니다)</value>
+  </data>
+  <data name="LogSourceIndexer" xml:space="preserve">
+    <value>hz-indexer</value>
+  </data>
+  <data name="LogSourceServer" xml:space="preserve">
+    <value>hz-server</value>
+  </data>
+  <data name="LogSourceTrial" xml:space="preserve">
+    <value>시험 실행(이 창)</value>
+  </data>
+  <data name="LogsReadFailed" xml:space="preserve">
+    <value>로그를 읽을 수 없습니다. {0}</value>
+  </data>
+  <data name="LogsStdoutIndexer" xml:space="preserve">
+    <value>hz-indexer가 서비스로 설치되지 않았고 log_dir 설정이 없어 표준 출력으로 기록합니다. 표시할 파일이 없습니다.</value>
+  </data>
+  <data name="LogsStdoutServer" xml:space="preserve">
+    <value>서비스가 설치되지 않았고 HZ_LOG_DIR 설정이 없어 hz-server가 표준 출력으로 기록합니다. 표시할 파일이 없습니다.</value>
+  </data>
+  <data name="LogsTrialEmpty" xml:space="preserve">
+    <value>아직 시험 실행 내역이 없습니다. 개요에서 시작하세요.</value>
+  </data>
+  <data name="LogsTrialIdle" xml:space="preserve">
+    <value>시험 실행 전</value>
+  </data>
+  <data name="MoreFindings" xml:space="preserve">
+    <value>외 {0}건</value>
+  </data>
+  <data name="MoreFindingsMessage" xml:space="preserve">
+    <value>전체 결과는 hz-server config check --env-file &lt;path&gt; 명령으로 확인하세요.</value>
+  </data>
+  <data name="NoAddressMessage" xml:space="preserve">
+    <value>최근 24시간 동안 {0}건입니다. 출처 기록에 네트워크 주소가 없습니다. 프록시의 전달 설정이나 클라이언트 설정이 원인일 수 있습니다. HZ_TRUSTED_PROXIES와 프록시를 확인하세요.</value>
+  </data>
+  <data name="NoAddressTitle" xml:space="preserve">
+    <value>최근 30일간 주소 없는 제출 {0}건</value>
+  </data>
+  <data name="NoAdminMessage" xml:space="preserve">
+    <value>로그인 단어가 유효한 활성 관리자 계정이 없어 웹 콘솔을 관리할 수 없습니다. 운영진 화면에서 관리자에게 단어를 재발급하거나 관리자를 추가하세요.</value>
+  </data>
+  <data name="NoAdminTitle" xml:space="preserve">
+    <value>로그인 가능한 관리자 없음</value>
+  </data>
+  <data name="NoStaffMessage" xml:space="preserve">
+    <value>운영진 계정이 없습니다. 운영진 화면이나 초기 설정 마지막 단계에서 첫 관리자를 추가하세요.</value>
+  </data>
+  <data name="NotAvailable" xml:space="preserve">
+    <value>-</value>
+  </data>
+  <data name="OriginUnavailableTitle" xml:space="preserve">
+    <value>출처 기록 건수를 확인할 수 없음</value>
+  </data>
+  <data name="PendingMaskingMessage" xml:space="preserve">
+    <value>로컬 개인정보 가림 대기 중인 제출물은 {0}건입니다(편지 {1}건, 답장 {2}건, 댓글 {3}건). 로컬 가림 서비스와 오늘 로그를 확인하세요.</value>
+  </data>
+  <data name="PendingMaskingTitle" xml:space="preserve">
+    <value>로컬 개인정보 가림 대기 {0}건</value>
+  </data>
+  <data name="RestartConfirmAccept" xml:space="preserve">
+    <value>다시 시작</value>
+  </data>
+  <data name="RestartConfirmMessage" xml:space="preserve">
+    <value>{0} 서비스를 다시 시작하시겠습니까? 먼저 설정 스냅샷을 기록합니다. 사이트와 웹 콘솔이 잠시 응답을 멈추고 현재 설정으로 서버가 다시 시작됩니다.</value>
+  </data>
+  <data name="RestartConfirmTitle" xml:space="preserve">
+    <value>서비스를 다시 시작하시겠습니까?</value>
+  </data>
+  <data name="SealFailuresMessage" xml:space="preserve">
+    <value>최근 24시간 동안 {0}건이며 마지막 실패 시각은 {1}입니다. 봉인 키와 오늘 로그를 확인하세요.</value>
+  </data>
+  <data name="SealFailuresTitle" xml:space="preserve">
+    <value>최근 30일간 출처 봉인 실패 {0}건</value>
+  </data>
+  <data name="SealKeyExpiringMessage" xml:space="preserve">
+    <value>키 {0}의 만료일은 {1}입니다. 만료 전에 열쇠 PC에서 새 키를 생성하고 이곳에 public.asc를 등록하세요.</value>
+  </data>
+  <data name="SealKeyExpiringTitle" xml:space="preserve">
+    <value>대표 공개키 만료 임박</value>
+  </data>
+  <data name="SealKeysTitle" xml:space="preserve">
+    <value>출처 봉인 키를 불러올 수 없음</value>
+  </data>
+  <data name="SealNotConfiguredMessage" xml:space="preserve">
+    <value>출처 기록이 NO_KEY 상태로 저장됩니다. 운영 서버에는 HZ_SEAL_SIGNING_KEY와 HZ_SEAL_PUBLIC_KEYS가 필요합니다.</value>
+  </data>
+  <data name="SealNotConfiguredTitle" xml:space="preserve">
+    <value>봉인 키 미설정</value>
+  </data>
+  <data name="ServerMissingMessage" xml:space="preserve">
+    <value>{0} 파일을 관리 도구 폴더나 바로 위 폴더에 두세요.</value>
+  </data>
+  <data name="ServerMissingTitle" xml:space="preserve">
+    <value>hz-server.exe 없음</value>
+  </data>
+  <data name="ServerStatusFailedTitle" xml:space="preserve">
+    <value>hz-server 조회 실패</value>
+  </data>
+  <data name="ServerWarningTitle" xml:space="preserve">
+    <value>hz-server</value>
+  </data>
+  <data name="ServiceNotInstalledMessage" xml:space="preserve">
+    <value>초기 설정에서 설치하거나 관리자 권한으로 hz-server service install --env-file &lt;path&gt; 명령을 실행하세요. 설정만 시험하려면 ‘이 창에서 실행’을 선택하세요.</value>
+  </data>
+  <data name="ServiceNotInstalledTitle" xml:space="preserve">
+    <value>{0} 서비스 미설치</value>
+  </data>
+  <data name="ServiceOutsideTitle" xml:space="preserve">
+    <value>{0} 실행 중(Windows 서비스 외부)</value>
+  </data>
+  <data name="ServiceOutsideMessage" xml:space="preserve">
+    <value>이 PC에서 응답하지만 스크립트나 명령줄 등으로 실행되어 Windows 시작 시 또는 장애 후 자동으로 시작되지 않습니다. 운영 중인 서버라면 초기 설정에서 서비스를 설치하세요.</value>
+  </data>
+  <data name="ServiceQueryFailedTitle" xml:space="preserve">
+    <value>서비스 관리자 조회 실패</value>
+  </data>
+  <data name="ServiceRestarted" xml:space="preserve">
+    <value>{0} 서비스 다시 시작 완료</value>
+  </data>
+  <data name="ServiceRestartFailed" xml:space="preserve">
+    <value>{0} 서비스 다시 시작 실패</value>
+  </data>
+  <data name="ServiceStarted" xml:space="preserve">
+    <value>{0} 서비스 시작 완료</value>
+  </data>
+  <data name="ServiceStartFailed" xml:space="preserve">
+    <value>{0} 서비스 시작 실패</value>
+  </data>
+  <data name="ServiceStopFailed" xml:space="preserve">
+    <value>{0} 서비스 중지 실패</value>
+  </data>
+  <data name="ServiceStopped" xml:space="preserve">
+    <value>{0} 서비스 중지 완료</value>
+  </data>
+  <data name="ServiceUnsupportedTitle" xml:space="preserve">
+    <value>Windows 서비스를 사용할 수 없음</value>
+  </data>
+  <data name="SnapshotRecorded" xml:space="preserve">
+    <value>설정 스냅샷 {0} 기록 완료</value>
+  </data>
+  <data name="SnapshotWarning" xml:space="preserve">
+    <value>설정 스냅샷 기록 실패 · {0}</value>
+  </data>
+  <data name="StaffSkippedMessage" xml:space="preserve">
+    <value>실행 중인 서버와 설치된 프로그램의 버전이 다릅니다. 새 프로그램이 이전 버전의 데이터베이스를 열지 않도록 서비스를 먼저 다시 시작하세요.</value>
+  </data>
+  <data name="StaffSkippedTitle" xml:space="preserve">
+    <value>운영진 계정 확인 안 함</value>
+  </data>
+  <data name="StaffUnavailableTitle" xml:space="preserve">
+    <value>운영진 계정 조회 실패</value>
+  </data>
+  <data name="StartConfirmAccept" xml:space="preserve">
+    <value>시작</value>
+  </data>
+  <data name="StartConfirmMessage" xml:space="preserve">
+    <value>{0} 서비스를 시작하시겠습니까? 먼저 설정 스냅샷을 기록합니다.</value>
+  </data>
+  <data name="StartConfirmTitle" xml:space="preserve">
+    <value>서비스를 시작하시겠습니까?</value>
+  </data>
+  <data name="StateNotInstalled" xml:space="preserve">
+    <value>미설치</value>
+  </data>
+  <data name="StatePaused" xml:space="preserve">
+    <value>일시 중지</value>
+  </data>
+  <data name="StateRunning" xml:space="preserve">
+    <value>실행 중</value>
+  </data>
+  <data name="StateStarting" xml:space="preserve">
+    <value>시작 중</value>
+  </data>
+  <data name="StateStopped" xml:space="preserve">
+    <value>중지됨</value>
+  </data>
+  <data name="StateStopping" xml:space="preserve">
+    <value>중지 중</value>
+  </data>
+  <data name="StateUnknown" xml:space="preserve">
+    <value>알 수 없음</value>
+  </data>
+  <data name="StateUnsupported" xml:space="preserve">
+    <value>이 시스템에서 사용할 수 없음</value>
+  </data>
+  <data name="StopConfirmAccept" xml:space="preserve">
+    <value>중지</value>
+  </data>
+  <data name="StopConfirmMessage" xml:space="preserve">
+    <value>{0} 서비스를 중지하시겠습니까? 다시 시작할 때까지 사이트와 웹 콘솔이 응답하지 않습니다.</value>
+  </data>
+  <data name="StopConfirmTitle" xml:space="preserve">
+    <value>서비스를 중지하시겠습니까?</value>
+  </data>
+  <data name="TheFile" xml:space="preserve">
+    <value>파일</value>
+  </data>
+  <data name="TrialAddressInUse" xml:space="preserve">
+    <value>{0}에서 이미 응답하는 프로그램이 있습니다. 시험 실행도 같은 주소를 사용하므로 먼저 중지하세요.</value>
+  </data>
+  <data name="TrialConfirmAccept" xml:space="preserve">
+    <value>실행</value>
+  </data>
+  <data name="TrialConfirmMessage" xml:space="preserve">
+    <value>{0} 설정으로 hz-server를 시작합니다. 중지하거나 관리 도구를 닫을 때까지 실행됩니다. 출력은 로그 화면에만 표시되며 로그 폴더에 저장되지 않습니다. 운영 환경에서는 Windows 서비스를 사용하세요.</value>
+  </data>
+  <data name="TrialConfirmTitle" xml:space="preserve">
+    <value>이 창에서 hz-server를 실행하시겠습니까?</value>
+  </data>
+  <data name="TrialEnded" xml:space="preserve">
+    <value>시험 실행 종료(종료 코드 {0})</value>
+  </data>
+  <data name="TrialExitedMessage" xml:space="preserve">
+    <value>로그 화면에서 출력 내용을 확인하세요.</value>
+  </data>
+  <data name="TrialExitedTitle" xml:space="preserve">
+    <value>시험 실행이 종료 코드 {0}으로 끝났습니다</value>
+  </data>
+  <data name="TrialFailedTitle" xml:space="preserve">
+    <value>시험 실행 시작 실패</value>
+  </data>
+  <data name="TrialIdle" xml:space="preserve">
+    <value>실행 안 함</value>
+  </data>
+  <data name="TrialNeedsEnvFile" xml:space="preserve">
+    <value>먼저 개요의 환경 파일에서 사용할 파일을 선택하세요.</value>
+  </data>
+  <data name="TrialRunning" xml:space="preserve">
+    <value>실행 중(프로세스 {0})</value>
+  </data>
+  <data name="TrialServiceRunning" xml:space="preserve">
+    <value>서비스가 실행 중입니다. 시험 실행도 같은 주소를 사용하므로 먼저 서비스를 중지하세요.</value>
+  </data>
+  <data name="TrialStartedMessage" xml:space="preserve">
+    <value>hz-server가 프로세스 {0}으로 실행 중입니다. 로그 화면에서 출력을 확인하세요.</value>
+  </data>
+  <data name="TrialStartedTitle" xml:space="preserve">
+    <value>시험 실행 시작됨</value>
+  </data>
+  <data name="TrialStopping" xml:space="preserve">
+    <value>중지 중…</value>
+  </data>
+  <data name="TrialTitle" xml:space="preserve">
+    <value>시험 실행</value>
+  </data>
+  <data name="VersionDiffers" xml:space="preserve">
+    <value>설치 버전 hz-server {0}, 실행 버전 {1} · {0} 버전을 실행하려면 서비스를 다시 시작하세요.</value>
+  </data>
+  <data name="VersionSame" xml:space="preserve">
+    <value>hz-server {0}</value>
+  </data>
+  <!-- Settings page -->
+  <data name="BusyLoadingSettings" xml:space="preserve">
+    <value>설정 읽는 중…</value>
+  </data>
+  <data name="BusyChecking" xml:space="preserve">
+    <value>운영 환경 검사 중…</value>
+  </data>
+  <data name="BusySaving" xml:space="preserve">
+    <value>설정 저장 중…</value>
+  </data>
+  <data name="BusyGenerating" xml:space="preserve">
+    <value>{0} 생성 중…</value>
+  </data>
+  <data name="GroupServer" xml:space="preserve">
+    <value>서버</value>
+  </data>
+  <data name="GroupSecrets" xml:space="preserve">
+    <value>비밀값</value>
+  </data>
+  <data name="GroupStorage" xml:space="preserve">
+    <value>데이터베이스</value>
+  </data>
+  <data name="GroupPaths" xml:space="preserve">
+    <value>파일 및 폴더</value>
+  </data>
+  <data name="GroupSeal" xml:space="preserve">
+    <value>출처 봉인</value>
+  </data>
+  <data name="GroupProxy" xml:space="preserve">
+    <value>리버스 프록시</value>
+  </data>
+  <data name="GroupMcp" xml:space="preserve">
+    <value>MCP</value>
+  </data>
+  <data name="GroupAi" xml:space="preserve">
+    <value>AI 공급자</value>
+  </data>
+  <data name="GroupLogging" xml:space="preserve">
+    <value>로그 기록</value>
+  </data>
+  <data name="GroupRetired" xml:space="preserve">
+    <value>사용 종료된 설정</value>
+  </data>
+  <data name="GroupOther" xml:space="preserve">
+    <value>기타</value>
+  </data>
+  <data name="GroupSecretsDescription" xml:space="preserve">
+    <value>입력 전용입니다. 저장한 값은 다시 표시하지 않습니다. 생성을 선택하면 누구에게도 표시되지 않는 강력한 무작위 값을 만듭니다.</value>
+  </data>
+  <data name="GroupPathsDescription" xml:space="preserve">
+    <value>상대 경로는 환경 파일이 있는 폴더를 기준으로 해석합니다.</value>
+  </data>
+  <data name="GroupSealDescription" xml:space="preserve">
+    <value>서버의 서명 키와 대표의 공개키입니다. 봉인을 여는 비밀키는 절대 이 PC에 두지 마세요.</value>
+  </data>
+  <data name="GroupAiDescription" xml:space="preserve">
+    <value>개인정보 가림을 거친 글이 선택한 외부 AI 공급자에게 전송됩니다. 이곳에 설정하지 않으면 웹 콘솔의 AI 설정을 사용합니다.</value>
+  </data>
+  <data name="GroupRetiredDescription" xml:space="preserve">
+    <value>hz-server가 무시하는 항목입니다. 파일에서 제거하세요.</value>
+  </data>
+  <data name="BadgeRequired" xml:space="preserve">
+    <value>운영 환경 필수</value>
+  </data>
+  <data name="BadgeToolsOnly" xml:space="preserve">
+    <value>명령줄 도구 전용(다시 시작할 필요 없음)</value>
+  </data>
+  <data name="BadgeRetired" xml:space="preserve">
+    <value>지원 종료(hz-server에서 무시)</value>
+  </data>
+  <data name="SettingDefault" xml:space="preserve">
+    <value>기본값 {0}</value>
+  </data>
+  <data name="SettingNoDefault" xml:space="preserve">
+    <value>미설정</value>
+  </data>
+  <data name="SettingOptionDefault" xml:space="preserve">
+    <value>미설정(기본값 {0})</value>
+  </data>
+  <data name="SettingOptionNotSet" xml:space="preserve">
+    <value>미설정</value>
+  </data>
+  <data name="SettingOptionUnknown" xml:space="preserve">
+    <value>{0}(hz-server가 인식하지 못하는 값)</value>
+  </data>
+  <data name="SecretSet" xml:space="preserve">
+    <value>설정됨. 값은 표시하지 않습니다.</value>
+  </data>
+  <data name="SecretNotSet" xml:space="preserve">
+    <value>미설정</value>
+  </data>
+  <data name="SecretPlaceholder" xml:space="preserve">
+    <value>새 값 입력</value>
+  </data>
+  <data name="ChangePending" xml:space="preserve">
+    <value>변경됨 · 저장을 선택하면 적용</value>
+  </data>
+  <data name="ChangeRemove" xml:space="preserve">
+    <value>저장을 선택하면 파일에서 제거</value>
+  </data>
+  <data name="ChangeNewSecret" xml:space="preserve">
+    <value>저장을 선택하면 새 값으로 교체</value>
+  </data>
+  <data name="SessionSecretWarning" xml:space="preserve">
+    <value>HZ_SESSION_SECRET을 교체하거나 제거하면 다시 시작한 뒤 모든 운영진이 로그아웃되고 기존 로그인 단어가 무효가 됩니다. 운영진 화면이나 hz-server staff reset으로 재발급하세요.</value>
+  </data>
+  <data name="SecretReplaceWarning" xml:space="preserve">
+    <value>이미 설정된 비밀값입니다. 변경하면 기존 값으로 보호하던 기능에 영향이 있습니다. 저장하기 전에 설명을 읽으세요.</value>
+  </data>
+  <data name="SettingRemoveName" xml:space="preserve">
+    <value>{0} 제거</value>
+  </data>
+  <data name="SettingGenerateName" xml:space="preserve">
+    <value>새 {0} 생성</value>
+  </data>
+  <data name="SettingUndoName" xml:space="preserve">
+    <value>{0} 변경 취소</value>
+  </data>
+  <data name="SettingSecretBoxName" xml:space="preserve">
+    <value>{0} 새 값</value>
+  </data>
+  <data name="SettingsPending" xml:space="preserve">
+    <value>저장하지 않은 변경 {0}건</value>
+  </data>
+  <data name="SettingsEnvFile" xml:space="preserve">
+    <value>환경 파일 · {0}</value>
+  </data>
+  <data name="NoEnvFileTitle" xml:space="preserve">
+    <value>환경 파일 없음</value>
+  </data>
+  <data name="NoEnvFileMessage" xml:space="preserve">
+    <value>개요의 환경 파일에서 파일을 선택하거나 초기 설정에서 새로 만드세요.</value>
+  </data>
+  <data name="EnvFileMissingTitle" xml:space="preserve">
+    <value>환경 파일이 아직 없습니다</value>
+  </data>
+  <data name="EnvFileMissingMessage" xml:space="preserve">
+    <value>{0} 파일이 없습니다. 초기 설정에서 비밀값과 함께 만드세요.</value>
+  </data>
+  <data name="DescribeFailedTitle" xml:space="preserve">
+    <value>hz-server 설정 목록 조회 실패</value>
+  </data>
+  <data name="ShowFailedTitle" xml:space="preserve">
+    <value>환경 파일 읽기 실패</value>
+  </data>
+  <data name="UnknownVariableTitle" xml:space="preserve">
+    <value>hz-server 설정이 아닌 항목 · {0}</value>
+  </data>
+  <data name="UnknownVariableMessage" xml:space="preserve">
+    <value>환경 파일에 있지만 hz-server가 읽지 않는 항목입니다. 철자를 확인하세요. 관리 도구에서는 인식된 설정만 바꿀 수 있으므로 관리자 권한으로 텍스트 편집기를 열어 제거하세요.</value>
+  </data>
+  <data name="CheckValidTitle" xml:space="preserve">
+    <value>운영 환경 검사 통과</value>
+  </data>
+  <data name="CheckValidMessage" xml:space="preserve">
+    <value>이 설정으로 서비스를 시작할 수 있습니다.</value>
+  </data>
+  <data name="CheckValidProposed" xml:space="preserve">
+    <value>저장하지 않은 {0} 변경 사항을 포함해도 서비스를 시작할 수 있습니다.</value>
+  </data>
+  <data name="CheckInvalidTitle" xml:space="preserve">
+    <value>이 설정으로 서비스를 시작할 수 없음</value>
+  </data>
+  <data name="CheckInvalidMessage" xml:space="preserve">
+    <value>hz-server는 첫 오류에서 검사를 멈춥니다. 표시된 오류를 수정한 뒤 다시 검사하세요.</value>
+  </data>
+  <data name="SaveConfirmTitle" xml:space="preserve">
+    <value>변경 사항을 저장하시겠습니까?</value>
+  </data>
+  <data name="SaveConfirmMessage" xml:space="preserve">
+    <value>{0}에서 변경할 설정은 다음과 같습니다. {1}</value>
+  </data>
+  <data name="SaveConfirmSecret" xml:space="preserve">
+    <value>이미 설정된 비밀값이 교체되거나 제거됩니다. 대상은 {0}입니다. 기존 값으로 보호하던 기능에 영향이 있습니다.</value>
+  </data>
+  <data name="SaveConfirmInvalid" xml:space="preserve">
+    <value>이 설정으로 서비스를 시작할 수 없습니다({0}). 저장하고 계속 편집할 수 있지만 검사를 통과하기 전에 서비스를 다시 시작하지 마세요.</value>
+  </data>
+  <data name="SaveConfirmRestart" xml:space="preserve">
+    <value>실행 중인 서비스에는 다시 시작한 뒤에 변경 사항이 적용됩니다.</value>
+  </data>
+  <data name="SaveConfirmAccept" xml:space="preserve">
+    <value>저장</value>
+  </data>
+  <data name="SavedTitle" xml:space="preserve">
+    <value>설정 저장 완료</value>
+  </data>
+  <data name="SavedMessage" xml:space="preserve">
+    <value>변경된 항목 · {0}</value>
+  </data>
+  <data name="SavedNothing" xml:space="preserve">
+    <value>파일에 이미 같은 값이 있어 변경 사항이 없습니다.</value>
+  </data>
+  <data name="SavedRecorded" xml:space="preserve">
+    <value>설정 변경 이력에 {0}으로 기록했습니다.</value>
+  </data>
+  <data name="SaveFailedTitle" xml:space="preserve">
+    <value>설정 저장 실패</value>
+  </data>
+  <data name="SavedInvalidTitle" xml:space="preserve">
+    <value>저장했지만 이 설정으로 서비스 시작 불가</value>
+  </data>
+  <data name="ChangeWarningTitle" xml:space="preserve">
+    <value>변경 시 영향</value>
+  </data>
+  <data name="HistoryWarningTitle" xml:space="preserve">
+    <value>설정 변경 이력 갱신 실패</value>
+  </data>
+  <data name="RestartBannerMessage" xml:space="preserve">
+    <value>저장한 설정을 적용하려면 {0} 서비스를 다시 시작하세요.</value>
+  </data>
+  <data name="RestartNeededTitle" xml:space="preserve">
+    <value>다시 시작 필요</value>
+  </data>
+  <data name="GenerateConfirmTitle" xml:space="preserve">
+    <value>{0} 값을 교체하시겠습니까?</value>
+  </data>
+  <data name="GenerateConfirmMessage" xml:space="preserve">
+    <value>hz-server가 새 무작위 값을 만들어 파일에 기록합니다. 값은 누구에게도 표시되지 않습니다. {0}</value>
+  </data>
+  <data name="GenerateConfirmAccept" xml:space="preserve">
+    <value>교체</value>
+  </data>
+  <data name="GeneratedTitle" xml:space="preserve">
+    <value>{0} 생성 완료</value>
+  </data>
+  <data name="GenerateFailedTitle" xml:space="preserve">
+    <value>{0} 생성 실패</value>
+  </data>
+  <!-- First-run setup -->
+  <data name="SetupStepEnvFile" xml:space="preserve">
+    <value>환경 파일</value>
+  </data>
+  <data name="SetupStepSeal" xml:space="preserve">
+    <value>봉인 키</value>
+  </data>
+  <data name="SetupStepAddress" xml:space="preserve">
+    <value>주소와 포트</value>
+  </data>
+  <data name="SetupStepService" xml:space="preserve">
+    <value>Windows 서비스</value>
+  </data>
+  <data name="SetupStepAdmin" xml:space="preserve">
+    <value>첫 관리자</value>
+  </data>
+  <data name="SetupStepFinish" xml:space="preserve">
+    <value>완료</value>
+  </data>
+  <data name="SetupStepHeading" xml:space="preserve">
+    <value>전체 {1}단계 중 {0}단계 · {2}</value>
+  </data>
+  <data name="SetupStepAccessible" xml:space="preserve">
+    <value>전체 {1}단계 중 {0}단계({2}) · {3}</value>
+  </data>
+  <data name="SetupStepDone" xml:space="preserve">
+    <value>완료</value>
+  </data>
+  <data name="SetupStepNotDone" xml:space="preserve">
+    <value>미완료</value>
+  </data>
+  <data name="BusySetupReading" xml:space="preserve">
+    <value>설치 정보 읽는 중…</value>
+  </data>
+  <data name="BusyCreatingEnvFile" xml:space="preserve">
+    <value>환경 파일과 비밀값 생성 중…</value>
+  </data>
+  <data name="BusyCreatingSigningKey" xml:space="preserve">
+    <value>서버 서명 키 생성 중…</value>
+  </data>
+  <data name="BusyImportingKeys" xml:space="preserve">
+    <value>대표 공개키 가져오기 및 검사 중…</value>
+  </data>
+  <data name="BusySavingAddress" xml:space="preserve">
+    <value>주소 저장 및 설정 검사 중…</value>
+  </data>
+  <data name="BusyInstalling" xml:space="preserve">
+    <value>{0} 서비스 설치 중…</value>
+  </data>
+  <data name="BusyCreatingAdmin" xml:space="preserve">
+    <value>관리자 계정 생성 중…</value>
+  </data>
+  <data name="PathRequired" xml:space="preserve">
+    <value>경로를 입력하세요.</value>
+  </data>
+  <data name="FolderCreateFailed" xml:space="preserve">
+    <value>{0} 폴더를 만들 수 없습니다. {1}</value>
+  </data>
+  <data name="NoneListed" xml:space="preserve">
+    <value>없음</value>
+  </data>
+  <data name="EnvFileStateNone" xml:space="preserve">
+    <value>아직 환경 파일을 선택하지 않았습니다.</value>
+  </data>
+  <data name="EnvFileStateMissing" xml:space="preserve">
+    <value>아직 {0} 파일이 없습니다.</value>
+  </data>
+  <data name="EnvFileStateReady" xml:space="preserve">
+    <value>{0} 파일이 있으며 HZ_SESSION_SECRET과 HZ_MIGRATION_CODE_PEPPER가 설정되어 있습니다.</value>
+  </data>
+  <data name="EnvFileStateIncomplete" xml:space="preserve">
+    <value>{0} 파일은 있지만 아직 {1} 설정이 없습니다.</value>
+  </data>
+  <data name="EnvFileCreatedTitle" xml:space="preserve">
+    <value>환경 파일 준비 완료</value>
+  </data>
+  <data name="EnvFileCreatedMessage" xml:space="preserve">
+    <value>{0} · 새로 생성한 항목 {1} · 기존 설정 {2}. 비밀값은 표시하지 않습니다.</value>
+  </data>
+  <data name="EnvFileCreateFailedTitle" xml:space="preserve">
+    <value>환경 파일 설정 미완료</value>
+  </data>
+  <data name="SetupNeedsEnvFileTitle" xml:space="preserve">
+    <value>먼저 환경 파일을 만드세요</value>
+  </data>
+  <data name="SetupNeedsEnvFileMessage" xml:space="preserve">
+    <value>1단계에서 비밀값과 함께 파일을 생성합니다.</value>
+  </data>
+  <data name="SigningKeyMissing" xml:space="preserve">
+    <value>아직 생성되지 않음</value>
+  </data>
+  <data name="SigningKeyFileMissing" xml:space="preserve">
+    <value>HZ_SEAL_SIGNING_KEY가 지정한 {0} 파일이 아직 없습니다.</value>
+  </data>
+  <data name="SigningKeyReady" xml:space="preserve">
+    <value>지문 {0} · 위치 {1}</value>
+  </data>
+  <data name="SigningKeyCreatedTitle" xml:space="preserve">
+    <value>서버 서명 키 준비 완료</value>
+  </data>
+  <data name="SigningKeyCreatedMessage" xml:space="preserve">
+    <value>지문 {0}. 출처 봉인에 서명할 수 있으며 봉인을 열 수 없습니다.</value>
+  </data>
+  <data name="SigningKeyFailedTitle" xml:space="preserve">
+    <value>서버 서명 키 설정 실패</value>
+  </data>
+  <data name="SigningPublicHalfTitle" xml:space="preserve">
+    <value>대표 열쇠 PC용</value>
+  </data>
+  <data name="SigningPublicHalf" xml:space="preserve">
+    <value>공개키는 {0}입니다. 열쇠 PC 앱에서 서버 서명을 검증할 수 있도록 대표의 열쇠 PC로 복사하세요.</value>
+  </data>
+  <data name="PublicKeysNone" xml:space="preserve">
+    <value>대표 공개키 없음</value>
+  </data>
+  <data name="PublicKeyLine" xml:space="preserve">
+    <value>{0} · 지문 {1} · {2}</value>
+  </data>
+  <data name="KeyNoExpiry" xml:space="preserve">
+    <value>만료일 없음</value>
+  </data>
+  <data name="KeyExpires" xml:space="preserve">
+    <value>{0} 만료</value>
+  </data>
+  <data name="KeyExpiresSoon" xml:space="preserve">
+    <value>{0} 만료 예정 · 열쇠 PC에서 새 키를 만들고 public.asc를 등록하세요.</value>
+  </data>
+  <data name="KeyFileMissing" xml:space="preserve">
+    <value>{0} · 파일 없음</value>
+  </data>
+  <data name="PublicKeysNeedPath" xml:space="preserve">
+    <value>공개키 파일(.asc) 경로를 한 개 또는 두 개 입력하세요. 두 경로는 세미콜론으로 구분하세요.</value>
+  </data>
+  <data name="PublicKeysTooMany" xml:space="preserve">
+    <value>출처 봉인에 사용할 키 파일은 최대 두 개까지 지정할 수 있습니다.</value>
+  </data>
+  <data name="PublicKeyMissing" xml:space="preserve">
+    <value>{0} 파일이 없습니다.</value>
+  </data>
+  <data name="PublicKeyTooLarge" xml:space="preserve">
+    <value>{0} 파일이 너무 커서 공개키로 사용할 수 없습니다.</value>
+  </data>
+  <data name="PublicKeySecret" xml:space="preserve">
+    <value>{0}에 비밀키가 들어 있어 복사하지 않았습니다. 대표의 비밀키를 서버에 두면 안 됩니다. 열쇠 PC에서 public.asc만 가져오세요.</value>
+  </data>
+  <data name="PublicKeyUnreadable" xml:space="preserve">
+    <value>{0} 파일 읽기 실패</value>
+  </data>
+  <data name="PublicKeysImportedTitle" xml:space="preserve">
+    <value>대표 공개키 등록 완료</value>
+  </data>
+  <data name="PublicKeysImportFailedTitle" xml:space="preserve">
+    <value>키 가져오기 실패</value>
+  </data>
+  <data name="SealCheckFailedTitle" xml:space="preserve">
+    <value>봉인 키 검사 실패</value>
+  </data>
+  <data name="SealStateOkText" xml:space="preserve">
+    <value>서버 시작 시와 같은 방식으로 키를 불러왔습니다.</value>
+  </data>
+  <data name="SealStateBroken" xml:space="preserve">
+    <value>키를 불러올 수 없습니다. {0}</value>
+  </data>
+  <data name="SealStateNotConfiguredText" xml:space="preserve">
+    <value>봉인 키 설정이 없어 출처 기록이 NO_KEY 상태로 저장됩니다.</value>
+  </data>
+  <data name="AddressSavedTitle" xml:space="preserve">
+    <value>주소 저장 완료</value>
+  </data>
+  <data name="AddressStateValid" xml:space="preserve">
+    <value>운영 환경 검사를 통과했습니다.</value>
+  </data>
+  <data name="AddressStateInvalid" xml:space="preserve">
+    <value>설정 검사 미통과 · {0}</value>
+  </data>
+  <data name="AddressStateUnknown" xml:space="preserve">
+    <value>검사 전 · 환경 파일을 먼저 만드세요.</value>
+  </data>
+  <data name="ServiceInstallConfirmTitle" xml:space="preserve">
+    <value>서비스를 설치하시겠습니까?</value>
+  </data>
+  <data name="ServiceInstallConfirmMessage" xml:space="preserve">
+    <value>{1} 설정으로 {0} 서비스를 Windows에 등록하시겠습니까? NT SERVICE\{0} 계정으로 Windows와 함께 시작하며 장애 후 다시 시작합니다. 환경 파일은 Administrators와 SYSTEM, 서비스만 읽을 수 있게 됩니다.</value>
+  </data>
+  <data name="ServiceInstallConfirmAccept" xml:space="preserve">
+    <value>설치</value>
+  </data>
+  <data name="ServiceInstalledTitle" xml:space="preserve">
+    <value>{0} 서비스 설치 완료</value>
+  </data>
+  <data name="ServiceInstallFailedTitle" xml:space="preserve">
+    <value>{0} 서비스 설치 실패</value>
+  </data>
+  <data name="ServiceInstallWarningTitle" xml:space="preserve">
+    <value>설치 완료(경고 있음)</value>
+  </data>
+  <data name="ServiceEnvFileDiffersTitle" xml:space="preserve">
+    <value>설치된 서비스에서 다른 파일 사용 중</value>
+  </data>
+  <data name="ServiceEnvFileDiffersMessage" xml:space="preserve">
+    <value>{0} 설치에 사용한 파일은 {1}이지만 관리 도구는 {2} 파일을 사용합니다. 이 파일로 실행하려면 관리자 권한으로 hz-server service uninstall 명령을 실행한 뒤 여기서 다시 설치하세요.</value>
+  </data>
+  <data name="AdminStateUnknown" xml:space="preserve">
+    <value>먼저 서비스를 설치하고 시작하세요. 처음 시작할 때 계정을 저장할 데이터베이스가 생성됩니다.</value>
+  </data>
+  <data name="AdminStateHas" xml:space="preserve">
+    <value>로그인 가능한 관리자 {0}명</value>
+  </data>
+  <data name="AdminStateNone" xml:space="preserve">
+    <value>아직 로그인할 수 있는 관리자가 없습니다.</value>
+  </data>
+  <data name="AdminCreatedTitle" xml:space="preserve">
+    <value>관리자 계정 {0} 준비 완료</value>
+  </data>
+  <data name="AdminCreatedMessage" xml:space="preserve">
+    <value>로그인 단어를 한 번 표시했습니다. 관리자는 이 단어로 웹 콘솔에 로그인하세요.</value>
+  </data>
+  <data name="AdminCreateFailedTitle" xml:space="preserve">
+    <value>관리자 계정 생성 실패</value>
+  </data>
+  <data name="WordsTitle" xml:space="preserve">
+    <value>{0} 로그인 단어</value>
+  </data>
+  <data name="WordsAddedMessage" xml:space="preserve">
+    <value>지금 단어 세 개를 담당자에게 전달하세요. 로그인 ID 없이 웹 콘솔에 그대로 입력합니다. 기한 내에 사용하지 않으면 만료되고, 사용한 뒤에는 계정 화면에서 교체하거나 재발급할 때까지 유효합니다. 서버에는 검증용 해시만 저장하므로 단어는 지금 한 번만 표시됩니다.</value>
+  </data>
+  <data name="WordsResetMessage" xml:space="preserve">
+    <value>기존 단어가 무효가 되고 계정의 모든 세션이 종료되었습니다. 지금 새 단어 세 개를 담당자에게 전달하세요. 기한 내에 웹 콘솔에서 단어만으로 로그인해야 합니다. 단어는 한 번만 표시됩니다.</value>
+  </data>
+  <data name="WordsClose" xml:space="preserve">
+    <value>기록했습니다</value>
+  </data>
+  <data name="FinishConsoleReady" xml:space="preserve">
+    <value>{0}에서 웹 콘솔을 여세요.</value>
+  </data>
+  <data name="FinishConsoleUnknown" xml:space="preserve">
+    <value>이 PC에서 서버가 아직 응답하지 않습니다. 서비스를 시작한 후 콘솔을 여세요.</value>
+  </data>
+  <!-- Staff page -->
+  <data name="BusyLoadingStaff" xml:space="preserve">
+    <value>운영진 계정 읽는 중…</value>
+  </data>
+  <data name="BusyAddingStaff" xml:space="preserve">
+    <value>계정 추가 중…</value>
+  </data>
+  <data name="BusyResettingWords" xml:space="preserve">
+    <value>{0} 단어 재발급 중…</value>
+  </data>
+  <data name="BusyDisabling" xml:space="preserve">
+    <value>{0} 비활성화 중…</value>
+  </data>
+  <data name="BusyEnabling" xml:space="preserve">
+    <value>{0} 활성화 중…</value>
+  </data>
+  <data name="StaffRoleAdmin" xml:space="preserve">
+    <value>관리자</value>
+  </data>
+  <data name="StaffRoleModerator" xml:space="preserve">
+    <value>모더레이터</value>
+  </data>
+  <data name="StaffStatusActive" xml:space="preserve">
+    <value>활성</value>
+  </data>
+  <data name="StaffStatusDisabled" xml:space="preserve">
+    <value>비활성</value>
+  </data>
+  <data name="StaffWordsActive" xml:space="preserve">
+    <value>로그인 단어 사용 중</value>
+  </data>
+  <data name="StaffEnrollmentPending" xml:space="preserve">
+    <value>첫 로그인 대기({0}까지 유효)</value>
+  </data>
+  <data name="StaffEnrollmentExpired" xml:space="preserve">
+    <value>미사용 단어 만료({0}) · 재발급 필요</value>
+  </data>
+  <data name="StaffNeedsReset" xml:space="preserve">
+    <value>로그인 단어 없음 · 사용하려면 새로 발급하세요</value>
+  </data>
+  <data name="StaffRepresentative" xml:space="preserve">
+    <value>대표 계정</value>
+  </data>
+  <data name="StaffDevSeeded" xml:space="preserve">
+    <value>개발 계정</value>
+  </data>
+  <data name="StaffLastLogin" xml:space="preserve">
+    <value>마지막 로그인 {0}</value>
+  </data>
+  <data name="StaffNeverSignedIn" xml:space="preserve">
+    <value>로그인 이력 없음</value>
+  </data>
+  <data name="StaffCreated" xml:space="preserve">
+    <value>생성일 {0}</value>
+  </data>
+  <data name="StaffSummary" xml:space="preserve">
+    <value>계정 {0}개 · 로그인 가능 관리자 {1}명</value>
+  </data>
+  <data name="StaffEmpty" xml:space="preserve">
+    <value>아직 운영진 계정이 없습니다. 위에서 첫 관리자를 추가하세요.</value>
+  </data>
+  <data name="StaffVersionTitle" xml:space="preserve">
+    <value>현재 운영진 계정을 조회할 수 없음</value>
+  </data>
+  <data name="StaffNoAdminMessage" xml:space="preserve">
+    <value>유효한 로그인 단어를 가진 활성 관리자 계정이 없어 웹 콘솔을 관리할 수 없습니다. 위에서 관리자를 추가하거나 기존 관리자에게 단어를 재발급하세요.</value>
+  </data>
+  <data name="StaffAddedTitle" xml:space="preserve">
+    <value>계정 {0} 추가 완료</value>
+  </data>
+  <data name="StaffAddedMessage" xml:space="preserve">
+    <value>로그인 단어가 한 번 표시되었습니다.</value>
+  </data>
+  <data name="StaffAddFailedTitle" xml:space="preserve">
+    <value>계정 추가 실패</value>
+  </data>
+  <data name="ResetConfirmTitle" xml:space="preserve">
+    <value>{0} 계정의 단어를 재발급하시겠습니까?</value>
+  </data>
+  <data name="ResetConfirmMessage" xml:space="preserve">
+    <value>{0} 계정의 기존 단어는 즉시 무효가 되고 모든 세션이 종료됩니다. 새 로그인 단어는 한 번만 표시됩니다.</value>
+  </data>
+  <data name="ResetConfirmAccept" xml:space="preserve">
+    <value>단어 재발급</value>
+  </data>
+  <data name="StaffResetTitle" xml:space="preserve">
+    <value>{0} 단어 재발급 완료</value>
+  </data>
+  <data name="StaffResetMessage" xml:space="preserve">
+    <value>새 단어가 한 번 표시되었습니다. 기존 단어가 무효가 되고 세션이 종료되었습니다.</value>
+  </data>
+  <data name="StaffResetDisabled" xml:space="preserve">
+    <value>아직 계정이 비활성 상태입니다. 로그인할 수 있도록 활성화하세요.</value>
+  </data>
+  <data name="StaffResetFailedTitle" xml:space="preserve">
+    <value>{0} 단어 재발급 실패</value>
+  </data>
+  <data name="DisableConfirmTitle" xml:space="preserve">
+    <value>{0} 계정을 비활성화하시겠습니까?</value>
+  </data>
+  <data name="DisableConfirmMessage" xml:space="preserve">
+    <value>{0} 계정의 로그인이 차단되고 세션이 종료됩니다. 나중에 다시 활성화할 수 있습니다.</value>
+  </data>
+  <data name="DisableConfirmAccept" xml:space="preserve">
+    <value>비활성화</value>
+  </data>
+  <data name="StaffDisabledTitle" xml:space="preserve">
+    <value>{0} 비활성화됨</value>
+  </data>
+  <data name="StaffEnabledTitle" xml:space="preserve">
+    <value>{0} 활성화됨</value>
+  </data>
+  <data name="StaffUnchangedMessage" xml:space="preserve">
+    <value>이미 같은 상태라 변경 사항이 없습니다.</value>
+  </data>
+  <data name="StaffChangeFailedTitle" xml:space="preserve">
+    <value>{0} 변경 실패</value>
+  </data>
+  <data name="StaffResetName" xml:space="preserve">
+    <value>{0} 단어 재발급</value>
+  </data>
+  <data name="StaffDisableName" xml:space="preserve">
+    <value>{0} 비활성화</value>
+  </data>
+  <data name="StaffEnableName" xml:space="preserve">
+    <value>{0} 활성화</value>
+  </data>
+  <!-- Seal and records page -->
+  <data name="BusyLoadingSeal" xml:space="preserve">
+    <value>봉인 키와 기록 건수 읽는 중…</value>
+  </data>
+  <data name="SealStatusFailedTitle" xml:space="preserve">
+    <value>봉인 키 검사 실패</value>
+  </data>
+  <data name="SealSigningRole" xml:space="preserve">
+    <value>서버 서명 키</value>
+  </data>
+  <data name="SealPublicRole" xml:space="preserve">
+    <value>대표 공개키 {0}</value>
+  </data>
+  <data name="SealKeyPresent" xml:space="preserve">
+    <value>등록됨</value>
+  </data>
+  <data name="SealKeyFileMissing" xml:space="preserve">
+    <value>파일 없음</value>
+  </data>
+  <data name="SealKeyReadable" xml:space="preserve">
+    <value>다른 사용자도 이 파일을 읽을 수 있어 운영 서비스를 시작할 수 없습니다</value>
+  </data>
+  <data name="SealKeyExpiresSoonState" xml:space="preserve">
+    <value>만료 임박</value>
+  </data>
+  <data name="SealWarningTitle" xml:space="preserve">
+    <value>봉인 키</value>
+  </data>
+  <data name="RetentionValue" xml:space="preserve">
+    <value>출처 기록은 {0}개월 보관 후 삭제합니다.</value>
+  </data>
+  <data name="NewestFailed" xml:space="preserve">
+    <value>마지막 봉인 실패 시각은 {0}입니다.</value>
+  </data>
+  <data name="NoFailures" xml:space="preserve">
+    <value>기록된 봉인 실패가 없습니다.</value>
+  </data>
+  <data name="CountedAt" xml:space="preserve">
+    <value>집계 시각 {0}</value>
+  </data>
+  <data name="SealStateSealed" xml:space="preserve">
+    <value>봉인 완료</value>
+  </data>
+  <data name="SealStateNoKey" xml:space="preserve">
+    <value>키 없음(미봉인)</value>
+  </data>
+  <data name="SealStateNoAddress" xml:space="preserve">
+    <value>봉인할 주소 없음</value>
+  </data>
+  <data name="SealStateFailed" xml:space="preserve">
+    <value>봉인 실패</value>
+  </data>
+  <data name="SealCountAccessible" xml:space="preserve">
+    <value>{0} · 최근 24시간 {1}건, 최근 30일 {2}건, 전체 {3}건</value>
+  </data>
+  <!-- Configuration history page -->
+  <data name="BusyLoadingHistory" xml:space="preserve">
+    <value>설정 변경 이력 읽는 중…</value>
+  </data>
+  <data name="BusyLoadingDiff" xml:space="preserve">
+    <value>기록 {0} 읽는 중…</value>
+  </data>
+  <data name="BusyRestoring" xml:space="preserve">
+    <value>기록 {0} 복원 중…</value>
+  </data>
+  <data name="BusySnapshot" xml:space="preserve">
+    <value>스냅샷 기록 중…</value>
+  </data>
+  <data name="HistoryDir" xml:space="preserve">
+    <value>이력 · {0}</value>
+  </data>
+  <data name="HistoryEmpty" xml:space="preserve">
+    <value>아직 기록이 없습니다. 처음으로 설정을 변경하거나 서비스를 시작하거나 스냅샷을 만들면 이력이 생성됩니다.</value>
+  </data>
+  <data name="HistoryFailedTitle" xml:space="preserve">
+    <value>설정 변경 이력 읽기 실패</value>
+  </data>
+  <data name="HistoryEntryWhen" xml:space="preserve">
+    <value>{0} · 작성자 {1}</value>
+  </data>
+  <data name="HistoryEntryFiles" xml:space="preserve">
+    <value>파일 · {0}</value>
+  </data>
+  <data name="HistoryEntryVariables" xml:space="preserve">
+    <value>설정 · {0}</value>
+  </data>
+  <data name="HistoryEntryAccessible" xml:space="preserve">
+    <value>기록 {0} · {1} · 작성자 {2} · {3}</value>
+  </data>
+  <data name="DiffFailedTitle" xml:space="preserve">
+    <value>기록 {0} 비교 실패</value>
+  </data>
+  <data name="DiffHeader" xml:space="preserve">
+    <value>기록 {0} · 기록 시각 {1} · 작성자 {2}({3})</value>
+  </data>
+  <data name="DiffNoChanges" xml:space="preserve">
+    <value>이 기록에서 변경된 파일이 없습니다.</value>
+  </data>
+  <data name="DiffFileAdded" xml:space="preserve">
+    <value>{0}(추가)</value>
+  </data>
+  <data name="DiffFileRemoved" xml:space="preserve">
+    <value>{0}(제거)</value>
+  </data>
+  <data name="DiffFileModified" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="DiffHunkHeader" xml:space="preserve">
+    <value>@@ -{0},{1} +{2},{3} @@</value>
+  </data>
+  <data name="DiffAddedAccessible" xml:space="preserve">
+    <value>추가 · {0}</value>
+  </data>
+  <data name="DiffRemovedAccessible" xml:space="preserve">
+    <value>제거 · {0}</value>
+  </data>
+  <data name="DiffContextAccessible" xml:space="preserve">
+    <value>변경 없음 · {0}</value>
+  </data>
+  <data name="RestoreConfirmTitle" xml:space="preserve">
+    <value>기록 {0}을 복원하시겠습니까?</value>
+  </data>
+  <data name="RestoreConfirmMessageServer" xml:space="preserve">
+    <value>hz-server 설정과 settings.toml을 이 기록({0}) 시점으로 복원합니다. 이력에는 지문만 남으므로 비밀값은 현재 값을 유지합니다. 복원 내역을 새로 기록하며 서비스를 다시 시작하면 적용됩니다.</value>
+  </data>
+  <data name="RestoreConfirmMessageIndexer" xml:space="preserve">
+    <value>hz-indexer 검사를 통과하면 indexer.toml과 servers.toml을 이 기록({0}) 시점으로 복원하고 복원 내역을 새로 기록합니다.</value>
+  </data>
+  <data name="RestoreConfirmAccept" xml:space="preserve">
+    <value>복원</value>
+  </data>
+  <data name="RestoredTitle" xml:space="preserve">
+    <value>기록 {0} 복원 완료</value>
+  </data>
+  <data name="RestoredSetBack" xml:space="preserve">
+    <value>복원한 항목 · {0}</value>
+  </data>
+  <data name="RestoredRemoved" xml:space="preserve">
+    <value>제거한 항목 · {0}</value>
+  </data>
+  <data name="RestoredSettingsFile" xml:space="preserve">
+    <value>settings.toml을 복원했습니다.</value>
+  </data>
+  <data name="RestoredNothing" xml:space="preserve">
+    <value>현재 설정과 차이가 없습니다.</value>
+  </data>
+  <data name="RestoredWritten" xml:space="preserve">
+    <value>저장한 항목 · {0}</value>
+  </data>
+  <data name="RestoredSecretsTitle" xml:space="preserve">
+    <value>비밀값은 현재 값 유지</value>
+  </data>
+  <data name="RestoredSecrets" xml:space="preserve">
+    <value>이력에는 지문만 있어 비밀값은 복원되지 않습니다. 대상은 {0}입니다.</value>
+  </data>
+  <data name="RestoreFailedTitle" xml:space="preserve">
+    <value>기록 {0} 복원 실패</value>
+  </data>
+  <data name="RestoreRejectedTitle" xml:space="preserve">
+    <value>검사를 통과하지 못해 기록 {0} 복원 실패</value>
+  </data>
+  <data name="IndexerFindingTitle" xml:space="preserve">
+    <value>hz-indexer: {0}</value>
+  </data>
+  <data name="SnapshotDoneTitle" xml:space="preserve">
+    <value>스냅샷</value>
+  </data>
+  <data name="SnapshotNothing" xml:space="preserve">
+    <value>기록할 변경 사항이 없습니다. 파일과 설정이 마지막 기록과 같습니다.</value>
+  </data>
+  <data name="SnapshotFailedTitle" xml:space="preserve">
+    <value>스냅샷 기록 실패</value>
+  </data>
+  <!-- x:Uid: Indexer page (M5) -->
+  <data name="NavIndexer.Content" xml:space="preserve">
+    <value>인덱서</value>
+  </data>
+  <data name="OpenIndexerButton.Content" xml:space="preserve">
+    <value>인덱서 관리</value>
+  </data>
+  <data name="IndexerTitle.Text" xml:space="preserve">
+    <value>인덱서</value>
+  </data>
+  <data name="IndexerRefreshButton.Content" xml:space="preserve">
+    <value>새로 고침</value>
+  </data>
+  <data name="IndexerDescription.Text" xml:space="preserve">
+    <value>hz-indexer는 앱에서 사용하는 서명된 서버 목록을 게시하며 이용자 데이터를 보관하지 않습니다. 두 파일은 여기서 직접 편집하고 hz-indexer 검사를 통과할 때만 교체합니다. 관리 도구는 서명 키 파일을 읽거나 표시하지 않습니다.</value>
+  </data>
+  <data name="IndexerRestartBanner.Title" xml:space="preserve">
+    <value>다시 시작 필요</value>
+  </data>
+  <data name="IndexerRestartBannerButton.Content" xml:space="preserve">
+    <value>지금 다시 시작</value>
+  </data>
+  <data name="IndexerServiceCardTitle.Text" xml:space="preserve">
+    <value>서비스</value>
+  </data>
+  <data name="IndexerLabelAddress.Text" xml:space="preserve">
+    <value>주소</value>
+  </data>
+  <data name="IndexerLabelLogs.Text" xml:space="preserve">
+    <value>로그 폴더</value>
+  </data>
+  <data name="IndexerStartButton.Content" xml:space="preserve">
+    <value>시작</value>
+  </data>
+  <data name="IndexerStartButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>인덱서 서비스 시작</value>
+  </data>
+  <data name="IndexerStopButton.Content" xml:space="preserve">
+    <value>중지</value>
+  </data>
+  <data name="IndexerStopButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>인덱서 서비스 중지</value>
+  </data>
+  <data name="IndexerRestartButton.Content" xml:space="preserve">
+    <value>다시 시작</value>
+  </data>
+  <data name="IndexerRestartButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>인덱서 서비스 다시 시작</value>
+  </data>
+  <data name="IndexerOpenLogsButton.Content" xml:space="preserve">
+    <value>로그 폴더 열기</value>
+  </data>
+  <data name="IndexerDirectoryCardTitle.Text" xml:space="preserve">
+    <value>서명된 서버 목록</value>
+  </data>
+  <data name="IndexerLabelDirectory.Text" xml:space="preserve">
+    <value>목록</value>
+  </data>
+  <data name="IndexerLabelSigningRunning.Text" xml:space="preserve">
+    <value>실행 중인 인덱서</value>
+  </data>
+  <data name="IndexerLabelSigningConfig.Text" xml:space="preserve">
+    <value>indexer.toml</value>
+  </data>
+  <data name="IndexerLabelPublicKey.Text" xml:space="preserve">
+    <value>고정 공개키</value>
+  </data>
+  <data name="IndexerPublicKeyHint.Text" xml:space="preserve">
+    <value>앱이 이 키 ID와 공개키를 신뢰하도록 설정되어 있습니다. 공개해도 되는 정보입니다.</value>
+  </data>
+  <data name="IndexerLabelServers.Text" xml:space="preserve">
+    <value>서버 목록 파일</value>
+  </data>
+  <data name="IndexerConfigCardTitle.Text" xml:space="preserve">
+    <value>설정 파일</value>
+  </data>
+  <data name="IndexerConfigCardDescription.Text" xml:space="preserve">
+    <value>관리 도구는 hz-indexer 서비스 설치 시 지정한 indexer.toml을 사용합니다. 설치 전이나 두 번째 인덱서에 다른 파일을 사용하려면 여기에 경로를 입력하세요. 설정 변경 이력과 로그 화면에도 이 선택이 적용됩니다.</value>
+  </data>
+  <data name="IndexerLabelConfig.Text" xml:space="preserve">
+    <value>사용 중</value>
+  </data>
+  <data name="IndexerLabelHistory.Text" xml:space="preserve">
+    <value>설정 변경 이력</value>
+  </data>
+  <data name="IndexerConfigBox.Header" xml:space="preserve">
+    <value>indexer.toml 경로</value>
+  </data>
+  <data name="IndexerConfigBox.PlaceholderText" xml:space="preserve">
+    <value>C:\46Hz\indexer\indexer.toml</value>
+  </data>
+  <data name="IndexerUseConfigButton.Content" xml:space="preserve">
+    <value>이 파일 사용</value>
+  </data>
+  <data name="IndexerUseServiceConfigButton.Content" xml:space="preserve">
+    <value>서비스에 지정된 파일 사용</value>
+  </data>
+  <data name="IndexerFileCardTitle.Text" xml:space="preserve">
+    <value>indexer.toml</value>
+  </data>
+  <data name="IndexerFileBox.Header" xml:space="preserve">
+    <value>indexer.toml 내용</value>
+  </data>
+  <data name="IndexerFileCheckButton.Content" xml:space="preserve">
+    <value>검사</value>
+  </data>
+  <data name="IndexerFileCheckButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>indexer.toml 검사</value>
+  </data>
+  <data name="IndexerFileSaveButton.Content" xml:space="preserve">
+    <value>저장</value>
+  </data>
+  <data name="IndexerFileSaveButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>indexer.toml 저장</value>
+  </data>
+  <data name="IndexerFileRevertButton.Content" xml:space="preserve">
+    <value>되돌리기</value>
+  </data>
+  <data name="IndexerFileRevertButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>indexer.toml 변경 취소</value>
+  </data>
+  <data name="ServersFileCardTitle.Text" xml:space="preserve">
+    <value>서버 목록 파일</value>
+  </data>
+  <data name="ServersFileBox.Header" xml:space="preserve">
+    <value>서버 목록 파일 내용</value>
+  </data>
+  <data name="ServersFileCheckButton.Content" xml:space="preserve">
+    <value>검사</value>
+  </data>
+  <data name="ServersFileCheckButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>서버 목록 파일 검사</value>
+  </data>
+  <data name="ServersFileSaveButton.Content" xml:space="preserve">
+    <value>저장</value>
+  </data>
+  <data name="ServersFileSaveButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>서버 목록 파일 저장</value>
+  </data>
+  <data name="ServersFileRevertButton.Content" xml:space="preserve">
+    <value>되돌리기</value>
+  </data>
+  <data name="ServersFileRevertButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>서버 목록 파일 변경 취소</value>
+  </data>
+  <!-- Code strings: Indexer page (M5) -->
+  <data name="BusyLoadingIndexer" xml:space="preserve">
+    <value>hz-indexer 조회 중…</value>
+  </data>
+  <data name="BusyCheckingIndexerFile" xml:space="preserve">
+    <value>{0} 검사 중…</value>
+  </data>
+  <data name="BusySavingIndexerFile" xml:space="preserve">
+    <value>{0} 저장 중…</value>
+  </data>
+  <data name="IndexerMissingMessage" xml:space="preserve">
+    <value>인덱서를 관리하려면 hz-indexer.exe를 관리 도구 또는 hz-server.exe와 같은 폴더에 두세요. 인덱서를 사용하지 않으면 이 화면에서 할 일은 없습니다.</value>
+  </data>
+  <data name="IndexerNotInstalledMessage" xml:space="preserve">
+    <value>관리자 권한으로 hz-indexer.exe --config &lt;indexer.toml 경로&gt; service install 명령을 실행하세요. 설치 전에도 파일을 편집하고 검사할 수 있습니다.</value>
+  </data>
+  <data name="IndexerOutsideMessage" xml:space="preserve">
+    <value>이 PC에서 응답하지만 스크립트나 명령줄로 실행되어 Windows와 함께 시작되지 않습니다. 운영 서버에서는 관리자 권한으로 hz-indexer.exe --config &lt;indexer.toml 경로&gt; service install 명령을 실행하세요.</value>
+  </data>
+  <data name="IndexerStartConfirmMessage" xml:space="preserve">
+    <value>{0} 서비스를 시작하시겠습니까? 먼저 설정 파일을 변경 이력에 기록합니다.</value>
+  </data>
+  <data name="IndexerStopConfirmMessage" xml:space="preserve">
+    <value>{0} 서비스를 중지하시겠습니까? 다시 시작할 때까지 앱에서 새 서버 목록을 가져올 수 없습니다.</value>
+  </data>
+  <data name="IndexerRestartConfirmMessage" xml:space="preserve">
+    <value>{0} 서비스를 다시 시작하시겠습니까? 설정 파일을 변경 이력에 먼저 기록합니다. 잠시 응답을 멈춘 뒤 현재 indexer.toml로 실행됩니다.</value>
+  </data>
+  <data name="IndexerVersionDiffers" xml:space="preserve">
+    <value>설치 버전 hz-indexer {0}, 실행 버전 {1} · {0} 버전을 실행하려면 서비스를 다시 시작하세요.</value>
+  </data>
+  <data name="IndexerLogStdout" xml:space="preserve">
+    <value>표준 출력 · 서비스로 실행되지 않으며 indexer.toml에 log_dir 설정 없음</value>
+  </data>
+  <data name="IndexerDirectoryValue" xml:space="preserve">
+    <value>서버 {0}대 · 온라인 {1}대, 성능 저하 {2}대, 오프라인 {3}대(목록 생성 {4})</value>
+  </data>
+  <data name="IndexerDirectoryStarting" xml:space="preserve">
+    <value>첫 상태 확인이 진행 중이어서 아직 목록이 없습니다</value>
+  </data>
+  <data name="IndexerDirectoryUnknown" xml:space="preserve">
+    <value>인덱서가 응답하지 않아 확인할 수 없음</value>
+  </data>
+  <data name="IndexerSigningRunning" xml:space="preserve">
+    <value>키 {0}으로 응답에 서명</value>
+  </data>
+  <data name="IndexerUnsignedRunning" xml:space="preserve">
+    <value>응답에 서명하지 않음</value>
+  </data>
+  <data name="IndexerSigningOn" xml:space="preserve">
+    <value>signing_key_file 불러옴 · 키 {0}</value>
+  </data>
+  <data name="IndexerSigningOff" xml:space="preserve">
+    <value>signing_key_file 없음 · 응답에 서명이 없어 공개키가 고정된 앱에서 거부됩니다</value>
+  </data>
+  <data name="IndexerSigningBroken" xml:space="preserve">
+    <value>signing_key_file 불러오기 실패(위 안내 참조)</value>
+  </data>
+  <data name="IndexerUnsignedShort" xml:space="preserve">
+    <value>서명 없음</value>
+  </data>
+  <data name="IndexerKeyDiffersTitle" xml:space="preserve">
+    <value>실행 중인 인덱서의 서명이 indexer.toml 설정과 다름</value>
+  </data>
+  <data name="IndexerKeyDiffersMessage" xml:space="preserve">
+    <value>실행 중인 값 {0} · 설정값 {1}. 인덱서는 시작 시에만 indexer.toml을 읽습니다. 적용하려면 {2} 서비스를 다시 시작하세요.</value>
+  </data>
+  <data name="IndexerServersValue" xml:space="preserve">
+    <value>서버 {0}대 중 {1}대 활성화 · 위치 {2}</value>
+  </data>
+  <data name="IndexerServersInvalid" xml:space="preserve">
+    <value>{0} 검사 실패(위 안내 참조)</value>
+  </data>
+  <data name="IndexerServersUnknown" xml:space="preserve">
+    <value>indexer.toml 검사를 통과해야 서버 목록 파일 위치를 확인할 수 있습니다.</value>
+  </data>
+  <data name="IndexerConfigChosen" xml:space="preserve">
+    <value>{0}(관리 도구에서 선택)</value>
+  </data>
+  <data name="IndexerConfigFromService" xml:space="preserve">
+    <value>{0}(서비스 설치 시 지정)</value>
+  </data>
+  <data name="IndexerConfigDefault" xml:space="preserve">
+    <value>{0}(인덱서 서비스 미설치 시 hz-indexer 기본값)</value>
+  </data>
+  <data name="IndexerFileMissing" xml:space="preserve">
+    <value>아직 {0} 파일이 없습니다. 저장하면 생성됩니다.</value>
+  </data>
+  <data name="IndexerFileReadFailedTitle" xml:space="preserve">
+    <value>{0} 읽기 실패</value>
+  </data>
+  <data name="IndexerFileTooLargeTitle" xml:space="preserve">
+    <value>{0} 파일이 너무 커서 여기서 편집할 수 없음</value>
+  </data>
+  <data name="IndexerFileTooLargeMessage" xml:space="preserve">
+    <value>관리 도구에서 hz-indexer로 전달할 수 있는 크기는 최대 {0}입니다. 텍스트 편집기로 수정한 뒤 hz-indexer config check로 검사하세요.</value>
+  </data>
+  <data name="IndexerCheckFailedTitle" xml:space="preserve">
+    <value>hz-indexer에서 {0} 검사 불가</value>
+  </data>
+  <data name="IndexerDraftValidTitle" xml:space="preserve">
+    <value>{0} 검사 통과</value>
+  </data>
+  <data name="IndexerDraftValidMessage" xml:space="preserve">
+    <value>파일에 쓰지 않았습니다. 교체하려면 저장하세요.</value>
+  </data>
+  <data name="IndexerDraftInvalidTitle" xml:space="preserve">
+    <value>{0} 검사 실패</value>
+  </data>
+  <data name="IndexerDraftInvalidMessage" xml:space="preserve">
+    <value>hz-indexer가 저장을 거부하는 설정입니다. 검사에서 발견한 문제를 수정하세요.</value>
+  </data>
+  <data name="IndexerSaveConfirmTitle" xml:space="preserve">
+    <value>{0} 파일을 저장하시겠습니까?</value>
+  </data>
+  <data name="IndexerSaveConfirmIndexer" xml:space="preserve">
+    <value>hz-indexer 검사를 통과해야 {0} 파일을 교체하고 변경 이력에 기록합니다. indexer.toml은 시작할 때만 읽으므로 인덱서를 다시 시작하세요.</value>
+  </data>
+  <data name="IndexerSaveConfirmServers" xml:space="preserve">
+    <value>hz-indexer 검사를 통과해야 {0} 파일을 교체하고 변경 이력에 기록합니다. 실행 중인 인덱서가 서버 목록 파일을 자동으로 다시 읽습니다.</value>
+  </data>
+  <data name="IndexerSavedTitle" xml:space="preserve">
+    <value>{0} 저장 완료</value>
+  </data>
+  <data name="IndexerSavedMessage" xml:space="preserve">
+    <value>저장한 항목 · {0}</value>
+  </data>
+  <data name="IndexerSaveNothing" xml:space="preserve">
+    <value>이미 같은 내용이 있어 변경 사항이 없습니다.</value>
+  </data>
+  <data name="IndexerServersReloaded" xml:space="preserve">
+    <value>실행 중인 인덱서가 자동으로 다시 읽습니다.</value>
+  </data>
+  <data name="IndexerSaveRejectedTitle" xml:space="preserve">
+    <value>검사를 통과하지 못해 {0} 저장 실패</value>
+  </data>
+  <data name="IndexerSaveRejectedMessage" xml:space="preserve">
+    <value>파일에 쓰지 않았습니다. 문제를 수정한 뒤 다시 저장하세요.</value>
+  </data>
+  <data name="IndexerSaveFailedTitle" xml:space="preserve">
+    <value>{0} 저장 실패</value>
+  </data>
+  <data name="IndexerDiscardTitle" xml:space="preserve">
+    <value>저장하지 않은 변경 사항을 취소하시겠습니까?</value>
+  </data>
+  <data name="IndexerDiscardMessage" xml:space="preserve">
+    <value>{0}의 변경 사항이 저장되지 않았습니다. 다른 설정 파일을 사용하시겠습니까?</value>
+  </data>
+  <data name="IndexerDiscardAccept" xml:space="preserve">
+    <value>변경 취소</value>
+  </data>
+</root>

@@ -94,6 +94,15 @@
 
                 <Label Text="{Binding DeliveryNoteText}" Style="{StaticResource Muted}" />
                 <!-- What is kept about this submission: plain text read before the button, never an alert. -->
+                <VerticalStackLayout Spacing="6" IsVisible="{Binding HasPreviewTranslationKo}">
+                    <Label Text="{i18n:Translate Key=translation.koreanPreviewTitle}" />
+                    <Label Text="{Binding PreviewTranslationKo}" />
+                    <Button MinimumHeightRequest="44" MinimumWidthRequest="44" SemanticProperties.Description="{Binding OriginalAction}" Text="{Binding OriginalAction}" Command="{Binding ToggleOriginalCommand}" Style="{StaticResource SecondaryButton}" />
+                    <Label Text="{Binding ProcessedText}" IsVisible="{Binding ShowOriginal}" />
+                </VerticalStackLayout>
+                <Label Text="{Binding LengthHint}" />
+                <Button MinimumHeightRequest="44" MinimumWidthRequest="44" SemanticProperties.Description="{i18n:Translate Key=trust.compactSummary}" Text="{i18n:Translate Key=trust.compactSummary}" Command="{Binding ToggleTrustCommand}" Style="{StaticResource SecondaryButton}" />
+                <Label Text="{Binding OperatorTrust}" IsVisible="{Binding ShowTrust}" />
                 <Label Text="{Binding OriginNoticeText}" Style="{StaticResource Muted}" />
                 <Button Text="{i18n:Translate Key=review.submit}" Command="{Binding ConfirmCommand}" />
                 <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"

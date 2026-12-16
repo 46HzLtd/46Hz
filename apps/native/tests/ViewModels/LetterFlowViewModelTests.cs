@@ -16,7 +16,26 @@ public sealed class WriteLetterViewModelTests : IDisposable
     public void Dispose() => _vm.Dispose();
 
     private WriteLetterViewModel Create() =>
-        new(_vm.Api, _vm.Config, _vm.Safety, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n, _vm.Clock);
+        new(_vm.Api, _vm.Config, _vm.Safety, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n, _vm.Clipboard, _vm.Clock);
+
+    [Fact]
+    public async Task Spam_preserves_the_original_and_supports_copy_again()
+    {
+        _vm.OnError("POST", "/api/v1/letters/preview", HttpStatusCode.UnprocessableEntity, "SPAM_DETECTED");
+        var vm = Create();
+        vm.Text = "  " + LongText + " ";
+        Assert.Equal(LongText.Length, vm.CharacterCount);
+        await vm.ReviewCommand.ExecuteAsync(null);
+        Assert.True(vm.HasSpamNotice);
+        Assert.Equal(vm.Text, _vm.Clipboard.Text);
+        _vm.Clipboard.Text = null;
+        await vm.CopyOriginalCommand.ExecuteAsync(null);
+        Assert.Equal("  " + LongText + " ", _vm.Clipboard.Text);
+        vm.Text = "  " + LongText[1..] + "  ";
+        Assert.False(vm.CanReview);
+        Assert.NotEmpty(vm.LengthHint);
+        Assert.False(vm.HasSpamNotice);
+    }
 
     private static readonly string LongText = new string('가', 39) + "요";
 
@@ -135,6 +154,34 @@ public sealed class ReviewDiffViewModelTests : IDisposable
 
     public void Dispose() => _vm.Dispose();
 
+    [Fact]
+    public async Task Preview_tracks_the_masked_version_and_invalid_edits_cannot_be_sent()
+    {
+        var config = M.Config() with { Privacy = new ConfigPrivacy { OperatorName = "Office", OfficerName = "Officer",
+            Contact = "desk", StaffAccessLogRetentionMonths = 17 } };
+        _vm.OnJson("GET", "/api/v1/config/public", config, HzJsonContext.Default.PublicConfig);
+        var vm = Create(M.Draft() with { KoreanTranslation = new ContentTranslationView { TranslatedText = "번역" } });
+        await vm.OnAppearingAsync();
+        Assert.Contains("Office", vm.OperatorTrust, StringComparison.Ordinal);
+        Assert.Contains("17", vm.OperatorTrust, StringComparison.Ordinal);
+        Assert.True(vm.HasPreviewTranslationKo);
+        vm.ProcessedText = "  x  ";
+        Assert.False(vm.HasPreviewTranslationKo);
+        Assert.NotEmpty(vm.LengthHint);
+        await vm.ConfirmCommand.ExecuteAsync(null);
+        Assert.Empty(_vm.Requests("POST", "/api/v1/letters"));
+    }
+
+    [Fact]
+    public async Task Blocked_uses_its_own_notice()
+    {
+        var routed = M.Confirmed("d1", routed: true);
+        _vm.OnJson("POST", "/api/v1/letters", routed with { Letter = routed.Letter with { RiskLevel = RiskLevel.Blocked } },
+            HzJsonContext.Default.ConfirmResponse);
+        await Create().ConfirmCommand.ExecuteAsync(null);
+        Assert.Equal(LocaleKeys.ResourcesBlockedNotice, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+    }
+
     private ReviewDiffViewModel Create(LetterDraft? draft = null)
     {
         var vm = new ReviewDiffViewModel(_vm.Api, _vm.Active, _vm.Config, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Messenger, _vm.Haptics, _vm.I18n);
@@ -193,23 +240,23 @@ public sealed class ReviewDiffViewModelTests : IDisposable
     [Fact]
     public async Task Confirm_sends_the_edited_text_keeps_the_letter_in_the_vault_and_opens_the_inbox()
     {
-        _vm.OnJson("POST", "/api/v1/letters", M.Confirmed("d1", "edited"), HzJsonContext.Default.ConfirmResponse, HttpStatusCode.Created);
+        _vm.OnJson("POST", "/api/v1/letters", M.Confirmed("d1", "edited text that is long enough to submit for review"), HzJsonContext.Default.ConfirmResponse, HttpStatusCode.Created);
         var submitted = new List<string>();
         _vm.Messenger.Register<LetterSubmittedMessage>(this, (_, m) => submitted.Add(m.LetterId));
         var vm = Create();
-        vm.ProcessedText = "edited";
+        vm.ProcessedText = "edited text that is long enough to submit for review";
 
         await vm.ConfirmCommand.ExecuteAsync(null);
 
         var body = _vm.Requests("POST", "/api/v1/letters").Single().Body;
-        Assert.Contains("\"processedText\":\"edited\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"processedText\":\"edited text that is long enough to submit for review\"", body, StringComparison.Ordinal);
         // The UDP origin probe is gone: no probe is asked for and no probe id is sent.
         Assert.DoesNotContain("originProbeId", body, StringComparison.Ordinal);
         Assert.Empty(_vm.Requests("POST", "/api/v1/origin-probes"));
         Assert.Equal((AppRoutes.Inbox, LocaleKeys.LetterSubmitSuccess), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Parameters![NavParams.Notice]));
         Assert.Equal(["d1"], submitted);
         var kept = await _vm.Vault.GetLetterAsync(VmWorld.Origin, "d1");
-        Assert.Equal("edited", kept!.Letter.ProcessedText);
+        Assert.Equal("edited text that is long enough to submit for review", kept!.Letter.ProcessedText);
         Assert.Contains(HapticKind.Confirm, _vm.Haptics.Performed);
     }
 
@@ -217,7 +264,7 @@ public sealed class ReviewDiffViewModelTests : IDisposable
     public async Task Confirming_a_letter_of_the_counselor_pool_says_a_counselor_will_answer()
     {
         // Its writer is 14 to 17: a counselor answers it, which may take longer.
-        var confirmed = M.Confirmed("d1", "edited");
+        var confirmed = M.Confirmed("d1", "edited text that is long enough to submit for review");
         _vm.OnJson("POST", "/api/v1/letters", confirmed with { Letter = confirmed.Letter with { Pool = LetterPool.Counselor } },
             HzJsonContext.Default.ConfirmResponse, HttpStatusCode.Created);
         var vm = Create();
@@ -232,7 +279,7 @@ public sealed class ReviewDiffViewModelTests : IDisposable
     [InlineData(LetterPool.Unrecognized)]
     public async Task Confirming_a_peer_letter_or_one_of_a_pool_this_build_does_not_know_keeps_the_usual_notice(LetterPool pool)
     {
-        var confirmed = M.Confirmed("d1", "edited");
+        var confirmed = M.Confirmed("d1", "edited text that is long enough to submit for review");
         var json = JsonSerializer.Serialize(confirmed with { Letter = confirmed.Letter with { Pool = LetterPool.Peer } }, HzJsonContext.Default.ConfirmResponse);
         Assert.Contains("\"pool\":\"PEER\"", json, StringComparison.Ordinal);
         if (pool == LetterPool.Unrecognized)
@@ -270,11 +317,11 @@ public sealed class ReviewDiffViewModelTests : IDisposable
     {
         // Held for review, or an older server that sends no `masked`: the inbox keeps the letter once it shows it
         // unmasked.
-        var held = M.Confirmed("d1", "edited");
+        var held = M.Confirmed("d1", "edited text that is long enough to submit for review");
         _vm.OnJson("POST", "/api/v1/letters", held with { Letter = held.Letter with { RiskLevel = RiskLevel.Sensitive, Masked = masked } },
             HzJsonContext.Default.ConfirmResponse, HttpStatusCode.Created);
         var vm = Create();
-        vm.ProcessedText = "edited";
+        vm.ProcessedText = "edited text that is long enough to submit for review";
 
         await vm.ConfirmCommand.ExecuteAsync(null);
 
