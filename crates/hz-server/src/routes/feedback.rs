@@ -17,14 +17,18 @@ use utoipa::OpenApi;
 
 use crate::api::common::ErrorBody;
 use crate::api::limits;
-use crate::api::replies::{FeedbackRequest, FeedbackResponse};
+use crate::api::replies::{
+    FeedbackRequest, FeedbackResponse, SatisfactionRequest, SatisfactionResponse,
+};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiPath, Fields, JsonBody};
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/api/v1/replies/{id}/feedback", post(feedback))
+    Router::new()
+        .route("/api/v1/replies/{id}/feedback", post(feedback))
+        .route("/api/v1/replies/{id}/satisfaction", post(satisfaction))
 }
 
 /// Storage answers `Forbidden` both for the letter's other responders and for
@@ -107,9 +111,74 @@ pub async fn feedback(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/replies/{id}/satisfaction",
+    tag = "replies",
+    operation_id = "submitSatisfaction",
+    params(("id" = String, Path, description = "Reply id")),
+    request_body = SatisfactionRequest,
+    security(("sessionCookie" = []), ("bearerAuth" = [])),
+    responses(
+        (status = 201, description = "Anonymous satisfaction rating counted in UTC day bucket (decoupled from reply/user)", body = SatisfactionResponse),
+        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | FORBIDDEN (a responder of the letter)", body = ErrorBody),
+        (status = 404, description = "NOT_FOUND", body = ErrorBody),
+        (status = 409, description = "CONFLICT (reply not delivered yet) | FEEDBACK_EXISTS (already rated)", body = ErrorBody),
+        (status = 422, description = "VALIDATION_FAILED (`score` integer 1..=5)", body = ErrorBody)
+    )
+)]
+pub async fn satisfaction(
+    State(state): State<AppState>,
+    AuthUser(ctx): AuthUser,
+    ApiPath(reply_id): ApiPath<String>,
+    JsonBody(body): JsonBody,
+) -> ApiResult<(StatusCode, Json<SatisfactionResponse>)> {
+    let mut f = Fields::new(&body);
+    let score: Option<u8> = match f.raw("score") {
+        Some(v) => match v.as_i64() {
+            Some(n) if (1..=5).contains(&n) => u8::try_from(n).ok(),
+            Some(_) => {
+                f.push("score", "range_1_5");
+                None
+            }
+            None => {
+                f.push("score", "type");
+                None
+            }
+        },
+        None => {
+            f.push("score", "required");
+            None
+        }
+    };
+    f.finish()?;
+    let score = score.expect("validated 1..=5");
+    match state
+        .storage
+        .submit_satisfaction(&reply_id, &ctx.user.id, score, state.now())
+        .await
+    {
+        Ok(()) => Ok((
+            StatusCode::CREATED,
+            Json(SatisfactionResponse {
+                reply_id,
+                recorded: true,
+            }),
+        )),
+        Err(StorageError::Forbidden) => Err(refusal(&state, &reply_id, ctx.user_id()).await?),
+        Err(other) => Err(other.into()),
+    }
+}
+
 #[derive(OpenApi)]
 #[openapi(
-    paths(feedback),
-    components(schemas(FeedbackRequest, FeedbackResponse))
+    paths(feedback, satisfaction),
+    components(schemas(
+        FeedbackRequest,
+        FeedbackResponse,
+        SatisfactionRequest,
+        SatisfactionResponse
+    ))
 )]
 pub struct FeedbackApi;

@@ -77,6 +77,8 @@ import type {
   RotateCodeResponse,
   RotateStaffPassphraseRequest,
   RotateStaffPassphraseResponse,
+  SatisfactionRequest,
+  SatisfactionResponse,
   SettingsSavedResponse,
   StaffAccountSummary,
   StaffEventListResponse,
@@ -232,6 +234,10 @@ export const submitReply = (body: SubmitReplyRequest, o?: RequestOptions) =>
 /** `POST /replies/{id}/feedback` → 201 (`409 FEEDBACK_EXISTS` ⇒ treat as saved). */
 export const submitFeedback = (replyId: string, body: FeedbackRequest, o?: RequestOptions) =>
   api<FeedbackResponse>(`/replies/${seg(replyId)}/feedback`, { ...o, method: "POST", body });
+
+/** `POST /replies/{id}/satisfaction` → 201 (`409 FEEDBACK_EXISTS` ⇒ treat as saved). */
+export const submitSatisfaction = (replyId: string, body: SatisfactionRequest, o?: RequestOptions) =>
+  api<SatisfactionResponse>(`/replies/${seg(replyId)}/satisfaction`, { ...o, method: "POST", body });
 
 /** `POST /ai/writing-sparks` */
 export const writingSparks = (body: WritingSparksRequest, o?: RequestOptions) =>

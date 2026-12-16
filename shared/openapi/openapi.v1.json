@@ -5937,6 +5937,105 @@
         ]
       }
     },
+    "/api/v1/replies/{id}/satisfaction": {
+      "post": {
+        "tags": [
+          "replies"
+        ],
+        "operationId": "submitSatisfaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Reply id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SatisfactionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Anonymous satisfaction rating counted in UTC day bucket (decoupled from reply/user)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatisfactionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "SUSPENDED | FORBIDDEN (a responder of the letter)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT (reply not delivered yet) | FEEDBACK_EXISTS (already rated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`score` integer 1..=5)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/reply-pool": {
       "get": {
         "tags": [
@@ -11999,6 +12098,103 @@
           }
         }
       },
+      "OperationsAuditSummary": {
+        "type": "object",
+        "description": "Content-free summary of moderation actions and staff access audit logs in `[fromDate, toDate]`.\nNever exposes letter text, target IDs, staff IDs, or network addresses.",
+        "required": [
+          "moderationTotal",
+          "moderationStaffActions",
+          "moderationSystemActions",
+          "moderationLetterActions",
+          "moderationReplyActions",
+          "accessLogTotal",
+          "accessLogAllowed",
+          "accessLogDenied",
+          "accessLogReviews"
+        ],
+        "properties": {
+          "accessLogAllowed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accessLogDenied": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accessLogReviews": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accessLogTotal": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "moderationLetterActions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "moderationReplyActions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "moderationStaffActions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "moderationSystemActions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "moderationTotal": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "OperationsLatencySummary": {
+        "type": "object",
+        "description": "Elapsed time from confirmed letter creation to earliest delivered approved reply.\nSuppressed (`sampleCount = null`, `averageMinutes = null`, `medianMinutes = null`) when `1..suppressionFloor`.",
+        "required": [
+          "sampleCount",
+          "averageMinutes",
+          "medianMinutes",
+          "suppressed",
+          "suppressionFloor"
+        ],
+        "properties": {
+          "averageMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Mean time to first delivered reply in rounded minutes; `null` when `0` or suppressed."
+          },
+          "medianMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Median time to first delivered reply in rounded minutes; `null` when `0` or suppressed."
+          },
+          "sampleCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Confirmed letters in the window with at least one delivered reply; `0` when none, `null` when suppressed."
+          },
+          "suppressed": {
+            "type": "boolean"
+          },
+          "suppressionFloor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "OperationsReportResponse": {
         "type": "object",
         "description": "Content-free operational summary over `[fromDate, toDate]` (inclusive local dates in `timeZone`).\nNever carries letter text, emotion/topic tags, handles, or per-user records.",
@@ -12049,6 +12245,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "auditSummary": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OperationsAuditSummary",
+                "description": "Content-free moderation and staff access audit summary (absent from older servers)."
+              }
+            ]
+          },
           "brandName": {
             "type": "string"
           },
@@ -12067,6 +12274,17 @@
           "deliveredReplies": {
             "type": "integer",
             "format": "int64"
+          },
+          "firstReplyLatency": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OperationsLatencySummary",
+                "description": "Elapsed time to earliest delivered reply (absent from older servers)."
+              }
+            ]
           },
           "fromDate": {
             "type": "string"
@@ -12106,6 +12324,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "satisfaction": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OperationsSatisfactionSummary",
+                "description": "Decoupled anonymous reply satisfaction KPI summary (absent from servers prior to schema 22)."
+              }
+            ]
+          },
           "submittedLetters": {
             "type": "integer",
             "format": "int64",
@@ -12120,6 +12349,53 @@
           },
           "toDate": {
             "type": "string"
+          }
+        }
+      },
+      "OperationsSatisfactionSummary": {
+        "type": "object",
+        "description": "Anonymous 1..=5 reply satisfaction KPI summary over `[fromDate, toDate]` (UTC day buckets).\nSuppressed (`responseCount = null`, `averageScore = null`, `scoreCounts = null`) when `1..suppressionFloor`.",
+        "required": [
+          "responseCount",
+          "averageScore",
+          "scoreCounts",
+          "suppressed",
+          "suppressionFloor"
+        ],
+        "properties": {
+          "averageScore": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Mean rating (`1.00..=5.00`, rounded to 2 decimal places), or `null` when `0` or suppressed."
+          },
+          "responseCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Total anonymous ratings in the window; `0` when none, `null` when suppressed (`1..suppressionFloor`)."
+          },
+          "scoreCounts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Counts for scores `[1, 2, 3, 4, 5]`; `[0, 0, 0, 0, 0]` when `0`, `null` when suppressed."
+          },
+          "suppressed": {
+            "type": "boolean"
+          },
+          "suppressionFloor": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -13326,6 +13602,10 @@
               }
             ]
           },
+          "satisfactionGiven": {
+            "type": "boolean",
+            "description": "The viewer (letter author) already submitted an anonymous satisfaction score. Absent from older servers."
+          },
           "status": {
             "$ref": "#/components/schemas/ReplyStatus"
           }
@@ -13706,6 +13986,35 @@
           },
           "session": {
             "$ref": "#/components/schemas/AdminLoginResponse"
+          }
+        }
+      },
+      "SatisfactionRequest": {
+        "type": "object",
+        "description": "`POST /replies/{id}/satisfaction` (letter author, delivered APPROVED replies).\nStrictly a 1..=5 integer rating with no free-text input; stored only in decoupled\nUTC-day aggregate buckets with zero link to the letter, reply, or author.",
+        "required": [
+          "score"
+        ],
+        "properties": {
+          "score": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rating from `1` to `5` (inclusive)."
+          }
+        }
+      },
+      "SatisfactionResponse": {
+        "type": "object",
+        "required": [
+          "replyId",
+          "recorded"
+        ],
+        "properties": {
+          "recorded": {
+            "type": "boolean"
+          },
+          "replyId": {
+            "type": "string"
           }
         }
       },

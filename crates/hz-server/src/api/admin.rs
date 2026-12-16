@@ -535,9 +535,61 @@ pub struct OperationsReportQuery {
     pub tz: Option<String>,
 }
 
+/// Anonymous 1..=5 reply satisfaction KPI summary over `[fromDate, toDate]` (UTC day buckets).
+/// Suppressed (`responseCount = null`, `averageScore = null`, `scoreCounts = null`) when `1..suppressionFloor`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationsSatisfactionSummary {
+    /// Total anonymous ratings in the window; `0` when none, `null` when suppressed (`1..suppressionFloor`).
+    #[schema(required = true)]
+    pub response_count: Option<i64>,
+    /// Mean rating (`1.00..=5.00`, rounded to 2 decimal places), or `null` when `0` or suppressed.
+    #[schema(required = true)]
+    pub average_score: Option<f64>,
+    /// Counts for scores `[1, 2, 3, 4, 5]`; `[0, 0, 0, 0, 0]` when `0`, `null` when suppressed.
+    #[schema(required = true)]
+    pub score_counts: Option<Vec<i64>>,
+    pub suppressed: bool,
+    pub suppression_floor: i64,
+}
+
+/// Elapsed time from confirmed letter creation to earliest delivered approved reply.
+/// Suppressed (`sampleCount = null`, `averageMinutes = null`, `medianMinutes = null`) when `1..suppressionFloor`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationsLatencySummary {
+    /// Confirmed letters in the window with at least one delivered reply; `0` when none, `null` when suppressed.
+    #[schema(required = true)]
+    pub sample_count: Option<i64>,
+    /// Mean time to first delivered reply in rounded minutes; `null` when `0` or suppressed.
+    #[schema(required = true)]
+    pub average_minutes: Option<i64>,
+    /// Median time to first delivered reply in rounded minutes; `null` when `0` or suppressed.
+    #[schema(required = true)]
+    pub median_minutes: Option<i64>,
+    pub suppressed: bool,
+    pub suppression_floor: i64,
+}
+
+/// Content-free summary of moderation actions and staff access audit logs in `[fromDate, toDate]`.
+/// Never exposes letter text, target IDs, staff IDs, or network addresses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationsAuditSummary {
+    pub moderation_total: i64,
+    pub moderation_staff_actions: i64,
+    pub moderation_system_actions: i64,
+    pub moderation_letter_actions: i64,
+    pub moderation_reply_actions: i64,
+    pub access_log_total: i64,
+    pub access_log_allowed: i64,
+    pub access_log_denied: i64,
+    pub access_log_reviews: i64,
+}
+
 /// Content-free operational summary over `[fromDate, toDate]` (inclusive local dates in `timeZone`).
 /// Never carries letter text, emotion/topic tags, handles, or per-user records.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OperationsReportResponse {
     pub brand_name: String,
@@ -568,6 +620,15 @@ pub struct OperationsReportResponse {
     pub active_participants: Option<i64>,
     pub participants_suppressed: bool,
     pub participant_suppression_floor: i64,
+    /// Decoupled anonymous reply satisfaction KPI summary (absent from servers prior to schema 22).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub satisfaction: Option<OperationsSatisfactionSummary>,
+    /// Elapsed time to earliest delivered reply (absent from older servers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_reply_latency: Option<OperationsLatencySummary>,
+    /// Content-free moderation and staff access audit summary (absent from older servers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_summary: Option<OperationsAuditSummary>,
 }
 
 // ───────────────────────────── letters & replies ─────────────────────────────

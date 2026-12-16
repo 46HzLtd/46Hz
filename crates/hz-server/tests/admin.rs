@@ -856,13 +856,198 @@ async fn operations_report_counts_and_privacy() {
                     | "fromDate"
                     | "toDate"
                     | "participantsSuppressed"
+                    | "satisfaction"
+                    | "firstReplyLatency"
+                    | "auditSummary"
             ) {
                 assert!(value.is_u64(), "{key}");
             }
         }
+        assert_eq!(r["satisfaction"]["responseCount"], 0);
+        assert_eq!(r["satisfaction"]["suppressed"], false);
+        assert_eq!(r["satisfaction"]["scoreCounts"], json!([0, 0, 0, 0, 0]));
+        assert_eq!(r["firstReplyLatency"]["suppressed"], true);
+        assert_eq!(r["firstReplyLatency"]["sampleCount"], Value::Null);
+        assert_eq!(r["auditSummary"]["moderationTotal"], 9);
+        assert!(r["auditSummary"]["accessLogTotal"].as_u64().unwrap() >= 1);
         for secret in [LETTER, REPLY, "anxious", "lonely", "work", &writer.id] {
             assert!(!r.to_string().contains(secret));
         }
+    }
+}
+
+#[tokio::test]
+async fn anonymous_satisfaction_and_audit_latency_report() {
+    for app in TestApp::engines().await {
+        let writer = app.onboard().await;
+        let responder = app.onboard().await;
+        let stranger = app.onboard().await;
+
+        let letter_0 = approved_letter(&app, &writer).await;
+        let pending_reply = replied(&app, &responder, &letter_0).await;
+
+        // Auth, ownership, undelivered, and validation guards.
+        app.post(&format!("/api/v1/replies/{pending_reply}/satisfaction"))
+            .json(&json!({"score": 5}))
+            .send()
+            .await
+            .assert_error(401, "UNAUTHENTICATED");
+        app.post(&format!("/api/v1/replies/{pending_reply}/satisfaction"))
+            .user(&stranger)
+            .json(&json!({"score": 5}))
+            .send()
+            .await
+            .assert_error(404, "NOT_FOUND");
+        app.post(&format!("/api/v1/replies/{pending_reply}/satisfaction"))
+            .user(&responder)
+            .json(&json!({"score": 5}))
+            .send()
+            .await
+            .assert_error(403, "FORBIDDEN");
+        app.post(&format!("/api/v1/replies/{pending_reply}/satisfaction"))
+            .user(&writer)
+            .json(&json!({"score": 5}))
+            .send()
+            .await
+            .assert_error(409, "CONFLICT");
+
+        for bad in [
+            json!({}),
+            json!({"score": 0}),
+            json!({"score": 6}),
+            json!({"score": "5"}),
+            json!({"score": 3.5}),
+        ] {
+            app.post(&format!("/api/v1/replies/{pending_reply}/satisfaction"))
+                .user(&writer)
+                .json(&bad)
+                .send()
+                .await
+                .assert_error(422, "VALIDATION_FAILED");
+        }
+
+        // Create 5 answered letters with deterministic first-reply latencies:
+        // 10m, 20m, 30m, 40m, 50m -> avg 30m, median 30m.
+        // Scores: 5, 4, 5, 3, 4 -> total 5, avg 4.2, counts [0, 0, 1, 2, 2].
+        let scores = [5_i64, 4, 5, 3, 4];
+        let delays_min = [10_i64, 20, 30, 40, 50];
+
+        // Use the first letter with a 10m delay.
+        app.advance(Duration::minutes(delays_min[0]));
+        approve_reply(&app, &pending_reply).await;
+
+        let mut pairs = vec![(letter_0.clone(), pending_reply.clone())];
+        for delay in &delays_min[1..] {
+            let l = approved_letter(&app, &writer).await;
+            let r = replied(&app, &responder, &l).await;
+            app.advance(Duration::minutes(*delay));
+            approve_reply(&app, &r).await;
+            pairs.push((l, r));
+        }
+
+        // Rate the first 4 replies -> suppressed (1..=4).
+        for i in 0..4 {
+            let (ref lid, ref rid) = pairs[i];
+            let res = app
+                .post(&format!("/api/v1/replies/{rid}/satisfaction"))
+                .user(&writer)
+                .json(&json!({"score": scores[i]}))
+                .send()
+                .await;
+            res.assert_status(201);
+            assert_eq!(res.json()["recorded"], true);
+
+            // Duplicate vote refused without modifying buckets.
+            app.post(&format!("/api/v1/replies/{rid}/satisfaction"))
+                .user(&writer)
+                .json(&json!({"score": 1}))
+                .send()
+                .await
+                .assert_error(409, "FEEDBACK_EXISTS");
+
+            // Author sees satisfactionGiven = true; responder sees false.
+            let author_detail = app
+                .get(&format!("/api/v1/letters/{lid}"))
+                .user(&writer)
+                .send()
+                .await
+                .json();
+            assert_eq!(author_detail["replies"][0]["satisfactionGiven"], true);
+            let resp_detail = app
+                .get(&format!("/api/v1/letters/{lid}"))
+                .user(&responder)
+                .send()
+                .await
+                .json();
+            assert_eq!(resp_detail["replies"][0]["satisfactionGiven"], false);
+        }
+
+        let suppressed = app
+            .get("/api/v1/admin/operations-report?tz=UTC")
+            .moderator()
+            .send()
+            .await
+            .json();
+        assert_eq!(suppressed["satisfaction"]["suppressed"], true);
+        assert_eq!(suppressed["satisfaction"]["responseCount"], Value::Null);
+        assert_eq!(suppressed["satisfaction"]["averageScore"], Value::Null);
+        assert_eq!(suppressed["satisfaction"]["scoreCounts"], Value::Null);
+        // 5 answered letters already cross floor = 5 for latency!
+        assert_eq!(suppressed["firstReplyLatency"]["suppressed"], false);
+        assert_eq!(suppressed["firstReplyLatency"]["sampleCount"], 5);
+        assert_eq!(suppressed["firstReplyLatency"]["averageMinutes"], 30);
+        assert_eq!(suppressed["firstReplyLatency"]["medianMinutes"], 30);
+
+        // 5th rating un-suppresses satisfaction KPIs.
+        app.post(&format!("/api/v1/replies/{}/satisfaction", pairs[4].1))
+            .user(&writer)
+            .json(&json!({"score": scores[4]}))
+            .send()
+            .await
+            .assert_status(201);
+
+        // Record an access-log review and a denied moderator request to verify audit summary.
+        app.post("/api/v1/admin/access-log/reviews")
+            .admin()
+            .json(&json!({"note": "Monthly audit check"}))
+            .send()
+            .await
+            .assert_status(201);
+        app.get("/api/v1/admin/access-log")
+            .moderator()
+            .send()
+            .await
+            .assert_error(403, "FORBIDDEN");
+
+        let full = app
+            .get("/api/v1/admin/operations-report?tz=UTC")
+            .moderator()
+            .send()
+            .await
+            .json();
+        assert_eq!(full["satisfaction"]["suppressed"], false);
+        assert_eq!(full["satisfaction"]["responseCount"], 5);
+        assert_eq!(full["satisfaction"]["averageScore"], 4.2);
+        assert_eq!(full["satisfaction"]["scoreCounts"], json!([0, 0, 1, 2, 2]));
+        assert_eq!(full["auditSummary"]["accessLogReviews"], 1);
+        assert!(full["auditSummary"]["accessLogDenied"].as_u64().unwrap() >= 1);
+        assert!(full["auditSummary"]["accessLogAllowed"].as_u64().unwrap() >= 1);
+        assert!(
+            full["auditSummary"]["moderationStaffActions"]
+                .as_u64()
+                .unwrap()
+                >= 5
+        );
+        assert!(
+            full["auditSummary"]["moderationSystemActions"]
+                .as_u64()
+                .unwrap()
+                >= 5
+        );
+        assert!(!full.to_string().contains("Monthly audit check"));
+        assert!(!full.to_string().contains(&writer.id));
+        assert!(!full.to_string().contains(&pairs[0].1));
+        app.close().await;
     }
 }
 

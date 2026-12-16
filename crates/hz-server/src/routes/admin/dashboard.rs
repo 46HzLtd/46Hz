@@ -13,7 +13,8 @@ use utoipa::OpenApi;
 use crate::api::admin::{
     CalendarMonth, DashboardFeedback, DashboardLetters, DashboardQuery, DashboardRates,
     DashboardReplies, DashboardResponse, DayStats, EmotionRadar, EmotionRadarItem,
-    OperationsReportQuery, OperationsReportResponse,
+    OperationsAuditSummary, OperationsLatencySummary, OperationsReportQuery,
+    OperationsReportResponse, OperationsSatisfactionSummary,
 };
 use crate::api::common::ErrorBody;
 use crate::api::rfc3339;
@@ -169,11 +170,13 @@ pub async fn operations_report(
         return Err(ApiError::field("to", "range_max_366_days"));
     }
 
+    let from_key = date_key(from_date);
+    let to_key = date_key(to_date);
     let from_utc = local_day_start(tz, from_date);
     let to_exclusive_utc = local_day_start(tz, to_date.succ_opt().unwrap_or(to_date));
     let counts = state
         .storage
-        .operations_report(from_utc, to_exclusive_utc, now)
+        .operations_report(from_utc, to_exclusive_utc, &from_key, &to_key, now)
         .await?;
     let settings = state.settings();
     let (active_participants, participants_suppressed) = if counts.active_participants_raw == 0 {
@@ -184,11 +187,25 @@ pub async fn operations_report(
         (Some(counts.active_participants_raw), false)
     };
 
+    let satisfaction = summarize_satisfaction(counts.satisfaction_score_counts);
+    let first_reply_latency = summarize_latency(counts.first_reply_latencies_ms);
+    let audit_summary = OperationsAuditSummary {
+        moderation_total: counts.moderation_actions,
+        moderation_staff_actions: counts.moderation_staff_actions,
+        moderation_system_actions: counts.moderation_system_actions,
+        moderation_letter_actions: counts.moderation_letter_actions,
+        moderation_reply_actions: counts.moderation_reply_actions,
+        access_log_total: counts.access_log_total,
+        access_log_allowed: counts.access_log_allowed,
+        access_log_denied: counts.access_log_denied,
+        access_log_reviews: counts.access_log_reviews,
+    };
+
     Ok(Json(OperationsReportResponse {
         brand_name: settings.brand_name.clone(),
         time_zone: tz.name().to_owned(),
-        from_date: date_key(from_date),
-        to_date: date_key(to_date),
+        from_date: from_key,
+        to_date: to_key,
         generated_at: rfc3339(now),
         submitted_letters: counts.submitted_letters,
         peer_pool_letters: counts.peer_pool_letters,
@@ -208,7 +225,85 @@ pub async fn operations_report(
         active_participants,
         participants_suppressed,
         participant_suppression_floor: PARTICIPANT_SUPPRESSION_FLOOR,
+        satisfaction: Some(satisfaction),
+        first_reply_latency: Some(first_reply_latency),
+        audit_summary: Some(audit_summary),
     }))
+}
+
+fn summarize_satisfaction(score_counts: [i64; 5]) -> OperationsSatisfactionSummary {
+    let total: i64 = score_counts.iter().sum();
+    if total == 0 {
+        return OperationsSatisfactionSummary {
+            response_count: Some(0),
+            average_score: None,
+            score_counts: Some(vec![0, 0, 0, 0, 0]),
+            suppressed: false,
+            suppression_floor: PARTICIPANT_SUPPRESSION_FLOOR,
+        };
+    }
+    if total < PARTICIPANT_SUPPRESSION_FLOOR {
+        return OperationsSatisfactionSummary {
+            response_count: None,
+            average_score: None,
+            score_counts: None,
+            suppressed: true,
+            suppression_floor: PARTICIPANT_SUPPRESSION_FLOOR,
+        };
+    }
+    let weighted_sum: i64 = score_counts
+        .iter()
+        .enumerate()
+        .map(|(idx, count)| i64::try_from(idx + 1).unwrap_or(0) * *count)
+        .sum();
+    let average = ((weighted_sum as f64 / total as f64) * 100.0).round() / 100.0;
+    OperationsSatisfactionSummary {
+        response_count: Some(total),
+        average_score: Some(average),
+        score_counts: Some(score_counts.to_vec()),
+        suppressed: false,
+        suppression_floor: PARTICIPANT_SUPPRESSION_FLOOR,
+    }
+}
+
+fn summarize_latency(mut latencies_ms: Vec<i64>) -> OperationsLatencySummary {
+    let total = i64::try_from(latencies_ms.len()).unwrap_or(0);
+    if total == 0 {
+        return OperationsLatencySummary {
+            sample_count: Some(0),
+            average_minutes: None,
+            median_minutes: None,
+            suppressed: false,
+            suppression_floor: PARTICIPANT_SUPPRESSION_FLOOR,
+        };
+    }
+    if total < PARTICIPANT_SUPPRESSION_FLOOR {
+        return OperationsLatencySummary {
+            sample_count: None,
+            average_minutes: None,
+            median_minutes: None,
+            suppressed: true,
+            suppression_floor: PARTICIPANT_SUPPRESSION_FLOOR,
+        };
+    }
+    latencies_ms.sort_unstable();
+    let sum_ms: i128 = latencies_ms.iter().map(|v| i128::from(*v)).sum();
+    let count_128 = i128::from(total);
+    let avg_ms = (sum_ms + count_128 / 2) / count_128;
+    let mid = latencies_ms.len() / 2;
+    let median_ms = if latencies_ms.len().is_multiple_of(2) {
+        (i128::from(latencies_ms[mid - 1]) + i128::from(latencies_ms[mid]) + 1) / 2
+    } else {
+        i128::from(latencies_ms[mid])
+    };
+    let to_minutes = |ms: i128| i64::try_from((ms + 30_000) / 60_000).unwrap_or(i64::MAX);
+    OperationsLatencySummary {
+        sample_count: Some(total),
+        average_minutes: Some(to_minutes(avg_ms)),
+        median_minutes: Some(to_minutes(median_ms)),
+        suppressed: false,
+        suppression_floor: PARTICIPANT_SUPPRESSION_FLOOR,
+    }
 }
 
 #[derive(OpenApi)]
@@ -224,6 +319,9 @@ pub async fn operations_report(
         EmotionRadarItem,
         CalendarMonth,
         DayStats,
+        OperationsSatisfactionSummary,
+        OperationsLatencySummary,
+        OperationsAuditSummary,
         OperationsReportResponse
     ))
 )]

@@ -512,7 +512,8 @@ impl SqlStorage {
         let reply_rows = sqlx::query(
             "SELECT r.id, r.responder_id, r.coached_text, r.status, r.mask_state, r.created_at, r.delivered_at, \
              ru.kind AS responder_kind, \
-             (SELECT COUNT(*) FROM feedback f WHERE f.reply_id = r.id AND f.from_user_id = $2) AS feedback_count \
+             (SELECT COUNT(*) FROM feedback f WHERE f.reply_id = r.id AND f.from_user_id = $2) AS feedback_count, \
+             (SELECT COUNT(*) FROM satisfaction_receipts sr WHERE sr.reply_id = r.id) AS satisfaction_count \
              FROM replies r JOIN users ru ON ru.id = r.responder_id WHERE r.letter_id = $1 \
              AND ((r.status = 'APPROVED' AND r.mask_state = 'FULL' AND r.delivered_at IS NOT NULL AND r.delivered_at <= $3) OR r.responder_id = $2) \
              ORDER BY r.created_at DESC, r.id DESC",
@@ -534,6 +535,7 @@ impl SqlStorage {
                     delivered_at: row.opt_ts("delivered_at")?,
                     is_mine: row.text("responder_id")? == viewer_id,
                     feedback_given: row.int("feedback_count")? > 0,
+                    satisfaction_given: viewer_is_author && row.int("satisfaction_count")? > 0,
                     from_counselor: row.wire::<UserKind>("responder_kind")? == UserKind::Counselor,
                 })
             })

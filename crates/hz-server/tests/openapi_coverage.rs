@@ -164,6 +164,7 @@ fn spec_route_list() -> Vec<Operation> {
         op("POST", "/replies/coach"),
         op("POST", "/replies"),
         op("POST", "/replies/{id}/feedback"),
+        op("POST", "/replies/{id}/satisfaction"),
         op("POST", "/letters/{id}/comments"),
         op("DELETE", "/comments/{id}"),
         op("POST", "/ai/writing-sparks"),

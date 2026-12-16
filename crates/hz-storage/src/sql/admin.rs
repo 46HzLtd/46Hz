@@ -368,6 +368,8 @@ impl SqlStorage {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        from_bucket_date: &str,
+        to_bucket_date: &str,
         now: DateTime<Utc>,
     ) -> StorageResult<OperationsReportCounts> {
         let row = sqlx::query(
@@ -391,6 +393,14 @@ impl SqlStorage {
               AND delivered_at IS NOT NULL AND delivered_at <= $3 AND created_at >= $1 AND created_at < $2) AS delivered_replies, \
              (SELECT COUNT(*) FROM replies WHERE status = 'REJECTED' AND created_at >= $1 AND created_at < $2) AS rejected_replies, \
              (SELECT COUNT(*) FROM moderation_events WHERE created_at >= $1 AND created_at < $2) AS moderation_actions, \
+             (SELECT COUNT(*) FROM moderation_events WHERE actor_role <> 'SYSTEM' AND created_at >= $1 AND created_at < $2) AS moderation_staff_actions, \
+             (SELECT COUNT(*) FROM moderation_events WHERE actor_role = 'SYSTEM' AND created_at >= $1 AND created_at < $2) AS moderation_system_actions, \
+             (SELECT COUNT(*) FROM moderation_events WHERE target_type = 'LETTER' AND created_at >= $1 AND created_at < $2) AS moderation_letter_actions, \
+             (SELECT COUNT(*) FROM moderation_events WHERE target_type = 'REPLY' AND created_at >= $1 AND created_at < $2) AS moderation_reply_actions, \
+             (SELECT COUNT(*) FROM staff_access_log WHERE accessed_at >= $1 AND accessed_at < $2) AS access_log_total, \
+             (SELECT COUNT(*) FROM staff_access_log WHERE outcome = 'ALLOWED' AND accessed_at >= $1 AND accessed_at < $2) AS access_log_allowed, \
+             (SELECT COUNT(*) FROM staff_access_log WHERE outcome = 'DENIED' AND accessed_at >= $1 AND accessed_at < $2) AS access_log_denied, \
+             (SELECT COUNT(*) FROM staff_access_log_reviews WHERE reviewed_at >= $1 AND reviewed_at < $2) AS access_log_reviews, \
              (SELECT COUNT(*) FROM users WHERE kind = 'PERSON' AND created_at >= $1 AND created_at < $2) AS created_mailboxes, \
              (SELECT COUNT(*) FROM ( \
                 SELECT l.author_id AS uid FROM letters l JOIN users u ON u.id = l.author_id \
@@ -405,6 +415,47 @@ impl SqlStorage {
         .bind(ms(now))
         .fetch_one(&self.pool)
         .await?;
+
+        let sat_rows = sqlx::query(
+            "SELECT score, response_count FROM anonymous_satisfaction_buckets \
+             WHERE bucket_date >= $1 AND bucket_date <= $2",
+        )
+        .bind(from_bucket_date)
+        .bind(to_bucket_date)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut satisfaction_score_counts = [0_i64; 5];
+        for srow in &sat_rows {
+            let score = srow.int("score")?;
+            let count = srow.int("response_count")?;
+            if let Ok(idx) = usize::try_from(score - 1)
+                && idx < satisfaction_score_counts.len()
+            {
+                satisfaction_score_counts[idx] += count;
+            }
+        }
+
+        let latency_rows = sqlx::query(
+            "SELECT l.created_at AS letter_at, MIN(r.delivered_at) AS first_reply_at \
+             FROM letters l \
+             JOIN replies r ON r.letter_id = l.id \
+             WHERE l.status <> 'DRAFT' AND l.created_at >= $1 AND l.created_at < $2 \
+               AND r.status = 'APPROVED' AND r.mask_state = 'FULL' \
+               AND r.delivered_at IS NOT NULL AND r.delivered_at <= $3 \
+             GROUP BY l.id, l.created_at",
+        )
+        .bind(ms(from))
+        .bind(ms(to))
+        .bind(ms(now))
+        .fetch_all(&self.pool)
+        .await?;
+        let mut first_reply_latencies_ms = Vec::with_capacity(latency_rows.len());
+        for lrow in &latency_rows {
+            let letter_at = lrow.int("letter_at")?;
+            let first_reply_at = lrow.int("first_reply_at")?;
+            first_reply_latencies_ms.push((first_reply_at - letter_at).max(0));
+        }
+
         Ok(OperationsReportCounts {
             submitted_letters: row.int("submitted_letters")?,
             peer_pool_letters: row.int("peer_pool_letters")?,
@@ -422,6 +473,16 @@ impl SqlStorage {
             moderation_actions: row.int("moderation_actions")?,
             created_mailboxes: row.int("created_mailboxes")?,
             active_participants_raw: row.int("active_participants_raw")?,
+            satisfaction_score_counts,
+            first_reply_latencies_ms,
+            moderation_staff_actions: row.int("moderation_staff_actions")?,
+            moderation_system_actions: row.int("moderation_system_actions")?,
+            moderation_letter_actions: row.int("moderation_letter_actions")?,
+            moderation_reply_actions: row.int("moderation_reply_actions")?,
+            access_log_total: row.int("access_log_total")?,
+            access_log_allowed: row.int("access_log_allowed")?,
+            access_log_denied: row.int("access_log_denied")?,
+            access_log_reviews: row.int("access_log_reviews")?,
         })
     }
 

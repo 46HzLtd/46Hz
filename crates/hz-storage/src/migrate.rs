@@ -129,6 +129,11 @@ const SQLITE_MIGRATIONS: &[Migration] = &[
         name: "content_translations",
         sql: include_str!("../migrations/sqlite/0021_content_translations.sql"),
     },
+    Migration {
+        version: 22,
+        name: "anonymous_satisfaction",
+        sql: include_str!("../migrations/sqlite/0022_anonymous_satisfaction.sql"),
+    },
 ];
 
 const POSTGRES_MIGRATIONS: &[Migration] = &[
@@ -236,6 +241,11 @@ const POSTGRES_MIGRATIONS: &[Migration] = &[
         version: 21,
         name: "content_translations",
         sql: include_str!("../migrations/postgres/0021_content_translations.sql"),
+    },
+    Migration {
+        version: 22,
+        name: "anonymous_satisfaction",
+        sql: include_str!("../migrations/postgres/0022_anonymous_satisfaction.sql"),
     },
 ];
 
@@ -640,6 +650,10 @@ mod tests {
             21,
             "da846af4a4f9e45d97f379cf2e5d3827a28502cc592945b5b6060ca1ce16f374",
         ),
+        (
+            22,
+            "87319f06117838d9180aaa9bef21ec3100cc5b893ecef84e6210b468444db608",
+        ),
     ];
     const FROZEN_POSTGRES: &[(i64, &str)] = &[
         (
@@ -725,6 +739,10 @@ mod tests {
         (
             21,
             "1a789ff9b185a1a9954c1b69f17395cce018084af46752aa1c7765c6d9228e6b",
+        ),
+        (
+            22,
+            "b3f10853b7fda3cbddd787804168d7602b342cb3422daec309741aaf976bad10",
         ),
     ];
 

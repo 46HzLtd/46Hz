@@ -1079,6 +1079,8 @@ pub struct DetailReply {
     pub is_mine: bool,
     /// The viewer (letter author) already left feedback on it.
     pub feedback_given: bool,
+    /// The viewer (letter author) already submitted an anonymous satisfaction score.
+    pub satisfaction_given: bool,
     /// Written by a counselor (the letter is in the counselor pool).
     pub from_counselor: bool,
 }
@@ -1783,6 +1785,19 @@ pub struct OperationsReportCounts {
     /// Raw distinct `PERSON` authors and responders active in `[from, to)`
     /// (the caller applies small-group suppression before exposing it).
     pub active_participants_raw: i64,
+    /// Anonymous satisfaction score totals `[1, 2, 3, 4, 5]` over `[from_bucket_date, to_bucket_date]`.
+    pub satisfaction_score_counts: [i64; 5],
+    /// Non-negative durations in ms from confirmed letter creation to earliest delivered approved reply.
+    pub first_reply_latencies_ms: Vec<i64>,
+    /// Content-free moderation and staff access audit log summary counts over `[from, to)`.
+    pub moderation_staff_actions: i64,
+    pub moderation_system_actions: i64,
+    pub moderation_letter_actions: i64,
+    pub moderation_reply_actions: i64,
+    pub access_log_total: i64,
+    pub access_log_allowed: i64,
+    pub access_log_denied: i64,
+    pub access_log_reviews: i64,
 }
 
 /// Which letters of the counselor queue to list.
@@ -2982,6 +2997,16 @@ pub trait StorageEngine: Send + Sync + 'static {
         input: SubmitFeedback,
         now: DateTime<Utc>,
     ) -> StorageResult<FeedbackOutcome>;
+    /// Letter author only, APPROVED + fully masked + delivered replies only.
+    /// Stores a duplicate-vote receipt (`reply_id` only, no score/timestamp/user)
+    /// and increments the decoupled UTC-day anonymous satisfaction bucket (`1..=5`).
+    async fn submit_satisfaction(
+        &self,
+        reply_id: &str,
+        from_user_id: &str,
+        score: u8,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()>;
     /// Letter author or any responder who replied (any status); strangers get
     /// `NotFound`, and so does anyone but the author of a counselor-pool
     /// letter (a peer reply written before migration 0016 opens nothing).
@@ -3103,11 +3128,14 @@ pub trait StorageEngine: Send + Sync + 'static {
         &self,
         today_start: DateTime<Utc>,
     ) -> StorageResult<DashboardMetrics>;
-    /// Content-free operational counts over `[from, to)` evaluated as of `now`.
+    /// Content-free operational counts, anonymous satisfaction buckets (`[from_bucket_date, to_bucket_date]`),
+    /// first-reply latencies, and audit log summaries over `[from, to)` evaluated as of `now`.
     async fn operations_report(
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        from_bucket_date: &str,
+        to_bucket_date: &str,
         now: DateTime<Utc>,
     ) -> StorageResult<OperationsReportCounts>;
     /// Newest first.
