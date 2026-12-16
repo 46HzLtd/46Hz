@@ -20,6 +20,11 @@ use crate::migrate;
 /// Domain model → (table, required columns).
 const MODELS: &[(&str, &str, &[&str])] = &[
     (
+        "AnonymousSatisfactionBucket",
+        "anonymous_satisfaction_buckets",
+        &["bucket_date", "score", "response_count"],
+    ),
+    (
         "ContentTranslation",
         "content_translations",
         &[
@@ -250,6 +255,11 @@ const MODELS: &[(&str, &str, &[&str])] = &[
             "mask_state",
             "pending_text",
         ],
+    ),
+    (
+        "SatisfactionReceipt",
+        "satisfaction_receipts",
+        &["reply_id"],
     ),
     (
         "SealedItem",
@@ -765,7 +775,7 @@ mod tests {
     fn enum_contract_covers_every_db_enum() {
         let names: Vec<_> = enum_contract().into_iter().map(|(n, _, _)| n).collect();
         assert_eq!(names.len(), 28);
-        assert_eq!(MODELS.len(), 21);
+        assert_eq!(MODELS.len(), 23);
         // Both lists are reported in this order.
         assert!(names.is_sorted());
         assert!(MODELS.iter().map(|(model, _, _)| *model).is_sorted());

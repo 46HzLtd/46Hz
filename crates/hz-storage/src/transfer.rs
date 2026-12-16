@@ -268,6 +268,7 @@ pub const TABLES: &[TableSpec] = &[
             int("created_at"),
         ],
     ),
+    keyed("satisfaction_receipts", &["reply_id"], &[text("reply_id")]),
     table(
         "letter_comments",
         &[
@@ -527,6 +528,11 @@ pub const TABLES: &[TableSpec] = &[
             text("model"),
             int("created_at"),
         ],
+    ),
+    keyed(
+        "anonymous_satisfaction_buckets",
+        &["bucket_date", "score"],
+        &[text("bucket_date"), int("score"), int("response_count")],
     ),
 ];
 
@@ -2428,7 +2434,7 @@ mod tests {
 
     #[test]
     fn the_table_list_is_well_formed() {
-        assert_eq!(TABLES.len(), 24);
+        assert_eq!(TABLES.len(), 26);
         let names: BTreeSet<&str> = TABLES.iter().map(|spec| spec.name).collect();
         assert_eq!(names.len(), TABLES.len(), "a table is listed twice");
         assert!(!names.contains(LEDGER_TABLE), "the ledger is never copied");

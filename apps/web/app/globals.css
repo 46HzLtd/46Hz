@@ -1004,6 +1004,101 @@ html[data-locale-pending] body {
   visibility: hidden;
 }
 
+/* Modern Web Guidance: rating. Native `<input type="range" class="hz-rating">` keeps keyboard, touch and assistive
+   technology behavior built in, painting stars on the track pseudo-elements so `:focus-visible` is never clipped. */
+input[type="range"].hz-rating {
+  --star-size: clamp(2.5rem, 11vw, 3rem);
+  --color-star-filled: hsl(var(--warning));
+  --color-star-empty: color-mix(in oklab, hsl(var(--muted-foreground)) 30%, hsl(var(--surface)));
+  --icon-star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M12 2.4l2.9 6.08 6.7.87-4.9 4.64 1.24 6.64L12 17.4l-5.94 3.23 1.24-6.64-4.9-4.64 6.7-.87z'/%3E%3C/svg%3E");
+  --min: attr(min type(<number>), 0);
+  --max: attr(max type(<number>), 5);
+  --step: attr(step type(<number>), 1);
+  --control-value: attr(value type(<number>), 0);
+  --_offset: max(0px, calc((var(--step) - var(--min)) * var(--star-size)));
+  --_dir: to right;
+  --_edge: left;
+  --_clip-left: var(--_offset);
+  --_clip-right: 0px;
+  --_raw-preview: calc(var(--min) - var(--step) / 2 + var(--pointer-x) * (var(--max) - var(--min) + var(--step)));
+  --_preview-value: clamp(var(--min), round(nearest, var(--_raw-preview), var(--step)), var(--max));
+  --_display-value: var(--_preview-value, var(--control-value));
+  --_stars-bg: linear-gradient(
+    var(--_dir),
+    var(--color-star-filled) calc(var(--_offset) + var(--_display-value) * var(--star-size)),
+    var(--color-star-empty) 0
+  );
+  --_stars-mask: var(--icon-star) 0 0 / var(--star-size) var(--star-size) repeat-x;
+  inline-size: calc(var(--_offset) + var(--max) * var(--star-size));
+  block-size: max(var(--star-size), 2.75rem);
+  appearance: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+
+  &:dir(rtl) {
+    --_dir: to left;
+    --_edge: right;
+    --_clip-left: 0px;
+    --_clip-right: var(--_offset);
+  }
+
+  &::-webkit-slider-runnable-track {
+    block-size: var(--star-size);
+    background: var(--_stars-bg);
+    mask: var(--_stars-mask);
+    mask-position: var(--_edge) var(--_offset) top 0;
+    clip-path: inset(0 var(--_clip-right) 0 var(--_clip-left));
+  }
+
+  &::-moz-range-track {
+    block-size: var(--star-size);
+    background: var(--_stars-bg);
+    mask: var(--_stars-mask);
+    mask-position: var(--_edge) var(--_offset) top 0;
+    clip-path: inset(0 var(--_clip-right) 0 var(--_clip-left));
+  }
+
+  &::-webkit-slider-thumb {
+    appearance: none;
+    inline-size: calc(var(--step) * var(--star-size));
+    block-size: 100%;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  &::-moz-range-thumb {
+    inline-size: calc(var(--step) * var(--star-size));
+    block-size: 100%;
+    border: 0;
+    background: transparent;
+  }
+
+  @media (forced-colors: active) {
+    --color-star-filled: light-dark(CanvasText, Highlight);
+    --color-star-empty: color-mix(in srgb, CanvasText 40%, Canvas);
+    forced-color-adjust: none;
+
+    &::-webkit-slider-runnable-track,
+    &::-webkit-slider-thumb,
+    &::-moz-range-track,
+    &::-moz-range-thumb {
+      forced-color-adjust: none;
+    }
+  }
+}
+
+@supports not (width: attr(value type(<number>), 0)) {
+  input[type="range"].hz-rating {
+    --min: 0;
+    --max: 5;
+    --step: 1;
+    --control-value: 0;
+  }
+}
+
 /* Keep the surrounding staff console out of printed summaries. */
 @media print {
   body:has(details[open] .ops-sheet) *:has(.ops-sheet) > :not(.ops-sheet):not(:has(.ops-sheet)),

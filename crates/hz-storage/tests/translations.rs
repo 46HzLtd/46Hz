@@ -4,9 +4,9 @@
 #[macro_use]
 mod common;
 
-use common::{mins, reply_as, t0};
+use common::{mins, moderate_reply, reply_as, t0};
 use hz_core::crypto::sha256_hex;
-use hz_core::{RiskLevel, TranslationTargetType};
+use hz_core::{ReplyStatus, RiskLevel, TranslationTargetType};
 use hz_storage::{NewContentTranslation, SqlStorage, StorageEngine, StorageError, testing};
 
 async fn translation_crud_and_cascade(s: SqlStorage) {
@@ -199,7 +199,7 @@ dual!(translation_crud_and_cascade);
 async fn upgrade_to_v21_adds_content_translations(s: SqlStorage) {
     assert_eq!(s.schema_version().await.unwrap(), 20);
     let version = s.run_migrations().await.unwrap();
-    assert_eq!(version, 21);
+    assert_eq!(version, 22);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 
@@ -238,6 +238,74 @@ mod upgrade_to_v21_adds_content_translations {
             }
             None => eprintln!(
                 "skipped upgrade_to_v21_adds_content_translations::postgres: HZ_TEST_DATABASE_URL is not set"
+            ),
+        }
+    }
+}
+
+async fn upgrade_to_v22_adds_anonymous_satisfaction(s: SqlStorage) {
+    assert_eq!(s.schema_version().await.unwrap(), 21);
+    let version = s.run_migrations().await.unwrap();
+    assert_eq!(version, 22);
+    let report = s.verify_data_contract().await.unwrap();
+    assert!(report.ok, "{:?}", report.errors);
+
+    let author = testing::create_user(&s, t0()).await;
+    let responder = testing::create_user(&s, mins(1)).await;
+    let letter = testing::create_approved_letter(&s, &author.id, mins(2)).await;
+    let reply = reply_as(&s, &letter.id, &responder.id, mins(3)).await;
+    moderate_reply(&s, &reply.id, ReplyStatus::Approved, mins(4), 0).await;
+
+    // Non-author cannot submit satisfaction.
+    let wrong_user = s
+        .submit_satisfaction(&reply.id, &responder.id, 5, mins(6))
+        .await;
+    assert!(matches!(wrong_user, Err(StorageError::Forbidden)));
+
+    // Author submits once; duplicate is rejected.
+    s.submit_satisfaction(&reply.id, &author.id, 5, mins(6))
+        .await
+        .unwrap();
+    let dup = s
+        .submit_satisfaction(&reply.id, &author.id, 4, mins(7))
+        .await;
+    assert!(matches!(dup, Err(StorageError::FeedbackExists)));
+
+    // Deleting the letter cascades the receipt away while the decoupled bucket stays.
+    s.delete_letter(&author.id, &letter.id, mins(8))
+        .await
+        .unwrap();
+    let bucket_day = mins(6).format("%Y-%m-%d").to_string();
+    let counts = s
+        .operations_report(
+            t0() - chrono::Duration::days(1),
+            mins(60),
+            &bucket_day,
+            &bucket_day,
+            mins(9),
+        )
+        .await
+        .unwrap();
+    assert_eq!(counts.satisfaction_score_counts, [0, 0, 0, 0, 1]);
+}
+
+mod upgrade_to_v22_adds_anonymous_satisfaction {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn embedded() {
+        let (storage, _dir) = hz_storage::testing::temp_storage_at(21).await;
+        super::upgrade_to_v22_adds_anonymous_satisfaction(storage.clone()).await;
+        storage.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn postgres() {
+        match hz_storage::testing::postgres_storage_at(21).await {
+            Some(storage) => {
+                super::upgrade_to_v22_adds_anonymous_satisfaction(storage.clone()).await;
+                storage.close().await;
+            }
+            None => eprintln!(
+                "skipped upgrade_to_v22_adds_anonymous_satisfaction::postgres: HZ_TEST_DATABASE_URL is not set"
             ),
         }
     }

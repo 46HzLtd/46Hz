@@ -845,6 +845,17 @@ impl StorageEngine for TestStorage {
     ) -> StorageResult<FeedbackOutcome> {
         self.inner().submit_feedback(input, now).await
     }
+    async fn submit_satisfaction(
+        &self,
+        reply_id: &str,
+        from_user_id: &str,
+        score: u8,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()> {
+        self.inner()
+            .submit_satisfaction(reply_id, from_user_id, score, now)
+            .await
+    }
     async fn add_comment(
         &self,
         input: NewComment,
@@ -915,9 +926,13 @@ impl StorageEngine for TestStorage {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        from_bucket_date: &str,
+        to_bucket_date: &str,
         now: DateTime<Utc>,
     ) -> StorageResult<OperationsReportCounts> {
-        self.inner().operations_report(from, to, now).await
+        self.inner()
+            .operations_report(from, to, from_bucket_date, to_bucket_date, now)
+            .await
     }
     async fn list_reports(&self, limit: u32) -> StorageResult<Vec<ReportRow>> {
         self.inner().list_reports(limit).await

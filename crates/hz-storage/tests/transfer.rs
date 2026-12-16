@@ -1,6 +1,6 @@
 //! The engine transfer (`hz_storage::transfer`, `hz-server transfer`): an
 //! embedded database filled through the storage API, with rows in every one
-//! of the 24 tables, is copied into an empty PostgreSQL schema and compared
+//! of the 26 tables, is copied into an empty PostgreSQL schema and compared
 //! value by value; and every refusal leaves the target without a copied row
 //! and the source file untouched. That includes the checks that decide the
 //! COMMIT (row counts, content digests, the order of the event tables, the
@@ -166,7 +166,7 @@ struct Filled {
     kept_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// Rows in every one of the 24 tables, written the way the server writes
+/// Rows in every one of the 26 tables, written the way the server writes
 /// them.
 async fn fill(s: &SqlStorage) -> Filled {
     // People: three adults with a device session each, one aged 14 to 17.
@@ -211,6 +211,9 @@ async fn fill(s: &SqlStorage) -> Filled {
     )
     .await
     .unwrap();
+    s.submit_satisfaction(&reply.id, &author.id, 5, mins(4))
+        .await
+        .unwrap();
     let pending = reply_as(s, &letter.id, &second.id, mins(5)).await;
     s.add_comment(
         NewComment {
@@ -247,6 +250,9 @@ async fn fill(s: &SqlStorage) -> Filled {
     )
     .await
     .unwrap();
+    s.submit_satisfaction(&other_reply.id, &second.id, 4, mins(8))
+        .await
+        .unwrap();
 
     // A held HIGH letter, a draft with Chinese and emoji, and a letter in
     // the counselor pool that a counselor answers.
@@ -824,7 +830,7 @@ async fn every_row_of_every_table_arrives_and_the_target_serves() {
             let counts = row_counts(&source).await;
             let empty: Vec<_> = counts.iter().filter(|(_, n)| **n == 0).collect();
             assert!(empty.is_empty(), "tables the fixture left empty: {empty:?}");
-            assert_eq!(counts.len(), 24);
+            assert_eq!(counts.len(), 26);
             let database = stop(source, &dir).await;
             let before = fingerprint(&database);
 
@@ -1036,7 +1042,7 @@ async fn a_dry_run_writes_nothing() {
                 hz_storage::Dialect::Postgres
             ))
         );
-        assert!(detail(&planned, check_code::TARGET_EMPTY).contains("24 tables are empty"));
+        assert!(detail(&planned, check_code::TARGET_EMPTY).contains("26 tables are empty"));
         assert!(
             !planned
                 .checks

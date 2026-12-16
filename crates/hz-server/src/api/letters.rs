@@ -351,6 +351,9 @@ pub struct ReplyView {
     pub delivered_at: Option<String>,
     /// The viewer (letter author) already left feedback.
     pub feedback_given: bool,
+    /// The viewer (letter author) already submitted an anonymous satisfaction score. Absent from older servers.
+    #[serde(default)]
+    pub satisfaction_given: bool,
     /// Written by a counselor. Absent from older servers, which means `false`.
     #[serde(default)]
     pub from_counselor: bool,
@@ -374,6 +377,7 @@ impl ReplyView {
             created_at: rfc3339(r.created_at),
             delivered_at: rfc3339_opt(r.delivered_at),
             feedback_given: r.feedback_given,
+            satisfaction_given: r.satisfaction_given,
             from_counselor: r.from_counselor,
             mask_state: Some(r.mask_state),
             auto_translation: None,
@@ -545,6 +549,7 @@ mod tests {
             delivered_at: Some(DateTime::UNIX_EPOCH),
             is_mine,
             feedback_given: false,
+            satisfaction_given: false,
             from_counselor,
             mask_state: MaskState::Full,
         }

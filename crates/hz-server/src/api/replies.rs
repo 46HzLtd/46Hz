@@ -96,6 +96,23 @@ pub struct FeedbackResponse {
     pub reported: bool,
 }
 
+/// `POST /replies/{id}/satisfaction` (letter author, delivered APPROVED replies).
+/// Strictly a 1..=5 integer rating with no free-text input; stored only in decoupled
+/// UTC-day aggregate buckets with zero link to the letter, reply, or author.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SatisfactionRequest {
+    /// Rating from `1` to `5` (inclusive).
+    pub score: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SatisfactionResponse {
+    pub reply_id: String,
+    pub recorded: bool,
+}
+
 /// `POST /letters/{id}/comments`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

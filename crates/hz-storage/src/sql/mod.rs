@@ -1219,6 +1219,17 @@ impl StorageEngine for SqlStorage {
         self.submit_feedback_impl(input, trunc(now)).await
     }
 
+    async fn submit_satisfaction(
+        &self,
+        reply_id: &str,
+        from_user_id: &str,
+        score: u8,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()> {
+        self.submit_satisfaction_impl(reply_id, from_user_id, score, trunc(now))
+            .await
+    }
+
     async fn add_comment(
         &self,
         input: NewComment,
@@ -1343,9 +1354,12 @@ impl StorageEngine for SqlStorage {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        from_bucket_date: &str,
+        to_bucket_date: &str,
         now: DateTime<Utc>,
     ) -> StorageResult<OperationsReportCounts> {
-        self.operations_report_impl(from, to, now).await
+        self.operations_report_impl(from, to, from_bucket_date, to_bucket_date, now)
+            .await
     }
 
     async fn list_reports(&self, limit: u32) -> StorageResult<Vec<ReportRow>> {

@@ -1514,7 +1514,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(health.status, "ok", "health status is ok");
     equal(health.service, "46hz-server", "service identifies a 46Hz server (the indexer relies on it)");
     check(typeof health.version === "string" && health.version.length > 0, "version reported", health);
-    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 21, "schema version >= 21 (content_translations cache)", health);
+    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 22, "schema version >= 22 (anonymous satisfaction KPIs)", health);
     check(Number.isInteger(health.uptimeSeconds), "uptimeSeconds is an integer", health);
     if (ctx.spawned) {
       equal(health.dbEngine, ctx.spawned.engine, `database engine is ${ctx.spawned.engine}`);
@@ -1701,7 +1701,15 @@ async function verify(ctx: Context): Promise<void> {
     const dashboard = expectStatus(await get("/api/v1/admin/dashboard?tz=UTC", { staff: ctx.moderator }), 200, "MODERATOR dashboard (Bearer)");
     const summary = expectStatus(await get("/api/v1/admin/operations-report?tz=UTC", { staff: ctx.moderator }), 200, "operations report");
     equal(summary.timeZone, "UTC", "report uses the requested calendar");
-    check(typeof summary.submittedLetters === "number" && !("items" in summary), "summary counts without individual items", Object.keys(summary));
+    check(
+      typeof summary.submittedLetters === "number" &&
+        !("items" in summary) &&
+        typeof summary.satisfaction === "object" &&
+        typeof summary.firstReplyLatency === "object" &&
+        typeof summary.auditSummary === "object",
+      "summary counts with satisfaction, latency, and audit summary without individual items",
+      Object.keys(summary)
+    );
     check(!("asnTableUpdatedAt" in dashboard), "the dashboard says nothing about the ASN table (it serves /diagnosis only)", Object.keys(dashboard));
     info(
       `letters today ${dashboard.letters.lettersToday}, pending ${dashboard.pendingModeration}, users ${dashboard.totalUsers}`
@@ -2111,6 +2119,24 @@ async function verify(ctx: Context): Promise<void> {
       409,
       "FEEDBACK_EXISTS",
       "feedback is applied once"
+    );
+    expectError(
+      await post(`/api/v1/replies/${replyId}/satisfaction`, { user: writer, body: { score: 6 } }),
+      422,
+      "VALIDATION_FAILED",
+      "satisfaction score outside 1..5 is refused"
+    );
+    const satisfaction = expectStatus(
+      await post(`/api/v1/replies/${replyId}/satisfaction`, { user: writer, body: { score: 5 } }),
+      201,
+      "the author records an anonymous 1..5 satisfaction score"
+    );
+    equal(satisfaction.recorded, true, "satisfaction recorded");
+    expectError(
+      await post(`/api/v1/replies/${replyId}/satisfaction`, { user: writer, body: { score: 4 } }),
+      409,
+      "FEEDBACK_EXISTS",
+      "anonymous satisfaction is applied once per reply"
     );
     const users = expectStatus(await get("/api/v1/admin/users?limit=200", { staff: ctx.admin }), 200, "ADMIN user list");
     const row = users.items.find((u: Json) => u.id === winner.id);

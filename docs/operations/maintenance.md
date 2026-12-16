@@ -52,6 +52,7 @@
 - **운영진 세 단어 로그인 (스키마 19)**: 패스키 기반 판(스키마 18 이하)에서 올리면 `staff_passkeys` 표가 제거되고, 활성 운영진 계정마다 `hz-server staff reset <아이디>`로 세 단어를 새로 발급해야 해요. 없어진 `HZ_WEBAUTHN_RP_ID`, `HZ_WEBAUTHN_ORIGINS`는 환경 파일에서 지워요.
 - **운영진 역할 통합 (스키마 20)**: 기존 상담가 계정도 모더레이터가 돼요. 관리자와 모더레이터 모두 동료 편지 검토와 청소년 상담을 맡을 수 있으니 계정별 권한을 점검하세요.
 - **번역 캐시 (스키마 21)**: `content_translations`에 가린 편지와 답장의 번역문을 저장해요. 번역을 켜기 전에 AI 공급자와 처리방침을 확인하세요.
+- **익명 만족도 집계 (스키마 22)**: `anonymous_satisfaction_buckets`(UTC 일자·점수별 합산)와 `satisfaction_receipts`(중복 제출 방지)를 추가해요. 편지 본문이나 계정과 연결하지 않아요.
 - **Windows Server에서의 순서**: [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 2절의 "업그레이드"를 따라요.
 
 ### 공개 전 판의 데이터베이스 (스키마 16 이하)
@@ -85,7 +86,7 @@
 ```
 
 - **하는 일**
-  - 원본 SQLite 파일을 읽기 트랜잭션 하나(같은 스냅숏)로 읽어 23개 테이블의 모든 줄을 PostgreSQL의 트랜잭션 하나에 넣어요.
+  - 원본 SQLite 파일을 읽기 트랜잭션 하나(같은 스냅숏)로 읽어 26개 테이블의 모든 줄을 PostgreSQL의 트랜잭션 하나에 넣어요.
   - 커밋하기 전에 테이블마다 줄 수와 내용 다이제스트, `INSERT ... RETURNING`으로 확인한 이벤트 테이블의 순서, 제공 대장 사슬의 끝(줄 번호와 해시)이 원본과 같은지, 그동안 원본이 바뀌지 않았는지 확인하고, 하나라도 어긋나면 전부 되돌려요.
   - 그때 대상에는 줄이 하나도 남지 않고(만든 스키마는 남을 수 있어요) 고친 뒤 다시 실행하면 돼요.
   - 원본은 읽기만 해요: `hz-server backup` 사본을 `--from`으로 줘도 `.sha256`이 그대로 맞아요.
@@ -100,7 +101,7 @@
   3. `HZ_DB_ENGINE`은 `embedded`인 채로 `DATABASE_URL`만 `config set --stdin`(또는 서버 관리 앱 Settings의 쓰기 전용 칸)으로 넣어요. 내장 엔진은 이 값을 쓰지 않아서 도는 서버는 달라지지 않아요.
   4. `transfer --dry-run`으로 미리 봐요. 원본(스키마 버전, 무결성, 외래 키, 제공 대장)과 대상(인코딩, 스키마, 비어 있는지)을 검사하고, 원본을 한 번 다 읽어 테이블별 줄 수와 PostgreSQL이 받지 않을 값(U+0000이 든 글 등)이 있는지 알려 줘요.
   5. 서비스를 멈추고 `transfer`를 실행해요. 서버가 응답하는 동안에는 거절해요(복사한 뒤에 쓰인 줄을 잃으니까요).
-     - 첫 줄 `transferred <줄 수> rows in 23 tables to PostgreSQL: verified and committed`, `target:`의 `DATABASE_URL` 출처(`environment file` 또는 `process environment`), `register:` 줄(`head: entry <번호> <해시>`, 비어 있으면 `register: empty (0 entries)`)을 확인해요.
+     - 첫 줄 `transferred <줄 수> rows in 26 tables to PostgreSQL: verified and committed`, `target:`의 `DATABASE_URL` 출처(`environment file` 또는 `process environment`), `register:` 줄(`head: entry <번호> <해시>`, 비어 있으면 `register: empty (0 entries)`)을 확인해요.
   6. `config set --stdin`으로 `HZ_DB_ENGINE=postgres`만 바꿔요(이때 `config set`이 데이터는 옮겨지지 않는다는 경고를 내요). **다른 값은 그대로 둬요.** `HZ_MIGRATION_CODE_PEPPER`, `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 이동 코드, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
   7. 서비스를 시작하고 확인해요: `/api/v1/health`의 `dbEngine`이 `postgres`이고 `schemaVersion`이 그대로인지, `hz-server verify-register`가 5단계의 보고서와 같은 사슬의 끝을 출력하는지(대장이 비어 있으면 보고서는 `register: empty (0 entries)`이고 `verify-register`는 비어 있다고 알려요), `origin stats`의 건수가 같은지, 운영진이 세 단어로 로그인되는지.
 - **옮긴 뒤**

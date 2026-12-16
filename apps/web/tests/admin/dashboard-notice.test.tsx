@@ -154,6 +154,35 @@ describe("AdminView dashboard notices", () => {
     expect(container.querySelectorAll(".ops-sheet th[scope=row]")).toHaveLength(16);
   });
 
+  it("renders satisfaction, latency, and audit sections inside a keyboard-scrollable table region", async () => {
+    vi.mocked(getAdminDashboard).mockResolvedValue(BASE_DASHBOARD);
+    vi.mocked(getAdminOperationsReport).mockResolvedValue({
+      brandName: "Demo", fromDate: "2026-01-01", toDate: "2026-01-31", timeZone: "Asia/Seoul",
+      generatedAt: "2026-02-01T00:00:00Z", activeParticipants: 8, participantsSuppressed: false,
+      participantSuppressionFloor: 5, submittedLetters: 10, peerPoolLetters: 8, counselorPoolLetters: 2,
+      approvedLetters: 9, routedToSupportLetters: 0, rejectedLetters: 1, pendingLetters: 0,
+      answeredLetters: 6, submittedReplies: 6, approvedPeerReplies: 4, counselorReplies: 2,
+      deliveredReplies: 6, rejectedReplies: 0, moderationActions: 12, createdMailboxes: 5,
+      satisfaction: { responseCount: 5, averageScore: 4.4, scoreCounts: [0, 0, 1, 1, 3], suppressed: false, suppressionFloor: 5 },
+      firstReplyLatency: { sampleCount: null, averageMinutes: null, medianMinutes: null, suppressed: true, suppressionFloor: 5 },
+      auditSummary: {
+        moderationTotal: 12, moderationStaffActions: 4, moderationSystemActions: 8,
+        moderationLetterActions: 6, moderationReplyActions: 6,
+        accessLogTotal: 7, accessLogAllowed: 6, accessLogDenied: 1, accessLogReviews: 2
+      }
+    });
+    await renderAdmin("en_US");
+    const form = container.querySelector("details form")!;
+    await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    const region = container.querySelector('.ops-sheet[role="region"]');
+    expect(region?.getAttribute("tabindex")).toBe("0");
+    expect(region?.getAttribute("aria-labelledby")).toBeTruthy();
+    expect(container.querySelectorAll(".ops-sheet tbody")).toHaveLength(4);
+    expect(container.querySelectorAll(".ops-sheet th[scope=row]")).toHaveLength(30);
+    expect(region?.textContent).toContain("4.40");
+    expect(region?.textContent).toContain(translate("en_US", "admin.opsReportSuppressedCount", { floor: "5" }));
+  });
+
   it("no longer shows an ASN table line (the table serves /diagnosis only)", async () => {
     vi.mocked(getAdminDashboard).mockResolvedValue(BASE_DASHBOARD);
     await renderAdmin("en_US");

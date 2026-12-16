@@ -28,6 +28,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   recoverSession: vi.fn(),
   releaseLetter: vi.fn(),
   submitFeedback: vi.fn(),
+  submitSatisfaction: vi.fn(),
   updatePreferences: vi.fn(() => Promise.resolve({}))
 }));
 vi.mock("@/lib/events/provider", () => ({ useHzEvent: vi.fn() }));

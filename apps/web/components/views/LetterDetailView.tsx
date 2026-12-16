@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Clock, Flag, MessageSquareHeart } from "lucide-react";
 import { DeleteLetterButton } from "@/components/delete-letter-button";
@@ -16,7 +16,7 @@ import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ApiError, errorKey, isNotFoundError } from "@/lib/api/client";
-import { getLetter, submitFeedback } from "@/lib/api/endpoints";
+import { getLetter, submitFeedback, submitSatisfaction } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
 import type { ReplyView } from "@/lib/api/types.gen";
 import { useConfig } from "@/lib/config/provider";
@@ -34,6 +34,136 @@ const FEEDBACK_FLAGS = [
   ["tooJudgmental", "feedback.judgmental"],
   ["tooMuchAdvice", "feedback.tooMuchAdvice"]
 ] as const;
+
+function SatisfactionSaved() {
+  const { t } = useI18n();
+  return (
+    <div className="mt-5 flex items-center gap-2 rounded-xl bg-accent/10 px-4 py-2.5 text-xs font-medium text-accent">
+      <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{t("satisfaction.saved")}</span>
+    </div>
+  );
+}
+
+/** Optional 1-question anonymous satisfaction rating (1..5 integer only, no free text). */
+function SatisfactionForm({ reply, onSaved }: { reply: ReplyView; onSaved: () => void }) {
+  const { t } = useI18n();
+  const handleAuthError = useAuthErrorHandler();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [score, setScore] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    const clear = () => inputRef.current?.style.removeProperty("--pointer-x");
+    window.addEventListener("blur", clear);
+    return () => window.removeEventListener("blur", clear);
+  }, []);
+
+  if (saved) return <SatisfactionSaved />;
+
+  const inputId = `satisfaction-${reply.id}`;
+  const clearPreview = () => inputRef.current?.style.removeProperty("--pointer-x");
+  const valueText =
+    score > 0 ? t("satisfaction.valueText", { score: String(score) }) : t("satisfaction.notSelected");
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (score < 1 || score > 5 || pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      await submitSatisfaction(reply.id, { score });
+      setSaved(true);
+      onSaved();
+    } catch (failure) {
+      if (handleAuthError(failure, "user")) return;
+      if (failure instanceof ApiError && failure.code === "FEEDBACK_EXISTS") {
+        setSaved(true);
+        onSaved();
+        return;
+      }
+      setError(failure);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mt-5 space-y-3 rounded-xl border border-border/70 bg-muted/20 p-4"
+      data-testid={`satisfaction-form-${reply.id}`}
+    >
+      <div className="space-y-1">
+        <label htmlFor={inputId} className="block text-sm font-semibold text-foreground">
+          {t("satisfaction.title")}
+        </label>
+        <p className="text-xs text-muted-foreground">{t("satisfaction.hint")}</p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          ref={inputRef}
+          id={inputId}
+          type="range"
+          min={0}
+          max={5}
+          step={1}
+          value={score}
+          disabled={pending}
+          aria-valuetext={valueText}
+          className="hz-rating"
+          style={
+            {
+              "--min": 0,
+              "--max": 5,
+              "--step": 1,
+              "--control-value": score
+            } as CSSProperties
+          }
+          onChange={(event) => {
+            clearPreview();
+            setScore(Number(event.target.value));
+          }}
+          onPointerMove={(event) => {
+            if (event.pointerType === "touch" || pending) return;
+            const el = inputRef.current;
+            if (!el) return;
+            const { left, right, width } = el.getBoundingClientRect();
+            if (width <= 0) return;
+            const x = getComputedStyle(el).direction === "rtl" ? right - event.clientX : event.clientX - left;
+            el.style.setProperty("--pointer-x", String(Math.min(1, Math.max(0, x / width))));
+          }}
+          onPointerLeave={clearPreview}
+          onPointerCancel={clearPreview}
+          onBlur={clearPreview}
+        />
+        <output htmlFor={inputId} aria-hidden="true" className="text-xs font-semibold tabular-nums text-foreground/85">
+          {score > 0 ? t("satisfaction.scoreLabel", { score: String(score) }) : t("satisfaction.notSelected")}
+        </output>
+      </div>
+
+      <div className="flex items-center justify-between text-2xs text-muted-foreground max-w-[18rem]">
+        <span>1 · {t("satisfaction.scaleMin")}</span>
+        <span>5 · {t("satisfaction.scaleMax")}</span>
+      </div>
+
+      {error ? (
+        <p role="alert" className="text-sm font-semibold text-danger">
+          {t(errorKey(error))}
+        </p>
+      ) : null}
+
+      <div className="flex justify-end">
+        <SubmitButton variant="secondary" pending={pending} disabled={score < 1 || pending}>
+          {t("satisfaction.submit")}
+        </SubmitButton>
+      </div>
+    </form>
+  );
+}
 
 function FeedbackSaved() {
   const { t } = useI18n();
@@ -364,11 +494,18 @@ export function LetterDetailView() {
               )}
 
               {isAuthor && reply.status === "APPROVED" && !reply.isMine ? (
-                reply.feedbackGiven ? (
-                  <FeedbackSaved />
-                ) : (
-                  <FeedbackForm reply={reply} onSaved={refetch} />
-                )
+                <>
+                  {reply.satisfactionGiven ? (
+                    <SatisfactionSaved />
+                  ) : (
+                    <SatisfactionForm reply={reply} onSaved={refetch} />
+                  )}
+                  {reply.feedbackGiven ? (
+                    <FeedbackSaved />
+                  ) : (
+                    <FeedbackForm reply={reply} onSaved={refetch} />
+                  )}
+                </>
               ) : null}
             </article>
           ))}

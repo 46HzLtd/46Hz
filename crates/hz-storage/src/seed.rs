@@ -204,6 +204,8 @@ pub struct DemoSeed {
 const WIPE_ORDER: &[&str] = &[
     "sealed_items",
     "origin_records",
+    "satisfaction_receipts",
+    "anonymous_satisfaction_buckets",
     "feedback",
     "matches",
     "replies",

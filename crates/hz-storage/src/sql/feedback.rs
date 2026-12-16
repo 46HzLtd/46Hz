@@ -40,6 +40,22 @@ impl SqlStorage {
         w.finish(result).await
     }
 
+    pub(super) async fn submit_satisfaction_impl(
+        &self,
+        reply_id: &str,
+        from_user_id: &str,
+        score: u8,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()> {
+        if !(1..=5).contains(&score) {
+            return Err(StorageError::validation("score", "range_1_5"));
+        }
+        let mut w = self.begin_write("submit_satisfaction").await?;
+        let result =
+            satisfaction_tx(w.conn(), self.dialect, reply_id, from_user_id, score, now).await;
+        w.finish(result).await
+    }
+
     pub(super) async fn add_comment_impl(
         &self,
         input: NewComment,
@@ -196,6 +212,69 @@ async fn feedback_tx(
         feedback_id,
         responder_trust_score: next,
     })
+}
+
+async fn satisfaction_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    reply_id: &str,
+    from_user_id: &str,
+    score: u8,
+    now: DateTime<Utc>,
+) -> StorageResult<()> {
+    let sql = format!(
+        "SELECT r.id, r.letter_id, r.status, r.mask_state, r.delivered_at, l.author_id \
+         FROM replies r JOIN letters l ON l.id = r.letter_id WHERE r.id = $1{}",
+        d.lock_of("r")
+    );
+    let row = sqlx::query(&sql)
+        .bind(reply_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let row = row.ok_or(StorageError::NotFound)?;
+    if row.text("author_id")? != from_user_id {
+        return Err(refusal(conn, &row.text("letter_id")?, from_user_id).await?);
+    }
+    let status: ReplyStatus = row.wire("status")?;
+    let mask_state: MaskState = row.wire("mask_state")?;
+    let delivered = row.opt_ts("delivered_at")?.is_some_and(|at| at <= now);
+    if status != ReplyStatus::Approved || mask_state != MaskState::Full || !delivered {
+        return Err(StorageError::Forbidden);
+    }
+
+    let existing =
+        sqlx::query("SELECT COUNT(*) AS n FROM satisfaction_receipts WHERE reply_id = $1")
+            .bind(reply_id)
+            .fetch_one(&mut *conn)
+            .await?
+            .int("n")?;
+    if existing > 0 {
+        return Err(StorageError::FeedbackExists);
+    }
+
+    let inserted = sqlx::query("INSERT INTO satisfaction_receipts (reply_id) VALUES ($1)")
+        .bind(reply_id)
+        .execute(&mut *conn)
+        .await;
+    match inserted.map_err(StorageError::from) {
+        Ok(_) => {}
+        Err(StorageError::Conflict(_)) => return Err(StorageError::FeedbackExists),
+        Err(other) => return Err(other),
+    }
+
+    // Decoupled UTC-day bucket: zero link to user_id, letter_id, or reply_id.
+    let bucket_date = now.format("%Y-%m-%d").to_string();
+    sqlx::query(
+        "INSERT INTO anonymous_satisfaction_buckets (bucket_date, score, response_count) \
+         VALUES ($1, $2, 1) \
+         ON CONFLICT (bucket_date, score) DO UPDATE SET response_count = anonymous_satisfaction_buckets.response_count + 1",
+    )
+    .bind(bucket_date.as_str())
+    .bind(i64::from(score))
+    .execute(&mut *conn)
+    .await?;
+
+    Ok(())
 }
 
 async fn add_comment_tx(
