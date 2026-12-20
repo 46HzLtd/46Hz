@@ -200,6 +200,9 @@ public sealed partial class ExitSupportViewModel : ViewModelBase, IDisposable
         }
     }
 
+    /// <summary>Live sub-frame state for 60 fps native breathing visuals without waiting for the 100 ms tick.</summary>
+    public BreathingState SampleBreathingState() => _cadence.SampleNow();
+
     private void Show(BreathingState state)
     {
         Phase = state.Phase;
@@ -207,13 +210,7 @@ public sealed partial class ExitSupportViewModel : ViewModelBase, IDisposable
         SecondsText = state.IsActive ? F(LocaleKeys.ResourcesBreathSecondsLeft, ("seconds", state.SecondsRemaining)) : string.Empty;
         CycleText = state.IsActive ? F(LocaleKeys.ResourcesBreathCycle, ("current", state.Cycle), ("total", state.TotalCycles)) : string.Empty;
         Progress = state.Progress;
-        RingScale = !AnimationsEnabled ? 1.0 : state.Phase switch
-        {
-            BreathingPhase.Inhale => 0.7 + (0.3 * state.Progress),
-            BreathingPhase.Hold => 1.0,
-            BreathingPhase.Exhale => 1.0 - (0.3 * state.Progress),
-            _ => 0.7,
-        };
+        RingScale = !AnimationsEnabled ? 1.0 : BreathingCadence.SmoothRingScale(state);
     }
 
     protected override void OnLocaleChanged()

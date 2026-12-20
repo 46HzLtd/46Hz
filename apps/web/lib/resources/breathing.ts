@@ -160,3 +160,28 @@ export function discreteRingPercent(state: BreathingSnapshot): number {
   const elapsedSeconds = Math.min(totalSeconds, Math.max(0, totalSeconds - state.secondsRemaining + 1));
   return Math.round((elapsedSeconds / totalSeconds) * 100);
 }
+
+/**
+ * Smooth continuous breath-expansion curve (0..1) for the 7-petal luminous dot mandala and
+ * concentric halo waves. Continuous in value and slope at every 4-5-4 phase boundary.
+ *
+ * - `inhale` (4 s): cosine ease-in-out 0 → 1 as petals bloom into drifting stardust.
+ * - `hold` (5 s): weightless suspended peak (1 → 0.965 → 1) so the field feels airy, not frozen.
+ * - `exhale` (4 s): cosine ease-in-out 1 → 0 as particles curve back into the 7-petal mandala.
+ * - `idle` / `complete`: resting gathered state near 0.
+ */
+export function breathingEnergyAt(state: BreathingSnapshot): number {
+  if (state.phase === "inhale") {
+    return 0.5 - 0.5 * Math.cos(Math.PI * state.phaseProgress);
+  }
+  if (state.phase === "hold") {
+    return 1 - 0.035 * Math.sin(Math.PI * state.phaseProgress);
+  }
+  if (state.phase === "exhale") {
+    return 0.5 + 0.5 * Math.cos(Math.PI * state.phaseProgress);
+  }
+  if (state.phase === "complete") {
+    return 0.04;
+  }
+  return 0.08;
+}

@@ -169,4 +169,69 @@ public sealed class BreathingCadenceTests
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new BreathingCadence(new ManualTimeProvider(), tickInterval: TimeSpan.Zero));
     }
+
+    [Fact]
+    public void Smooth_energy_and_ring_scale_ease_continuously_across_4_5_4_phases()
+    {
+        var inhaleStart = BreathingCadence.StateAt(Pattern, 4, TimeSpan.Zero);
+        var inhaleMid = BreathingCadence.StateAt(Pattern, 4, TimeSpan.FromSeconds(2));
+        var holdStart = BreathingCadence.StateAt(Pattern, 4, TimeSpan.FromSeconds(4));
+        var holdMid = BreathingCadence.StateAt(Pattern, 4, TimeSpan.FromSeconds(6.5));
+        var exhaleMid = BreathingCadence.StateAt(Pattern, 4, TimeSpan.FromSeconds(11));
+        var complete = BreathingCadence.StateAt(Pattern, 4, TimeSpan.FromSeconds(52));
+
+        Assert.Equal(0.0, BreathingCadence.SmoothEnergy(inhaleStart), 3);
+        Assert.Equal(0.5, BreathingCadence.SmoothEnergy(inhaleMid), 3);
+        Assert.Equal(1.0, BreathingCadence.SmoothEnergy(holdStart), 3);
+        Assert.Equal(0.965, BreathingCadence.SmoothEnergy(holdMid), 3);
+        Assert.Equal(0.5, BreathingCadence.SmoothEnergy(exhaleMid), 3);
+        Assert.Equal(0.04, BreathingCadence.SmoothEnergy(complete), 3);
+
+        Assert.Equal(0.7, BreathingCadence.SmoothRingScale(inhaleStart), 3);
+        Assert.Equal(0.85, BreathingCadence.SmoothRingScale(inhaleMid), 3);
+        Assert.Equal(1.0, BreathingCadence.SmoothRingScale(holdStart), 3);
+        Assert.Equal(0.85, BreathingCadence.SmoothRingScale(exhaleMid), 3);
+    }
+
+    [Fact]
+    public void Mandala_field_has_seven_petal_coverage_premultiplied_bgra8_and_static_reduced_motion()
+    {
+        var field = new BreathingMandalaField(step: 0.05f, ambientCount: 24);
+        Assert.True(field.DotCount > 250);
+
+        var sectorCounts = new int[BreathingMandalaField.PetalCount];
+        foreach (var dot in field.Dots)
+        {
+            if (dot.IsAmbient)
+            {
+                continue;
+            }
+            var norm = (dot.Angle + MathF.PI) / (MathF.PI * 2f);
+            var sector = Math.Clamp((int)(norm * BreathingMandalaField.PetalCount), 0, BreathingMandalaField.PetalCount - 1);
+            sectorCounts[sector]++;
+        }
+        Assert.All(sectorCounts, count => Assert.True(count > 20));
+
+        const int size = 64;
+        var a = new byte[size * size * 4];
+        var b = new byte[size * size * 4];
+
+        // Reduced motion produces identical frames regardless of time, energy, or ripples.
+        ReadOnlySpan<MandalaRipple> ripples = [new MandalaRipple(0f, 0f, 1.0f)];
+        field.RenderBgra8(a, size, size, energy: 0.1, timeSec: 0.0, ReadOnlySpan<MandalaRipple>.Empty, reducedMotion: true);
+        field.RenderBgra8(b, size, size, energy: 0.95, timeSec: 8.5, ripples, reducedMotion: true);
+        Assert.Equal(a, b);
+        Assert.Contains(a, value => value > 0);
+
+        // Live frame preserves premultiplied BGRA8 invariant (B, G, R <= A on every pixel).
+        field.RenderBgra8(b, size, size, energy: 0.9, timeSec: 3.2, ripples, reducedMotion: false);
+        Assert.NotEqual(a, b);
+        for (var i = 0; i < b.Length; i += 4)
+        {
+            var alpha = b[i + 3];
+            Assert.True(b[i] <= alpha);
+            Assert.True(b[i + 1] <= alpha);
+            Assert.True(b[i + 2] <= alpha);
+        }
+    }
 }

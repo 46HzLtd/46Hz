@@ -1,4 +1,3 @@
-using System.Numerics;
 using System.Runtime.InteropServices;
 using Hz46.Core.Localization;
 using Hz46.Core.ViewModels;
@@ -16,13 +15,15 @@ public sealed partial class ExitSupportPage : HzPage
     {
         Target = Vm;
         InitializeComponent();
-        Unloaded += (_, _) => Vm.Dispose();
+        MandalaCanvas.Attach(Vm);
+        Unloaded += (_, _) =>
+        {
+            MandalaCanvas.Detach();
+            Vm.Dispose();
+        };
     }
 
     public ExitSupportViewModel Vm { get; } = App.GetService<ExitSupportViewModel>();
-
-    /// <summary>The breathing ring's scale (0.7 to 1.0, smoothed by the ring's scale transition).</summary>
-    public static Vector3 RingScale(double scale) => new((float)scale, (float)scale, 1f);
 
     private async void Call_Click(object sender, RoutedEventArgs e)
     {

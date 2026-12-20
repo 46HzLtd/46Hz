@@ -507,84 +507,210 @@ html.theme-dark body {
   }
 }
 
-/* Modern Web Guidance: progress-ring + motion. Registered numeric custom property for the 4-5-4 breathing ring
-   (components/breathing-guide.tsx). Native <progress> carries the semantic value; conic-gradient + border-area
-   draws the ring, with a radial mask-image fallback for Firefox and forced-colors system colors. */
-@property --value {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
+/* Modern Web Guidance: motion + forced-colors. Serene 4-5-4 breathing sanctuary (components/breathing-guide.tsx).
+   The 7-petal Schumann harmonic dot mandala renders on <canvas> inside a twilight sanctuary aperture, backed by
+   compositor-only concentric halo rings (transform/opacity only) and a semantic <progress> element that stays
+   screen-reader accessible in normal mode and surfaces as a crisp system-colored bar in forced-colors mode. */
+.breathing-sanctuary {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  border: 1px solid color-mix(in oklch, hsl(var(--accent)) 32%, transparent);
+  background: radial-gradient(
+    circle at 50% 42%,
+    color-mix(in oklch, hsl(var(--accent)) 28%, #0e2025) 0%,
+    #091519 68%,
+    #050d10 100%
+  );
+  color: #eef6f4;
+  box-shadow:
+    inset 0 1px 0 rgb(238 246 244 / 0.08),
+    0 18px 40px -24px rgb(4 12 16 / 0.65);
 }
 
-.breathing-ring-wrapper {
+.dark .breathing-sanctuary {
+  border-color: color-mix(in oklch, hsl(var(--accent)) 28%, transparent);
+  background: radial-gradient(
+    circle at 50% 42%,
+    color-mix(in oklch, hsl(var(--accent)) 20%, #09161a) 0%,
+    #061014 68%,
+    #03090b 100%
+  );
+}
+
+.breathing-sanctuary-ink {
+  color: #eef6f4;
+}
+
+.breathing-sanctuary-muted {
+  color: #b5cfc9;
+}
+
+.breathing-sanctuary-pip {
+  background: rgb(238 246 244 / 0.24);
+}
+
+.breathing-sanctuary-pip[data-state="done"] {
+  background: rgb(124 218 208 / 0.72);
+}
+
+.breathing-sanctuary-pip[data-state="current"] {
+  background: #9ce6e2;
+  box-shadow: 0 0 10px rgb(124 200 242 / 0.55);
+}
+
+.breathing-sanctuary-pill {
+  min-height: 44px;
+  border: 1px solid rgb(238 246 244 / 0.16);
+  background: rgb(238 246 244 / 0.07);
+  color: #e6f3f0;
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    transform 150ms ease;
+}
+
+.breathing-sanctuary-pill:hover {
+  border-color: rgb(238 246 244 / 0.3);
+  background: rgb(238 246 244 / 0.14);
+}
+
+.breathing-sanctuary-pill:active {
+  transform: scale(0.98);
+}
+
+.breathing-sanctuary-pill[data-active="true"] {
+  border-color: rgb(124 200 242 / 0.48);
+  background: rgb(124 200 242 / 0.16);
+  color: #f4fbfa;
+}
+
+.breathing-sanctuary-restart {
+  min-height: 44px;
+  border: 1px solid rgb(156 230 226 / 0.42);
+  background: rgb(124 218 208 / 0.18);
+  color: #f4fbfa;
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    transform 150ms ease;
+}
+
+.breathing-sanctuary-restart:hover {
+  border-color: rgb(156 230 226 / 0.65);
+  background: rgb(124 218 208 / 0.28);
+}
+
+.breathing-stage {
   position: relative;
+  width: min(100%, 19rem);
+  aspect-ratio: 1;
   display: grid;
   place-items: center;
+  touch-action: manipulation;
+  user-select: none;
 }
 
-progress.breathing-progress-ring {
-  --ring-size: 12.5rem;
-  --ring-thickness: 10px;
-  --ring-track: hsl(var(--border) / 0.55);
-  --ring-fill: hsl(var(--success));
-  appearance: none;
-  width: var(--ring-size);
-  height: var(--ring-size);
+.breathing-ambient-glow {
+  position: absolute;
+  inset: 14%;
   border-radius: 50%;
-  border: var(--ring-thickness) solid transparent;
-  background: conic-gradient(
-    var(--ring-fill) calc(var(--value) * 1%),
-    var(--ring-track) 0
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgb(124 200 242 / 0.24) 0%,
+    rgb(68 194 178 / 0.11) 46%,
+    transparent 74%
   );
-  background-origin: border-box;
-  background-clip: border-area;
-  transition: --value 0s linear;
+  will-change: transform, opacity;
 }
 
-progress.breathing-progress-ring[data-phase="hold"] {
-  --ring-fill: color-mix(in oklch, hsl(var(--success)) 72%, hsl(var(--accent)));
+.breathing-halo-wave {
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  border: 1px solid rgb(166 226 238 / 0.22);
+  pointer-events: none;
+  will-change: transform, opacity;
 }
 
-progress.breathing-progress-ring[data-phase="exhale"] {
-  --ring-fill: hsl(var(--accent));
+.breathing-dotflow-canvas {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: pointer;
 }
 
-progress.breathing-progress-ring[value="100"] {
-  --ring-fill: hsl(var(--success));
+.breathing-semantic-progress {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
-/* Keep vendor pseudo-elements in separate rules so an unrecognized prefix never drops the whole selector list. */
-progress.breathing-progress-ring::-webkit-progress-bar {
-  display: none;
-  background: none;
-}
+@media (prefers-reduced-motion: reduce) {
+  .breathing-ambient-glow,
+  .breathing-halo-wave {
+    will-change: auto;
+  }
 
-progress.breathing-progress-ring::-webkit-progress-value {
-  display: none;
-  background: none;
-}
-
-progress.breathing-progress-ring::-moz-progress-bar {
-  display: none;
-  background: none;
-}
-
-/* Declarations inside a top-level @supports need a selector, or the parser drops them. */
-@supports not (background-clip: border-area) {
-  progress.breathing-progress-ring {
-    border: 0;
-    mask-image: radial-gradient(
-      transparent calc(50% - var(--ring-thickness)),
-      black calc(50% - var(--ring-thickness) + 0.5px)
-    );
+  .breathing-dotflow-canvas {
+    cursor: default;
   }
 }
 
 @media (forced-colors: active) {
-  progress.breathing-progress-ring {
-    forced-color-adjust: none;
-    --ring-fill: CanvasText;
-    --ring-track: Canvas;
+  .breathing-sanctuary {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .breathing-sanctuary-ink,
+  .breathing-sanctuary-muted {
+    color: CanvasText;
+  }
+
+  .breathing-sanctuary-pip {
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+
+  .breathing-sanctuary-pip[data-state="done"],
+  .breathing-sanctuary-pip[data-state="current"] {
+    background: Highlight;
+    border-color: Highlight;
+    box-shadow: none;
+  }
+
+  .breathing-sanctuary-pill,
+  .breathing-sanctuary-restart {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonText;
+  }
+
+  .breathing-ambient-glow,
+  .breathing-halo-wave {
+    display: none;
+  }
+
+  .breathing-semantic-progress {
+    position: static;
+    width: min(100%, 14rem);
+    height: 6px;
+    margin: 0.5rem auto 0;
+    overflow: visible;
+    clip-path: none;
+    accent-color: Highlight;
   }
 }
 

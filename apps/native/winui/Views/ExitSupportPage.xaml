@@ -52,51 +52,42 @@
                 </StackPanel>
             </Border>
 
-            <!-- 4-5-4 breathing. Under reduced motion the ring stays still and the words lead. The ring is a picture
-                 only: the phase, the seconds and the breath count sit under it, where they wrap with the page at any text
-                 size (inside the fixed 240 DIP circle a large text size cut them off). The outline brush stays visible
-                 in high contrast. -->
+            <!-- 4-5-4 breathing. Renders a 7-petal Schumann harmonic dot mandala that stays still under reduced motion
+                 and adapts to Windows High Contrast. The phase, seconds and breath count sit calmly underneath so
+                 enlarged text wraps cleanly without clipping. -->
             <Border Style="{StaticResource HzCardStyle}">
                 <StackPanel Spacing="12">
                     <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.ResourcesExitBreathPrompt, Mode=OneWay}" />
                     <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ResourcesExitBreathPattern, Mode=OneWay}" />
-                    <Grid
-                        Width="240"
-                        Height="240"
+                    <controls:BreathingMandalaCanvas
+                        x:Name="MandalaCanvas"
                         HorizontalAlignment="Center"
-                        AutomationProperties.Name="{x:Bind Strings.ResourcesBreathingRingAria, Mode=OneWay}">
-                        <Ellipse Stroke="{ThemeResource HzDecorativeStrokeBrush}" StrokeThickness="2" />
-                        <Ellipse
-                            x:Name="BreathRing"
-                            Margin="20"
-                            CenterPoint="100,100,0"
-                            Fill="{ThemeResource HzChipFillBrush}"
-                            Scale="{x:Bind local:ExitSupportPage.RingScale(Vm.RingScale), Mode=OneWay}"
-                            Stroke="{ThemeResource HzExitStrokeBrush}"
-                            StrokeThickness="4">
-                            <Ellipse.ScaleTransition>
-                                <Vector3Transition Duration="0:0:0.9" />
-                            </Ellipse.ScaleTransition>
-                        </Ellipse>
-                    </Grid>
-                    <StackPanel HorizontalAlignment="Center" Spacing="2">
+                        AutomationProperties.Name="{x:Bind Strings.ResourcesBreathingRingAria, Mode=OneWay}" />
+                    <StackPanel HorizontalAlignment="Center" Spacing="4">
                         <TextBlock
                             HorizontalAlignment="Center"
+                            FontSize="16"
                             Style="{StaticResource HzStrongTextStyle}"
                             Text="{x:Bind Vm.PhaseText, Mode=OneWay}"
                             TextAlignment="Center" />
-                        <TextBlock
+                        <StackPanel
                             HorizontalAlignment="Center"
-                            FontSize="22"
-                            Text="{x:Bind Vm.SecondsText, Mode=OneWay}"
-                            TextAlignment="Center"
-                            Visibility="{x:Bind local:HzPage.HasText(Vm.SecondsText), Mode=OneWay}" />
-                        <TextBlock
-                            HorizontalAlignment="Center"
-                            Style="{StaticResource HzCaptionTextStyle}"
-                            Text="{x:Bind Vm.CycleText, Mode=OneWay}"
-                            TextAlignment="Center"
-                            Visibility="{x:Bind local:HzPage.HasText(Vm.CycleText), Mode=OneWay}" />
+                            Orientation="Horizontal"
+                            Spacing="8"
+                            Visibility="{x:Bind local:HzPage.HasText(Vm.SecondsText), Mode=OneWay}">
+                            <TextBlock
+                                Style="{StaticResource HzCaptionTextStyle}"
+                                Text="{x:Bind Vm.SecondsText, Mode=OneWay}" />
+                            <TextBlock
+                                AutomationProperties.AccessibilityView="Raw"
+                                Style="{StaticResource HzCaptionTextStyle}"
+                                Text="·"
+                                Visibility="{x:Bind local:HzPage.HasText(Vm.CycleText), Mode=OneWay}" />
+                            <TextBlock
+                                Style="{StaticResource HzCaptionTextStyle}"
+                                Text="{x:Bind Vm.CycleText, Mode=OneWay}"
+                                Visibility="{x:Bind local:HzPage.HasText(Vm.CycleText), Mode=OneWay}" />
+                        </StackPanel>
                     </StackPanel>
                     <Button
                         HorizontalAlignment="Center"
