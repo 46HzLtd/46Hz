@@ -128,7 +128,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
   ```
 - [ ] 주소 감시 작업을 등록했어요. `C:\46Hz\Watch-CaddyBind.ps1`이 부팅 1분 뒤와 5분마다 SYSTEM으로 돌면서 `default_bind`의 주소가 아직 이 PC의 주소인지 봐요.
   - 주소가 그대로인데 Caddy 서비스가 멈춰 있으면(예: 지난번 재시작 실패) 시작해요. 사용 안 함(Disabled)으로 둔 서비스는 건드리지 않아요.
-  - 주소가 바뀌었으면 기본 경로(default route)를 가진 네트워크의 IPv4 주소로 그 줄을 고친 **사본**을 Caddyfile 옆에 만들어 `caddy validate`로 검사해요. 검사를 통과해야만 사본을 Caddyfile 자리에 한 번에 바꿔 넣고(바뀌기 전 파일은 `C:\Caddy\Caddyfile.bind-watch-backup`에 그대로 남아요) Caddy를 다시 시작해요. 검사에 실패하면 사본만 지우고 Caddyfile과 Caddy는 그대로 둬요.
+  - 주소가 바뀌었으면 기본 경로(default route)를 가진 네트워크의 IPv4 주소로 그 줄을 고친 **사본**을 Caddyfile 옆에 만들어 `caddy validate`로 검사해요. ZeroTier·Tailscale·WireGuard 같은 오버레이/VPN 어댑터와 더미 기본 경로는 자동으로 건너뛰고(공인 `default_bind`는 사설 IP로 바뀌지 않아요), `-InterfaceAlias Ethernet`으로 특정 인터페이스를 고정할 수도 있어요. 검사를 통과해야만 사본을 Caddyfile 자리에 한 번에 바꿔 넣고(바뀌기 전 파일은 `C:\Caddy\Caddyfile.bind-watch-backup`에 그대로 남아요) Caddy를 다시 시작해요. 검사에 실패하면 사본만 지우고 Caddyfile과 Caddy는 그대로 둬요.
   - 바꾸거나 시작하거나 검사할 때마다 `C:\Caddy\bind-watch.log`에 시각, 주소, 결과를 한 줄 남겨요(방문자 정보는 없어요).
   ```powershell
   C:\46Hz\Watch-CaddyBind.ps1 -WhatIf     # 지금 바꿀 것이 있는지 보기만 해요

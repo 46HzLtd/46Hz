@@ -66,11 +66,55 @@ interface FakeService {
   fail?: boolean;
 }
 
+interface FakeNetRoute {
+  interfaceIndex: number;
+  nextHop: string;
+  routeMetric: number;
+}
+
+interface FakeNetInterface {
+  interfaceIndex: number;
+  interfaceAlias: string;
+  connectionState: "Connected" | "Disconnected";
+  interfaceMetric: number;
+}
+
+interface FakeNetAddress {
+  interfaceIndex: number;
+  interfaceAlias: string;
+  ipAddress: string;
+  addressState?: "Preferred" | "Tentative";
+  prefixOrigin?: "Dhcp" | "Manual";
+}
+
+interface FakeNetwork {
+  routes: FakeNetRoute[];
+  interfaces: FakeNetInterface[];
+  addresses: FakeNetAddress[];
+}
+
 interface WatchOptions {
   caddyExit?: number;
   /** A stand-in service; without it the script talks to a service that does not exist. */
   service?: FakeService;
+  /** Stand-in NetTCPIP cmdlets for testing default-route and interface selection without touching host networking. */
+  network?: FakeNetwork;
 }
+
+// Stand-ins for NetTCPIP cmdlets, reading JSON from FAKE_NET_JSON.
+const FAKE_NET_CMDLETS = [
+  "function global:Get-NetRoute { [CmdletBinding()] param([string]$AddressFamily, [string]$DestinationPrefix, [string]$PolicyStore)",
+  "  $net = Get-Content -LiteralPath $env:FAKE_NET_JSON -Raw | ConvertFrom-Json",
+  "  @($net.routes | ForEach-Object { [pscustomobject]@{ InterfaceIndex = [int]$_.interfaceIndex; NextHop = [string]$_.nextHop; RouteMetric = [int]$_.routeMetric } }) }",
+  "function global:Get-NetIPInterface { [CmdletBinding()] param([int]$InterfaceIndex = -1, [string]$InterfaceAlias, [string]$AddressFamily, [string]$PolicyStore)",
+  "  $net = Get-Content -LiteralPath $env:FAKE_NET_JSON -Raw | ConvertFrom-Json",
+  "  @($net.interfaces | Where-Object { ($InterfaceIndex -lt 0 -or [int]$_.interfaceIndex -eq $InterfaceIndex) -and ([string]::IsNullOrEmpty($InterfaceAlias) -or [string]$_.interfaceAlias -eq $InterfaceAlias) } |",
+  "    ForEach-Object { [pscustomobject]@{ InterfaceIndex = [int]$_.interfaceIndex; InterfaceAlias = [string]$_.interfaceAlias; ConnectionState = [string]$_.connectionState; InterfaceMetric = [int]$_.interfaceMetric } }) }",
+  "function global:Get-NetIPAddress { [CmdletBinding()] param([int]$InterfaceIndex = -1, [string]$IPAddress, [string]$AddressFamily, [string]$PolicyStore)",
+  "  $net = Get-Content -LiteralPath $env:FAKE_NET_JSON -Raw | ConvertFrom-Json",
+  "  @($net.addresses | Where-Object { ($InterfaceIndex -lt 0 -or [int]$_.interfaceIndex -eq $InterfaceIndex) -and ([string]::IsNullOrEmpty($IPAddress) -or [string]$_.ipAddress -eq $IPAddress) } |",
+  "    ForEach-Object { $st = $_.PSObject.Properties['addressState']; $or = $_.PSObject.Properties['prefixOrigin']; [pscustomobject]@{ InterfaceIndex = [int]$_.interfaceIndex; InterfaceAlias = [string]$_.interfaceAlias; IPAddress = [string]$_.ipAddress; AddressState = if ($st) { [string]$st.Value } else { 'Preferred' }; PrefixOrigin = if ($or) { [string]$or.Value } else { 'Dhcp' } } }) }"
+].join("\n");
 
 /** This process's environment without PSModulePath: a PowerShell 7 module path breaks Windows PowerShell 5.1. */
 function powershellEnv(dir: string, options: WatchOptions): NodeJS.ProcessEnv {
@@ -84,6 +128,11 @@ function powershellEnv(dir: string, options: WatchOptions): NodeJS.ProcessEnv {
     env.FAKE_SERVICE_START = options.service.startType ?? "Automatic";
     env.FAKE_SERVICE_LOG = join(dir, "service.txt");
     if (options.service.fail) env.FAKE_SERVICE_FAIL = "1";
+  }
+  if (options.network) {
+    const netPath = join(dir, "fake-net.json");
+    writeFileSync(netPath, JSON.stringify(options.network));
+    env.FAKE_NET_JSON = netPath;
   }
   return env;
 }
@@ -103,6 +152,7 @@ function watch(dir: string, args: string[], options: WatchOptions = {}) {
   // -EncodedCommand so the stand-in cmdlets can be defined first; the script's own exit code is passed on.
   const command = [
     options.service ? FAKE_SERVICE_CMDLETS : "",
+    options.network ? FAKE_NET_CMDLETS : "",
     `& ${quote(SCRIPT)} ${scriptArgs.map((arg) => (/^-[A-Za-z]+$/.test(arg) ? arg : quote(arg))).join(" ")}`,
     "exit $LASTEXITCODE"
   ].join("\n");
@@ -313,5 +363,109 @@ describe("Watch-CaddyBind.ps1", { skip: available ? false : "needs Windows Power
     const both = watch(dir, ["-Install", "-Check", "-WhatIf"]);
     assert.notEqual(both.status, 0);
     assert.match(both.out, /Use only one of -Check, -Install and -Uninstall/);
+
+    const pinned = watch(dir, ["-Install", "-InterfaceAlias", "Ethernet", "-WhatIf"]);
+    assert.equal(pinned.status, 0, pinned.out);
+    assert.match(pinned.out, /-InterfaceAlias "Ethernet"/);
+  });
+
+  it("ignores ZeroTier/VPN placeholder routes and private VPNs during a public DHCP blip", () => {
+    const dir = setup(CRLF_CADDYFILE);
+    // Ethernet briefly lost its DHCP lease while ZeroTier keeps its placeholder 0.0.0.0/0 route.
+    const ztOnly = watch(dir, [], {
+      service: { status: "Running" },
+      network: {
+        routes: [{ interfaceIndex: 14, nextHop: "25.255.255.254", routeMetric: 9999 }],
+        interfaces: [{ interfaceIndex: 14, interfaceAlias: "ZeroTier One [deadbeef]", connectionState: "Connected", interfaceMetric: 35 }],
+        addresses: [{ interfaceIndex: 14, interfaceAlias: "ZeroTier One [deadbeef]", ipAddress: "10.0.0.17", prefixOrigin: "Manual" }]
+      }
+    });
+    assert.equal(ztOnly.status, 3, ztOnly.out);
+    assert.equal(readFileSync(join(dir, "Caddyfile"), "utf8"), CRLF_CADDYFILE, "Caddyfile stays on public IP");
+    assert.equal(ztOnly.service, "", "Caddy is not restarted onto ZeroTier");
+
+    // Even an unknown low-metric VPN adapter with an RFC 1918 address cannot hijack a public default_bind.
+    const unknownVpn = watch(dir, [], {
+      service: { status: "Running" },
+      network: {
+        routes: [{ interfaceIndex: 20, nextHop: "10.8.0.1", routeMetric: 5 }],
+        interfaces: [{ interfaceIndex: 20, interfaceAlias: "CustomTunnel", connectionState: "Connected", interfaceMetric: 10 }],
+        addresses: [{ interfaceIndex: 20, interfaceAlias: "CustomTunnel", ipAddress: "10.8.0.2", prefixOrigin: "Manual" }]
+      }
+    });
+    assert.equal(unknownVpn.status, 3, unknownVpn.out);
+    assert.equal(readFileSync(join(dir, "Caddyfile"), "utf8"), CRLF_CADDYFILE);
+    assert.equal(unknownVpn.service, "");
+  });
+
+  it("recovers automatically from a stuck overlay bind and tracks real DHCP changes on public or LAN hosts", () => {
+    // Stuck on ZeroTier (10.0.0.17) while Ethernet is back with 198.51.100.8.
+    const stuckDir = setup(CRLF_CADDYFILE.replace("198.51.100.7", "10.0.0.17"));
+    const recovered = watch(stuckDir, [], {
+      service: { status: "Running" },
+      network: {
+        routes: [
+          { interfaceIndex: 14, nextHop: "25.255.255.254", routeMetric: 9999 },
+          { interfaceIndex: 7, nextHop: "198.51.100.1", routeMetric: 0 }
+        ],
+        interfaces: [
+          { interfaceIndex: 14, interfaceAlias: "ZeroTier One [deadbeef]", connectionState: "Connected", interfaceMetric: 35 },
+          { interfaceIndex: 7, interfaceAlias: "Ethernet", connectionState: "Connected", interfaceMetric: 25 }
+        ],
+        addresses: [
+          { interfaceIndex: 14, interfaceAlias: "ZeroTier One [deadbeef]", ipAddress: "10.0.0.17", prefixOrigin: "Manual" },
+          { interfaceIndex: 7, interfaceAlias: "Ethernet", ipAddress: "198.51.100.8", prefixOrigin: "Dhcp" }
+        ]
+      }
+    });
+    assert.equal(recovered.status, 0, recovered.out);
+    assert.ok(readFileSync(join(stuckDir, "Caddyfile"), "utf8").includes("default_bind 198.51.100.8 "));
+    assert.equal(recovered.service.trim(), `restart ${FAKE_SERVICE}`);
+
+    // Legitimate LAN-behind-NAT DHCP change (192.168.1.50 -> 192.168.1.51) still works alongside ZeroTier.
+    const lanDir = setup(CRLF_CADDYFILE.replace("198.51.100.7", "192.168.1.50"));
+    const lanMoved = watch(lanDir, [], {
+      service: { status: "Running" },
+      network: {
+        routes: [
+          { interfaceIndex: 14, nextHop: "25.255.255.254", routeMetric: 9999 },
+          { interfaceIndex: 7, nextHop: "192.168.1.1", routeMetric: 0 }
+        ],
+        interfaces: [
+          { interfaceIndex: 14, interfaceAlias: "ZeroTier One [deadbeef]", connectionState: "Connected", interfaceMetric: 35 },
+          { interfaceIndex: 7, interfaceAlias: "Ethernet", connectionState: "Connected", interfaceMetric: 25 }
+        ],
+        addresses: [
+          { interfaceIndex: 14, interfaceAlias: "ZeroTier One [deadbeef]", ipAddress: "10.0.0.17", prefixOrigin: "Manual" },
+          { interfaceIndex: 7, interfaceAlias: "Ethernet", ipAddress: "192.168.1.51", prefixOrigin: "Dhcp" }
+        ]
+      }
+    });
+    assert.equal(lanMoved.status, 0, lanMoved.out);
+    assert.ok(readFileSync(join(lanDir, "Caddyfile"), "utf8").includes("default_bind 192.168.1.51 "));
+    assert.equal(lanMoved.service.trim(), `restart ${FAKE_SERVICE}`);
+
+    // -InterfaceAlias pins both assignment check and address selection strictly to the named interface.
+    const pinDir = setup(CRLF_CADDYFILE);
+    const pinned = watch(pinDir, ["-InterfaceAlias", "Ethernet"], {
+      service: { status: "Running" },
+      network: {
+        routes: [
+          { interfaceIndex: 8, nextHop: "203.0.113.1", routeMetric: 0 },
+          { interfaceIndex: 7, nextHop: "198.51.100.1", routeMetric: 50 }
+        ],
+        interfaces: [
+          { interfaceIndex: 8, interfaceAlias: "Ethernet 2", connectionState: "Connected", interfaceMetric: 10 },
+          { interfaceIndex: 7, interfaceAlias: "Ethernet", connectionState: "Connected", interfaceMetric: 25 }
+        ],
+        addresses: [
+          { interfaceIndex: 8, interfaceAlias: "Ethernet 2", ipAddress: "203.0.113.9", prefixOrigin: "Dhcp" },
+          { interfaceIndex: 7, interfaceAlias: "Ethernet", ipAddress: "198.51.100.8", prefixOrigin: "Dhcp" }
+        ]
+      }
+    });
+    assert.equal(pinned.status, 0, pinned.out);
+    assert.ok(readFileSync(join(pinDir, "Caddyfile"), "utf8").includes("default_bind 198.51.100.8 "));
+    assert.equal(pinned.service.trim(), `restart ${FAKE_SERVICE}`);
   });
 });

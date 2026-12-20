@@ -11,10 +11,13 @@
   1. It reads the one active `default_bind` line of the Caddyfile (-CaddyfilePath). Without one there is nothing to
      watch and it stops (exit 0). The line keeps any other address on it (an IPv6 address, which must be static: it
      is not watched); exactly one plain IPv4 address on it is watched.
-  2. When that address is still assigned to this PC, it makes sure the Caddy service (-ServiceName) runs: a stopped
-     service (after a restart that failed, for example) is started, and that start is logged. A disabled service,
-     or one that is starting, stopping or paused, is left alone. Otherwise the current address is the IPv4 address
-     of the network interface that holds the default route (-CurrentAddress overrides it).
+  2. When that address is still assigned to a non-overlay interface on this PC (or to -InterfaceAlias when given), it
+     makes sure the Caddy service (-ServiceName) runs: a stopped service (after a restart that failed, for example) is
+     started, and that start is logged. A disabled service, or one that is starting, stopping or paused, is left alone.
+     Otherwise the current address is the IPv4 address of the network interface that holds the default route
+     (-CurrentAddress overrides it). Overlay/VPN interfaces (ZeroTier, Tailscale, WireGuard, Wintun, WSL) and
+     placeholder default routes (NextHop 25.255.255.254 or RouteMetric >= 9000) are ignored, and a public default_bind
+     never switches to a private/non-public IPv4 address.
   3. It writes a candidate copy of the Caddyfile next to it with that one address changed and runs `caddy validate`
      on the copy. Validation runs with a fresh, private Caddy data folder next to the Caddyfile (deleted
      afterwards), so it never touches the certificates and keys of the running Caddy; its output is discarded (the
@@ -62,6 +65,10 @@
 .PARAMETER CurrentAddress
   Use this IPv4 address instead of the one of the default route's interface.
 
+.PARAMETER InterfaceAlias
+  Watch only this network interface (for example 'Ethernet'). Forwarded to the scheduled tasks by -Install. When
+  omitted, overlay/VPN interfaces and placeholder default routes are ignored automatically.
+
 .PARAMETER Check
   Only validate the unchanged Caddyfile and log the result.
 
@@ -85,6 +92,8 @@ param(
     [string]$ServiceName = 'caddy',
     [string]$LogPath,
     [string]$CurrentAddress,
+    [ValidatePattern('^[^"`\r\n]*$')]
+    [string]$InterfaceAlias,
     [ValidateNotNullOrEmpty()]
     [string]$TaskName = 'Caddy bind watch',
     [ValidatePattern('^\\([^\\]+\\)*$')]
@@ -105,7 +114,7 @@ if (@(@($Check.IsPresent, $Install.IsPresent, $Uninstall.IsPresent) | Where-Obje
 # Loaded up front: with -WhatIf, loading them on first use would print a line for each alias they define.
 $savedWhatIf = $WhatIfPreference
 $WhatIfPreference = $false
-Import-Module CimCmdlets, NetTCPIP, ScheduledTasks -ErrorAction SilentlyContinue
+Import-Module CimCmdlets, NetTCPIP, ScheduledTasks -NoClobber -ErrorAction SilentlyContinue
 $WhatIfPreference = $savedWhatIf
 
 # Accounts allowed to change what SYSTEM runs: Administrators, SYSTEM, TrustedInstaller.
@@ -215,27 +224,61 @@ function Test-IPv4([string]$Text) {
     ($Text -match '^\d{1,3}(\.\d{1,3}){3}$') -and [System.Net.IPAddress]::TryParse($Text, [ref]$parsed)
 }
 
-# The IPv4 address of the connected interface that holds the default route (lowest route plus interface metric),
-# or $null when there is none or it has several usable addresses and none of them alone came from DHCP.
-function Get-DefaultRouteAddress {
-    $best = $null
-    $bestMetric = [int64]::MaxValue
-    foreach ($route in @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -PolicyStore ActiveStore -ErrorAction SilentlyContinue)) {
-        $interface = Get-NetIPInterface -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction SilentlyContinue
-        if ($null -eq $interface -or [string]$interface.ConnectionState -ne 'Connected') {
-            continue
-        }
-        $metric = [int64]$route.RouteMetric + [int64]$interface.InterfaceMetric
-        if ($metric -lt $bestMetric) {
-            $best = $route
-            $bestMetric = $metric
-        }
+# Globally routable unicast IPv4 (excludes RFC 1918, CGNAT 100.64/10, loopback, link-local, 0/8, multicast/reserved).
+# RFC 5737 documentation ranges remain allowed so tests using 198.51.100.x exercise the public-address path.
+function Test-PublicIPv4([string]$Text) {
+    $parsed = $null
+    if (-not (Test-IPv4 $Text) -or -not [System.Net.IPAddress]::TryParse($Text, [ref]$parsed)) {
+        return $false
     }
-    if ($null -eq $best) {
-        return $null
+    $bytes = $parsed.GetAddressBytes()
+    if ($bytes.Length -ne 4) {
+        return $false
     }
-    $addresses = @(Get-NetIPAddress -InterfaceIndex $best.InterfaceIndex -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
-            Where-Object { [string]$_.AddressState -eq 'Preferred' -and -not $_.IPAddress.StartsWith('169.254.') })
+    if ($bytes[0] -eq 0 -or $bytes[0] -eq 10 -or $bytes[0] -eq 127 -or $bytes[0] -ge 224) {
+        return $false
+    }
+    if ($bytes[0] -eq 100 -and ($bytes[1] -band 0xC0) -eq 64) {
+        return $false
+    }
+    if ($bytes[0] -eq 169 -and $bytes[1] -eq 254) {
+        return $false
+    }
+    if ($bytes[0] -eq 172 -and ($bytes[1] -band 0xF0) -eq 16) {
+        return $false
+    }
+    if ($bytes[0] -eq 192 -and $bytes[1] -eq 168) {
+        return $false
+    }
+    $true
+}
+
+# Virtual overlay/VPN adapters must not hijack a server's public Caddy default_bind during a DHCP blip.
+function Test-OverlayInterface([string]$Alias) {
+    (-not [string]::IsNullOrWhiteSpace($Alias)) -and ($Alias -match '(?i)^(ZeroTier|Tailscale|WireGuard|Wintun|vEthernet \(WSL)')
+}
+
+# ZeroTier on Windows installs a placeholder 0.0.0.0/0 route (NextHop 25.255.255.254, RouteMetric 9999) for NLA.
+function Test-UsableDefaultRoute($Route) {
+    if ($null -eq $Route) {
+        return $false
+    }
+    if ([string]$Route.NextHop -eq '25.255.255.254') {
+        return $false
+    }
+    if ([int64]$Route.RouteMetric -ge 9000) {
+        return $false
+    }
+    $true
+}
+
+function Select-InterfaceIPv4([int]$InterfaceIndex, [bool]$RequirePublic) {
+    $addresses = @(Get-NetIPAddress -InterfaceIndex $InterfaceIndex -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
+            Where-Object {
+                [string]$_.AddressState -eq 'Preferred' -and
+                -not $_.IPAddress.StartsWith('169.254.') -and
+                ((-not $RequirePublic) -or (Test-PublicIPv4 $_.IPAddress))
+            })
     if ($addresses.Count -eq 1) {
         return $addresses[0].IPAddress
     }
@@ -246,9 +289,51 @@ function Get-DefaultRouteAddress {
     return $null
 }
 
-function Test-AddressAssigned([string]$Address) {
+# The IPv4 address of the connected interface that holds the default route (lowest route plus interface metric),
+# or of -InterfaceAlias when pinned, or $null when there is none or it has several usable addresses and none of them
+# alone came from DHCP.
+function Get-DefaultRouteAddress([bool]$RequirePublic, [string]$OnlyInterfaceAlias) {
+    if (-not [string]::IsNullOrWhiteSpace($OnlyInterfaceAlias)) {
+        $interface = Get-NetIPInterface -InterfaceAlias $OnlyInterfaceAlias -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -eq $interface -or [string]$interface.ConnectionState -ne 'Connected') {
+            return $null
+        }
+        return Select-InterfaceIPv4 ([int]$interface.InterfaceIndex) $RequirePublic
+    }
+    $bestAddress = $null
+    $bestMetric = [int64]::MaxValue
+    foreach ($route in @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -PolicyStore ActiveStore -ErrorAction SilentlyContinue)) {
+        if (-not (Test-UsableDefaultRoute $route)) {
+            continue
+        }
+        $interface = Get-NetIPInterface -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -eq $interface -or [string]$interface.ConnectionState -ne 'Connected') {
+            continue
+        }
+        if (Test-OverlayInterface ([string]$interface.InterfaceAlias)) {
+            continue
+        }
+        $candidate = Select-InterfaceIPv4 ([int]$route.InterfaceIndex) $RequirePublic
+        if ($null -eq $candidate) {
+            continue
+        }
+        $metric = [int64]$route.RouteMetric + [int64]$interface.InterfaceMetric
+        if ($metric -lt $bestMetric) {
+            $bestAddress = $candidate
+            $bestMetric = $metric
+        }
+    }
+    return $bestAddress
+}
+
+function Test-AddressAssigned([string]$Address, [string]$OnlyInterfaceAlias) {
     $found = @(Get-NetIPAddress -AddressFamily IPv4 -IPAddress $Address -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
-            Where-Object { [string]$_.AddressState -eq 'Preferred' })
+            Where-Object {
+                [string]$_.AddressState -eq 'Preferred' -and (
+                    (-not [string]::IsNullOrWhiteSpace($OnlyInterfaceAlias) -and [string]$_.InterfaceAlias -eq $OnlyInterfaceAlias) -or
+                    ([string]::IsNullOrWhiteSpace($OnlyInterfaceAlias) -and -not (Test-OverlayInterface ([string]$_.InterfaceAlias)))
+                )
+            })
     $found.Count -gt 0
 }
 
@@ -414,6 +499,9 @@ if ($Install) {
         throw "PowerShell was not found at $PowerShellPath (pass -PowerShellPath)."
     }
     $taskArguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$selfPath`" -CaddyfilePath `"$caddyfile`" -CaddyPath `"$caddyExe`" -ServiceName `"$ServiceName`" -LogPath `"$($script:logFile)`""
+    if (-not [string]::IsNullOrWhiteSpace($InterfaceAlias)) {
+        $taskArguments += " -InterfaceAlias `"$InterfaceAlias`""
+    }
     $checkArguments = "$taskArguments -Check"
     Write-Host '46Hz: keep Caddy''s default_bind on the current address'
     Write-Host "  Task:     $taskFullName"
@@ -566,12 +654,13 @@ $bound = $ipv4[0]
 $assigned = $false
 $current = $null
 if ([string]::IsNullOrWhiteSpace($CurrentAddress)) {
-    if (Test-AddressAssigned $bound) {
+    if (Test-AddressAssigned $bound $InterfaceAlias) {
         $assigned = $true
     } else {
-        $current = Get-DefaultRouteAddress
+        $requirePublic = Test-PublicIPv4 $bound
+        $current = Get-DefaultRouteAddress $requirePublic $InterfaceAlias
         if ($null -eq $current) {
-            Write-Output "No current IPv4 address: no connected default route, or several addresses on its interface."
+            Write-Output "No current IPv4 address: no usable connected default route, or several addresses on its interface."
             exit 3
         }
     }
