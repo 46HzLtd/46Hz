@@ -180,4 +180,82 @@ describe("SupportResourcesClient", () => {
       cancelSpy.mockRestore();
     }
   });
+
+  it("supports WCAG 2.2.2 pause/resume without timer drift and keeps breath sound opt-in (muted by default)", async () => {
+    vi.useFakeTimers();
+    let now = 2_000;
+    const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const rafCallbacks = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    const cancelSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      rafCallbacks.delete(id);
+    });
+    const advanceFrameBy = async (deltaMs: number) => {
+      now += deltaMs;
+      const pending = Array.from(rafCallbacks.values());
+      rafCallbacks.clear();
+      await act(async () => {
+        for (const cb of pending) cb(now);
+      });
+    };
+
+    try {
+      await render();
+      const toggle = Array.from(container.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes(en("resources.exitBreathStart"))
+      ) as HTMLButtonElement;
+      await act(async () => toggle.click());
+
+      const guide = () => container.querySelector('[data-testid="breathing-guide"]') as HTMLElement;
+      const pauseBtn = () => guide().querySelector('[data-testid="breathing-pause-toggle"]') as HTMLButtonElement;
+      const soundBtn = () => guide().querySelector('[data-testid="breathing-sound-toggle"]') as HTMLButtonElement;
+
+      // Sound starts muted; neither label-swapping button carries aria-pressed.
+      expect(soundBtn().dataset.active).toBe("false");
+      expect(soundBtn().textContent).toContain(en("resources.breathSoundOn"));
+      expect(soundBtn().hasAttribute("aria-pressed")).toBe(false);
+      expect(pauseBtn().hasAttribute("aria-pressed")).toBe(false);
+
+      // Move 2s into inhale, then pause.
+      await advanceFrameBy(2_000);
+      expect(guide().dataset.phase).toBe("inhale");
+      expect(guide().querySelector('[data-testid="breathing-countdown"]')?.textContent).toBe(
+        en("resources.breathSecondsLeft", { seconds: "2" })
+      );
+
+      await act(async () => pauseBtn().click());
+      expect(guide().dataset.paused).toBe("true");
+      expect(pauseBtn().textContent).toContain(en("resources.breathResume"));
+      expect(guide().querySelector('[data-testid="breathing-phase-label"]')?.textContent).toBe(
+        en("resources.breathPaused")
+      );
+
+      // Wall-clock time passes while paused; no active frame advances elapsed breathing time.
+      now += 15_000;
+      await advanceFrameBy(0);
+      expect(guide().dataset.phase).toBe("inhale");
+
+      // Resume continues seamlessly from 2s (another 2s reaches hold at 4s).
+      await act(async () => pauseBtn().click());
+      expect(guide().dataset.paused).toBe("false");
+      await advanceFrameBy(2_000);
+      expect(guide().dataset.phase).toBe("hold");
+
+      // Sound button toggles cleanly without throwing even when AudioContext is absent in jsdom.
+      await act(async () => soundBtn().click());
+      expect(soundBtn().dataset.active).toBe("true");
+      expect(soundBtn().textContent).toContain(en("resources.breathSoundOff"));
+      await act(async () => soundBtn().click());
+      expect(soundBtn().dataset.active).toBe("false");
+    } finally {
+      perfSpy.mockRestore();
+      rafSpy.mockRestore();
+      cancelSpy.mockRestore();
+    }
+  });
 });

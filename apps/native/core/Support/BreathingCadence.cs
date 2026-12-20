@@ -216,6 +216,41 @@ public sealed class BreathingCadence : IDisposable
         return state;
     }
 
+    /// <summary>Samples the live state from the clock without mutating or raising events (for 60 fps visuals).</summary>
+    public BreathingState SampleNow()
+    {
+        lock (_gate)
+        {
+            if (_timer is null)
+            {
+                return _state;
+            }
+            return StateAt(Pattern, TotalCycles, _time.GetElapsedTime(_startedAt));
+        }
+    }
+
+    /// <summary>
+    /// Smooth 0..1 breath-expansion curve for the 7-petal luminous dot mandala (continuous in value and slope across
+    /// all 4-5-4 transitions: cosine inhale, buoyant suspended hold, cosine exhale).
+    /// </summary>
+    public static double SmoothEnergy(BreathingState state) => state.Phase switch
+    {
+        BreathingPhase.Inhale => 0.5 - (0.5 * Math.Cos(Math.PI * state.Progress)),
+        BreathingPhase.Hold => 1.0 - (0.035 * Math.Sin(Math.PI * state.Progress)),
+        BreathingPhase.Exhale => 0.5 + (0.5 * Math.Cos(Math.PI * state.Progress)),
+        BreathingPhase.Complete => 0.04,
+        _ => 0.08,
+    };
+
+    /// <summary>Cosine-eased 0.7..1.0 scale factor matching the 4-5-4 rhythm.</summary>
+    public static double SmoothRingScale(BreathingState state) => state.Phase switch
+    {
+        BreathingPhase.Inhale => 0.7 + (0.3 * (0.5 - (0.5 * Math.Cos(Math.PI * state.Progress)))),
+        BreathingPhase.Hold => 1.0,
+        BreathingPhase.Exhale => 0.7 + (0.3 * (0.5 + (0.5 * Math.Cos(Math.PI * state.Progress)))),
+        _ => 0.7,
+    };
+
     /// <summary>The state <paramref name="elapsed"/> after the start of a session (pure).</summary>
     public static BreathingState StateAt(BreathingPattern pattern, int cycles, TimeSpan elapsed)
     {
