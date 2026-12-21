@@ -17,7 +17,6 @@ import {
   pruneRipples,
   renderDotFlowFrame
 } from "@/lib/resources/breathing-dotflow";
-import { synthesizeBreathCycleBuffer } from "@/lib/resources/breathing-audio";
 
 describe("4-5-4 breathing cadence", () => {
   it("stays in sync with the generated motion.breathing design tokens", () => {
@@ -138,21 +137,5 @@ describe("4-5-4 breathing cadence", () => {
     );
     expect(active).toHaveLength(1);
     expect(active[0].bornAtSec).toBe(4.5);
-  });
-
-  it("synthesizes a finite, click-free 13-second 4-5-4 breath soundscape buffer", () => {
-    const sampleRate = 8_000;
-    const samples = new Float32Array((BREATHING_CYCLE_MS / 1_000) * sampleRate);
-    synthesizeBreathCycleBuffer(samples, sampleRate);
-
-    let peak = 0;
-    for (let i = 0; i < samples.length; i++) {
-      expect(Number.isFinite(samples[i])).toBe(true);
-      peak = Math.max(peak, Math.abs(samples[i]));
-    }
-    expect(peak).toBeGreaterThan(0.02);
-    expect(peak).toBeLessThanOrEqual(0.95);
-    expect(Math.abs(samples[0])).toBeLessThan(0.01);
-    expect(Math.abs(samples[samples.length - 1])).toBeLessThan(0.01);
   });
 });

@@ -579,12 +579,6 @@ html.theme-dark body {
   transform: scale(0.98);
 }
 
-.breathing-sanctuary-pill[data-active="true"] {
-  border-color: rgb(124 200 242 / 0.48);
-  background: rgb(124 200 242 / 0.16);
-  color: #f4fbfa;
-}
-
 .breathing-sanctuary-restart {
   min-height: 44px;
   border: 1px solid rgb(156 230 226 / 0.42);
