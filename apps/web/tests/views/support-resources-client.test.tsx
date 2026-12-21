@@ -181,7 +181,7 @@ describe("SupportResourcesClient", () => {
     }
   });
 
-  it("supports WCAG 2.2.2 pause/resume without timer drift and keeps breath sound opt-in (muted by default)", async () => {
+  it("supports WCAG 2.2.2 pause/resume without timer drift", async () => {
     vi.useFakeTimers();
     let now = 2_000;
     const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -213,13 +213,10 @@ describe("SupportResourcesClient", () => {
 
       const guide = () => container.querySelector('[data-testid="breathing-guide"]') as HTMLElement;
       const pauseBtn = () => guide().querySelector('[data-testid="breathing-pause-toggle"]') as HTMLButtonElement;
-      const soundBtn = () => guide().querySelector('[data-testid="breathing-sound-toggle"]') as HTMLButtonElement;
 
-      // Sound starts muted; neither label-swapping button carries aria-pressed.
-      expect(soundBtn().dataset.active).toBe("false");
-      expect(soundBtn().textContent).toContain(en("resources.breathSoundOn"));
-      expect(soundBtn().hasAttribute("aria-pressed")).toBe(false);
+      // Label-swapping pause button carries no aria-pressed, and no sound toggle is rendered.
       expect(pauseBtn().hasAttribute("aria-pressed")).toBe(false);
+      expect(guide().querySelector('[data-testid="breathing-sound-toggle"]')).toBeNull();
 
       // Move 2s into inhale, then pause.
       await advanceFrameBy(2_000);
@@ -245,13 +242,6 @@ describe("SupportResourcesClient", () => {
       expect(guide().dataset.paused).toBe("false");
       await advanceFrameBy(2_000);
       expect(guide().dataset.phase).toBe("hold");
-
-      // Sound button toggles cleanly without throwing even when AudioContext is absent in jsdom.
-      await act(async () => soundBtn().click());
-      expect(soundBtn().dataset.active).toBe("true");
-      expect(soundBtn().textContent).toContain(en("resources.breathSoundOff"));
-      await act(async () => soundBtn().click());
-      expect(soundBtn().dataset.active).toBe("false");
     } finally {
       perfSpy.mockRestore();
       rafSpy.mockRestore();

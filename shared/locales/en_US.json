@@ -1736,8 +1736,6 @@
   "resources.breathReady": "Start whenever you feel ready",
   "resources.breathResume": "Resume",
   "resources.breathSecondsLeft": "{seconds}s",
-  "resources.breathSoundOff": "Mute breath sound",
-  "resources.breathSoundOn": "Play calm breath sound",
   "resources.breathTapHint": "Tap the dots gently to send a soft ripple",
   "resources.breathingRingAria": "4-5-4 breathing guide ring",
   "resources.callAction": "Call",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { Check, Pause, Play, RotateCcw } from "lucide-react";
 import {
   BREATHING_DEFAULT_CYCLES,
   breathingEnergyAt,
@@ -15,7 +15,6 @@ import {
   renderDotFlowFrame,
   type DotFlowRipple
 } from "@/lib/resources/breathing-dotflow";
-import { BreathingSoundscape } from "@/lib/resources/breathing-audio";
 
 type TranslateFn = (key: string, replacements?: Record<string, string>) => string;
 
@@ -81,9 +80,8 @@ function tryGet2dContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D | 
  * Interactive 4-5-4 breathing sanctuary (4 s inhale · 5 s hold · 4 s exhale × 4 breaths).
  *
  * Draws an Apple Vision Pro–inspired 7-petal Schumann harmonic dot mandala on `<canvas>` with
- * compositor-only concentric halo waves, interactive pointer ripples, an opt-in CSP-safe Web Audio
- * breath soundscape (muted by default), WCAG 2.2.2 pause/resume, polite phase-only live
- * announcements, and a static reduced-motion / forced-colors fallback.
+ * compositor-only concentric halo waves, interactive pointer ripples, WCAG 2.2.2 pause/resume,
+ * polite phase-only live announcements, and a static reduced-motion / forced-colors fallback.
  */
 export function BreathingGuide({ id, t, totalCycles = BREATHING_DEFAULT_CYCLES }: BreathingGuideProps) {
   const reducedMotion = usePrefersReducedMotion();
@@ -92,7 +90,6 @@ export function BreathingGuide({ id, t, totalCycles = BREATHING_DEFAULT_CYCLES }
 
   const [sessionKey, setSessionKey] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
-  const [soundOn, setSoundOn] = useState(false);
   const [state, setState] = useState<BreathingSnapshot>(() => breathingStateAt(0, totalCycles));
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -102,7 +99,6 @@ export function BreathingGuide({ id, t, totalCycles = BREATHING_DEFAULT_CYCLES }
   const elapsedRef = useRef(0);
   const animTimeRef = useRef(0);
   const ripplesRef = useRef<DotFlowRipple[]>([]);
-  const soundRef = useRef<BreathingSoundscape | null>(null);
 
   const drawFrame = useCallback(
     (energy: number, timeSec: number) => {
@@ -156,14 +152,6 @@ export function BreathingGuide({ id, t, totalCycles = BREATHING_DEFAULT_CYCLES }
     [dots, forcedColors, reducedMotion]
   );
 
-  // Dispose audio cleanly on unmount.
-  useEffect(() => {
-    return () => {
-      soundRef.current?.dispose();
-      soundRef.current = null;
-    };
-  }, []);
-
   // Re-render static mandala cleanly when resized, paused, completed, or theme/motion prefs change.
   useEffect(() => {
     const current = breathingStateAt(elapsedRef.current, totalCycles);
@@ -188,40 +176,11 @@ export function BreathingGuide({ id, t, totalCycles = BREATHING_DEFAULT_CYCLES }
     setIsPaused(false);
     setState(breathingStateAt(0, totalCycles));
     setSessionKey((k) => k + 1);
-    if (soundOn && soundRef.current) {
-      soundRef.current.start(0);
-    }
-  }, [soundOn, totalCycles]);
+  }, [totalCycles]);
 
   const togglePause = useCallback(() => {
-    setIsPaused((prev) => {
-      const nextPaused = !prev;
-      if (nextPaused) {
-        soundRef.current?.stop();
-      } else if (soundOn && soundRef.current) {
-        soundRef.current.start(elapsedRef.current);
-      }
-      return nextPaused;
-    });
-  }, [soundOn]);
-
-  const toggleSound = useCallback(() => {
-    setSoundOn((prev) => {
-      const nextOn = !prev;
-      if (!soundRef.current) {
-        soundRef.current = new BreathingSoundscape();
-      }
-      if (nextOn) {
-        const current = breathingStateAt(elapsedRef.current, totalCycles);
-        if (current.isActive && !isPaused) {
-          soundRef.current.start(elapsedRef.current);
-        }
-      } else {
-        soundRef.current.stop();
-      }
-      return nextOn;
-    });
-  }, [isPaused, totalCycles]);
+    setIsPaused((prev) => !prev);
+  }, []);
 
   const handleStagePointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -261,8 +220,6 @@ export function BreathingGuide({ id, t, totalCycles = BREATHING_DEFAULT_CYCLES }
             : next
         );
         if (!next.isActive) {
-          soundRef.current?.stop();
-          setSoundOn(false);
           window.clearInterval(timer);
         }
       }, 200);
@@ -292,9 +249,6 @@ export function BreathingGuide({ id, t, totalCycles = BREATHING_DEFAULT_CYCLES }
 
       if (next.isActive) {
         rafId = window.requestAnimationFrame(tick);
-      } else {
-        soundRef.current?.stop();
-        setSoundOn(false);
       }
     };
 
@@ -412,7 +366,7 @@ export function BreathingGuide({ id, t, totalCycles = BREATHING_DEFAULT_CYCLES }
           </p>
         ) : null}
 
-        {/* Quiet 44px controls: Pause/Resume (WCAG 2.2.2) + opt-in calm breath soundscape (or Restart when complete) */}
+        {/* Quiet 44px control: Pause/Resume (WCAG 2.2.2) or Restart when complete */}
         {state.phase === "complete" ? (
           <button
             type="button"
@@ -438,23 +392,6 @@ export function BreathingGuide({ id, t, totalCycles = BREATHING_DEFAULT_CYCLES }
                 )}
                 <span className="text-box-trim">
                   {isPaused ? t("resources.breathResume") : t("resources.breathPause")}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="breathing-sound-toggle"
-                data-active={soundOn ? "true" : "false"}
-                onClick={toggleSound}
-                className="breathing-sanctuary-pill inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-medium"
-              >
-                {soundOn ? (
-                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span className="text-box-trim">
-                  {soundOn ? t("resources.breathSoundOff") : t("resources.breathSoundOn")}
                 </span>
               </button>
             </div>
