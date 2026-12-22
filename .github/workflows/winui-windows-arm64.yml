@@ -131,6 +131,16 @@ jobs:
       - name: Build (Release, win-x64)
         run: dotnet build apps/native/Hz46.WinUI.sln -c Release -p:Platform=x64
 
+      - name: Package unsigned MSIX and bundle (win-arm64, win-x64)
+        run: |
+          node scripts/package_client.ts msix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $produced = @(Get-ChildItem -Path target/package -File | Select-Object -ExpandProperty Name)
+          foreach ($pattern in @('*-windows-arm64.msix', '*-windows-x64.msix', '*-windows.msixbundle')) {
+            if (-not ($produced | Where-Object { $_ -like $pattern })) { throw "Missing $pattern in target/package" }
+          }
+          Remove-Item -Recurse -Force target/package
+
       - name: Build key-PC app Hz46.Unseal (Release, win-arm64)
         run: dotnet build apps/native/Hz46.Unseal.sln -c Release -p:Platform=ARM64
 

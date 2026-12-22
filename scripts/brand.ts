@@ -427,6 +427,31 @@ export const ICO_FRAMES: Array<[number, keyof ReturnType<typeof drawings>]> = [
   [256, "full"]
 ];
 
+/** MSIX visual assets under `apps/native/winui/Assets/Package/` rendered from the same brand geometry. */
+export interface MsixAsset {
+  readonly file: string;
+  readonly width: number;
+  readonly height: number;
+  readonly iconSize: number;
+  readonly drawing: keyof ReturnType<typeof drawings>;
+  readonly background?: string;
+}
+
+export const MSIX_ASSETS: readonly MsixAsset[] = [
+  { file: "StoreLogo.png", width: 50, height: 50, iconSize: 50, drawing: "full" },
+  { file: "StoreLogo.scale-200.png", width: 100, height: 100, iconSize: 100, drawing: "full" },
+  { file: "Square44x44Logo.png", width: 44, height: 44, iconSize: 44, drawing: "full" },
+  { file: "Square44x44Logo.scale-200.png", width: 88, height: 88, iconSize: 88, drawing: "full" },
+  { file: "Square44x44Logo.targetsize-24_altform-unplated.png", width: 24, height: 24, iconSize: 24, drawing: "small" },
+  { file: "Square44x44Logo.targetsize-48_altform-unplated.png", width: 48, height: 48, iconSize: 48, drawing: "full" },
+  { file: "Square150x150Logo.png", width: 150, height: 150, iconSize: 112, drawing: "full" },
+  { file: "Square150x150Logo.scale-200.png", width: 300, height: 300, iconSize: 224, drawing: "full" },
+  { file: "Wide310x150Logo.png", width: 310, height: 150, iconSize: 112, drawing: "full" },
+  { file: "Wide310x150Logo.scale-200.png", width: 620, height: 300, iconSize: 224, drawing: "full" },
+  { file: "SplashScreen.png", width: 620, height: 300, iconSize: 160, drawing: "full", background: "#FAF7F2" },
+  { file: "SplashScreen.scale-200.png", width: 1240, height: 600, iconSize: 320, drawing: "full", background: "#FAF7F2" }
+];
+
 /** An .ico file from PNG frames (Windows Vista and later read PNG frames at every size). */
 export function icoFile(frames: Array<{ size: number; png: Uint8Array }>): Buffer {
   const header = Buffer.alloc(6 + 16 * frames.length);
@@ -449,22 +474,49 @@ export function icoFile(frames: Array<{ size: number; png: Uint8Array }>): Buffe
   return Buffer.concat([header, ...frames.map((f) => Buffer.from(f.png))]);
 }
 
-async function renderIco(): Promise<Buffer> {
-  let sharp: (input: Buffer, options: { density: number }) => {
-    resize: (w: number, h: number) => { png: () => { toBuffer: () => Promise<Buffer> } };
-  };
+interface SharpInstance {
+  resize: (w: number, h: number) => SharpInstance;
+  png: (opts?: { compressionLevel?: number }) => { toBuffer: () => Promise<Buffer> };
+}
+type SharpFn = (input: Buffer, options: { density: number }) => SharpInstance;
+
+async function loadSharp(): Promise<SharpFn> {
   try {
-    sharp = (await import("sharp")).default as unknown as typeof sharp;
+    return (await import("sharp")).default as unknown as SharpFn;
   } catch {
     throw new Error("the npm package sharp is missing: run `npm ci` (Next.js installs it for apps/web)");
   }
+}
+
+async function renderIco(sharp: SharpFn): Promise<Buffer> {
   const all = drawings();
   const frames = [];
   for (const [size, name] of ICO_FRAMES) {
     const source = Buffer.from(svg("0 0 512 512", tileBody("ai", all[name])));
-    frames.push({ size, png: await sharp(source, { density: (72 * size) / 512 }).resize(size, size).png().toBuffer() });
+    frames.push({ size, png: await sharp(source, { density: (72 * size) / 512 }).resize(size, size).png({ compressionLevel: 9 }).toBuffer() });
   }
   return icoFile(frames);
+}
+
+/** Builds an SVG canvas centered around the app icon tile, used to rasterize MSIX package PNG assets. */
+export function msixAssetSvg(asset: MsixAsset): string {
+  const all = drawings();
+  const scale = asset.iconSize / 512;
+  const tx = (asset.width - asset.iconSize) / 2;
+  const ty = (asset.height - asset.iconSize) / 2;
+  const bg = asset.background ? `<rect width="${asset.width}" height="${asset.height}" fill="${asset.background}"/>` : "";
+  const icon = `<g transform="translate(${r(tx)} ${r(ty)}) scale(${Math.round(scale * 10000) / 10000})">${tileBody("ai", all[asset.drawing])}</g>`;
+  return svg(`0 0 ${asset.width} ${asset.height}`, `${bg}${icon}`);
+}
+
+async function renderMsixAssets(sharp: SharpFn): Promise<Array<{ path: string; png: Buffer }>> {
+  const out: Array<{ path: string; png: Buffer }> = [];
+  for (const asset of MSIX_ASSETS) {
+    const source = Buffer.from(msixAssetSvg(asset));
+    const png = await sharp(source, { density: 72 }).resize(asset.width, asset.height).png({ compressionLevel: 9 }).toBuffer();
+    out.push({ path: `apps/native/winui/Assets/Package/${asset.file}`, png });
+  }
+  return out;
 }
 
 function readOrEmpty(path: string): string {
@@ -496,8 +548,15 @@ async function main(): Promise<void> {
     mkdirSync(dirname(join(REPO_ROOT, path)), { recursive: true });
     writeFileSync(join(REPO_ROOT, path), text);
   }
-  writeFileSync(join(REPO_ROOT, "apps/native/winui/Assets/AppIcon.ico"), await renderIco());
-  console.log(`wrote ${Object.keys(brandFiles()).length} SVG and TS files and apps/native/winui/Assets/AppIcon.ico`);
+  const sharp = await loadSharp();
+  writeFileSync(join(REPO_ROOT, "apps/native/winui/Assets/AppIcon.ico"), await renderIco(sharp));
+  const msix = await renderMsixAssets(sharp);
+  for (const { path, png } of msix) {
+    const target = join(REPO_ROOT, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, png);
+  }
+  console.log(`wrote ${Object.keys(brandFiles()).length} SVG/TS files, AppIcon.ico, and ${msix.length} MSIX PNG assets`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

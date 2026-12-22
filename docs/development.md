@@ -140,6 +140,7 @@ npm test                                     # 단위 수준 전체 테스트 (c
 
 ## 클라이언트 패키지
 
-Windows 개발 환경에서 `npm run package:client`를 실행하면 `target/package/`에 자체 포함 Windows ZIP 두 개와 Android AAB·APK, 각각의 SHA-256 파일을 만들어요. 한쪽만 만들 때는 `package:client:winui` 또는 `package:client:android`를 써요.
+Windows 개발 환경에서 `npm run package:client`를 실행하면 `target/package/`에 자체 포함 Windows ZIP 두 개, MSIX 설치 패키지(`arm64` · `x64` `.msix`와 통합 `.msixbundle`), Android AAB·APK, 각각의 SHA-256 파일을 만들어요. 하나만 만들 때는 `package:client:winui`(포터블 ZIP), `package:client:msix`(MSIX), `package:client:android`를 써요.
 
-Android 배포 서명은 환경 변수 `HZ_ANDROID_KEYSTORE`, `HZ_ANDROID_KEY_ALIAS`, `HZ_ANDROID_KEYSTORE_PASS`, `HZ_ANDROID_KEY_PASS`를 모두 제공할 때만 적용해요. 일부만 설정하면 중단해요. 모두 생략한 결과는 시험용이므로 배포하지 마세요.
+- **Windows MSIX 서명**: Windows 인증서 저장소(`CurrentUser\My`, 또는 `HZ_WINDOWS_CERT_STORE=machine`으로 `LocalMachine\My` — 하드웨어 토큰·클라우드 HSM·사내/시험 인증서 공통)의 SHA-1 지문을 `HZ_WINDOWS_CERT_SHA1`에 주면 인증서 Subject DN을 매니페스트 `Publisher`에 자동 맞추고 `signtool`로 `.msix`와 `.msixbundle`에 SHA-256 서명 및 RFC 3161 타임스탬프를 적용해요(기본 타임스탬프 서버 `http://timestamp.digicert.com`, `HZ_WINDOWS_TIMESTAMP_URL=none`으로 끌 수 있어요). `HZ_MSIX_BASE_URL`(`https://`)을 함께 주면 자동 업데이트용 `46hz-client-windows.appinstaller`도 생성해요. `HZ_WINDOWS_CERT_SHA1`을 생략한 MSIX는 미서명 시험용이므로 배포하지 마세요.
+- **Android 서명**: 환경 변수 `HZ_ANDROID_KEYSTORE`, `HZ_ANDROID_KEY_ALIAS`, `HZ_ANDROID_KEYSTORE_PASS`, `HZ_ANDROID_KEY_PASS`를 모두 제공할 때만 적용해요. 일부만 설정하면 중단해요. 모두 생략한 결과는 시험용이므로 배포하지 마세요.

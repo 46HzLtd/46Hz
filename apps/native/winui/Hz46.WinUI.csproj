@@ -27,15 +27,13 @@
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
-    <!-- Unpackaged (WindowsPackageType None), with the Windows App SDK runtime in the app folder
-         (WindowsAppSDKSelfContained), like the MAUI Windows build it replaced; MSIX packaging comes later. A release is
-         published with the .NET runtime too (dotnet publish -p:SelfContained=true, as the Windows test kit does), so a
-         .NET servicing fix reaches users only with a rebuilt app. EnableMsixTooling does not package the app: it is the Windows App SDK's own way to put the resource
-         index files (Hz46.WinUI.pri, Microsoft.UI.Xaml.Controls.pri, ...) into a dotnet publish. Without it the build
-         output has them but a published app does not, and it dies at start in Microsoft.UI.Xaml.dll (0xc000027b: no
-         compiled XAML to load). -->
+    <!-- Unpackaged by default (WindowsPackageType=None) for direct Debug runs, verify_winui.ts, and portable ZIPs;
+         pass -p:WindowsPackageType=MSIX -p:GenerateAppxPackageOnBuild=true (or `npm run package:client:msix`) to build
+         a self-contained MSIX installer package. WindowsAppSDKSelfContained stays true in both modes so Windows 10 1809+
+         machines need no separate Windows App Runtime framework package. EnableMsixTooling keeps resource index files
+         (Hz46.WinUI.pri, Microsoft.UI.Xaml.Controls.pri, ...) in dotnet publish. -->
     <EnableMsixTooling>true</EnableMsixTooling>
-    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsPackageType Condition="'$(WindowsPackageType)' == ''">None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <!-- dotnet publish precompiles the app and its packages (Hz46.Core, the toolkits, Polly, BouncyCastle), which
          are otherwise JIT-compiled at every start: the window showed about a quarter sooner on Arm64 (2026-11-13), for
@@ -45,6 +43,44 @@
     <!-- Program.cs is the entry point (one instance per data folder: a second launch hands over to the running one). -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
+
+  <!-- MSIX packaging settings (active only when -p:WindowsPackageType=MSIX is passed). Identity Name, Publisher,
+       PublisherDisplayName, and 4-part Version are stamped into $(IntermediateOutputPath)Package.appxmanifest so the
+       tracked template never gets dirtied by build numbers or signing certificate Subject DNs. -->
+  <PropertyGroup Condition="'$(WindowsPackageType)' == 'MSIX'">
+    <HzMsixIdentityName Condition="'$(HzMsixIdentityName)' == '' and '$(HZ_MSIX_IDENTITY)' != ''">$(HZ_MSIX_IDENTITY)</HzMsixIdentityName>
+    <HzMsixIdentityName Condition="'$(HzMsixIdentityName)' == ''">kr.hz46.letterbox</HzMsixIdentityName>
+    <HzMsixPublisher Condition="'$(HzMsixPublisher)' == '' and '$(HZ_WINDOWS_PUBLISHER)' != ''">$(HZ_WINDOWS_PUBLISHER)</HzMsixPublisher>
+    <HzMsixPublisher Condition="'$(HzMsixPublisher)' == ''">CN=46Hz</HzMsixPublisher>
+    <HzMsixPublisherDisplayName Condition="'$(HzMsixPublisherDisplayName)' == '' and '$(HZ_MSIX_PUBLISHER_DISPLAY)' != ''">$(HZ_MSIX_PUBLISHER_DISPLAY)</HzMsixPublisherDisplayName>
+    <HzMsixPublisherDisplayName Condition="'$(HzMsixPublisherDisplayName)' == ''">46Hz</HzMsixPublisherDisplayName>
+    <AppxPackageSigningEnabled Condition="'$(AppxPackageSigningEnabled)' == ''">false</AppxPackageSigningEnabled>
+    <AppxBundle Condition="'$(AppxBundle)' == ''">Never</AppxBundle>
+    <DefaultLanguage Condition="'$(DefaultLanguage)' == ''">ko-KR</DefaultLanguage>
+    <GenerateAppInstallerFile>false</GenerateAppInstallerFile>
+    <AppxSymbolPackageEnabled>false</AppxSymbolPackageEnabled>
+    <GenerateTestArtifacts>false</GenerateTestArtifacts>
+    <_HzStampedAppxManifest>$(IntermediateOutputPath)Package.appxmanifest</_HzStampedAppxManifest>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(WindowsPackageType)' == 'MSIX'">
+    <AppxManifest Include="$(_HzStampedAppxManifest)" />
+    <Content Include="Assets\Package\**\*.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="HzStampAppxManifest"
+          Condition="'$(WindowsPackageType)' == 'MSIX'"
+          BeforeTargets="_ValidatePresenceOfAppxManifestItems;_GetDefaultResourceLanguage;_GenerateCurrentProjectAppxManifest;BeforeGenerateProjectPriFile;AssignTargetPaths">
+    <PropertyGroup>
+      <_HzAppxManifestNamespaces>&lt;Namespace Prefix="p" Uri="http://schemas.microsoft.com/appx/manifest/foundation/windows10" /&gt;</_HzAppxManifestNamespaces>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\Package.appxmanifest" DestinationFiles="$(_HzStampedAppxManifest)" />
+    <XmlPoke XmlInputPath="$(_HzStampedAppxManifest)" Namespaces="$(_HzAppxManifestNamespaces)" Query="/p:Package/p:Identity/@Name" Value="$(HzMsixIdentityName)" />
+    <XmlPoke XmlInputPath="$(_HzStampedAppxManifest)" Namespaces="$(_HzAppxManifestNamespaces)" Query="/p:Package/p:Identity/@Publisher" Value="$(HzMsixPublisher)" />
+    <XmlPoke XmlInputPath="$(_HzStampedAppxManifest)" Namespaces="$(_HzAppxManifestNamespaces)" Query="/p:Package/p:Identity/@Version" Value="$(Version)" />
+    <XmlPoke XmlInputPath="$(_HzStampedAppxManifest)" Namespaces="$(_HzAppxManifestNamespaces)" Query="/p:Package/p:Properties/p:PublisherDisplayName" Value="$(HzMsixPublisherDisplayName)" />
+  </Target>
 
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />

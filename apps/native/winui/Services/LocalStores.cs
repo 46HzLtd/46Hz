@@ -6,9 +6,10 @@ using Windows.Security.Cryptography.DataProtection;
 
 namespace Hz46.WinUI.Services;
 
-/// <summary>Where the app keeps its files: <c>%LOCALAPPDATA%\46Hz</c> (unpackaged, so no ApplicationData). The MAUI
-/// Windows build used another folder; its data is not imported (design decision D3: restore with the transfer code).
-/// Debug builds take <c>HZ46_DATA_DIR</c> instead when it is set, so a test run can use a throwaway profile.</summary>
+/// <summary>Where the app keeps its files: <c>ApplicationData.Current.LocalFolder</c> when running as a packaged MSIX
+/// app (removed cleanly on uninstall), or <c>%LOCALAPPDATA%\46Hz</c> when unpackaged. The MAUI Windows build used
+/// another folder; its data is not imported (design decision D3: restore with the transfer code). Debug builds take
+/// <c>HZ46_DATA_DIR</c> instead when it is set, so a test run can use a throwaway profile.</summary>
 public static class AppPaths
 {
     public static string DataDirectory { get; } = Resolve();
@@ -23,6 +24,10 @@ public static class AppPaths
             return Path.GetFullPath(testProfile);
         }
 #endif
+        if (PackageIdentity.IsPackaged)
+        {
+            return Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+        }
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "46Hz");
     }
 }
