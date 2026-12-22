@@ -56,6 +56,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  fullBuildVersion,
+  reproducibleCargoEnv,
+  resolveBuildNumber,
+  resolveSourceDateEpoch,
+  writeDeterministicZip
+} from "./lib/reproducible.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TAG = "[package:windows]";
@@ -178,7 +185,11 @@ export function managerRuntime(triple: string): { rid: "win-arm64" | "win-x64"; 
  * with it, so the server needs nothing installed), into `outDir`. PublishSingleFile stays off on purpose (see the
  * header); symbols are left out of the package.
  */
-export function managerPublishArgs(runtime: { rid: string; platform: string }, outDir: string): string[] {
+export function managerPublishArgs(
+  runtime: { rid: string; platform: string },
+  outDir: string,
+  buildNumber?: number
+): string[] {
   return [
     "publish",
     MANAGER_PROJECT,
@@ -190,6 +201,8 @@ export function managerPublishArgs(runtime: { rid: string; platform: string }, o
     "--self-contained",
     "true",
     "-p:PublishSingleFile=false",
+    "-p:ContinuousIntegrationBuild=true",
+    ...(buildNumber !== undefined ? [`-p:HzBuildNumber=${buildNumber}`] : []),
     "-p:DebugType=None",
     "-p:DebugSymbols=false",
     "-o",
@@ -391,9 +404,9 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv = process.e
 }
 
 /** npm is a .cmd script on Windows, which Node only starts through a shell. */
-function runNpm(script: string): void {
+function runNpm(script: string, env: NodeJS.ProcessEnv = process.env): void {
   log(`$ npm run ${script}`);
-  const result = spawnSync(`npm run ${script}`, { cwd: REPO_ROOT, stdio: "inherit", shell: true });
+  const result = spawnSync(`npm run ${script}`, { cwd: REPO_ROOT, stdio: "inherit", env, shell: true });
   if (result.status !== 0) throw new Error(`npm run ${script} exited with ${result.status ?? result.signal}`);
 }
 
@@ -494,14 +507,17 @@ async function main(): Promise<void> {
     return;
   }
 
-  const version = workspaceVersion(readFileSync(join(REPO_ROOT, "Cargo.toml"), "utf8"));
+  const baseVersion = workspaceVersion(readFileSync(join(REPO_ROOT, "Cargo.toml"), "utf8"));
+  const buildNumber = resolveBuildNumber(REPO_ROOT, baseVersion);
+  const version = fullBuildVersion(baseVersion, buildNumber);
+  const sourceDateEpoch = resolveSourceDateEpoch(REPO_ROOT);
   const rustc = spawnSync("rustc", ["-vV"], { encoding: "utf8" });
   if (rustc.status !== 0) throw new Error("rustc not found on PATH");
   const host = hostTriple(rustc.stdout);
   const triple = options.target ?? host;
   const arch = archLabel(triple);
   const name = packageName(version, arch);
-  log(`${name} (${triple}${triple === host ? "" : `, cross-compiled on ${host}`})`);
+  log(`${name} (${triple}${triple === host ? "" : `, cross-compiled on ${host}`}, SOURCE_DATE_EPOCH=${sourceDateEpoch})`);
   // Before the long Rust builds: a missing .NET SDK should stop the run at once, not after them.
   const managerTarget = options.skipManager ? null : managerRuntime(triple);
   if (managerTarget !== null && spawnSync("dotnet", ["--version"], { encoding: "utf8" }).status !== 0) {
@@ -523,15 +539,30 @@ async function main(): Promise<void> {
   }
   log(buildCommit === "" ? "build commit: none stated (--allow-dirty, the tree has changes)" : `build commit: ${buildCommit}`);
 
-  if (!options.skipWebExport) runNpm("build:web:export");
+  if (!options.skipWebExport) {
+    runNpm("build:web:export", {
+      ...process.env,
+      HZ_BUILD_COMMIT: buildCommit,
+      HZ_BUILD_NUMBER: String(buildNumber),
+      SOURCE_DATE_EPOCH: String(sourceDateEpoch)
+    });
+  }
   if (!existsSync(join(REPO_ROOT, "apps/web/out/index.html"))) {
     throw new Error("apps/web/out/index.html is missing: run the web export (drop --skip-web-export)");
   }
   const targetDir = resolve(REPO_ROOT, process.env.CARGO_TARGET_DIR ?? "target");
   const layout = buildLayout(targetDir, triple, host);
   const release = ["build", "--release", "--locked", ...layout.args];
-  run("cargo", [...release, "-p", "hz-server", "--features", "embed-web"], { ...process.env, HZ_BUILD_COMMIT: buildCommit });
-  run("cargo", [...release, "-p", "hz-indexer"]);
+  const cargoEnv = reproducibleCargoEnv({
+    repoRoot: REPO_ROOT,
+    triple,
+    sourceDateEpoch,
+    buildNumber,
+    targetDir,
+    env: { ...process.env, HZ_BUILD_COMMIT: buildCommit }
+  });
+  run("cargo", [...release, "-p", "hz-server", "--features", "embed-web"], cargoEnv);
+  run("cargo", [...release, "-p", "hz-indexer"], cargoEnv);
 
   const out = resolve(REPO_ROOT, options.out);
   const stage = join(out, name);
@@ -545,7 +576,11 @@ async function main(): Promise<void> {
     log("server manager skipped (--skip-manager)");
   } else {
     const publishDir = join(stage, MANAGER_DIR);
-    run("dotnet", managerPublishArgs(managerTarget, publishDir));
+    run("dotnet", managerPublishArgs(managerTarget, publishDir, buildNumber), {
+      ...process.env,
+      HZ_REPRODUCIBLE: "1",
+      HZ_BUILD_NUMBER: String(buildNumber)
+    });
     const missing = missingManagerFiles(publishDir);
     if (missing.length > 0) throw new Error(`the published server manager lacks ${missing.join(", ")} in ${publishDir}`);
     writeFileSync(join(stage, MANAGER_LAUNCHER), managerLauncher(), "utf8");
@@ -561,10 +596,8 @@ async function main(): Promise<void> {
 
   const zip = join(out, `${name}.zip`);
   rmSync(zip, { force: true });
-  const tar = process.env.SystemRoot === undefined ? "tar" : join(process.env.SystemRoot, "System32", "tar.exe");
-  log(`$ ${tar} -a -c -f ${zip} -C ${out} ${name}`);
-  const packed = spawnSync(tar, ["-a", "-c", "-f", zip, "-C", out, name], { stdio: "inherit" });
-  if (packed.status !== 0) throw new Error(`tar exited with ${packed.status ?? packed.error?.message}`);
+  log(`writing deterministic zip ${zip} (mtime=${sourceDateEpoch})`);
+  writeDeterministicZip(out, [name], zip, sourceDateEpoch);
   const zipSum = sumLine(sha256(zip), `${name}.zip`);
   writeFileSync(`${zip}.sha256`, zipSum + "\n");
   log(`wrote ${zip}`);

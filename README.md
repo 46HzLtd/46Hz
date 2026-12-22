@@ -67,6 +67,7 @@ npm run dev
 | [Docker와 Compose](docs/operations/docker.md) | 컨테이너로 띄우기, 백업, 옮겨 오기 |
 | [Windows 서버 운영](docs/operations/windows.md) | Windows 서비스, 서버 관리 앱, 서버 관리 명령 |
 | [백업, 업그레이드, 데이터베이스 이전](docs/operations/maintenance.md) | 백업, 운영 점검, 판 올리기, PostgreSQL로 옮기기 |
+| [재현 가능한 빌드와 출처 증명](docs/operations/reproducible-builds.md) | 4자리 빌드 버전, 비트 단위 재현 검증, SLSA 출처 증명 |
 
 그 밖의 문서예요.
 

@@ -290,7 +290,7 @@ fn usage_errors_and_version() {
     assert!(output.status.success());
     assert_eq!(
         stdout(&output).trim(),
-        format!("hz-indexer {}", env!("CARGO_PKG_VERSION"))
+        format!("hz-indexer {}", hz_indexer::VERSION)
     );
     let output = indexer(dir.path(), &["--help"]);
     assert!(stdout(&output).contains("keygen <out.pk8>"));

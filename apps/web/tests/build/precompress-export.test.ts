@@ -42,7 +42,11 @@ describe("precompressExport (content-addressed brotli/gzip variants for hz-serve
     expect(names).toContain(`${sha(html)}.br`);
     expect(names).toContain(`${sha(html)}.gz`);
     expect(brotliDecompressSync(readFileSync(join(store, `${sha(html)}.br`))).equals(html)).toBe(true);
-    expect(gunzipSync(readFileSync(join(store, `${sha(html)}.gz`))).equals(html)).toBe(true);
+    const gzBytes = readFileSync(join(store, `${sha(html)}.gz`));
+    expect(gunzipSync(gzBytes).equals(html)).toBe(true);
+    // RFC 1952 header normalized for reproducible builds: MTIME=0 (bytes 4..7), OS=Unix (byte 9 = 0x03).
+    expect([...gzBytes.subarray(4, 8)]).toEqual([0, 0, 0, 0]);
+    expect(gzBytes[9]).toBe(0x03);
     const font = Buffer.alloc(4096, 7);
     expect(names).toContain(`${sha(font)}.br`);
     expect(names).not.toContain(`${sha(font)}.gz`);

@@ -3,6 +3,12 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import {
+  fullBuildVersion,
+  resolveBuildNumber,
+  resolveSourceDateEpoch,
+  writeDeterministicZip
+} from "./lib/reproducible.ts";
 import { workspaceVersion, sumLine } from "./package_windows.ts";
 
 const root = resolve(import.meta.dirname, "..");
@@ -15,8 +21,18 @@ export function signingEnabled(env: NodeJS.ProcessEnv) {
   return present.length > 0;
 }
 
-export function publishArgs(target: "arm64" | "x64" | "aab" | "apk", stage: string) {
-  const flags = ["-c", "Release", "-o", stage, "-nologo", "-p:DebugType=None", "-p:DebugSymbols=false"];
+export function publishArgs(target: "arm64" | "x64" | "aab" | "apk", stage: string, buildNumber?: number) {
+  const flags = [
+    "-c",
+    "Release",
+    "-o",
+    stage,
+    "-nologo",
+    "-p:ContinuousIntegrationBuild=true",
+    ...(buildNumber !== undefined ? [`-p:HzBuildNumber=${buildNumber}`] : []),
+    "-p:DebugType=None",
+    "-p:DebugSymbols=false"
+  ];
   if (target === "aab" || target === "apk") {
     return ["publish", "apps/native/maui/Hz46.Maui.csproj", "-f", "net11.0-android",
       `-p:AndroidPackageFormat=${target}`, `-p:AndroidPackageFormats=${target}`, "-p:HzAllowLoopbackHttp=false", ...flags];
@@ -38,8 +54,8 @@ function checksum(file: string) {
   console.log(line);
 }
 
-function windows(stage: string, version: string, arch: "arm64" | "x64") {
-  run("dotnet", publishArgs(arch, stage));
+function windows(stage: string, version: string, buildNumber: number, sourceDateEpoch: number, arch: "arm64" | "x64") {
+  run("dotnet", publishArgs(arch, stage, buildNumber));
   for (const name of ["Hz46.WinUI.exe", "Hz46.WinUI.dll", "Hz46.WinUI.pri"]) {
     if (!existsSync(join(stage, name))) throw new Error("Missing " + name);
   }
@@ -48,13 +64,13 @@ function windows(stage: string, version: string, arch: "arm64" | "x64") {
     copyFileSync(join(root, file), join(stage, file));
   }
   const zip = join(output, `46hz-client-${version}-windows-${arch}.zip`);
-  const tar = join(process.env.SystemRoot!, "System32", "tar.exe");
-  run(tar, ["-a", "-c", "-f", zip, "-C", stage, ...readdirSync(stage).sort()]);
+  rmSync(zip, { force: true });
+  writeDeterministicZip(stage, readdirSync(stage).sort(), zip, sourceDateEpoch);
   checksum(zip);
 }
 
-function android(stage: string, version: string, format: "apk" | "aab", sign: boolean) {
-  run("dotnet", publishArgs(format, stage));
+function android(stage: string, version: string, buildNumber: number, format: "apk" | "aab", sign: boolean) {
+  run("dotnet", publishArgs(format, stage, buildNumber));
   const unsigned = join(stage, "kr.hz46.letterbox." + format);
   const file = join(output, `46hz-client-${version}-android.${format}`);
   const jdk = join(process.env.JAVA_HOME!, "bin");
@@ -91,16 +107,19 @@ function android(stage: string, version: string, format: "apk" | "aab", sign: bo
 
 function main(args: string[]) {
   if (args.length > 1 || (args.length && !["android", "winui"].includes(args[0]))) throw new Error("Expected android or winui");
-  const version = workspaceVersion(readFileSync(join(root, "Cargo.toml"), "utf8"));
+  const baseVersion = workspaceVersion(readFileSync(join(root, "Cargo.toml"), "utf8"));
+  const buildNumber = resolveBuildNumber(root, baseVersion);
+  const version = fullBuildVersion(baseVersion, buildNumber);
+  const sourceDateEpoch = resolveSourceDateEpoch(root);
   const sign = args[0] !== "winui" && signingEnabled(process.env);
   mkdirSync(output, { recursive: true });
   const temp = mkdtempSync(join(output, ".clients-"));
   try {
     if (args[0] !== "android") {
-      for (const arch of ["arm64", "x64"] as const) windows(join(temp, arch), version, arch);
+      for (const arch of ["arm64", "x64"] as const) windows(join(temp, arch), version, buildNumber, sourceDateEpoch, arch);
     }
     if (args[0] !== "winui") {
-      for (const format of ["aab", "apk"] as const) android(join(temp, format), version, format, sign);
+      for (const format of ["aab", "apk"] as const) android(join(temp, format), version, buildNumber, format, sign);
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });

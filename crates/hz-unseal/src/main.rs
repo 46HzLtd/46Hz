@@ -79,7 +79,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Command::Version => Ok(Report::new(
-            format!("hz-unseal {}", env!("CARGO_PKG_VERSION")),
+            format!("hz-unseal {}", hz_core::BUILD_VERSION),
             json!({}),
         )),
         Command::Generate {

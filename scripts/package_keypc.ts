@@ -32,6 +32,13 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import {
+  fullBuildVersion,
+  reproducibleCargoEnv,
+  resolveBuildNumber,
+  resolveSourceDateEpoch,
+  writeDeterministicZip
+} from "./lib/reproducible.ts";
 import { buildLayout, hostTriple, listFiles, sumLine, workspaceVersion } from "./package_windows.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -136,7 +143,11 @@ export function unsealerBuildArgs(triple: string, host: string, targetDir: strin
  * The `dotnet publish` arguments of the key-PC app: Release, self-contained (the .NET and Windows App SDK runtimes
  * travel with it, so the offline key PC needs nothing installed), into `outDir`, without symbols.
  */
-export function appPublishArgs(target: { rid: string; platform: string }, outDir: string): string[] {
+export function appPublishArgs(
+  target: { rid: string; platform: string },
+  outDir: string,
+  buildNumber?: number
+): string[] {
   return [
     "publish",
     APP_PROJECT,
@@ -148,6 +159,8 @@ export function appPublishArgs(target: { rid: string; platform: string }, outDir
     "--self-contained",
     "true",
     "-p:PublishSingleFile=false",
+    "-p:ContinuousIntegrationBuild=true",
+    ...(buildNumber !== undefined ? [`-p:HzBuildNumber=${buildNumber}`] : []),
     "-p:DebugType=None",
     "-p:DebugSymbols=false",
     "-o",
@@ -203,9 +216,9 @@ function log(message: string): void {
 }
 
 /** Runs a command in the repository root with inherited output; throws on a non-zero exit. */
-function run(command: string, args: string[]): void {
+function run(command: string, args: string[], env: NodeJS.ProcessEnv = process.env): void {
   log(`$ ${command} ${args.join(" ")}`);
-  const result = spawnSync(command, args, { cwd: REPO_ROOT, stdio: "inherit", shell: false });
+  const result = spawnSync(command, args, { cwd: REPO_ROOT, stdio: "inherit", env, shell: false });
   if (result.error !== undefined) throw result.error;
   if (result.status !== 0) throw new Error(`${command} ${args[0] ?? ""} exited with ${result.status ?? result.signal}`);
 }
@@ -251,7 +264,10 @@ function main(): void {
     return;
   }
 
-  const version = workspaceVersion(readFileSync(join(REPO_ROOT, "Cargo.toml"), "utf8"));
+  const baseVersion = workspaceVersion(readFileSync(join(REPO_ROOT, "Cargo.toml"), "utf8"));
+  const buildNumber = resolveBuildNumber(REPO_ROOT, baseVersion);
+  const version = fullBuildVersion(baseVersion, buildNumber);
+  const sourceDateEpoch = resolveSourceDateEpoch(REPO_ROOT);
   const rustc = spawnSync("rustc", ["-vV"], { encoding: "utf8" });
   if (rustc.status !== 0) throw new Error("rustc not found on PATH");
   const host = hostTriple(rustc.stdout);
@@ -260,11 +276,18 @@ function main(): void {
     throw new Error("dotnet not found on PATH: the kit carries the key-PC app");
   }
   const name = kitName(version, commit, options.arch);
-  log(`${name} (${target.triple}${target.triple === host ? "" : `, cross-compiled on ${host}`})`);
+  log(`${name} (${target.triple}${target.triple === host ? "" : `, cross-compiled on ${host}`}, SOURCE_DATE_EPOCH=${sourceDateEpoch})`);
 
   const targetDir = resolve(REPO_ROOT, process.env.CARGO_TARGET_DIR ?? "target");
   const build = unsealerBuildArgs(target.triple, host, targetDir);
-  run("cargo", build.args);
+  const cargoEnv = reproducibleCargoEnv({
+    repoRoot: REPO_ROOT,
+    triple: target.triple,
+    sourceDateEpoch,
+    buildNumber,
+    targetDir
+  });
+  run("cargo", build.args, cargoEnv);
 
   const out = resolve(REPO_ROOT, options.out);
   const stage = join(out, name);
@@ -276,7 +299,11 @@ function main(): void {
   writeFileSync(join(stage, APP_LAUNCHER), appLauncher(), "utf8");
 
   const appDir = join(stage, APP_DIR);
-  run("dotnet", appPublishArgs(target, appDir));
+  run("dotnet", appPublishArgs(target, appDir, buildNumber), {
+    ...process.env,
+    HZ_REPRODUCIBLE: "1",
+    HZ_BUILD_NUMBER: String(buildNumber)
+  });
   const missingApp = missingAppFiles(appDir);
   if (missingApp.length > 0) throw new Error(`the published key-PC app lacks ${missingApp.join(", ")} in ${appDir}`);
 
@@ -293,10 +320,8 @@ function main(): void {
 
   const zip = join(out, `${name}.zip`);
   rmSync(zip, { force: true });
-  const tar = process.env.SystemRoot === undefined ? "tar" : join(process.env.SystemRoot, "System32", "tar.exe");
-  log(`$ ${tar} -a -c -f ${zip} -C ${out} ${name}`);
-  const packed = spawnSync(tar, ["-a", "-c", "-f", zip, "-C", out, name], { stdio: "inherit" });
-  if (packed.status !== 0) throw new Error(`tar exited with ${packed.status ?? packed.error?.message}`);
+  log(`writing deterministic zip ${zip} (mtime=${sourceDateEpoch})`);
+  writeDeterministicZip(out, [name], zip, sourceDateEpoch);
   const zipSum = sumLine(sha256(zip), `${name}.zip`);
   writeFileSync(`${zip}.sha256`, zipSum + "\n");
   log(`wrote ${zip}`);

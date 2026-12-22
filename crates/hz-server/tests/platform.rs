@@ -28,7 +28,7 @@ async fn health_reports_engine_schema_and_server_id() {
         assert_eq!(body["status"], "ok");
         assert_eq!(body["service"], "46hz-server");
         assert_eq!(body["serverId"], "kr-seoul-1");
-        assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(body["version"], hz_core::BUILD_VERSION);
         assert_eq!(body["dbEngine"], app.engine.as_str());
         assert_eq!(body["schemaVersion"], 22);
         assert!(body["uptimeSeconds"].as_u64().is_some());
@@ -1051,7 +1051,7 @@ fn cli_emits_openapi_and_reports_version() {
         .unwrap();
     assert_eq!(
         String::from_utf8_lossy(&version.stdout).trim(),
-        format!("hz-server {}", env!("CARGO_PKG_VERSION"))
+        format!("hz-server {}", hz_core::BUILD_VERSION)
     );
     let unhealthy = std::process::Command::new(bin)
         .args([

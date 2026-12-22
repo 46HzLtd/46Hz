@@ -7,7 +7,7 @@ import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import { BrandMark } from "@/components/ui";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { PreferenceForm } from "@/components/preference-form";
-import { configReplacements, runningCommit, sourceUrl, useConfig } from "@/lib/config/provider";
+import { configReplacements, runningCommit, runningVersionLabel, sourceUrl, useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { isActivePath } from "@/lib/routing";
 import { useSession } from "@/lib/session/provider";
@@ -32,6 +32,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const brandName = config.brand.name;
   const brandTagline = t("shell.tagline");
   const commit = pathname === "/" ? runningCommit(publicConfig) : null;
+  const versionLabel = pathname === "/" ? runningVersionLabel(publicConfig) : null;
   // Where the source of the running version is published: every page offers it, as the licence asks of a service.
   const source = sourceUrl(publicConfig);
   const isSupportActive = isActivePath(pathname, "/support-resources", false);
@@ -206,7 +207,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {t("shell.sourceLink")}
               </a>
             ) : null}
-            {commit ? (
+            {versionLabel ? (
               <>
                 <span className="text-border" aria-hidden="true">
                   ·
@@ -214,8 +215,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span
                   className="inline-flex min-h-[44px] items-center text-2xs text-muted-foreground"
                   data-testid="home-running-version"
+                  title={commit ?? undefined}
                 >
-                  {t("home.runningVersion", { commit })}
+                  {t("home.runningVersion", { commit: versionLabel })}
                 </span>
               </>
             ) : null}

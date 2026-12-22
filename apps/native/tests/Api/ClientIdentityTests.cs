@@ -17,6 +17,8 @@ public sealed class ClientIdentityTests
         // A model that already starts with the maker is not doubled.
         Assert.Equal("Xiaomi 14", ClientIdentity.ForMaui("1.0", "Xiaomi", "Xiaomi 14", "Android", "15").DeviceModel);
         Assert.Equal("1.0", ClientIdentity.ForMaui("1.0", null, null, null, null).AppVersion);
+        // A non-zero 4th revision component (commits since the release tag) is preserved.
+        Assert.Equal("1.2.0.3", ClientIdentity.ForWinui("1.2.0.3", null, null, null).AppVersion);
     }
 
     [Theory]

@@ -37,8 +37,8 @@ pub use prober::{ServerStatus, Snapshot, SnapshotReceiver};
 pub use servers::ServersError;
 pub use signing::{SignatureError, SigningError, SigningKey, verify_signature};
 
-/// Crate version, reported as `indexer.version`.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Full 4-part build version, reported as `indexer.version`.
+pub const VERSION: &str = hz_platform::BUILD_VERSION;
 /// `service` value of the indexer's own health document.
 pub const SERVICE_NAME: &str = "46hz-indexer";
 

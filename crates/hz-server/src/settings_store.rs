@@ -835,7 +835,7 @@ mod tests {
         let store = SettingsStore::load(db.clone(), paths.clone(), None)
             .await
             .unwrap();
-        assert_eq!(store.snapshot().brand_version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(store.snapshot().brand_version, hz_core::BUILD_VERSION);
         store
             .update(
                 &json!({"brandName":"Saved"}),
@@ -903,7 +903,7 @@ mod tests {
             .await
             .unwrap()
             .snapshot();
-        assert_eq!(s.brand_version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(s.brand_version, hz_core::BUILD_VERSION);
         assert_eq!(s.brand_name, "Row");
 
         // With no DB row the override file is the newest layer and applies.

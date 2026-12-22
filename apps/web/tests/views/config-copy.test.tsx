@@ -198,6 +198,26 @@ describe("app shell footer", () => {
     expect(version?.parentElement?.lastElementChild).toBe(version);
   });
 
+  it("prefers the 4-part build version (v<major>.<minor>.<patch>.<n>) with the commit as tooltip", async () => {
+    await render(<AppShell>page</AppShell>, {
+      live: true,
+      config: {
+        ...LIVE,
+        brand: {
+          name: "Zetin",
+          title: "Zetin",
+          tagline: "t",
+          version: "1.2.0.3",
+          commit: "64f0ccd",
+          sourceUrl: "https://github.com/46HzLtd/46Hz/tree/64f0ccd"
+        }
+      } as unknown as PublicConfig
+    });
+    const version = versionLine();
+    expect(version?.textContent).toBe("Version v1.2.0.3 in service");
+    expect(version?.getAttribute("title")).toBe("64f0ccd");
+  });
+
   it("states the version on the home page only", async () => {
     navigation.pathname = "/inbox";
     await render(<AppShell>page</AppShell>, { live: true, config: withCommit("211b085") });

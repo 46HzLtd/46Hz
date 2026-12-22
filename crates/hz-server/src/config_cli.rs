@@ -388,7 +388,7 @@ pub struct DescribeReport {
 pub fn describe() -> DescribeReport {
     DescribeReport {
         program: "hz-server",
-        version: env!("CARGO_PKG_VERSION"),
+        version: hz_core::BUILD_VERSION,
         variables: ENV_VARS,
     }
 }

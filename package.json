@@ -41,6 +41,7 @@
     "verify:maui": "node scripts/verify_maui.ts",
     "verify:winui": "node scripts/verify_winui.ts",
     "verify:mgr": "node scripts/verify_mgr.ts",
+    "verify:reproducible": "node scripts/verify_reproducible.ts",
     "package:client": "node scripts/package_client.ts",
     "package:client:winui": "node scripts/package_client.ts winui",
     "package:client:android": "node scripts/package_client.ts android",

@@ -19,3 +19,8 @@ pub mod env_file;
 pub mod log_file;
 pub mod private_fs;
 pub mod service;
+
+/// Monotonic build number since tag `v<CARGO_PKG_VERSION>` (`0` on the tag or without git).
+pub const BUILD_NUMBER: &str = env!("HZ_BUILD_NUMBER");
+/// Full 4-part build version (e.g. `1.2.0.3`), matching `hz_core::BUILD_VERSION`.
+pub const BUILD_VERSION: &str = env!("HZ_BUILD_VERSION");
