@@ -194,7 +194,7 @@ async fn servers_list_shape_and_order() {
     assert_eq!(reply.header("cache-control"), Some("public, max-age=30"));
     let body = reply.json();
     assert_eq!(body["indexer"]["name"], "46hz-indexer");
-    assert_eq!(body["indexer"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(body["indexer"]["version"], hz_indexer::VERSION);
     assert_eq!(body["generatedAt"], "2027-01-15T08:01:41.000Z");
     assert_eq!(body["ttlSeconds"], 30);
     assert_eq!(body["locale"], "en_US");

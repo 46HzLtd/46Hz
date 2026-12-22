@@ -3,7 +3,7 @@
 // hz-server embeds apps/web/out when built with `--features embed-web`.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -15,6 +15,92 @@ const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(webRoot, "package.json"));
 const nextBin = require.resolve("next/dist/bin/next");
 
+const sortLex = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Normalizes an RFC 1952 gzip buffer's MTIME (bytes 4..7 -> 0) and OS byte (byte 9 -> 0x03 Unix)
+ * so precompressed `.gz` variants are byte-for-byte identical across operating systems and build times.
+ */
+export function normalizeGzipHeader(buf) {
+  if (!buf || buf.length < 10 || buf[0] !== 0x1f || buf[1] !== 0x8b) return buf;
+  const out = Buffer.from(buf);
+  out[4] = 0;
+  out[5] = 0;
+  out[6] = 0;
+  out[7] = 0;
+  out[9] = 0x03;
+  return out;
+}
+
+/** Resolves `SOURCE_DATE_EPOCH` from env, else the git HEAD commit timestamp, else 0. */
+export function resolveExportEpoch(repoDir = resolve(webRoot, "../.."), env = process.env) {
+  const raw = env.SOURCE_DATE_EPOCH?.trim();
+  if (raw !== undefined && raw !== "" && /^\d+$/.test(raw)) return Number(raw);
+  const git = spawnSync("git", ["log", "-1", "--format=%ct", "HEAD"], { cwd: repoDir, encoding: "utf8" });
+  if (git.status === 0 && /^\d+$/.test(git.stdout.trim())) return Number(git.stdout.trim());
+  return 0;
+}
+
+/** Normalizes every file's atime/mtime under `outDir` to `epochSec` so `rust-embed` embeds deterministic metadata. */
+export function normalizeExportMtimes(outDir, epochSec) {
+  if (!existsSync(outDir)) return 0;
+  const stamp = new Date(Math.max(0, epochSec) * 1000);
+  let touched = 0;
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => sortLex(a.name, b.name))) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) {
+        utimesSync(full, stamp, stamp);
+        touched += 1;
+      }
+    }
+  };
+  walk(outDir);
+  return touched;
+}
+
+/** The marker tag `next/font` emits; React streams it before or after the viewport metadata depending on timing. */
+const SIZE_ADJUST_META = '<meta name="next-size-adjust" content=""/>';
+
+/**
+ * Moves every `<meta name="next-size-adjust" content=""/>` to just before the first `<title>` (else before `</head>`),
+ * so prerendered pages are byte-identical from build to build. Returns the HTML unchanged when the tag is absent.
+ */
+export function canonicalizeHeadOrder(html) {
+  if (!html.includes(SIZE_ADJUST_META)) return html;
+  const count = html.split(SIZE_ADJUST_META).length - 1;
+  const stripped = html.split(SIZE_ADJUST_META).join("");
+  const insert = SIZE_ADJUST_META.repeat(count);
+  const title = stripped.indexOf("<title");
+  const head = stripped.indexOf("</head>");
+  const at = title >= 0 && (head < 0 || title < head) ? title : head;
+  if (at < 0) return html;
+  return stripped.slice(0, at) + insert + stripped.slice(at);
+}
+
+/** Applies `canonicalizeHeadOrder` to every `.html` file under `outDir`. Returns the number of files rewritten. */
+export function canonicalizeExportHtml(outDir) {
+  if (!existsSync(outDir)) return 0;
+  let rewritten = 0;
+  const walk = (dir) => {
+    for (const name of readdirSync(dir).sort(sortLex)) {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (name.endsWith(".html")) {
+        const before = readFileSync(full, "utf8");
+        const after = canonicalizeHeadOrder(before);
+        if (after !== before) {
+          writeFileSync(full, after);
+          rewritten += 1;
+        }
+      }
+    }
+  };
+  walk(outDir);
+  return rewritten;
+}
+
 /**
  * The export writes per-segment prefetch payloads nested (`admin/settings/__next.admin/settings/__PAGE__.txt`) while
  * the client router requests them flat (`admin/settings/__next.admin.settings.__PAGE__.txt`), so a plain static host
@@ -23,12 +109,12 @@ const nextBin = require.resolve("next/dist/bin/next");
 export function flattenSegmentPayloads(outDir) {
   let added = 0;
   const walk = (dir) => {
-    for (const name of readdirSync(dir)) {
+    for (const name of readdirSync(dir).sort(sortLex)) {
       const full = join(dir, name);
       if (!statSync(full).isDirectory()) continue;
       if (name.startsWith("__next.")) {
         const visit = (inner) => {
-          for (const entry of readdirSync(inner)) {
+          for (const entry of readdirSync(inner).sort(sortLex)) {
             const path = join(inner, entry);
             if (statSync(path).isDirectory()) visit(path);
             else if (entry.endsWith(".txt")) {
@@ -78,7 +164,7 @@ export async function precompressExport(outDir) {
   rmSync(store, { recursive: true, force: true });
   const files = [];
   const walk = (dir) => {
-    for (const name of readdirSync(dir)) {
+    for (const name of readdirSync(dir).sort(sortLex)) {
       const full = join(dir, name);
       if (statSync(full).isDirectory()) walk(full);
       else if (COMPRESSIBLE.has(extname(name).toLowerCase())) files.push(full);
@@ -108,7 +194,7 @@ export async function precompressExport(outDir) {
       }),
       // Fonts get brotli only: every browser that loads them over https accepts it, and gzip copies of megabytes of
       // fonts would only grow the server binary. Text keeps gzip for plain-http development and older clients.
-      font ? Promise.resolve(null) : gzipAsync(data, { level: 9 })
+      font ? Promise.resolve(null) : gzipAsync(data, { level: 9 }).then(normalizeGzipHeader)
     ]);
     const limit = data.length * (1 - MIN_SAVING);
     summary.files += 1;
@@ -151,6 +237,8 @@ if (isMain) {
     const outDir = join(webRoot, "out");
     const added = flattenSegmentPayloads(outDir);
     console.log(`build-export: ${added} flat segment prefetch payload(s) added to out/`);
+    const canonical = canonicalizeExportHtml(outDir);
+    console.log(`build-export: head order canonicalized in ${canonical} HTML file(s)`);
     // Last: the variants stand for the final bytes of every file.
     try {
       const packed = await precompressExport(outDir);
@@ -159,6 +247,8 @@ if (isMain) {
         `build-export: ${packed.variants} precompressed variant(s) of ${packed.files} file(s) in out/${PRECOMPRESSED_DIR}/ ` +
           `(${mb(packed.identityBytes)} MB -> ${mb(packed.brotliBytes)} MB with brotli)`
       );
+      const epoch = resolveExportEpoch();
+      normalizeExportMtimes(outDir, epoch);
     } catch (error) {
       console.error(`build-export: precompression failed: ${error instanceof Error ? error.message : String(error)}`);
       process.exit(1);

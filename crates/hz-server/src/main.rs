@@ -198,7 +198,7 @@ fn main() -> ExitCode {
     let command = args.first().map(String::as_str).unwrap_or("serve");
     match command {
         "--version" | "-V" | "version" => {
-            println!("hz-server {}", env!("CARGO_PKG_VERSION"));
+            println!("hz-server {}", hz_core::BUILD_VERSION);
             ExitCode::SUCCESS
         }
         "--help" | "-h" | "help" => {

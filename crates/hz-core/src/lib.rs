@@ -32,3 +32,8 @@ pub mod text;
 pub use domain::*;
 pub use error::{DomainError, ErrorCode};
 pub use settings::EditableSystemSettings;
+
+/// Monotonic build number since tag `v<CARGO_PKG_VERSION>` (`0` on the tag or without git).
+pub const BUILD_NUMBER: &str = env!("HZ_BUILD_NUMBER");
+/// Full 4-part build version (e.g. `1.2.0.3`), kept deterministic from Git commit distance or `HZ_BUILD_NUMBER`.
+pub const BUILD_VERSION: &str = env!("HZ_BUILD_VERSION");

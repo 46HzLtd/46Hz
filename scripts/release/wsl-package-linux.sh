@@ -11,6 +11,8 @@ out_root=${2:-/root/release-out}
 src=${3:-/root/46Hz-release}
 cd "$src"
 echo "== packaging $(git rev-parse --short HEAD) as $tag"
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct HEAD)}
+export SOURCE_DATE_EPOCH
 rm -rf "$out_root/stage" "$out_root/dist"
 mkdir -p "$out_root/dist"
 for arch in x86_64 aarch64; do
@@ -22,7 +24,8 @@ for arch in x86_64 aarch64; do
   cp LICENSE THIRD_PARTY_NOTICES.md settings.toml indexer.example.toml servers.example.toml \
     "$bin/musl-COPYRIGHT" apps/web/fonts/OFL-ResourceHanRounded.txt "$stage/"
   cp apps/web/fonts/LICENSE.txt "$stage/NAVER-FONTS-LICENSE.txt"
-  tar --owner=0 --group=0 --numeric-owner --sort=name -C "$out_root/stage" -czf "$out_root/dist/${name}.tar.gz" "$name"
+  tar --format=gnu --owner=0 --group=0 --numeric-owner --sort=name --mtime="@${SOURCE_DATE_EPOCH}" \
+    -C "$out_root/stage" -cf - "$name" | gzip -9n > "$out_root/dist/${name}.tar.gz"
   tar -tzvf "$out_root/dist/${name}.tar.gz"
 done
 cd "$out_root/dist"

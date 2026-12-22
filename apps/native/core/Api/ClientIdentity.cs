@@ -152,7 +152,7 @@ public sealed record ClientIdentity
         {
             return cleaned ?? "0.0.0";
         }
-        return parsed.ToString(parsed.Build < 0 ? 2 : 3);
+        return parsed.ToString(parsed.Revision > 0 ? 4 : parsed.Build < 0 ? 2 : 3);
     }
 
     private static string? Model(string? manufacturer, string? model)

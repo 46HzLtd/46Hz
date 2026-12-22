@@ -15,7 +15,7 @@ internal static class WindowsClientIdentity
 {
     public static ClientIdentity Create()
     {
-        var appVersion = typeof(App).Assembly.GetName().Version?.ToString(3);
+        var appVersion = typeof(App).Assembly.GetName().Version?.ToString(4);
         try
         {
             var device = new EasClientDeviceInformation();

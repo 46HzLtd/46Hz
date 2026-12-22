@@ -48,7 +48,7 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         },
         service: SERVICE_NAME.to_owned(),
         server_id: state.config.server_id.clone(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        version: hz_core::BUILD_VERSION.to_owned(),
         db_engine: state.storage.kind().as_str().to_owned(),
         schema_version,
         uptime_seconds: state.uptime_seconds(),

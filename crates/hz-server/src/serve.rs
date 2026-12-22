@@ -617,7 +617,7 @@ async fn run_inner(
     tracing::info!(
         bind = %local,
         engine = storage.kind().as_str(),
-        version = env!("CARGO_PKG_VERSION"),
+        version = hz_core::BUILD_VERSION,
         "46hz-server listening"
     );
     listening();

@@ -207,7 +207,7 @@ impl ProbeSettings {
 /// direct path), fresh connections every probe (DNS/TLS problems surface).
 pub fn build_client(timeout: Duration) -> Result<reqwest::Client, reqwest::Error> {
     reqwest::Client::builder()
-        .user_agent(concat!("46hz-indexer/", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("46hz-indexer/{}", crate::VERSION))
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .pool_max_idle_per_host(0)

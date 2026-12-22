@@ -64,7 +64,7 @@ impl LlmMiddleware {
     /// and the providers never redirect API calls).
     pub fn http_client() -> reqwest::Client {
         reqwest::Client::builder()
-            .user_agent(concat!("46hz-server/", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("46hz-server/{}", hz_core::BUILD_VERSION))
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_default()

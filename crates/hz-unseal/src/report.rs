@@ -146,7 +146,7 @@ pub fn seal_code(err: &SealError) -> &'static str {
 pub fn print_json(command: &str, outcome: Result<&Report, &Failure>) {
     let mut envelope = json!({
         "schema": JSON_SCHEMA,
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": hz_core::BUILD_VERSION,
         "command": command,
         "ok": outcome.is_ok(),
     });

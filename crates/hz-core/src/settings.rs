@@ -337,7 +337,7 @@ impl EditableSystemSettings {
             brand_title: "46Hz".into(),
             brand_tagline: "A quiet anonymous emotional support letterbox.".into(),
             brand_reading: String::new(),
-            brand_version: env!("CARGO_PKG_VERSION").into(),
+            brand_version: crate::BUILD_VERSION.into(),
             default_locale: "ko_KR".into(),
             default_theme: "system".into(),
             cookie_max_age_days: 180,

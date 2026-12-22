@@ -55,3 +55,34 @@ fn a_build_from_a_git_checkout_states_head() {
         None => assert_eq!(embedded, None),
     }
 }
+
+mod version_rules {
+    include!("../../hz-core/build_version.rs");
+}
+
+#[test]
+fn build_version_parses_monotonic_build_numbers_and_formats_four_parts() {
+    assert_eq!(version_rules::normalized_build_number("0"), Some(0));
+    assert_eq!(version_rules::normalized_build_number(" 42\n"), Some(42));
+    for bad in ["", "   ", "-1", "1a", "1.2", "3\ncargo:warning=x"] {
+        assert_eq!(version_rules::normalized_build_number(bad), None, "{bad:?}");
+    }
+    assert_eq!(version_rules::format_build_version("1.2.0", 0), "1.2.0.0");
+    assert_eq!(version_rules::format_build_version("1.2.0", 7), "1.2.0.7");
+    assert_eq!(
+        version_rules::format_build_version("1.3.0-rc.1", 2),
+        "1.3.0.2-rc.1"
+    );
+}
+
+#[test]
+fn core_and_platform_embed_matching_four_part_build_version() {
+    assert_eq!(hz_core::BUILD_NUMBER, hz_platform::BUILD_NUMBER);
+    assert_eq!(hz_core::BUILD_VERSION, hz_platform::BUILD_VERSION);
+    let n = version_rules::normalized_build_number(hz_core::BUILD_NUMBER)
+        .expect("HZ_BUILD_NUMBER is a non-negative integer");
+    assert_eq!(
+        hz_core::BUILD_VERSION,
+        version_rules::format_build_version(env!("CARGO_PKG_VERSION"), n)
+    );
+}

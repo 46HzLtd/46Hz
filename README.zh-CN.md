@@ -71,6 +71,7 @@ npm run dev
 | [Docker 与 Compose](docs/operations/docker.md) | 用容器运行、备份、迁入 |
 | [Windows 服务器运维](docs/operations/windows.md) | Windows 服务、服务器管理应用、服务器管理命令 |
 | [备份、升级与数据库迁移](docs/operations/maintenance.md) | 备份、运维检查、版本升级、迁移到 PostgreSQL |
+| [可复现构建与来源证明](docs/operations/reproducible-builds.md) | 四段构建版本号、逐位复现验证、SLSA 构建来源证明 |
 
 其他文档：
 

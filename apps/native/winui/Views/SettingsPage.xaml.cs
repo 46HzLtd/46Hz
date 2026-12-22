@@ -48,7 +48,7 @@ public sealed partial class SettingsPage : HzPage
         var assembly = typeof(App).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion is { Length: > 0 } informational
             ? informational
-            : assembly.GetName().Version?.ToString(3) ?? string.Empty;
+            : assembly.GetName().Version?.ToString(4) ?? string.Empty;
         var plus = version.IndexOf('+');
         return plus > 0 ? version[..plus] : version;
     }

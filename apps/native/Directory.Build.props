@@ -9,6 +9,10 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <MSBuildTreatWarningsAsErrors>true</MSBuildTreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' or '$(HZ_REPRODUCIBLE)' == '1'">true</ContinuousIntegrationBuild>
+    <!-- Monotonic 4th version component (commits since tag v<major>.<minor>.<patch>); pass -p:HzBuildNumber=<N> or HZ_BUILD_NUMBER=<N>. -->
+    <HzBuildNumber Condition="'$(HzBuildNumber)' == '' and '$(HZ_BUILD_NUMBER)' != ''">$(HZ_BUILD_NUMBER)</HzBuildNumber>
+    <HzBuildNumber Condition="'$(HzBuildNumber)' == ''">0</HzBuildNumber>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- Repository root (contains shared/ contracts and the brand fonts in apps/web/fonts). -->

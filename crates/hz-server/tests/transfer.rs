@@ -419,7 +419,7 @@ fn serve_health(listener: TcpListener) {
         status: HealthStatus::Ok,
         service: SERVICE_NAME.to_owned(),
         server_id: None,
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        version: hz_core::BUILD_VERSION.to_owned(),
         db_engine: "embedded".to_owned(),
         schema_version: Some(1),
         uptime_seconds: 60,

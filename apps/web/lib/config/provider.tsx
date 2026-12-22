@@ -91,6 +91,8 @@ export function toEffectiveConfig(config: PublicConfig): EffectiveConfig {
 
 /** A commit hash as hz-server builds it in: seven lowercase hex digits. */
 const BUILD_COMMIT = /^[0-9a-f]{7}$/;
+/** A 4-part monotonic build version emitted by hz-server (`<major>.<minor>.<patch>.<build>`, optional pre-release). */
+const FOUR_PART_VERSION = /^\d+\.\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 /**
  * The commit the server runs (`brand.commit`, embedded when it was built), or null until `/config/public` answers,
@@ -99,6 +101,18 @@ const BUILD_COMMIT = /^[0-9a-f]{7}$/;
 export function runningCommit(config: PublicConfig | null): string | null {
   const commit: unknown = config?.brand?.commit;
   return typeof commit === "string" && BUILD_COMMIT.test(commit) ? commit : null;
+}
+
+/**
+ * The running version label for the home page footer: `v<brand.version>` when the server publishes a 4-part build
+ * version (e.g. `1.2.0.3` -> `v1.2.0.3`), falling back to `runningCommit` for older 3-part servers.
+ */
+export function runningVersionLabel(config: PublicConfig | null): string | null {
+  const version: unknown = config?.brand?.version;
+  if (typeof version === "string" && FOUR_PART_VERSION.test(version)) {
+    return `v${version}`;
+  }
+  return runningCommit(config);
 }
 
 /**

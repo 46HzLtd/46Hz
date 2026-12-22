@@ -161,7 +161,7 @@ fi
 bundled_libc="$sysroot/lib/rustlib/$target/lib/self-contained/libc.a"
 if [ ! -f "$bundled_libc" ]; then
   warn "no bundled musl at $bundled_libc, so its version cannot be compared with the headers"
-elif ! LC_ALL=C grep -aqF "$musl_version" "$bundled_libc"; then
+elif ! LC_ALL=C grep -aqF -- "$musl_version" "$bundled_libc"; then
   warn "the musl bundled with Rust is not $musl_version: update musl_version and musl_sha256 in this script"
 fi
 
@@ -171,6 +171,27 @@ for dir in "$musl_include" "$resource_dir/include"; do
     *[[:space:]]*) die "'$dir' contains whitespace, which CFLAGS cannot carry (use a CARGO_TARGET_DIR without spaces)" ;;
   esac
 done
+
+# ---- reproducible build metadata (SOURCE_DATE_EPOCH, commit, monotonic build number) ----
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+  SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD 2>/dev/null || echo 0)
+fi
+export SOURCE_DATE_EPOCH
+if [ -z "${HZ_BUILD_COMMIT+x}" ]; then
+  if head_sha=$(git rev-parse HEAD 2>/dev/null); then
+    export HZ_BUILD_COMMIT="$head_sha"
+  fi
+fi
+if [ -z "${HZ_BUILD_NUMBER:-}" ]; then
+  base_version=$(awk '/^\[workspace\.package\]/{in_sec=1;next} /^\[/{in_sec=0} in_sec && /^version[[:space:]]*=/{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)
+  if [ -n "$base_version" ] && count=$(git rev-list --count "v${base_version}..HEAD" 2>/dev/null); then
+    HZ_BUILD_NUMBER="$count"
+  else
+    HZ_BUILD_NUMBER=0
+  fi
+fi
+export HZ_BUILD_NUMBER
+export CARGO_INCREMENTAL=0
 
 # ---- static web export, embedded into hz-server by the embed-web feature ----
 if [ "${HZ_SKIP_WEB_EXPORT:-0}" != "1" ]; then
@@ -187,11 +208,22 @@ fi
 # ---- cross-compilation environment (cargo and the cc crate read these per target) ----
 upper=$(echo "$target" | tr 'a-z-' 'A-Z_')
 lower=$(echo "$target" | tr '-' '_')
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 export "CARGO_TARGET_${upper}_LINKER=rust-lld"
 export "CC_${lower}=clang"
 export "AR_${lower}=$llvm_ar"
 # -nostdinc keeps the host's glibc headers out; clang's own headers (intrinsics, stdatomic.h) come after musl's.
-export "CFLAGS_${lower}=--target=${arch}-linux-musl -nostdinc -isystem $musl_include -isystem $resource_dir/include"
+# -ffile-prefix-map strips host workspace, Cargo home, musl header and clang paths from bundled C objects.
+export "CFLAGS_${lower}=--target=${arch}-linux-musl -nostdinc -isystem $musl_include -isystem $resource_dir/include -ffile-prefix-map=$target_dir=/46hz/target -ffile-prefix-map=$repo_root=/46hz -ffile-prefix-map=$cargo_home=/cargo -ffile-prefix-map=$musl_include=/musl/include -ffile-prefix-map=$resource_dir=/clang"
+# Unit-separator-delimited CARGO_ENCODED_RUSTFLAGS: strip ELF build-id and remap host paths for reproducible binaries.
+us=$'\x1f'
+repro_rustflags="-C${us}link-arg=--build-id=none${us}--remap-path-prefix${us}${target_dir}=/46hz/target${us}--remap-path-prefix${us}${repo_root}=/46hz${us}--remap-path-prefix${us}${cargo_home}=/cargo${us}--remap-path-prefix${us}${sysroot}=/rustc"
+if [ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
+  export CARGO_ENCODED_RUSTFLAGS="${repro_rustflags}${us}${CARGO_ENCODED_RUSTFLAGS}"
+else
+  export CARGO_ENCODED_RUSTFLAGS="${repro_rustflags}"
+fi
+unset RUSTFLAGS
 
 # ---- binaries (two invocations, like the Dockerfiles, so hz-indexer never inherits hz-server's features) ----
 echo "==> cargo build hz-server (embed-web)"
@@ -359,7 +391,7 @@ EOF
   grep -q '"smoke-test"' "$smoke_work/servers.json" ||
     die "hz-indexer did not list the test server: $(cat "$smoke_work/servers.json")"
   grep -qi '^x-hz-signature:' "$smoke_work/servers.headers" || die "hz-indexer did not sign its directory"
-  grep -qF "$public_key" <<<"$keys" || die "hz-indexer does not publish the key it signs with: $keys"
+  grep -qF -- "$public_key" <<<"$keys" || die "hz-indexer does not publish the key it signs with: $keys"
   echo "==> smoke test passed"
 }
 

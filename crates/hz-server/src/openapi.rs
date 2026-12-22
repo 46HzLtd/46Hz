@@ -178,10 +178,18 @@ impl Modify for FullSettings {
         let Some(components) = openapi.components.as_mut() else {
             return;
         };
-        let Some(RefOr::T(Schema::Object(patch))) = components.schemas.get(SETTINGS_PATCH_SCHEMA)
+        let Some(RefOr::T(Schema::Object(patch))) =
+            components.schemas.get_mut(SETTINGS_PATCH_SCHEMA)
         else {
             return;
         };
+        // Keep the committed OpenAPI document independent of the commit-count build suffix
+        // (runtime settings still report `hz_core::BUILD_VERSION`).
+        if let Some(RefOr::T(Schema::Object(brand_version))) =
+            patch.properties.get_mut("brandVersion")
+        {
+            brand_version.default = Some(Value::from(env!("CARGO_PKG_VERSION")));
+        }
         let mut full = patch.clone();
         full.required = full.properties.keys().cloned().collect();
         full.description = Some(
@@ -627,6 +635,10 @@ mod tests {
         assert!(patch.get("required").is_none(), "the PUT patch is sparse");
         let full = &schemas[SETTINGS_FULL_SCHEMA];
         assert_eq!(full["properties"], patch["properties"]);
+        assert_eq!(
+            full["properties"]["brandVersion"]["default"],
+            Value::from(env!("CARGO_PKG_VERSION"))
+        );
         let mut required: Vec<String> = full["required"]
             .as_array()
             .unwrap()

@@ -80,6 +80,15 @@ const nextConfig = {
   poweredByHeader: false,
   // `next dev` would otherwise write an AGENTS.md into apps/web.
   agentRules: false,
+  // Deterministic Next.js build ID for reproducible static exports (otherwise a random nanoid).
+  ...(isExport || process.env.HZ_BUILD_COMMIT
+    ? {
+        generateBuildId: async () => {
+          const commit = (process.env.HZ_BUILD_COMMIT ?? "").trim().toLowerCase();
+          return /^[0-9a-f]{7,40}$/.test(commit) ? commit.slice(0, 12) : "46hz-export";
+        }
+      }
+    : {}),
   // Monorepo root (the web app imports nothing outside apps/web today, but npm workspaces hoist node_modules there).
   // fileURLToPath, not URL.pathname: the latter breaks on Windows drive letters.
   turbopack: { root: fileURLToPath(new URL("../..", import.meta.url)) },

@@ -337,6 +337,6 @@ pub fn json_of(output: &Output) -> serde_json::Value {
     assert_eq!(text.trim_end().lines().count(), 1, "one line: {text}");
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["schema"], "hz-unseal-v3");
-    assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(value["version"], hz_core::BUILD_VERSION);
     value
 }

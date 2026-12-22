@@ -295,11 +295,11 @@ pub fn manage_status(args: &ManageArgs) -> ManageStatus {
     };
     let health = probe(value_of(&vars, "HZ_BIND"));
     if let Some(running) = &health.version
-        && running != env!("CARGO_PKG_VERSION")
+        && running != hz_core::BUILD_VERSION
     {
         warnings.push(format!(
             "the running server is version {running} and this program {}: restart the service to run the new version",
-            env!("CARGO_PKG_VERSION")
+            hz_core::BUILD_VERSION
         ));
     }
     let log_dir = value_of(&vars, LOG_DIR_VAR).map(|dir| {
@@ -314,7 +314,7 @@ pub fn manage_status(args: &ManageArgs) -> ManageStatus {
     });
     ManageStatus {
         program: "hz-server",
-        version: env!("CARGO_PKG_VERSION"),
+        version: hz_core::BUILD_VERSION,
         service,
         env_file: env.as_ref().map(|e| e.path.display().to_string()),
         environment,

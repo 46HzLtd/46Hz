@@ -18,8 +18,9 @@ name: Release
 # assets replaced.
 #
 # Only official actions (actions/*, docker/*), this repository's own composite action and the gh CLI that ships
-# on the runner are used. The token is read-only by default: packages: write exists only on the images job and
-# contents: write only on the release job.
+# on the runner are used. The token is read-only by default: packages: write exists only on the images job,
+# contents: write only on the release job, and id-token: write + attestations: write only where SLSA build
+# provenance is issued (images and release).
 
 on:
   push:
@@ -59,6 +60,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # Full history and tags so SOURCE_DATE_EPOCH and the 4-part build number (commits since v<base>) are exact.
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -78,13 +81,15 @@ jobs:
           version="${REF_NAME//\//-}"
           name="46hz-${version}-linux-${ARCH}"
           stage="$RUNNER_TEMP/stage/$name"
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
           mkdir -p "$stage" dist
           install -m 0755 -t "$stage" "$RUNNER_TEMP/bin/hz-server" "$RUNNER_TEMP/bin/hz-indexer"
           cp LICENSE THIRD_PARTY_NOTICES.md settings.toml indexer.example.toml servers.example.toml \
             "$RUNNER_TEMP/bin/musl-COPYRIGHT" apps/web/fonts/OFL-ResourceHanRounded.txt "$stage/"
           # hz-server embeds the web UI and with it these fonts, so their full licences ship too.
           cp apps/web/fonts/LICENSE.txt "$stage/NAVER-FONTS-LICENSE.txt"
-          tar --owner=0 --group=0 --numeric-owner --sort=name -C "$RUNNER_TEMP/stage" -czf "dist/${name}.tar.gz" "$name"
+          tar --format=gnu --owner=0 --group=0 --numeric-owner --sort=name --mtime="@${SOURCE_DATE_EPOCH}" \
+            -C "$RUNNER_TEMP/stage" -cf - "$name" | gzip -9n > "dist/${name}.tar.gz"
           ls -l dist
       - uses: actions/upload-artifact@v7
         with:
@@ -100,6 +105,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -117,12 +124,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # Full history and tags so SOURCE_DATE_EPOCH and the 4-part build number (commits since v<base>) are exact.
+          fetch-depth: 0
       # Registry paths must be lowercase and github.repository keeps its case (owner/Repo).
       - name: Image name
         id: image
         env:
           NAME: ${{ matrix.name }}
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-${NAME}" >> "$GITHUB_OUTPUT"
+      - name: Build metadata (SOURCE_DATE_EPOCH and monotonic build number)
+        id: build_meta
+        run: |
+          base=$(awk '/^\[workspace\.package\]/{in_sec=1;next} /^\[/{in_sec=0} in_sec && /^version[[:space:]]*=/{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)
+          build_number=$(git rev-list --count "v${base}..HEAD" 2>/dev/null || echo 0)
+          source_epoch=$(git log -1 --format=%ct HEAD 2>/dev/null || echo 0)
+          echo "build_number=${build_number}" >> "$GITHUB_OUTPUT"
+          echo "source_date_epoch=${source_epoch}" >> "$GITHUB_OUTPUT"
       # The runtime stages have no RUN instruction and rustc and Next.js run on the amd64 builder
       # (cross-compiled arm64), so no QEMU is needed, exactly as in ci.yml.
       - uses: docker/setup-buildx-action@v4
@@ -147,6 +164,7 @@ jobs:
             type=sha,enable=${{ github.ref_type != 'tag' }}
       # labels: only revision and version; the Dockerfiles carry the other org.opencontainers.image.* labels.
       - name: Build linux/amd64 and linux/arm64 (push on tags only)
+        id: build
         uses: docker/build-push-action@v7
         env:
           # No build record artifact per run: the images themselves are the output.
@@ -161,10 +179,20 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
-          # hz-server serves the commit as brand.commit (the build context has no .git); other images ignore it.
-          build-args: HZ_BUILD_COMMIT=${{ github.sha }}
+          # hz-server serves the commit as brand.commit and builds 4-part version (the build context has no .git).
+          build-args: |
+            HZ_BUILD_COMMIT=${{ github.sha }}
+            HZ_BUILD_NUMBER=${{ steps.build_meta.outputs.build_number }}
+            SOURCE_DATE_EPOCH=${{ steps.build_meta.outputs.source_date_epoch }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - name: Attest image build provenance (SLSA)
+        if: github.ref_type == 'tag'
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
 
   release:
     name: GitHub release
@@ -174,6 +202,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -218,3 +248,9 @@ jobs:
             gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS \
               --verify-tag --title "46Hz $TAG" "${notes[@]}" "${prerelease[@]}"
           fi
+      - name: Attest release archives and checksums (SLSA)
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS

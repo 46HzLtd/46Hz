@@ -27,9 +27,13 @@ FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web-export
 WORKDIR /src
 ARG NEXT_PUBLIC_APP_URL=http://localhost:3000
 ARG NEXT_PUBLIC_API_BASE_URL=
+ARG HZ_BUILD_COMMIT=
+ARG SOURCE_DATE_EPOCH=0
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL} \
-    NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+    NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL} \
+    HZ_BUILD_COMMIT=${HZ_BUILD_COMMIT} \
+    SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/package.json
 RUN --mount=type=cache,target=/root/.npm \
@@ -76,6 +80,8 @@ ARG TARGETARCH
 # states it as the running version. Pass --build-arg HZ_BUILD_COMMIT=$(git rev-parse HEAD); without it (or empty),
 # no commit is stated.
 ARG HZ_BUILD_COMMIT
+ARG HZ_BUILD_NUMBER=0
+ARG SOURCE_DATE_EPOCH=0
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # hz-core embeds shared/locales/*.json at compile time.
@@ -91,6 +97,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 FROM rust-base AS build-ui
 ARG TARGETARCH
 ARG HZ_BUILD_COMMIT
+ARG HZ_BUILD_NUMBER=0
+ARG SOURCE_DATE_EPOCH=0
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY shared ./shared
