@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { brandFiles, drawings, drift, icoFile, LOGOTYPE_WIDTH } from "./brand.ts";
+import { brandFiles, drawings, drift, icoFile, LOGOTYPE_WIDTH, MSIX_ASSETS, msixAssetSvg, REPO_ROOT } from "./brand.ts";
 
 test("the committed logo and icon files are what scripts/brand.ts draws", () => {
   assert.deepEqual(drift(), [], "run `npm run brand` and commit the result");
@@ -53,4 +55,18 @@ test("icoFile writes a directory entry per frame, 256 px as 0", () => {
   assert.equal(ico.readUInt32LE(6 + 12), 38);
   assert.equal(ico.readUInt32LE(22 + 12), 41);
   assert.equal(ico.length, 43);
+});
+
+test("MSIX package PNG assets exist with exact PNG dimensions matching MSIX_ASSETS", () => {
+  assert.ok(MSIX_ASSETS.length >= 12);
+  for (const asset of MSIX_ASSETS) {
+    assert.match(msixAssetSvg(asset), new RegExp(`viewBox="0 0 ${asset.width} ${asset.height}"`));
+    const fullPath = join(REPO_ROOT, "apps/native/winui/Assets/Package", asset.file);
+    assert.ok(existsSync(fullPath), `missing MSIX asset ${asset.file}: run npm run brand`);
+    const buf = readFileSync(fullPath);
+    // PNG signature + IHDR width/height at offsets 16..24.
+    assert.deepEqual([...buf.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], asset.file);
+    assert.equal(buf.readUInt32BE(16), asset.width, `${asset.file} width`);
+    assert.equal(buf.readUInt32BE(20), asset.height, `${asset.file} height`);
+  }
 });
