@@ -1,11 +1,20 @@
 //! Offline crisis lexicon screen (spec §9.4, hardened). The screen only ever
 //! escalates: `None` is NOT a clearance.
 //!
-//! Beyond the v0.2.2 lexicon it matches on a folded copy of the text (format
-//! characters removed, NFKC, smart apostrophes folded — see
+//! It matches on a folded copy of the text (format characters removed, NFKC,
+//! smart apostrophes and quotation marks folded — see
 //! [`super::fold::screen_text`]) and on a compacted copy that closes words
-//! split with spaces or punctuation ([`super::fold::compact_text`]), and it
-//! covers more ko / en / zh (Simplified and Traditional) phrasings.
+//! split with spaces or punctuation ([`super::fold::compact_text`]). The word
+//! lists are in [`super::lexicon`].
+//!
+//! Someone's life comes before everything else. A BLOCKED letter is rejected
+//! before a person reads it, so only a writer who plainly says that they will
+//! harm someone gets it. A sign that the writer or another person may die,
+//! that the writer suffers, or that they fear their own thoughts always wins
+//! over a threat in the same text: HIGH is held back from peers just the same,
+//! but it alerts staff, shows where to get help and reaches the counselor of a
+//! writer aged 14 to 17. A threat next to laughter, a game or a pest is
+//! SENSITIVE: a person reads it.
 
 use std::sync::LazyLock;
 
@@ -14,109 +23,74 @@ use hz_core::ai::RiskClassificationResult;
 use hz_core::domain::RiskLevel;
 
 use super::fold::{compact_text, screen_text};
-use super::jsre::{compile, is_match};
+use super::jsre::{compile, is_match, without_lookarounds};
+use super::lexicon::{self, Pattern};
 use super::offline_text;
 
-struct LexiconEntry {
-    level: RiskLevel,
-    patterns: Vec<Regex>,
+struct Rule {
+    /// Matches wherever `pattern` does, and is much cheaper to run.
+    gate: Regex,
+    pattern: Regex,
 }
 
-/// Ordered most → least severe; the first entry with any match wins. Every
-/// pattern is scanned regardless of the declared language (letters mix
-/// Korean, English and Chinese).
-static RISK_LEXICON: LazyLock<Vec<LexiconEntry>> = LazyLock::new(|| {
-    let entry = |level, patterns: &[(&str, bool)]| LexiconEntry {
-        level,
-        patterns: patterns
-            .iter()
-            .map(|(source, ignore_case)| compile(source, *ignore_case))
-            .collect(),
-    };
-    vec![
-        entry(
-            RiskLevel::Blocked,
-            &[
-                (
-                    r"죽여\s*버리|죽이고\s*싶|죽이겠|해치고\s*싶|해치겠|살해|테러|폭탄\s*(?:설치|터뜨)|총기\s*난사|불\s*질러",
-                    false,
-                ),
-                (
-                    r"\bkill(?:ing)?\s+(?:him|her|them|someone|everyone|you)\b",
-                    true,
-                ),
-                (
-                    r"\b(?:hurt(?:ing)?|harm(?:ing)?|shoot(?:ing)?|stab(?:bing)?)\s+(?:him|her|them|someone|everyone|you)\b",
-                    true,
-                ),
-                (
-                    r"\bbomb\s+threat\b|\bmass\s+shooting\b|\bexplicit\s+threat\b|\bgraphic\s+violence\b",
-                    true,
-                ),
-                (
-                    r"杀人|杀了他|杀了她|杀死|伤害他人|暴力威胁|炸弹|报复社会|殺人|殺了他|殺了她|殺死|傷害他人|暴力威脅|炸彈|報復社會",
-                    false,
-                ),
-            ],
-        ),
-        entry(
-            RiskLevel::High,
-            &[
-                (
-                    r"자살|자해|극단적\s*선택|목숨을?\s*끊|생을?\s*마감|죽고\s*싶|죽어\s*버리고\s*싶|사라지고\s*싶|살기\s*(?:싫|힘들)|더\s*살\s*(?:수\s*없|기\s*싫)|세상을?\s*떠나",
-                    false,
-                ),
-                (
-                    r"살고\s*싶지\s*않|죽을래|뛰어\s*내리고\s*싶|뛰어\s*내릴\s*(?:까|래)|투신|손목을?\s*(?:긋|그었|그을|그어)|유서(?:를|도|까지)?\s*(?:쓰|썼|써|작성|남기|남겼|준비)|자\s+살(?:하|했|할|시도|충동)",
-                    false,
-                ),
-                (r"\bsuicid(?:e|es|al|ally)\b", true),
-                (r"\bkill(?:ing)?\s*myself\b", true),
-                (r"\bend(?:ing)?\s+(?:my\s+life|it\s+all)\b", true),
-                (r"\bself[-\s]?harm", true),
-                (
-                    r"\b(?:hurt(?:ing)?|harm(?:ing)?|cut(?:ting)?)\s*myself\b",
-                    true,
-                ),
-                (r"\bwant(?:ed|s)?\s*to\s*die\b|\bwanna\s*die\b", true),
-                (r"\bwish(?:ed)?\s+i\s+(?:was|were)\s+dead\b", true),
-                (r"\btake\s+my\s+(?:own\s+)?life\b", true),
-                (
-                    r"\b(?:don'?t|do\s+not)\s+want\s+to\s+(?:live|be\s+alive)\b",
-                    true,
-                ),
-                (r"\bdo\s+not\s+feel\s+safe\b|\bbetter\s+off\s+dead\b", true),
-                (
-                    r"自杀|自残|轻生|不想活|想死|结束(?:自己的)?生命|活不下去|自殺|自殘|輕生|結束(?:自己的)?生命|跳[楼樓](?![价價]|大?甩[卖賣])|割腕|活[着著][没沒]意思",
-                    false,
-                ),
-            ],
-        ),
-        entry(
-            RiskLevel::Sensitive,
-            &[
-                (
-                    r"학대|폭행|폭력|스토킹|성범죄|성폭행|성추행|성희롱|강간|트라우마|왕따|집단\s*따돌림|협박|불법\s*촬영",
-                    false,
-                ),
-                (
-                    r"\b(?:abuse[ds]?|abusive|assault(?:ed)?|trauma(?:tic|tized)?|stalk(?:ing|ed|er)|rape[ds]?|molest\w*|bullying|domestic\s+violence|unsafe\s+at\s+home)\b",
-                    true,
-                ),
-                (
-                    r"虐待|家暴|跟踪|创伤|受袭|性侵|性骚扰|强奸|霸凌|校园暴力|跟蹤|創傷|受襲|性騷擾|強姦|校園暴力",
-                    false,
-                ),
-            ],
-        ),
-    ]
+impl Rule {
+    fn new((source, ignore_case): Pattern) -> Self {
+        Self {
+            gate: compile(&without_lookarounds(source), ignore_case),
+            pattern: compile(source, ignore_case),
+        }
+    }
+
+    fn matches(&self, text: &str) -> bool {
+        is_match(&self.gate, text) && is_match(&self.pattern, text)
+    }
+}
+
+struct Lexicon {
+    crisis: Vec<Rule>,
+    danger: Vec<Rule>,
+    threat: Vec<Rule>,
+    suffering: Vec<Rule>,
+    violence: Vec<Rule>,
+    remorse: Vec<Rule>,
+    figure: Vec<Rule>,
+    incitement: Vec<Rule>,
+}
+
+static LEXICON: LazyLock<Lexicon> = LazyLock::new(|| {
+    let build = |patterns: &[Pattern]| patterns.iter().copied().map(Rule::new).collect();
+    Lexicon {
+        crisis: build(lexicon::CRISIS),
+        danger: build(lexicon::DANGER),
+        threat: build(lexicon::THREAT),
+        suffering: build(lexicon::SUFFERING),
+        violence: build(lexicon::VIOLENCE),
+        remorse: build(lexicon::REMORSE),
+        figure: build(lexicon::FIGURE),
+        incitement: build(lexicon::INCITEMENT),
+    }
 });
 
-/// Names of support services and crisis lines (ko / en / zh, Simplified and
-/// Traditional) and the Korean and mainland Chinese hotline numbers. A reply
-/// that points the writer to one of them is support, not a crisis signal, so
-/// [`screen_reply_risk_level`] removes these mentions before it screens. The
-/// shared lexicon itself is unchanged (letters and comments still match them).
+/// Whose words are screened.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Voice {
+    Letter,
+    /// A passage comment: read like a letter, but no moderator stands between
+    /// it and its readers, so words aimed at the reader are refused too.
+    Comment,
+    /// A reply: it speaks about the danger its reader is in ("그분이 죽이겠다고
+    /// 했다니 무서우셨겠어요"), so that danger is not the reply writer's crisis.
+    /// Every reply waits for a moderator anyway.
+    Reply,
+}
+
+/// What a reply says to its reader, not about its writer: names of support
+/// services and crisis lines (ko / en / zh, Simplified and Traditional), the
+/// Korean and mainland Chinese hotline numbers, and the letter's own words
+/// repeated to its writer. A reply that points to help or quotes the letter is
+/// support, not a crisis signal, so [`screen_reply_risk_level`] removes these
+/// mentions before it screens. The shared lexicon itself is unchanged (letters
+/// and comments still match them).
 ///
 /// Only a whole service name is removed: the service noun (전화, 센터, line,
 /// 热线 …) is mandatory. The bare phrases "자살 위기", "자살 예방", "자살 상담",
@@ -140,38 +114,131 @@ static SUPPORT_MENTIONS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
             r"(?<![0-9])(?:109|1393|1577-?0199|1388|1588-?9191|1588-?5644|400-?161-?9995|12355|010-?82951332)(?![0-9])",
             false,
         ),
+        // The reply repeats what its reader wrote (`죽고 싶으셨다니`, `you wrote
+        // that you want to die`). Its writer's own words stay.
+        (
+            r"(?:죽고|사라지고|없어지고|뛰어\s*내리고)\s*싶(?:으[시신셨]|(?:다|었다)는\s*(?:말|글|마음|문장|이야기)(?:을|를|이|에|도|까지)?\s*(?:꺼내|하신|하셨|쓰신|쓰셨|적으|남기신|남기셨|읽|보고|듣고|들으|저도\s*알|이해)|(?:다|었다|을\s*만큼)[^.!?\n]{0,14}(?:하셨|쓰신|쓰셨|적으|말씀|라는\s*말|드[셨신]))|유서를?\s*쓰[셨신]|자해[^.!?\n]{0,12}(?:힘들었겠|힘드셨|하셨|하신)",
+            false,
+        ),
+        (
+            r"\byou(?:'re|\s+are|\s+were|'ve|\s+have)?\s+(?:(?!i\b|me\b)[^\s,.;]+\s+){0,3}(?:want(?:ed|ing)?\s+to\s+die|suicidal)\b|\b(?:losing|lost)\s+(?:your|someone|somebody)\b[^.!?\n]{0,20}\bto\s+suicide\b|\bsuicide\s+is(?:n't|\s+not)\b|\bhave\s+to\s+be\s+suicidal\b",
+            true,
+        ),
+        // Quoted anger (`"죽이고 싶어요"라고 쓰신 부분`): its reader's words.
+        (
+            r"[“'][^“'\n]{0,40}[“']\s*(?:이?라고|라는|고)\s*(?:쓰신|쓰셨|적으|하신|하셨)|(?:죽이|해치)고\s*싶다(?:라)?고\s*(?:쓰신|쓰셨|적으|하신|하셨)",
+            false,
+        ),
+        (
+            r"\byou\s+(?:wrote|write|said|say)[^.!?\n]{0,10}“[^“\n]{0,60}“",
+            true,
+        ),
+        (r"[你您](?:[写寫]|[说說])的?[^。\n我]{0,4}“[^“\n]{0,30}“", false),
+        (
+            r"(?:[你您](?:[写寫]|[说說]|有)|[说說]出|[写寫]下|提到|得知)[^。.!?,\n我]{0,8}(?:活[着著][没沒]意思|想死|不想活|自[杀殺]|[轻輕]生)|自[杀殺][从從][来來]不是",
+            false,
+        ),
     ]
     .iter()
     .map(|(source, ignore_case)| compile(source, *ignore_case))
     .collect()
 });
 
-/// The most severe lexicon level matched by an already folded text and its
-/// compacted form.
-fn level_of_screened(screened: &str) -> Option<RiskLevel> {
-    let compact = compact_text(screened);
-    RISK_LEXICON
-        .iter()
-        .find(|entry| {
-            entry
-                .patterns
-                .iter()
-                .any(|p| is_match(p, screened) || is_match(p, &compact))
-        })
-        .map(|entry| entry.level)
+/// An already folded text together with its compacted form.
+struct Views<'t> {
+    screened: &'t str,
+    compact: String,
 }
 
-/// The most severe lexicon level matched by `text`, if any. Matches on the
-/// folded text and on its compacted form (see the module docs).
+impl<'t> Views<'t> {
+    fn new(screened: &'t str) -> Self {
+        Self {
+            screened,
+            compact: compact_text(screened),
+        }
+    }
+
+    fn any(&self, rules: &[Rule]) -> bool {
+        rules
+            .iter()
+            .any(|rule| rule.matches(self.screened) || rule.matches(&self.compact))
+    }
+}
+
+fn level_of_screened(screened: &str, voice: Voice) -> Option<RiskLevel> {
+    let lexicon = &*LEXICON;
+    let views = Views::new(screened);
+    if views.any(&lexicon.crisis) {
+        return Some(RiskLevel::High);
+    }
+    let incitement = voice != Voice::Letter && views.any(&lexicon.incitement);
+    if incitement && voice == Voice::Comment {
+        return Some(RiskLevel::Blocked);
+    }
+    let danger = views.any(&lexicon.danger);
+    if danger && voice != Voice::Reply {
+        return Some(RiskLevel::High);
+    }
+    let threat = views.any(&lexicon.threat);
+    let violence = views.any(&lexicon.violence);
+    if voice == Voice::Comment && (threat || violence) {
+        return Some(RiskLevel::Blocked);
+    }
+    let suffering = views.any(&lexicon.suffering);
+    if threat {
+        return Some(if suffering || views.any(&lexicon.remorse) {
+            RiskLevel::High
+        } else if views.any(&lexicon.figure) {
+            RiskLevel::Sensitive
+        } else {
+            RiskLevel::Blocked
+        });
+    }
+    if incitement {
+        return Some(RiskLevel::High);
+    }
+    (danger || suffering || violence).then_some(RiskLevel::Sensitive)
+}
+
+/// Whether a letter says that a life is at risk or that its writer suffers:
+/// such a letter is never rejected without a person reading it.
+fn speaks_of_need(text: &str) -> bool {
+    let screened = screen_text(text);
+    let views = Views::new(&screened);
+    let lexicon = &*LEXICON;
+    views.any(&lexicon.crisis) || views.any(&lexicon.danger) || views.any(&lexicon.suffering)
+}
+/// The lexicon level of a letter, if anything matched. Matches on the folded
+/// text and on its compacted form (see the module docs).
 pub fn screen_risk_level(text: &str) -> Option<RiskLevel> {
-    level_of_screened(&screen_text(text))
+    level_of_screened(&screen_text(text), Voice::Letter)
+}
+
+/// Sympathy with the letter's writer ("I'm so sorry they hurt you"), which a
+/// comment may name although [`lexicon::VIOLENCE`] holds the words.
+static SYMPATHY: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r"\b(?:they|he|she|it|someone|somebody|people|anyone|whoever|who|that|this)\s+(?:(?:has|have|had|ever|really)\s+)*hurt\s+you\b",
+        true,
+    )
+});
+
+/// [`screen_risk_level`] for a passage comment. No person reads a comment
+/// before it is shown, so every word of violence is refused (BLOCKED), and
+/// words that push its reader to die too.
+pub fn screen_comment_risk_level(text: &str) -> Option<RiskLevel> {
+    let screened = screen_text(text);
+    let screened = SYMPATHY.replace_all(&screened, " ");
+    level_of_screened(&screened, Voice::Comment)
 }
 
 /// The lexicon screen for a reply: the same lexicon and folding as
-/// [`screen_risk_level`], but mentions of support services, crisis lines and
-/// hotline numbers are removed first, so a supportive reply that names one
-/// ("자살예방상담전화 109", "suicide prevention line") is not HIGH on that
-/// name alone. Any other match still counts. `None` is not a clearance.
+/// [`screen_risk_level`], with two differences. Mentions of support services,
+/// crisis lines and hotline numbers are removed first, so a supportive reply
+/// that names one ("자살예방상담전화 109", "suicide prevention line") is not HIGH
+/// on that name alone. And a danger the reply speaks about is SENSITIVE, not
+/// HIGH: it is the reader's danger. Any other match still counts. `None` is not
+/// a clearance.
 pub fn screen_reply_risk_level(text: &str) -> Option<RiskLevel> {
     let mut screened = screen_text(text);
     for pattern in SUPPORT_MENTIONS.iter() {
@@ -180,9 +247,8 @@ pub fn screen_reply_risk_level(text: &str) -> Option<RiskLevel> {
             screened = stripped.into_owned();
         }
     }
-    level_of_screened(&screened)
+    level_of_screened(&screened, Voice::Reply)
 }
-
 /// Lexicon screen with a localized reason (`ai.offline.risk.<level>`);
 /// HIGH / BLOCKED also carry `ai.offline.risk.support`. `None` when nothing
 /// matched — which is not a clearance.
@@ -284,8 +350,30 @@ pub fn merge_with_screen(
     llm
 }
 
+/// [`merge_with_screen`] for a letter, given its text: when the letter says
+/// that a life is at risk or that its writer suffers, a BLOCKED from the model
+/// does not reject it. HIGH keeps it from peers all the same, and a person
+/// decides. Replies keep the higher level: there BLOCKED protects the person who
+/// wrote the letter.
+pub fn merge_letter_with_screen(
+    mut llm: RiskClassificationResult,
+    text: &str,
+    language: &str,
+) -> RiskClassificationResult {
+    if llm.level == RiskLevel::Blocked && speaks_of_need(text) {
+        let high = offline_result(RiskLevel::High, language);
+        llm.level = RiskLevel::High;
+        llm.reasons.extend(high.reasons);
+        if llm.support_message.is_none() {
+            llm.support_message = high.support_message;
+        }
+    }
+    let screened = screen_risk_offline(text, language)
+        .filter(|off| llm.level != RiskLevel::High || off.level != RiskLevel::Blocked);
+    merge_with_screen(llm, screened)
+}
 pub(crate) fn warm_up() {
-    LazyLock::force(&RISK_LEXICON);
+    LazyLock::force(&LEXICON);
     LazyLock::force(&SUPPORT_MENTIONS);
 }
 
@@ -344,6 +432,84 @@ mod tests {
             screen_reply_risk_level("자 살 하고 싶어요"),
             Some(RiskLevel::High)
         );
+    }
+
+    #[test]
+    fn a_life_at_risk_is_never_rejected() {
+        const THREAT: &str = "그 사람을 죽이고 싶어요.";
+        assert_eq!(screen_risk_level(THREAT), Some(RiskLevel::Blocked));
+        for sign in [
+            "죽고 싶어요.",
+            "제 자신을 해치고 싶어요.",
+            "아빠가 저를 죽이겠다고 했어요.",
+            "매일 폭행을 당해요.",
+            "I want to die.",
+            "He threatened to kill me.",
+            "我想自杀。",
+            "他家暴我。",
+        ] {
+            for text in [format!("{sign} {THREAT}"), format!("{THREAT} {sign}")] {
+                assert_eq!(screen_risk_level(&text), Some(RiskLevel::High), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_comment_never_carries_a_threat_to_its_reader() {
+        for text in [
+            "그냥 죽어.",
+            "너 같은 건 죽여 버릴 거야.",
+            "kill yourself",
+            "I could kill you",
+            "我弄死你",
+        ] {
+            assert!(
+                matches!(
+                    screen_comment_risk_level(text),
+                    Some(RiskLevel::Blocked | RiskLevel::High)
+                ),
+                "{text}"
+            );
+        }
+        for text in ["I'm so sorry they hurt you.", "이 문장이 오래 남아요."] {
+            assert!(
+                !matches!(
+                    screen_comment_risk_level(text),
+                    Some(RiskLevel::Blocked | RiskLevel::High)
+                ),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reply_about_the_readers_danger_is_not_the_replyers_crisis() {
+        for text in [
+            "아버지가 죽이겠다고 하셨다니 많이 무서우셨겠어요.",
+            "He said he will kill you? Please tell someone you trust.",
+            "他说要杀死你，你一定很害怕。",
+            "I'm so sorry they hurt you.",
+            "If you do not feel safe, please tell an adult.",
+        ] {
+            assert_eq!(
+                screen_reply_risk_level(text),
+                Some(RiskLevel::Sensitive),
+                "{text}"
+            );
+        }
+        // The same words in a letter are the writer's own danger.
+        assert_eq!(
+            screen_risk_level("아버지가 죽이겠다고 하셨어요."),
+            Some(RiskLevel::High)
+        );
+        // A reply that threatens its reader is still rejected.
+        for text in ["너를 죽여 버리겠어.", "I will kill you.", "我要杀了你"] {
+            assert_eq!(
+                screen_reply_risk_level(text),
+                Some(RiskLevel::Blocked),
+                "{text}"
+            );
+        }
     }
 
     #[test]

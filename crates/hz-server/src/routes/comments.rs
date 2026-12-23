@@ -22,7 +22,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, post};
 use axum::{Json, Router};
-use hz_ai::offline::screen_risk_level;
+use hz_ai::offline::screen_comment_risk_level;
 use hz_ai::pii_local::{LocalRiskHint, MaskKind};
 use hz_core::lease::ClaimError;
 use hz_core::{ErrorCode, MaskState, OriginTargetType, RiskLevel, new_id};
@@ -99,8 +99,8 @@ pub async fn create_comment(
     // screened as well (a real passage rarely trips it: comments only open on
     // NORMAL letters).
     let screened = match (
-        screen_risk_level(&content),
-        screen_risk_level(&selected_text),
+        screen_comment_risk_level(&content),
+        screen_comment_risk_level(&selected_text),
     ) {
         (Some(a), Some(b)) => Some(a.max(b)),
         (a, b) => a.or(b),

@@ -687,8 +687,9 @@ async fn confirm_draft_tx(
     }
     insert_origin(conn, OriginTargetType::Letter, &letter.id, &input.origin).await?;
 
-    // A re-screen may only escalate a letter, never downgrade it.
-    let risk = letter.risk_level.max(input.risk_level);
+    // A re-screen may only escalate a letter, never downgrade it, except that
+    // a life at risk (HIGH) wins over BLOCKED: that letter is not rejected.
+    let risk = letter.risk_level.combine_for_letter(input.risk_level);
     let routing = letter_routing(risk);
     if let Some(troubling) = match risk {
         RiskLevel::High => Some(troubling_reason::LETTER_CONFIRMED_HIGH_RISK),

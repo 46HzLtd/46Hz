@@ -42,6 +42,10 @@ internal static class TextFold
     private static bool IsDashLike(int c) =>
         c is (>= 0x2010 and <= 0x2015) or 0x2043 or 0x2212 or 0xFE58 or 0xFE63 or 0xFF0D;
 
+    /// <summary>Double quotation marks of every kind; the lexicon names one of them, U+201C.</summary>
+    private static bool IsQuoteLike(int c) =>
+        c is '"' or (>= 0x201C and <= 0x201F) or 0x00AB or 0x00BB or (>= 0x300C and <= 0x300F) or (>= 0x301D and <= 0x301F);
+
     private static bool IsHan(int c) =>
         c is (>= 0x3400 and <= 0x4DBF) or (>= 0x4E00 and <= 0x9FFF) or (>= 0xF900 and <= 0xFAFF)
             or (>= 0x20000 and <= 0x3134F);
@@ -78,7 +82,7 @@ internal static class TextFold
 
     /// <summary>
     /// Text used by the crisis lexicon: format characters removed, NFKC (full-width letters, compatibility forms),
-    /// apostrophes and dashes folded.
+    /// apostrophes, double quotation marks and dashes folded.
     /// </summary>
     internal static string ScreenText(string text)
     {
@@ -103,6 +107,10 @@ internal static class TextFold
             {
                 output.Append('\'');
             }
+            else if (IsQuoteLike(value))
+            {
+                output.Append((char)0x201C);
+            }
             else if (IsDashLike(value))
             {
                 output.Append('-');
@@ -116,23 +124,48 @@ internal static class TextFold
     }
 
     /// <summary>
+    /// A sign that ends a clause, unlike one put inside a word (<c>自-杀</c>). The full stop of full-width input folds
+    /// to <c>.</c>, which writers also use as a splitter.
+    /// </summary>
+    private static bool EndsClause(int c) =>
+        c is ',' or '!' or '?' or ';' or ':' or '。' or '、' or '…' or '\n' or '\r' or 0x2028 or 0x2029;
+
+    /// <summary>The mark that keeps two sentences apart in the compacted view.</summary>
+    private static char? SentenceEnd(int c) => c switch
+    {
+        '.' or '!' or '?' or '\n' => (char)c,
+        '。' => '.',
+        '\r' or 0x2028 or 0x2029 => '\n',
+        _ => null,
+    };
+
+    /// <summary>
     /// A second view of <see cref="ScreenText"/> that closes the gaps writers use to split a word: a gap between
     /// two Han characters and a gap between two single-character tokens are removed; every other gap becomes one
-    /// space. Gaps next to longer tokens are kept, so <c>피자 살게</c> does not become <c>자살</c>.
+    /// space, after the mark of a sentence that ended there, so that a pattern bound to one sentence stays in it. Gaps
+    /// next to longer tokens are kept, so <c>피자 살게</c> does not become <c>자살</c>. Between Han characters the end of a
+    /// clause closes only next to a single character: <c>我还年轻，生活…</c> must not read as <c>轻生</c>.
     /// </summary>
     internal static string CompactText(string screened)
     {
-        var tokens = new List<string>();
+        // Each token with the gap before it.
+        var tokens = new List<(string Text, bool Clause, char? Sentence)>();
         int? start = null;
+        var clause = false;
+        char? sentence = null;
         foreach (var (offset, rune, _) in Runes(screened))
         {
             if (IsGap(rune.Value))
             {
                 if (start is { } s)
                 {
-                    tokens.Add(screened[s..offset]);
+                    tokens.Add((screened[s..offset], clause, sentence));
                     start = null;
+                    clause = false;
+                    sentence = null;
                 }
+                clause |= EndsClause(rune.Value);
+                sentence = SentenceEnd(rune.Value) ?? sentence;
             }
             else
             {
@@ -141,27 +174,37 @@ internal static class TextFold
         }
         if (start is { } tail)
         {
-            tokens.Add(screened[tail..]);
+            tokens.Add((screened[tail..], clause, sentence));
+            sentence = null;
         }
 
         var output = new StringBuilder(screened.Length);
         string? previous = null;
-        foreach (var token in tokens)
+        foreach (var (token, clauseBefore, sentenceBefore) in tokens)
         {
             if (previous is not null)
             {
-                var hanJoin = IsHan(LastRune(previous)) && IsHan(FirstRune(token));
+                var hanJoin = IsHan(LastRune(previous)) && IsHan(FirstRune(token))
+                    && (!clauseBefore || IsSingleRune(previous) || IsSingleRune(token));
                 if (!(hanJoin || (IsSingleRune(previous) && IsSingleRune(token))))
                 {
+                    if (sentenceBefore is { } mark)
+                    {
+                        output.Append(mark);
+                    }
                     output.Append(' ');
                 }
             }
             output.Append(token);
             previous = token;
         }
+        // The end of the text: 죽이겠어요? asks in this view too.
+        if (sentence is { } last)
+        {
+            output.Append(last);
+        }
         return output.ToString();
     }
-
     private static bool IsSingleRune(string token) =>
         token.Length == 1 || (token.Length == 2 && char.IsSurrogatePair(token[0], token[1]));
 

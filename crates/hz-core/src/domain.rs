@@ -551,6 +551,19 @@ impl RiskLevel {
             self
         }
     }
+
+    /// Combines two readings of one letter (the text before and after masking,
+    /// before and after an edit, the word lists, the model): the higher level,
+    /// except that HIGH wins over BLOCKED. HIGH means that a life may be at
+    /// risk, and such a letter is never rejected without a person reading it.
+    /// Replies and comments use [`RiskLevel::max`].
+    pub fn combine_for_letter(self, other: RiskLevel) -> RiskLevel {
+        if self == RiskLevel::High || other == RiskLevel::High {
+            RiskLevel::High
+        } else {
+            self.max(other)
+        }
+    }
 }
 
 impl StaffRole {
@@ -1196,6 +1209,17 @@ mod tests {
             RiskLevel::Sensitive
         );
         assert_eq!(RiskLevel::Blocked.max(RiskLevel::High), RiskLevel::Blocked);
+        // For a letter a life at risk wins; everything else is the higher level.
+        for a in RiskLevel::ALL.iter().copied() {
+            for b in RiskLevel::ALL.iter().copied() {
+                let expected = if a == RiskLevel::High || b == RiskLevel::High {
+                    RiskLevel::High
+                } else {
+                    a.max(b)
+                };
+                assert_eq!(a.combine_for_letter(b), expected);
+            }
+        }
     }
 
     #[test]

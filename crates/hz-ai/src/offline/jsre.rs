@@ -99,6 +99,51 @@ pub fn compile(source: &str, ignore_case: bool) -> Regex {
         .unwrap_or_else(|e| panic!("lexicon pattern failed to compile ({e}): {translated}"))
 }
 
+/// The source without its lookarounds and `\b`. It matches every text the
+/// source matches, and more. `fancy-regex` hands such a pattern to the
+/// linear-time engine, so a test with it first spares the backtracking one on
+/// nearly every text.
+pub fn without_lookarounds(source: &str) -> String {
+    let chars: Vec<char> = source.chars().collect();
+    let mut out = String::with_capacity(source.len());
+    let mut in_class = false;
+    // Open groups inside a lookaround that is being skipped (0 = not skipping).
+    let mut skipping = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let mut end = i + 1;
+        let mut keep = true;
+        match c {
+            '\\' => {
+                end = i + 2;
+                keep = in_class || chars.get(i + 1) != Some(&'b');
+            }
+            '[' if !in_class => in_class = true,
+            ']' if in_class => in_class = false,
+            '(' if !in_class => {
+                let rest: String = chars[i + 1..].iter().take(3).collect();
+                let look = ["?=", "?!", "?<=", "?<!"]
+                    .iter()
+                    .any(|prefix| rest.starts_with(prefix));
+                if skipping > 0 || look {
+                    skipping += 1;
+                }
+            }
+            ')' if !in_class && skipping > 0 => {
+                skipping -= 1;
+                keep = false;
+            }
+            _ => {}
+        }
+        if keep && skipping == 0 {
+            out.extend(&chars[i..end]);
+        }
+        i = end;
+    }
+    out
+}
+
 /// Writes an ASCII-case-insensitive literal in JS source syntax for a pattern
 /// compiled without `ignore_case`: letters become `[xX]`, regex
 /// metacharacters are escaped and a space stands for `\s+`.
@@ -191,6 +236,21 @@ mod tests {
         assert_eq!(translate("ab", true), "[aA][bB]");
         assert_eq!(translate(r"no\.?", true), r"[nN][oO]\.?");
         assert_eq!(translate("e[ds]?", true), "[eE][dDsS]?");
+    }
+
+    #[test]
+    fn lookarounds_are_dropped_and_nothing_else() {
+        for (source, relaxed) in [
+            (r"(?<!a )(?<![b(])c(?:d|e)(?!f(?:g|h)\))i", r"c(?:d|e)i"),
+            (r"\bkill(?:ing)?\s+him\b(?=!)", r"kill(?:ing)?\s+him"),
+            (
+                r"(?:(?!x\s)[^.!?\n])*[(?!]\(y\)",
+                r"(?:[^.!?\n])*[(?!]\(y\)",
+            ),
+            (r"(?:^|[\s.])z", r"(?:^|[\s.])z"),
+        ] {
+            assert_eq!(without_lookarounds(source), relaxed);
+        }
     }
 
     #[test]

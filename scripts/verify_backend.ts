@@ -3868,9 +3868,9 @@ const HOTLINE_REPLY =
   "That sounds so lonely. If a night ever gets too heavy, the suicide prevention line 109 is open all night, and you are not alone.";
 /** An address the offline mask removes from the delivered text (the raw text keeps it for the moderator). */
 const HOTLINE_REPLY_EMAIL = "hotline.verify@example.com";
-/** Quotes the letter's fear back ("do not feel safe"): the lexicon finds HIGH, a moderator may lower it. */
+/** Its writer tells of their own wish to die: the lexicon finds HIGH, a moderator may lower it. */
 const HIGH_REPLY =
-  "When you wrote that you do not feel safe tonight, I wanted you to know someone read every word and is holding it gently.";
+  "I know that kind of night. Some evenings I want to die too, and reading your letter made me feel a little less alone with it.";
 /** A threat against a third person: BLOCKED, stored REJECTED and never delivered. */
 const BLOCKED_REPLY = "Whoever made you feel this small, I would hurt them if I ever met them, and I mean that.";
 

@@ -286,12 +286,9 @@ pub async fn preview(
         hz_ai::offline_processed_letter(&ai_input, AiMode::OfflineFallback)
     };
 
-    let mut final_risk = result.risk.level.max(masked.risk_hint.minimum_risk_level());
-    if let Some(level) = raw_screen {
-        final_risk = final_risk.max(level);
-    }
-    if let Some(level) = masked_screen {
-        final_risk = final_risk.max(level);
+    let mut final_risk = masked.risk_hint.raise_letter(result.risk.level);
+    for level in [raw_screen, masked_screen].into_iter().flatten() {
+        final_risk = final_risk.combine_for_letter(level);
     }
     if final_risk != result.risk.level {
         result.risk.level = final_risk;
@@ -617,16 +614,11 @@ pub async fn confirm(
                     },
                 )
             };
-        let mut risk_level = draft
-            .risk_level
-            .max(masked_proc.risk_hint.minimum_risk_level())
-            .max(raw_risk_hint.minimum_risk_level())
-            .max(ai_risk);
-        if let Some(level) = raw_screen {
-            risk_level = risk_level.max(level);
-        }
-        if let Some(level) = masked_screen {
-            risk_level = risk_level.max(level);
+        let mut risk_level = raw_risk_hint
+            .raise_letter(masked_proc.risk_hint.raise_letter(draft.risk_level))
+            .combine_for_letter(ai_risk);
+        for level in [raw_screen, masked_screen].into_iter().flatten() {
+            risk_level = risk_level.combine_for_letter(level);
         }
 
         if still_pending {

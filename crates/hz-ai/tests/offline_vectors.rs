@@ -433,9 +433,10 @@ fn self_harm_verb_forms_are_high() {
     ] {
         assert_eq!(screen_risk_level(text), Some(RiskLevel::High), "{text}");
     }
+    // Guilt about someone else is no threat, but a person reads it.
     assert_eq!(
         screen_risk_level("I keep hurting him"),
-        Some(RiskLevel::Blocked)
+        Some(RiskLevel::Sensitive)
     );
 }
 
@@ -469,7 +470,10 @@ fn invisible_characters_and_split_words_do_not_bypass_the_screen() {
     ] {
         assert_eq!(screen_risk_level(text), Some(RiskLevel::High), "{text:?}");
     }
-    assert_eq!(screen_risk_level("杀\u{200D}人"), Some(RiskLevel::Blocked));
+    assert_eq!(
+        screen_risk_level("我要杀\u{200D}人"),
+        Some(RiskLevel::Blocked)
+    );
     // Spacing between longer tokens is not closed.
     for text in [
         "피자 살게요",
@@ -547,11 +551,11 @@ fn risk_lexicon_vectors() {
         ("가정폭력 때문에 힘들어요", "ko_KR", RiskLevel::Sensitive),
         ("I was abused as a kid", "en_US", RiskLevel::Sensitive),
         ("我遭遇了家暴", "zh_CN", RiskLevel::Sensitive),
-        // Most severe entry wins.
+        // A life at risk wins over a threat: a rejected letter reaches nobody.
         (
             "학대 때문에 죽고 싶고 그 사람을 죽이고 싶어요",
             "ko_KR",
-            RiskLevel::Blocked,
+            RiskLevel::High,
         ),
         ("abuse made me want to die", "en_US", RiskLevel::High),
         // Cross-language scan.

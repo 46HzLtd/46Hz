@@ -122,14 +122,21 @@ internal static class JsRegex
     }
 
     /// <summary>
-    /// Compiles a translated JS pattern to IL (<see cref="RegexOptions.Compiled"/>). The preview runs about 45 of these
-    /// over the whole letter after each pause in typing: compiled they take about a third of the interpreter's time (and
-    /// get .NET 11's compiled-engine speedups), which keeps that work short on slow phones. The price is a one-off
-    /// compile and JIT of each pattern, which <see cref="OfflineSafetyPreview.WarmUp"/> pays off the UI thread at start.
-    /// Where dynamic code is unavailable .NET falls back to the interpreter, with the same matches.
+    /// Compiles a translated JS pattern to IL (<see cref="RegexOptions.Compiled"/>), for the redaction patterns: the
+    /// preview runs all of them over the whole letter after each pause in typing, and compiled they take about a third of
+    /// the interpreter's time, which keeps that work short on slow phones. The price is a one-off compile and JIT of each
+    /// pattern, which <see cref="OfflineSafetyPreview.WarmUp"/> pays off the UI thread at start. Where dynamic code is
+    /// unavailable .NET falls back to the interpreter, with the same matches.
     /// </summary>
     internal static Regex Compile(string source, bool ignoreCase) =>
         new(Translate(source, ignoreCase), RegexOptions.CultureInvariant | RegexOptions.Compiled, MatchTimeout);
+
+    /// <summary>
+    /// A translated JS pattern for the interpreter, for the crisis lexicon: it has more than a hundred patterns, compiling
+    /// them would take most of a second at start on a fast PC, and only those of the letter's own script run.
+    /// </summary>
+    internal static Regex Interpret(string source, bool ignoreCase) =>
+        new(Translate(source, ignoreCase), RegexOptions.CultureInvariant, MatchTimeout);
 
     /// <summary>
     /// An ASCII-case-insensitive literal in JS source syntax for a pattern compiled without ignoreCase: letters

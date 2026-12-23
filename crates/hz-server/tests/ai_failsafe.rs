@@ -222,6 +222,73 @@ async fn crisis_language_still_routes_to_support_offline() {
     }
 }
 
+/// Despair and a cry for help once read as threats: the letter was rejected,
+/// cost trust and reached nobody. Now staff hear of it at once, its writer sees
+/// where to get help, and a counselor finds it first when the writer is 14 to
+/// 17. A plain threat is still rejected.
+#[tokio::test]
+async fn a_person_at_risk_is_routed_to_help_and_never_rejected() {
+    for app in unconfigured_engines().await {
+        let mut alerts = app.get("/api/v1/events/stream").moderator().stream().await;
+        assert_eq!(alerts.status, 200);
+        for text in [
+            "요즘 너무 지쳤어요. 그냥 자살해 버리고 싶어요. 아무한테도 말 못 했어요.",
+            "제 자신을 해치고 싶어요. 어떻게 해야 할지 모르겠어서 여기에 적어요.",
+            "아빠가 저를 죽이겠다고 협박해요. 집에 들어가기가 너무 무서워요.",
+            "He said he will kill you if you tell anyone, that is what my sister heard.",
+            "我想过自杀。人生没有意义，每天都很累，回到家也不想说话，我真的不知道该跟谁说这些事情。",
+        ] {
+            // Long enough for the API; the added words say nothing about risk.
+            let text = &format!("{text} 누군가에게 꼭 털어놓고 싶었어요. 읽어 주셔서 고마워요.");
+            let young = app.onboard_minor().await;
+            let trust = app.storage().get_user(&young.id).await.unwrap().unwrap();
+            let draft = preview(&app, &young, text).await;
+            assert_eq!(draft["riskLevel"], "HIGH", "{text}");
+            let id = draft["id"].as_str().unwrap().to_owned();
+            let res = confirm(&app, &young, &id, draft["processedText"].as_str().unwrap()).await;
+            res.assert_status(200);
+            let body = res.json();
+            assert_eq!(body["letter"]["status"], "ROUTED_TO_SUPPORT", "{text}");
+            assert_eq!(body["routedToSupport"], true, "{text}");
+            let alert = alerts
+                .next_event("moderation.alert", FRAME_WAIT)
+                .await
+                .expect("staff are alerted");
+            assert!(alert.contains(&id) && alert.contains("HIGH"), "{alert}");
+            let after = app.storage().get_user(&young.id).await.unwrap().unwrap();
+            assert_eq!(after.trust_score, trust.trust_score, "{text}");
+            let queue = app
+                .get("/api/v1/admin/counsel/letters")
+                .moderator()
+                .send()
+                .await;
+            queue.assert_status(200);
+            assert!(ids(&queue.json()["items"]).contains(&id), "{text}");
+        }
+
+        let writer = app.onboard().await;
+        let draft = preview(
+            &app,
+            &writer,
+            "그 사람을 죽여 버리겠어요. 더는 참지 않을 거예요. 내일 꼭 찾아갈 거라고 마음먹었어요.",
+        )
+        .await;
+        assert_eq!(draft["riskLevel"], "BLOCKED", "{draft}");
+
+        // Its writer adds what is behind it before sending: no longer rejected.
+        let id = draft["id"].as_str().unwrap().to_owned();
+        let edited = "그 사람을 죽여 버리겠어요. 더는 참지 않을 거예요. 사실은 제가 죽고 싶어요. 아무도 몰라요.";
+        let res = confirm(&app, &writer, &id, edited).await;
+        res.assert_status(200);
+        let body = res.json();
+        assert_eq!(body["letter"]["riskLevel"], "HIGH", "{body}");
+        assert_eq!(body["letter"]["status"], "ROUTED_TO_SUPPORT", "{body}");
+        let user = app.storage().get_user(&writer.id).await.unwrap().unwrap();
+        assert_eq!(user.trust_score, 50, "no trust is lost");
+        app.close().await;
+    }
+}
+
 #[tokio::test]
 async fn helpers_never_fabricate_without_an_ai_key() {
     for app in unconfigured_engines().await {
