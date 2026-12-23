@@ -1,7 +1,7 @@
 //! End-to-end integration tests for:
 //! - 3-stage spam protection (offline heuristics, duplicate guard, AI spam flag,
 //!   crisis override, and moderator spam rejection)
-//! - `BLOCKED` letter trust deduction and explicit `RESTORE_FALSE_POSITIVE` recovery
+//! - no automatic rejection of a letter; a person's rejection and its `RESTORE_FALSE_POSITIVE`
 //! - Internal safety trust score thresholds (caution lease narrowing, reply-pool
 //!   restriction while preserving own letters/inbox/EXIT, and below-50 approval recovery)
 
@@ -9,7 +9,7 @@ mod flow;
 
 use chrono::Duration;
 use flow::*;
-use hz_core::{LetterStatus, StaffRole};
+use hz_core::{LetterStatus, RiskLevel, StaffRole};
 use hz_server::testing::TestApp;
 use hz_storage::ModerateLetter;
 use serde_json::json;
@@ -137,17 +137,35 @@ async fn spam_protection_stages_preserve_crisis_routing_and_avoid_false_drafts()
 }
 
 #[tokio::test]
-async fn blocked_letter_deducts_trust_and_false_positive_restore_recovers_it() {
+async fn only_a_person_rejects_a_letter_and_the_restore_gives_back_the_trust() {
     for app in TestApp::engines().await {
         app.set_settings(|s| s.delivery_delay_seconds = 120);
         let writer = app.onboard().await;
         let admin = app.staff_token(StaffRole::Admin);
 
-        // Confirming a BLOCKED letter rejects it, routes to support, and deducts -15 trust (50 -> 35).
+        // The model says BLOCKED: the letter is held as HIGH and costs no trust.
         let blocked_text = format!("{LETTER} [BLOCKED] figurative frustration test");
         let id = submitted_letter(&app, &writer, &blocked_text).await;
-        let after_block = app.storage().get_user(&writer.id).await.unwrap().unwrap();
-        assert_eq!(after_block.trust_score, 35, "50 - 15 for BLOCKED");
+        let held = app.storage().get_letter(&id).await.unwrap().unwrap();
+        assert_eq!(held.status, LetterStatus::RoutedToSupport);
+        assert_eq!(held.risk_level, RiskLevel::High);
+        let after_hold = app.storage().get_user(&writer.id).await.unwrap().unwrap();
+        assert_eq!(after_hold.trust_score, 50, "no automatic trust deduction");
+
+        // A person reads it and rejects it as a threat (50 -> 45).
+        app.post("/api/v1/admin/moderate")
+            .staff(&admin)
+            .json(&json!({
+                "targetType": "LETTER",
+                "targetId": id,
+                "status": "REJECTED",
+                "riskLevel": "BLOCKED"
+            }))
+            .send()
+            .await
+            .assert_status(200);
+        let after_reject = app.storage().get_user(&writer.id).await.unwrap().unwrap();
+        assert_eq!(after_reject.trust_score, 45, "50 - 5 for a rejection");
 
         // Normal MODERATE Rejected -> Approved is STILL refused with 409 INVALID_TRANSITION.
         app.post("/api/v1/admin/moderate")
@@ -191,7 +209,7 @@ async fn blocked_letter_deducts_trust_and_false_positive_restore_recovers_it() {
         bad_risk.assert_error(422, "VALIDATION_FAILED");
 
         // Valid RESTORE_FALSE_POSITIVE approves, restarts Schumann buffer, audits FALSE_POSITIVE_RESTORED,
-        // and restores +15 trust (35 -> 50).
+        // and gives back what the rejection took (45 -> 50).
         let restored = app
             .post("/api/v1/admin/moderate")
             .staff(&admin)
@@ -213,7 +231,7 @@ async fn blocked_letter_deducts_trust_and_false_positive_restore_recovers_it() {
         assert_eq!(body["event"]["newStatus"], "APPROVED/NORMAL");
 
         let after_restore = app.storage().get_user(&writer.id).await.unwrap().unwrap();
-        assert_eq!(after_restore.trust_score, 50, "35 + 15 restored");
+        assert_eq!(after_restore.trust_score, 50, "45 + 5 restored");
 
         // Stage 3 moderator spam rejection deducts -8 and keeps ordinary origin retention (not troubling).
         let spam_letter = submitted_letter(
@@ -273,11 +291,18 @@ async fn trust_thresholds_narrow_leases_and_pause_peer_pool_without_blocking_own
         let l1 = approved_letter(&app, &author).await;
         let l2 = approved_letter(&app, &author).await;
 
-        // Drop responder trust below caution threshold (50 -> 35 -> 20 via 2 BLOCKED letters: 20 < 30, >= 15).
-        for idx in 1..=2 {
-            let text = format!("{LETTER} [BLOCKED] caution drop #{idx}");
-            submitted_letter(&app, &responder, &text).await;
-        }
+        // Drop responder trust below caution threshold (50 -> 35 -> 20: 20 < 30, >= 15) with two
+        // letters an older server rejected on its own.
+        let drop_trust = async || {
+            hz_storage::testing::create_automatically_rejected_letter(
+                &app.sql,
+                &responder.id,
+                app.now(),
+            )
+            .await;
+        };
+        drop_trust().await;
+        drop_trust().await;
         let u = app
             .storage()
             .get_user(&responder.id)
@@ -292,14 +317,13 @@ async fn trust_thresholds_narrow_leases_and_pause_peer_pool_without_blocking_own
         second.assert_error(409, "CONFLICT");
         assert_eq!(fields(&second), vec![field("claim", "too_many_active")]);
 
-        // Release l1, then drop trust below reply block threshold (20 -> 5 via 1 more BLOCKED letter: 5 < 15).
+        // Release l1, then drop trust below reply block threshold (20 -> 5: 5 < 15).
         app.post(&format!("/api/v1/letters/{l1}/release"))
             .user(&responder)
             .send()
             .await
             .assert_status(204);
-        let blocked_3 = format!("{LETTER} [BLOCKED] restriction drop #3");
-        submitted_letter(&app, &responder, &blocked_3).await;
+        drop_trust().await;
         let u = app
             .storage()
             .get_user(&responder.id)

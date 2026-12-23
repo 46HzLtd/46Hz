@@ -4437,7 +4437,7 @@
         },
         "responses": {
           "200": {
-            "description": "Submitted: PENDING, or ROUTED_TO_SUPPORT / REJECTED with `routedToSupport`; `pool` COUNSELOR for someone aged 14 to 17 (a counselor answers; `counsel.letter` to counselors unless REJECTED)",
+            "description": "Submitted: PENDING, or ROUTED_TO_SUPPORT with `routedToSupport` (nothing automatic rejects a letter; servers before 2026-12 also answered REJECTED); `pool` COUNSELOR for someone aged 14 to 17 (a counselor answers; `counsel.letter` to counselors)",
             "content": {
               "application/json": {
                 "schema": {

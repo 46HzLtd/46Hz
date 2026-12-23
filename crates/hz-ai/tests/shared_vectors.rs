@@ -3,7 +3,7 @@
 //! `OfflineSafetyPreview` is asserted on the same file (`apps/native/tests`), so a
 //! change to a rule must update the vectors and both ports together.
 
-use hz_ai::{anonymize_offline, screen_risk_level};
+use hz_ai::{anonymize_offline, screen_reply_risk_level, screen_risk_level};
 use hz_core::domain::RiskLevel;
 use serde_json::Value;
 
@@ -22,7 +22,7 @@ const REQUIRED_FAMILIES: &[&str] = &[
     "address.",
     "benign.",
     "risk.high.",
-    "risk.blocked.",
+    "risk.threat.",
     "risk.sensitive.",
     "risk.normal.",
 ];
@@ -84,6 +84,11 @@ fn hz_ai_matches_every_shared_offline_safety_vector() {
         }
         if risk != expect_risk {
             failures.push(format!("{id}: risk {risk}, expected {expect_risk}"));
+        }
+        // Only a person rejects a letter; a reply that threatens is rejected.
+        let reply = wire(screen_reply_risk_level(text));
+        if risk == "BLOCKED" || (id.starts_with("risk.threat.") && reply != "BLOCKED") {
+            failures.push(format!("{id}: letter {risk}, reply {reply}"));
         }
     }
     assert!(

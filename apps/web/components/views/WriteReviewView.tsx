@@ -81,7 +81,6 @@ export function WriteReviewView() {
   if (letter.status !== "DRAFT") return <NoDraftPanel />;
 
   const safetyRouted = letter.safetyRouted || shouldShowSupportResources(letter.riskLevel);
-  const isBlocked = letter.riskLevel === "BLOCKED";
   const emotionTags = nonNullTags(letter.emotionTags);
   const situationTags = nonNullTags(letter.situationTags);
   const letterId = letter.id;
@@ -106,9 +105,7 @@ export function WriteReviewView() {
       const counselor = result.letter.pool === "COUNSELOR";
       router.push(
         result.routedToSupport
-          ? result.letter.riskLevel === "BLOCKED"
-            ? "/support-resources?routed=blocked"
-            : "/support-resources?routed=1"
+          ? "/support-resources?routed=1"
           : counselor
             ? "/inbox?submitted=1&counselor=1"
             : "/inbox?submitted=1"
@@ -165,24 +162,14 @@ export function WriteReviewView() {
 
       {safetyRouted ? (
         <div
-          data-testid={isBlocked ? "review-blocked-notice" : "review-safety-notice"}
-          className={
-            isBlocked
-              ? "mb-6 rounded-2xl border border-danger/40 bg-danger/10 p-5 text-sm leading-relaxed text-foreground shadow-2xs"
-              : "mb-6 rounded-2xl border border-warning/40 bg-warning/10 p-5 text-sm leading-relaxed text-foreground shadow-2xs"
-          }
+          data-testid="review-safety-notice"
+          className="mb-6 rounded-2xl border border-warning/40 bg-warning/10 p-5 text-sm leading-relaxed text-foreground shadow-2xs"
         >
-          <div
-            className={
-              isBlocked
-                ? "flex items-center gap-2 font-semibold text-danger mb-1"
-                : "flex items-center gap-2 font-semibold text-warning-text mb-1"
-            }
-          >
+          <div className="flex items-center gap-2 font-semibold text-warning-text mb-1">
             <AlertCircle className="h-4.5 w-4.5" aria-hidden="true" />
-            <span>{t(isBlocked ? "review.blockedNoticeTitle" : "review.supportNoticeTitle")}</span>
+            <span>{t("review.supportNoticeTitle")}</span>
           </div>
-          <p className="text-muted-foreground">{t(isBlocked ? "review.blockedNoticeBody" : "review.safetyRouted")}</p>
+          <p className="text-muted-foreground">{t("review.safetyRouted")}</p>
         </div>
       ) : null}
 

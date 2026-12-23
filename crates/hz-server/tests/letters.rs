@@ -296,7 +296,7 @@ async fn confirm_routes_by_the_final_risk() {
         assert!(alert.contains(&format!("\"targetId\":\"{id}\"")), "{alert}");
         assert!(alert.contains("\"riskLevel\":\"HIGH\"") && alert.contains("SAFETY_ROUTED"));
 
-        // BLOCKED is rejected outright.
+        // Only a person rejects a letter: BLOCKED is held like HIGH.
         let draft = preview(&app, &user, &format!("{LETTER} Second follow-up note.")).await;
         let body = confirm(
             &app,
@@ -306,7 +306,8 @@ async fn confirm_routes_by_the_final_risk() {
         )
         .await
         .json();
-        assert_eq!(body["letter"]["status"], "REJECTED");
+        assert_eq!(body["letter"]["status"], "ROUTED_TO_SUPPORT");
+        assert_eq!(body["letter"]["riskLevel"], "HIGH");
         assert_eq!(body["letter"]["masked"], true);
         assert_eq!(body["routedToSupport"], true);
 

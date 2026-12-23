@@ -26,6 +26,7 @@ export type LetterRouting = {
   showSupportResources: boolean;
 };
 
+/** Where a confirmed letter goes (hz-core `letter_routing`). Only a person rejects a letter: BLOCKED is held like HIGH. */
 export function getLetterRouting(riskLevel: RiskLevel): LetterRouting {
   switch (riskLevel) {
     case "NORMAL":
@@ -33,9 +34,8 @@ export function getLetterRouting(riskLevel: RiskLevel): LetterRouting {
     case "SENSITIVE":
       return { submitStatus: "PENDING", canEnterPeerPool: false, showSupportResources: false };
     case "HIGH":
-      return { submitStatus: "ROUTED_TO_SUPPORT", canEnterPeerPool: false, showSupportResources: true };
     case "BLOCKED":
-      return { submitStatus: "REJECTED", canEnterPeerPool: false, showSupportResources: true };
+      return { submitStatus: "ROUTED_TO_SUPPORT", canEnterPeerPool: false, showSupportResources: true };
   }
 }
 
@@ -97,7 +97,7 @@ export function riskTone(risk: RiskLevel | string | null | undefined): "neutral"
 
 /** Support resources page for a reply the screen held back. */
 export const REPLY_ROUTED_PATH = "/support-resources?routed=reply";
-/** Support resources page for a letter or reply blocked by safety policy. */
+/** Support resources page for a reply rejected as a threat. */
 export const BLOCKED_ROUTED_PATH = "/support-resources?routed=blocked";
 /** Inbox with the "reply sent" banner. */
 export const REPLY_SUBMITTED_PATH = "/inbox?replySubmitted=1";

@@ -26,14 +26,14 @@ describe("risk routing", () => {
     });
   });
 
-  it("routes high and blocked letters away from peer responders", () => {
+  it("holds high and blocked letters for a person and rejects none", () => {
     expect(getLetterRouting("HIGH")).toEqual({
       submitStatus: "ROUTED_TO_SUPPORT",
       canEnterPeerPool: false,
       showSupportResources: true
     });
     expect(getLetterRouting("BLOCKED")).toEqual({
-      submitStatus: "REJECTED",
+      submitStatus: "ROUTED_TO_SUPPORT",
       canEnterPeerPool: false,
       showSupportResources: true
     });

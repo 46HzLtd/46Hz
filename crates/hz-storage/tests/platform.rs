@@ -1040,10 +1040,13 @@ async fn peer_letters_are_approved_only_at_normal(s: SqlStorage) {
         assert_eq!(withdrawn.risk_level, RiskLevel::Sensitive);
     }
 
-    // The same for a letter restored from a wrong automatic rejection.
-    let blocked =
-        testing::create_submitted_letter(&s, &author.id, RiskLevel::Blocked, mins(4)).await;
+    // The same for a letter restored from the wrong automatic rejection of an
+    // older server.
+    let trust = async || s.get_user(&author.id).await.unwrap().unwrap().trust_score;
+    let before = trust().await;
+    let blocked = testing::create_automatically_rejected_letter(&s, &author.id, mins(4)).await;
     assert_eq!(blocked.status, LetterStatus::Rejected);
+    assert_eq!(trust().await, before - 15);
     let restore = |risk_level| RestoreBlockedLetter {
         letter_id: blocked.id.clone(),
         risk_level,
@@ -1064,6 +1067,31 @@ async fn peer_letters_are_approved_only_at_normal(s: SqlStorage) {
         .await
         .unwrap();
     assert_eq!(restored.status, LetterStatus::Approved);
+    assert_eq!(trust().await, before, "what the older server took");
+
+    // A letter that a person rejected gets back what that rejection took.
+    let letter = testing::create_submitted_letter(&s, &author.id, RiskLevel::High, mins(5)).await;
+    s.moderate_letter(
+        decide(&letter.id, LetterStatus::Rejected, RiskLevel::Blocked),
+        mins(6),
+        0,
+    )
+    .await
+    .unwrap();
+    assert_eq!(trust().await, before - 5);
+    s.restore_blocked_letter(
+        RestoreBlockedLetter {
+            letter_id: letter.id.clone(),
+            risk_level: RiskLevel::Normal,
+            reason: Some("misread".into()),
+            actor: testing::test_actor(StaffRole::Moderator),
+        },
+        mins(7),
+        0,
+    )
+    .await
+    .unwrap();
+    assert_eq!(trust().await, before);
 
     // Counselors answer a letter of someone aged 14 to 17 at every risk.
     let young = s
@@ -1100,8 +1128,7 @@ async fn letters_that_need_a_person_come_first(s: SqlStorage) {
         testing::create_submitted_letter(&s, &author.id, RiskLevel::High, mins(2)).await;
     let old_pending =
         testing::create_submitted_letter(&s, &author.id, RiskLevel::Sensitive, mins(3)).await;
-    let blocked =
-        testing::create_submitted_letter(&s, &author.id, RiskLevel::Blocked, mins(4)).await;
+    let blocked = testing::create_automatically_rejected_letter(&s, &author.id, mins(4)).await;
     let new_crisis =
         testing::create_submitted_letter(&s, &author.id, RiskLevel::High, mins(5)).await;
     let new_pending =

@@ -25,6 +25,7 @@ use crate::config::{AiEnv, ResolvedConfig, curated_models_for};
 use crate::offline::{
     anonymize_offline, fail_safe_reply_risk, fail_safe_risk, merge_letter_with_screen,
     merge_with_screen, offline_processed_letter, offline_text, screen_reply_risk_offline,
+    screen_risk_offline,
 };
 use crate::prompts::{self, Prompt};
 use crate::transport::{self, AiError, JsonMode};
@@ -354,7 +355,11 @@ impl LlmMiddleware {
                 .get("risk")
                 .and_then(Value::as_object)
                 .ok_or_else(|| invalid("risk object"))?;
-            merge_letter_with_screen(coerce_llm_risk(risk_obj)?, &input.text, &input.language)
+            merge_letter_with_screen(
+                coerce_llm_risk(risk_obj)?,
+                screen_risk_offline(&input.text, &input.language),
+                &input.language,
+            )
         } else {
             fail_safe_risk(&input.text, &input.language)
         };
@@ -414,7 +419,11 @@ impl LlmMiddleware {
                 screen_reply_risk_offline(&input.text, &input.language),
             )
         } else {
-            merge_letter_with_screen(risk, &input.text, &input.language)
+            merge_letter_with_screen(
+                risk,
+                screen_risk_offline(&input.text, &input.language),
+                &input.language,
+            )
         })
     }
 

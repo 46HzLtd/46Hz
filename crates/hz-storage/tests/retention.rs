@@ -83,9 +83,10 @@ async fn draft_confirmation_escalation_rules(s: SqlStorage) {
             Some(troubling_reason::LETTER_CONFIRMED_HIGH_RISK),
         ),
         (
+            // Held like HIGH: only a person rejects a letter.
             RiskLevel::Blocked,
             OriginTier::Troubling,
-            Some(troubling_reason::LETTER_CONFIRMED_BLOCKED),
+            Some(troubling_reason::LETTER_CONFIRMED_HIGH_RISK),
         ),
     ] {
         let d = draft(&s, &author.id, &format!("letter-{risk:?}"), t0()).await;

@@ -546,7 +546,7 @@ async fn llm_normal_never_beats_the_offline_screen() {
 }
 
 #[tokio::test]
-async fn llm_higher_level_is_kept_and_peer_safe_requires_normal() {
+async fn llm_higher_level_is_kept_but_never_rejects_a_letter() {
     let server = MockServer::start().await;
     mount_gemini(
         &server,
@@ -557,10 +557,14 @@ async fn llm_higher_level_is_kept_and_peer_safe_requires_normal() {
     let r = ai
         .classify_risk(risk_input("I am so stressed.", "en_US"))
         .await;
-    assert_eq!(r.level, RiskLevel::Blocked);
+    assert_eq!(r.level, RiskLevel::High, "only a person rejects a letter");
     assert!(!r.peer_safe);
     assert_eq!(r.reasons, vec!["threat"]);
-    assert!(r.support_message.is_none());
+    assert!(r.support_message.is_some(), "its writer is shown help");
+    let reply = ai
+        .classify_reply_risk(risk_input("I am so stressed.", "en_US"))
+        .await;
+    assert_eq!(reply.level, RiskLevel::Blocked);
 
     let server = MockServer::start().await;
     mount_gemini(
@@ -574,10 +578,10 @@ async fn llm_higher_level_is_kept_and_peer_safe_requires_normal() {
     assert!(!r.peer_safe);
 }
 
-/// The model may read despair as a threat. A letter with a life at risk stays
-/// HIGH, so it is not rejected; a reply keeps the stricter level.
+/// The model may read despair as a threat, so its BLOCKED never rejects a
+/// letter, whatever the letter says; a reply keeps the stricter level.
 #[tokio::test]
-async fn llm_blocked_never_rejects_a_letter_with_a_life_at_risk() {
+async fn llm_blocked_never_rejects_a_letter() {
     let server = MockServer::start().await;
     mount_gemini(
         &server,
@@ -589,17 +593,15 @@ async fn llm_blocked_never_rejects_a_letter_with_a_life_at_risk() {
         "자살해 버리고 싶어요",
         "아빠가 죽이겠다고 협박해요",
         "남편이 매일 저를 때려요. 도망칠 곳이 없어요.",
+        "그 사람을 죽여 버리겠어요",
+        "오늘은 조금 외로워요.",
     ] {
         let r = ai.classify_risk(risk_input(text, "ko_KR")).await;
         assert_eq!(r.level, RiskLevel::High, "{text}");
         assert!(!r.peer_safe);
         assert!(r.support_message.is_some(), "{text}");
     }
-    // A plain threat keeps the model's verdict.
-    let threat = ai
-        .classify_risk(risk_input("그 사람을 죽여 버리겠어요", "ko_KR"))
-        .await;
-    assert_eq!(threat.level, RiskLevel::Blocked);
+
     let reply = ai
         .classify_reply_risk(risk_input("저도 죽고 싶어요", "ko_KR"))
         .await;

@@ -16,8 +16,8 @@ use hz_core::moderation::{
 };
 use hz_core::routing::{letter_approval_needs_normal_risk, reply_approval_needs_lower_risk};
 use hz_core::{
-    Letter, LetterStatus, MaskState, ModerationTargetType, OriginTargetType, Reply, ReplyStatus,
-    RiskLevel, StaffActor, StaffRole, UserKind,
+    ActorRole, Letter, LetterStatus, MaskState, ModerationTargetType, OriginTargetType, Reply,
+    ReplyStatus, RiskLevel, StaffActor, StaffRole, UserKind,
 };
 
 use super::origins::{escalate_origin_to_troubling_tx, supersede_automatic_reply_reason_tx};
@@ -358,14 +358,23 @@ async fn restore_blocked_letter_tx(
     .bind(letter.id.as_str())
     .execute(&mut *conn)
     .await?;
-    // Reverse the automatic BLOCKED trust deduction (+15).
-    adjust_user_trust_tx(
-        conn,
-        d,
-        &letter.author_id,
-        TRUST_DELTA_FALSE_POSITIVE_RESTORED,
+    // Give back what the rejection took: servers before 2026-12 rejected a
+    // BLOCKED letter on their own (15), now only a person does (5).
+    let rejected_by: Option<String> = sqlx::query(
+        "SELECT actor_role FROM moderation_events WHERE target_type = 'LETTER' AND target_id = $1 \
+         AND new_status LIKE 'REJECTED%' ORDER BY created_at DESC, id DESC LIMIT 1",
     )
-    .await?;
+    .bind(letter.id.as_str())
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|row| row.text("actor_role"))
+    .transpose()?;
+    let delta = if rejected_by.as_deref() == Some(ActorRole::System.as_str()) {
+        TRUST_DELTA_FALSE_POSITIVE_RESTORED
+    } else {
+        -TRUST_DELTA_MOD_REJECTED
+    };
+    adjust_user_trust_tx(conn, d, &letter.author_id, delta).await?;
     let why = clean_reason(input.reason)
         .unwrap_or_else(|| reason::FALSE_POSITIVE_RESTORED_DEFAULT.to_owned());
     insert_event(

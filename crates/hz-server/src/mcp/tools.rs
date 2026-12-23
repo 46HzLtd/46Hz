@@ -515,7 +515,10 @@ async fn diagnose(state: &AppState, args: &Value) -> Result<Diagnosis, String> {
     } else {
         hz_ai::offline_processed_letter(&input, AiMode::OfflineFallback)
     };
-    let mut final_risk = masked.risk_hint.raise_letter(result.risk.level);
+    let mut final_risk = result
+        .risk
+        .level
+        .combine_for_letter(masked.risk_hint.minimum_risk_level());
     for level in [raw_screen, masked_screen].into_iter().flatten() {
         final_risk = final_risk.combine_for_letter(level);
     }
