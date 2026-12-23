@@ -6,7 +6,7 @@
 //! | `POST /api/v1/session/recover` | public, `restore_session:<ip>` (adminLogin limits plus the IPv6 /48 aggregate; successes count too) |
 //! | `POST /api/v1/session/rotate-code` | active user, `rotate_code:<userId>` (adminLogin limits) |
 //! | `PATCH /api/v1/session/preferences` | optional user (locale/theme work anonymously) |
-//! | `GET /api/v1/session/me` | optional user + optional staff, never 401 |
+//! | `GET /api/v1/session/me` | optional user + optional staff, never 401; renews the session cookie it came with |
 //! | `POST /api/v1/session/logout` | optional user; `?all=true` / `{"all":true}` revokes every device |
 //! | `GET /api/v1/session/records` | user session (suspended users too), `my_records:<userId>` (writeLetter limits) |
 //!
@@ -60,7 +60,8 @@ use crate::api::session::{
     PreferencesResponse, RecoverRequest, RecoverResponse, RotateCodeResponse, UserProfile,
 };
 use crate::auth::{
-    AuthUser, MaybeStaff, MaybeUser, SessionUser, StaffSession, session_client, tokens_in_body,
+    AuthUser, MaybeStaff, MaybeUser, SessionUser, StaffSession, renewed_session_cookie,
+    session_client, tokens_in_body,
 };
 use crate::client_ip::ClientIp;
 use crate::cookies::{
@@ -542,14 +543,22 @@ pub async fn preferences(
     tag = "session",
     operation_id = "getMe",
     security((), ("sessionCookie" = []), ("bearerAuth" = []), ("staffToken" = [])),
-    responses((status = 200, description = "Current user (or null), staff role, effective locale/theme", body = MeResponse))
+    responses((status = 200, description = "Current user (or null), staff role, effective locale/theme; a valid session cookie is set again with its whole lifetime", body = MeResponse))
 )]
 pub async fn me(
     State(state): State<AppState>,
     MaybeUser(ctx): MaybeUser,
     MaybeStaff(staff): MaybeStaff,
     headers: HeaderMap,
+    uri: Uri,
+    cookies: PendingCookies,
 ) -> Json<MeResponse> {
+    if let Some(cookie) = ctx
+        .as_ref()
+        .and_then(|c| renewed_session_cookie(&state, &headers, &uri, c))
+    {
+        cookies.push(cookie);
+    }
     let settings = state.settings();
     let admin = is_admin(staff.as_ref());
     let locale = resolve_request_locale(None, &headers, admin, &settings.default_locale);

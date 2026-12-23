@@ -22,6 +22,7 @@ default_locale = "ko_KR"   # ko_KR | en_US | zh_CN
 default_theme = "system"   # system | light | dark
 
 [session]
+# Days a device session and its cookie last without use: every page load starts them again (1-365).
 cookie_max_age_days = 180
 migration_code_prefix = "46HZ-"
 

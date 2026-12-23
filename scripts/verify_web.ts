@@ -787,6 +787,10 @@ async function flow(origin: string, hz: Hz, nextProc: Proc | null): Promise<void
   check(typeof onboard.json?.migrationCode === "string" && onboard.json.migrationCode.length >= 9, "migration code returned once");
   const me = await writer.json("GET", "/api/v1/session/me", 200, "writer /session/me via cookie");
   must(me.json?.user?.anonymousHandle === onboard.json?.user?.anonymousHandle, "cookie session resolves the writer");
+  check(
+    me.res.headers.getSetCookie().some((line) => line === sessionCookie) && /Max-Age=15552000/.test(sessionCookie ?? ""),
+    "/session/me sets the same session cookie again for its whole lifetime (it lasts from the last visit)"
+  );
 
   const stream = await openStream(writer, "writer");
 

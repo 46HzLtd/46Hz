@@ -6168,7 +6168,7 @@
         "operationId": "getMe",
         "responses": {
           "200": {
-            "description": "Current user (or null), staff role, effective locale/theme",
+            "description": "Current user (or null), staff role, effective locale/theme; a valid session cookie is set again with its whole lifetime",
             "content": {
               "application/json": {
                 "schema": {

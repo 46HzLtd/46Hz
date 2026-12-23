@@ -1627,6 +1627,86 @@ async fn cookie_lifetime_follows_live_settings() {
     app.close().await;
 }
 
+/// A letterbox opened again and again stays open: the browser's cookie is
+/// issued again at each page load, so it lasts from the last use, like the
+/// session it stands for.
+#[tokio::test]
+async fn the_session_cookie_lasts_from_its_last_use() {
+    let app = TestApp::new().await;
+    let user = app.onboard().await;
+    let host = format!("__Host-46hz_session={}", user.token);
+    // Well past 180 days after sign-up, never 180 days without use.
+    for _ in 0..4 {
+        app.advance(Duration::days(100));
+        let https = app
+            .get("/api/v1/session/me")
+            .cookie(&host)
+            .header("x-forwarded-proto", "https")
+            .send()
+            .await;
+        assert_eq!(https.json()["user"]["id"], user.id.as_str());
+        assert_eq!(
+            https.set_cookies(),
+            [format!(
+                "{host}; Path=/; Max-Age=15552000; SameSite=Lax; HttpOnly; Secure"
+            )]
+        );
+    }
+    // Over plain http (development) under the plain name, with the live lifetime.
+    app.set_settings(|s| s.cookie_max_age_days = 30);
+    let http = app
+        .get("/api/v1/session/me")
+        .user_cookie(&user)
+        .send()
+        .await;
+    assert_eq!(
+        http.set_cookies(),
+        [format!(
+            "46hz_session={}; Path=/; Max-Age=2592000; SameSite=Lax; HttpOnly",
+            user.token
+        )]
+    );
+
+    // A bearer client keeps its token itself, a visitor has none, and no
+    // other route sets the cookie again.
+    let bearer = app.get("/api/v1/session/me").user(&user).send().await;
+    assert_eq!(bearer.json()["user"]["id"], user.id.as_str());
+    assert!(bearer.set_cookies().is_empty());
+    let visitor = app.get("/api/v1/session/me").send().await;
+    assert!(visitor.set_cookies().is_empty());
+    let inbox = app
+        .get("/api/v1/letters/inbox")
+        .user_cookie(&user)
+        .send()
+        .await;
+    inbox.assert_status(200);
+    assert!(inbox.set_cookies().is_empty());
+
+    // An ended session is not brought back: its cookie is cleared.
+    app.advance(Duration::days(31));
+    let idle = app
+        .get("/api/v1/session/me")
+        .user_cookie(&user)
+        .send()
+        .await;
+    assert!(idle.json()["user"].is_null());
+    assert_eq!(idle.cookie_value("46hz_session").as_deref(), Some(""));
+    let other = app.onboard().await;
+    app.post("/api/v1/session/logout")
+        .user_cookie(&other)
+        .send()
+        .await
+        .assert_status(204);
+    let after = app
+        .get("/api/v1/session/me")
+        .user_cookie(&other)
+        .send()
+        .await;
+    assert!(after.json()["user"].is_null());
+    assert_eq!(after.cookie_value("46hz_session").as_deref(), Some(""));
+    app.close().await;
+}
+
 /// Signing out over https clears the session under both names (a browser may
 /// still hold its pre-upgrade plain cookie); over http only the plain name.
 #[tokio::test]
