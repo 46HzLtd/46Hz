@@ -33,15 +33,18 @@ public sealed class LogsViewModelTests : IDisposable
         return new LogsViewModel(server, indexer, state, _trial, _preferences, new ReswText(), _shell, new ImmediateUi(), time);
     }
 
-    /// <summary>Waits for a read the follow timer started (it runs on its own, like the page's).</summary>
-    private static async Task Until(Func<bool> condition)
+    /// <summary>Lets the follow timer tick until its read shows. One tick is not enough: the page skips a tick while a
+    /// read is still ending, and the text a test waits for is set just before the read ends.</summary>
+    private static async Task Follow(ManualTimeProvider time, Func<bool> shown)
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (!condition())
+        do
         {
             Assert.True(DateTime.UtcNow < deadline, "the follow timer's read did not happen");
+            time.Advance(LogsViewModel.FollowInterval);
             await Task.Delay(10);
         }
+        while (!shown());
     }
 
     public void Dispose()
@@ -138,19 +141,16 @@ public sealed class LogsViewModelTests : IDisposable
         Assert.Equal(TodayLog, vm.SourceText);
 
         // Past midnight, before hz-server writes the new day's file: yesterday's is the newest, and says so.
-        time.Advance(LogsViewModel.FollowInterval);
-        await Until(() => vm.SourceText.Contains("newest", StringComparison.Ordinal));
+        await Follow(time, () => vm.SourceText.Contains("newest", StringComparison.Ordinal));
         Assert.StartsWith(TodayLog, vm.SourceText, StringComparison.Ordinal);
 
         // hz-server opened the new day's file: the next tick reads it, and nothing asked the program again.
         var next = Path.Combine(_dir, "hz-server.2026-11-17.log");
         File.WriteAllText(next, "2026-11-17T00:00:02Z  INFO a: first of the day\n");
-        time.Advance(LogsViewModel.FollowInterval);
-        await Until(() => vm.Lines is [{ Message: "first of the day" }]);
+        await Follow(time, () => vm.Lines is [{ Message: "first of the day" }]);
         Assert.Equal(next, vm.SourceText);
         File.AppendAllText(next, "2026-11-17T00:00:05Z  INFO a: second of the day\n");
-        time.Advance(LogsViewModel.FollowInterval);
-        await Until(() => vm.Lines.Count == 2);
+        await Follow(time, () => vm.Lines.Count == 2);
         Assert.Equal("second of the day", vm.Lines[^1].Message);
         Assert.Single(_serverRunner.RunsOf("manage", "status"));
     }
