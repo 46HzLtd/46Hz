@@ -12,7 +12,7 @@ const live: PublicConfig = {
   i18n: { defaultLocale: "en_US", localeOptions: [], supportedLocales: ["ko_KR", "en_US", "zh_CN"] },
   resonance: { defaultMaxReplies: 5, expandedMaxReplies: 9, harmonicLabels: [] },
   session: { cookieMaxAgeDays: 180, migrationCodePrefix: "HZ-" },
-  privacy: { originRetentionMonths: 6 },
+  privacy: { originRetentionMonths: 6, draftRetentionDays: 9 },
   support: { enableChinaSupportInfo: true },
   theme: { defaultTheme: "dark", supportedThemes: ["system", "light", "dark"] },
   // Deliberately unlike the server's limits, so the mapping is visible.
@@ -55,7 +55,7 @@ describe("effective config", () => {
       resonance: { defaultMaxReplies: 5, expandedMaxReplies: 9 },
       claiming: { leaseDurationMinutes: 11 },
       session: { migrationCodePrefix: "HZ-" },
-      privacy: { originRetentionMonths: 6 },
+      privacy: { originRetentionMonths: 6, draftRetentionDays: 9 },
       support: { enableChinaSupportInfo: true },
       validation: live.validation
     });
@@ -105,6 +105,9 @@ describe("effective config", () => {
   it("keeps the build-default origin retention for a server that does not publish it", () => {
     const older = toEffectiveConfig({ ...live, privacy: undefined } as unknown as PublicConfig);
     expect(older.privacy.originRetentionMonths).toBe(BUILD_DEFAULTS.privacy.originRetentionMonths);
+    // How long an unsent letter is kept is never assumed.
+    expect(older.privacy.draftRetentionDays).toBeNull();
+    expect(BUILD_CONFIG.privacy.draftRetentionDays).toBeNull();
   });
 
   it("falls back to the generated length rules per invalid or missing value", () => {

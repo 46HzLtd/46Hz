@@ -567,10 +567,17 @@ pub async fn create_submitted_letter(
     risk_level: RiskLevel,
     now: DateTime<Utc>,
 ) -> Letter {
+    submit_draft(storage, draft_input(author_id, risk_level), now).await
+}
+
+/// Writes `input` as a DRAFT and sends it at once.
+pub async fn submit_draft(storage: &SqlStorage, input: NewDraft, now: DateTime<Utc>) -> Letter {
+    let risk_level = input.risk_level;
     let draft = storage
-        .create_draft(draft_input(author_id, risk_level), now)
+        .create_draft(input, now)
         .await
         .expect("create draft");
+    let author_id = draft.author_id.as_str();
     storage
         .confirm_draft(
             ConfirmDraft {

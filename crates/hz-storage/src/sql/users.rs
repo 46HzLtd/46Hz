@@ -190,7 +190,7 @@ impl SqlStorage {
         let latest = |col: &str| latest_for_user(self.dialect, col, "u.id");
         let rows = sqlx::query(&format!(
             "SELECT u.id, u.anonymous_handle, u.trust_score, u.suspended_at, u.created_at, \
-             (SELECT COUNT(*) FROM letters l WHERE l.author_id = u.id) AS letter_count, \
+             (SELECT COUNT(*) FROM letters l WHERE l.author_id = u.id AND l.status <> 'DRAFT') AS letter_count, \
              (SELECT COUNT(*) FROM replies r WHERE r.responder_id = u.id) AS reply_count, \
              {} \
              FROM users u WHERE u.kind = 'PERSON' ORDER BY u.created_at DESC, u.id DESC LIMIT $1",

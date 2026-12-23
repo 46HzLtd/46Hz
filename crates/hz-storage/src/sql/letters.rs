@@ -129,6 +129,43 @@ impl SqlStorage {
         w.finish(result).await
     }
 
+    pub(super) async fn purge_unsent_drafts_impl(
+        &self,
+        created_before: DateTime<Utc>,
+    ) -> StorageResult<u64> {
+        const BATCH: i64 = 500;
+        const STALE: &str = "SELECT id FROM letters WHERE status = 'DRAFT' AND created_at < $1 \
+                             ORDER BY created_at ASC, id ASC LIMIT $2";
+        let mut total = 0u64;
+        loop {
+            let mut w = self.begin_write("purge_unsent_drafts").await?;
+            let result = async {
+                sqlx::query(&format!(
+                    "DELETE FROM content_translations WHERE target_type = 'LETTER' AND target_id IN ({STALE})"
+                ))
+                .bind(ms(created_before))
+                .bind(BATCH)
+                .execute(w.conn())
+                .await?;
+                // The status again: a writer may send the letter meanwhile.
+                Ok(sqlx::query(&format!(
+                    "DELETE FROM letters WHERE status = 'DRAFT' AND id IN ({STALE})"
+                ))
+                .bind(ms(created_before))
+                .bind(BATCH)
+                .execute(w.conn())
+                .await?
+                .rows_affected())
+            }
+            .await;
+            let removed = w.finish(result).await?;
+            total += removed;
+            if removed < BATCH.unsigned_abs() {
+                return Ok(total);
+            }
+        }
+    }
+
     pub(super) async fn cancel_draft_impl(
         &self,
         author_id: &str,

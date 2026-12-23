@@ -984,6 +984,10 @@ impl StorageEngine for SqlStorage {
         self.confirm_draft_impl(input, trunc(now)).await
     }
 
+    async fn purge_unsent_drafts(&self, created_before: DateTime<Utc>) -> StorageResult<u64> {
+        self.purge_unsent_drafts_impl(trunc(created_before)).await
+    }
+
     async fn cancel_draft(&self, author_id: &str, letter_id: &str) -> StorageResult<bool> {
         self.cancel_draft_impl(author_id, letter_id).await
     }

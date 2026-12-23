@@ -579,6 +579,20 @@ impl Scheduler {
         self.storage.purge_idle_sessions(idle_before).await
     }
 
+    /// Deletes the letters their writers left on the review screen more than
+    /// the LIVE `draftRetentionDays` ago without sending them. Returns how many
+    /// went.
+    pub async fn run_unsent_draft_purge_once(&self) -> StorageResult<u64> {
+        self.unsent_draft_purge_at(self.clock.now()).await
+    }
+
+    async fn unsent_draft_purge_at(&self, now: DateTime<Utc>) -> StorageResult<u64> {
+        let days = snapshot(&self.settings).draft_retention_days;
+        self.storage
+            .purge_unsent_drafts(now - chrono::Duration::days(i64::from(days)))
+            .await
+    }
+
     /// Stamps the mailboxes left without any device session, then deletes the
     /// letters of those stamped more than the LIVE `expiredMailboxLetterDays`
     /// ago (at most [`EXPIRED_MAILBOX_LETTERS_PER_PASS`] per run), the way their
@@ -805,6 +819,19 @@ impl Scheduler {
             }
             Err(error) => {
                 tracing::warn!(daemon = ORIGIN_PURGE_DAEMON, %error, "idle session purge failed; retrying at the next tick");
+            }
+        }
+        match self.unsent_draft_purge_at(now).await {
+            Ok(0) => tracing::trace!(daemon = ORIGIN_PURGE_DAEMON, "no unsent letters to delete"),
+            Ok(drafts) => {
+                tracing::info!(
+                    daemon = ORIGIN_PURGE_DAEMON,
+                    drafts,
+                    "letters never sent deleted"
+                );
+            }
+            Err(error) => {
+                tracing::warn!(daemon = ORIGIN_PURGE_DAEMON, %error, "unsent letter purge failed; retrying at the next tick");
             }
         }
         match self.expired_mailbox_purge_at(now).await {

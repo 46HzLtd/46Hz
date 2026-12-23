@@ -6,14 +6,14 @@
 
 use crate::domain::{LetterStatus, ReplyStatus};
 
-/// Legal letter transitions. Self-transitions are handled by callers
-/// (a staff risk-only change keeps the status). Nothing returns to `DRAFT`.
+/// The transitions staff may make. Self-transitions are handled by callers
+/// (a staff risk-only change keeps the status). A `DRAFT` belongs to its writer
+/// alone: only the writer sends it, and nothing returns to it.
 pub const fn can_transition_letter(from: LetterStatus, to: LetterStatus) -> bool {
     use LetterStatus::*;
     matches!(
         (from, to),
-        (Draft, Pending | RoutedToSupport | Rejected)
-            | (Pending, Approved | Rejected | RoutedToSupport)
+        (Pending, Approved | Rejected | RoutedToSupport)
             | (Approved, Rejected)
             | (RoutedToSupport, Approved | Rejected)
     )
@@ -298,10 +298,7 @@ mod tests {
     use LetterStatus as L;
 
     #[test]
-    fn letter_transitions_match_v0_2_2() {
-        assert!(can_transition_letter(L::Draft, L::Pending));
-        assert!(can_transition_letter(L::Draft, L::RoutedToSupport));
-        assert!(!can_transition_letter(L::Draft, L::Approved));
+    fn staff_transitions_of_a_letter() {
         assert!(can_transition_letter(L::Pending, L::Approved));
         assert!(can_transition_letter(L::Pending, L::Rejected));
         assert!(!can_transition_letter(L::Approved, L::Pending));
@@ -312,6 +309,7 @@ mod tests {
         assert!(!can_transition_letter(L::Pending, L::Pending));
         for s in LetterStatus::ALL {
             assert!(!can_transition_letter(*s, L::Draft));
+            assert!(!can_transition_letter(L::Draft, *s), "a draft is private");
         }
     }
 

@@ -101,6 +101,9 @@ origin_retention_months = 3
 troubling_retention_months = 12
 # Months staff access log entries are kept before expired entries are purged (24-60).
 staff_access_log_retention_months = 24
+# Days a letter written up to the review screen and never sent is kept before the purge deletes it.
+# Staff never see such a letter (1-30).
+draft_retention_days = 7
 # Days a mailbox may stay without any device session (expired after [session] cookie_max_age_days
 # without use, or all signed out) before the purge deletes its letters the way the author would;
 # a troubling or held letter keeps its sealed copy. Its transfer code reopens it until then (30-730).

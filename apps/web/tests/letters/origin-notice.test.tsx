@@ -77,11 +77,11 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 
 /** Renders under `/config/public` answering LIVE (`live`), else under the build defaults. */
-async function render(node: React.ReactNode, { live = true, locale = "en_US" as StandardLocale } = {}) {
+async function render(node: React.ReactNode, { live = true, locale = "en_US" as StandardLocale, config = LIVE } = {}) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  vi.mocked(getPublicConfig).mockResolvedValue(LIVE);
+  vi.mocked(getPublicConfig).mockResolvedValue(config);
   const tree = <I18nProvider locale={locale}>{node}</I18nProvider>;
   await act(async () => {
     root?.render(live ? <ConfigProvider>{tree}</ConfigProvider> : tree);
@@ -144,6 +144,23 @@ describe("privacy.originNotice", () => {
     await render(<WriteReviewView />, { locale: "ko_KR" });
     expect(container.textContent).toContain(translate("ko_KR", "review.routeSupport"));
     expectNotice("letter-origin-notice", LIVE_MONTHS, "ko_KR");
+  });
+
+  it("comes with what happens to an unsent letter, only when the server says how long it is kept", async () => {
+    vi.mocked(getLetterDraft).mockResolvedValue(DRAFT);
+    const note = () => container.querySelector('[data-testid="review-unsent-note"]');
+    await render(<WriteReviewView />);
+    expect(note(), "an older server").toBeNull();
+    act(() => root?.unmount());
+    container.remove();
+    for (const locale of locales) {
+      const live = { ...LIVE, privacy: { ...LIVE.privacy, draftRetentionDays: 9 } };
+      await render(<WriteReviewView />, { locale, config: live });
+      expect(note()?.textContent, locale).toBe(translate(locale, "review.unsentNote", { draftDays: "9" }));
+      expect(note()?.textContent, locale).toContain("9");
+      act(() => root?.unmount());
+      container.remove();
+    }
   });
 
   it("stands before the send button of a coached reply", async () => {

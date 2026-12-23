@@ -697,6 +697,12 @@ export interface ConfigPrivacy {
    */
   disclosureNoticeDelayDays?: number | null;
   /**
+   * Live `draftRetentionDays` (1..=30): how long a letter written up to the
+   * review screen and never sent is kept. Only its writer can open it.
+   * @format int32
+   */
+  draftRetentionDays?: number | null;
+  /**
    * Live `expiredMailboxLetterDays` (30..=730): how long a letterbox may stay
    * without any device session before its letters are deleted.
    * @format int32
@@ -1487,6 +1493,12 @@ export interface EditableSystemSettings {
    * @format int32
    */
   disclosureNoticeDelayDays?: number;
+  /**
+   * Days a letter written up to the review screen and never sent (a `DRAFT`)
+   * is kept before the scheduler deletes it. Only its writer can open it.
+   * @format int32
+   */
+  draftRetentionDays?: number;
   enableAi?: boolean;
   enableAiAnonymization?: boolean;
   enableAiReplyCoach?: boolean;
@@ -2022,7 +2034,10 @@ export const LetterPoolValues = ["PEER", "COUNSELOR"] as const;
 export type LetterStatus = "DRAFT" | "PENDING" | "APPROVED" | "REJECTED" | "ROUTED_TO_SUPPORT";
 export const LetterStatusValues = ["DRAFT", "PENDING", "APPROVED", "REJECTED", "ROUTED_TO_SUPPORT"] as const;
 
-/** Letter counts per status over every letter of the listed pool (no other filter). */
+/**
+ * Letter counts per status over every sent letter of the listed pool (no other
+ * filter). `DRAFT` is always 0: a letter its writer never sent is not for staff.
+ */
 export interface LetterStatusCounts {
   /** @format int64 */
   ALL: number;
@@ -3689,6 +3704,12 @@ export interface SystemSettings {
    * @format int32
    */
   disclosureNoticeDelayDays: number;
+  /**
+   * Days a letter written up to the review screen and never sent (a `DRAFT`)
+   * is kept before the scheduler deletes it. Only its writer can open it.
+   * @format int32
+   */
+  draftRetentionDays: number;
   enableAi: boolean;
   enableAiAnonymization: boolean;
   enableAiReplyCoach: boolean;

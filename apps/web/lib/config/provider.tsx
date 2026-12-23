@@ -22,8 +22,12 @@ export interface EffectiveConfig {
   resonance: { defaultMaxReplies: number; expandedMaxReplies: number };
   claiming: { leaseDurationMinutes: number };
   session: { migrationCodePrefix: string };
-  /** Months an ordinary origin record is kept before the server deletes it. */
-  privacy: { originRetentionMonths: number };
+  /**
+   * `originRetentionMonths`: months an ordinary origin record is kept before the server deletes it.
+   * `draftRetentionDays`: days a letter never sent is kept; null until the server says so (an older one never does, and
+   * its staff can still see such a letter), so nothing is promised without it.
+   */
+  privacy: { originRetentionMonths: number; draftRetentionDays: number | null };
   support: { enableChinaSupportInfo: boolean };
   /** Text length rules (UTF-16 code units after trimming); the server validates every request again. */
   validation: Readonly<ConfigValidation>;
@@ -44,14 +48,14 @@ export const BUILD_CONFIG: EffectiveConfig = {
   resonance: { ...BUILD_DEFAULTS.resonance },
   claiming: { ...BUILD_DEFAULTS.claiming },
   session: { ...BUILD_DEFAULTS.session },
-  privacy: { ...BUILD_DEFAULTS.privacy },
+  privacy: { ...BUILD_DEFAULTS.privacy, draftRetentionDays: null },
   support: { ...BUILD_DEFAULTS.support },
   validation: { ...ConfigValidationDefaults }
 };
 
 /** Maps the live public config onto the build-default shape (invalid values fall back to the build defaults). */
 export function toEffectiveConfig(config: PublicConfig): EffectiveConfig {
-  const positive = (value: unknown, fallback: number): number =>
+  const positive = <T extends number | null>(value: unknown, fallback: T): number | T =>
     typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
   const supported = (config.i18n?.supportedLocales ?? []).filter(isStandardLocale);
   const validation: ConfigValidation = { ...ConfigValidationDefaults };
@@ -82,7 +86,8 @@ export function toEffectiveConfig(config: PublicConfig): EffectiveConfig {
     },
     session: { migrationCodePrefix: config.session?.migrationCodePrefix || BUILD_CONFIG.session.migrationCodePrefix },
     privacy: {
-      originRetentionMonths: positive(config.privacy?.originRetentionMonths, BUILD_CONFIG.privacy.originRetentionMonths)
+      originRetentionMonths: positive(config.privacy?.originRetentionMonths, BUILD_CONFIG.privacy.originRetentionMonths),
+      draftRetentionDays: positive(config.privacy?.draftRetentionDays, null)
     },
     support: { enableChinaSupportInfo: config.support?.enableChinaSupportInfo === true },
     validation

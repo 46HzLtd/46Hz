@@ -44,9 +44,35 @@ dual!(
     staff_access_log_purge_honours_live_retention,
     staff_revocations_are_purged_once_their_token_expired,
     expired_mailbox_letters_go_after_the_live_period,
+    unsent_letters_go_after_the_live_period,
     an_expired_counselor_pool_letter_is_never_announced,
     daemons_recover_after_storage_failures,
 );
+
+/// A letter left on the review screen goes after the live
+/// `draftRetentionDays`; a sent one stays, and nothing is announced.
+async fn unsent_letters_go_after_the_live_period(s: SqlStorage) {
+    let author = testing::create_user(&s, t0()).await;
+    let draft = s
+        .create_draft(testing::draft_input(&author.id, RiskLevel::High), t0())
+        .await
+        .unwrap();
+    let sent = testing::create_submitted_letter(&s, &author.id, RiskLevel::High, t0()).await;
+
+    let (bus, settings) = (EventBus::default(), settings());
+    let mut rx = bus.subscribe();
+    let (scheduler, clock) =
+        scheduler_at(dyn_storage(&s), &settings, &bus, t0() + Duration::days(7));
+    assert_eq!(scheduler.run_unsent_draft_purge_once().await.unwrap(), 0);
+    clock.set(t0() + Duration::days(7) + Duration::seconds(1));
+    settings.write().unwrap().draft_retention_days = 8;
+    assert_eq!(scheduler.run_unsent_draft_purge_once().await.unwrap(), 0);
+    settings.write().unwrap().draft_retention_days = 7;
+    assert_eq!(scheduler.run_unsent_draft_purge_once().await.unwrap(), 1);
+    assert!(s.get_letter(&draft.id).await.unwrap().is_none());
+    assert!(s.get_letter(&sent.id).await.unwrap().is_some());
+    assert!(drain(&mut rx).is_empty());
+}
 
 /// The letter of someone aged 14 to 17 (the counselor pool, APPROVED once a
 /// counselor answered) goes with its expired mailbox like any other, but its

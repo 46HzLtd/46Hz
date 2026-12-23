@@ -660,6 +660,14 @@ impl StorageEngine for TestStorage {
     ) -> StorageResult<Letter> {
         self.inner().confirm_draft(input, now).await
     }
+    async fn purge_unsent_drafts(&self, created_before: DateTime<Utc>) -> StorageResult<u64> {
+        match self.mode() {
+            Mode::Delegate => self.inner().purge_unsent_drafts(created_before).await,
+            Mode::Fail => Err(injected_error()),
+            Mode::Empty | Mode::Full => Ok(0),
+            Mode::Panic => panic!("injected test panic"),
+        }
+    }
     async fn cancel_draft(&self, author_id: &str, letter_id: &str) -> StorageResult<bool> {
         self.inner().cancel_draft(author_id, letter_id).await
     }

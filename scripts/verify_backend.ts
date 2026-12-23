@@ -241,6 +241,7 @@ const PUBLIC_PRIVACY_KEYS: readonly string[] = [
   "backupRetentionDays",
   "contact",
   "disclosureNoticeDelayDays",
+  "draftRetentionDays",
   "expiredMailboxLetterDays",
   "officerName",
   "operatorName",
@@ -255,6 +256,7 @@ const PUBLIC_PRIVACY_KEYS: readonly string[] = [
 /** The periods the public config states besides the origin months, with their settings bounds. */
 const PUBLIC_PRIVACY_PERIODS = [
   ["staffAccessLogRetentionMonths", 24, 60, 24],
+  ["draftRetentionDays", 1, 30, 7],
   ["expiredMailboxLetterDays", 30, 730, 180],
   ["backupRetentionDays", 7, 90, 30],
   ["preservationHoldDays", 1, 90, 60],
@@ -267,6 +269,7 @@ const PRIVACY_PLACEHOLDERS: readonly (readonly [string, readonly string[]])[] = 
   ["privacy.retentionTroubling", ["troublingMonths"]],
   ["privacy.retentionSealedCopy", ["troublingMonths"]],
   ["privacy.retentionStaffLog", ["staffLogMonths"]],
+  ["privacy.retentionDraft", ["draftDays"]],
   ["privacy.retentionExpiredMailbox", ["expiredMailboxDays"]],
   ["privacy.retentionBackup", ["backupDays"]],
   ["privacy.retentionHold", ["holdDays", "extensionDays"]],

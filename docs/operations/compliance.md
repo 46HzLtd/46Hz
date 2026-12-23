@@ -8,6 +8,9 @@
 
 - 모든 스태프 API 요청(`/api/v1/admin/*`), 스태프 SSE 스트림, MCP 호출은 실패 시 요청을 거절하는 방식(fail-closed)으로 누가 언제 어느 접속 주소에서 어떤 작업을 했는지 남겨요(일반 이용자 경로는 기록하지 않아요).
 - 스태프 접속 기록의 접속 주소는 감사 추적을 위해 평문으로 보관되고, 보관 기간(`staffAccessLogRetentionMonths`, 기본 24개월, 24~60개월)이 지나면 스케줄러가 자동 정리해요.
+- **보내지 않은 편지**
+  - 검토 화면까지 쓰고 보내지 않은 편지(`DRAFT`)는 쓴 사람만 열 수 있어요. 스태프의 목록·상세·검토·번역·집계와 제공 기록 어디에도 나오지 않고, 보존 요청의 대상도 될 수 없어요.
+  - 쓴 날부터 `draftRetentionDays`(기본 7일, 1~30일)가 지나면 스케줄러가 번역본과 함께 지워요.
 - **세션이 끝난 편지함**
   - 편지함의 기기 세션이 모두 끝나면(만료되거나 모두 로그아웃) 스케줄러가 그 시각을 적고, `expiredMailboxLetterDays`(기본 180일, 30~730일) 동안 이전 코드로 다시 열지 않으면 그 편지함의 편지를 쓴 사람이 지울 때처럼 지워요(`users.sessions_expired_at` 열).
   - 안전 검토 대상이거나 보존 요청이 걸린 편지는 봉인 사본을 남길 수 있을 때만 지우고, 아니면 다음 정리로 미뤄요.
@@ -91,7 +94,7 @@
   - Android·Windows 앱은 설정, 가입 화면, "내 기록"에서 연결된 서버의 `/privacy`를 브라우저로 열어요.
 - **본문과 숫자**
   - 본문은 `shared/locales`의 `privacy.*` 키(한국어, 영어, 중국어, 제1조~제24조)에만 있어요.
-  - 기간과 숫자는 문구에 적지 않고 `GET /api/v1/config/public`의 `privacy`(`originRetentionMonths`, `troublingRetentionMonths`, `staffAccessLogRetentionMonths`, `expiredMailboxLetterDays`, `backupRetentionDays`, `preservationHoldDays`, `preservationExtensionDays`, `disclosureNoticeDelayDays`)와 `session.cookieMaxAgeDays`에서 채워요.
+  - 기간과 숫자는 문구에 적지 않고 `GET /api/v1/config/public`의 `privacy`(`originRetentionMonths`, `troublingRetentionMonths`, `staffAccessLogRetentionMonths`, `draftRetentionDays`, `expiredMailboxLetterDays`, `backupRetentionDays`, `preservationHoldDays`, `preservationExtensionDays`, `disclosureNoticeDelayDays`)와 `session.cookieMaxAgeDays`에서 채워요.
   - "국외 이전 없음"이나 "제로 PII" 같은 고정 주장은 어느 언어에도 없어요.
 - **담는 내용**
   - 글을 보낼 때(편지 확정, 답장, 구절 댓글) 봉인해서만 보관하는 것: 원문(`46hz-raw-v1`), 접속 주소와 출발 포트, User-Agent, 기기가 알린 모델과 OS, 요청이 도착한 서버 주소와 포트

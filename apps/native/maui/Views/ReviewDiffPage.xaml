@@ -107,6 +107,7 @@
                 <Button Text="{i18n:Translate Key=review.submit}" Command="{Binding ConfirmCommand}" />
                 <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
                                    SemanticProperties.Description="{i18n:Translate Key=common.processingSrOnly}" />
+                <Label Text="{Binding UnsentNoteText}" IsVisible="{Binding HasUnsentNote}" Style="{StaticResource Muted}" />
                 <Button Text="{i18n:Translate Key=review.discard}" Command="{Binding DiscardCommand}" Style="{StaticResource DangerButton}" />
             </VerticalStackLayout>
         </VerticalStackLayout>
