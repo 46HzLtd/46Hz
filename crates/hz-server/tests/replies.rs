@@ -963,6 +963,19 @@ async fn comments_are_masked_and_crisis_comments_are_not_posted() {
                 json!({ "content": "좋은 구절이에요.", "selectedText": "그 사람을 죽여 버리고 싶어요" }),
                 "COMMENT_BLOCKED",
             ),
+            // No moderator reads a comment first: words aimed at the reader are refused.
+            (
+                json!({ "content": "그냥 죽어. 아무도 신경 안 써." }),
+                "COMMENT_BLOCKED",
+            ),
+            (
+                json!({ "content": "I could kill you for writing this." }),
+                "COMMENT_BLOCKED",
+            ),
+            (
+                json!({ "content": "I will hurt you, haha, just wait." }),
+                "COMMENT_BLOCKED",
+            ),
         ] {
             app.post(&path)
                 .user(&writer)
@@ -971,8 +984,16 @@ async fn comments_are_masked_and_crisis_comments_are_not_posted() {
                 .await
                 .assert_error(422, code);
         }
+        // Sympathy that names the same words is posted.
+        app.post(&path)
+            .user(&writer)
+            .json(&json!({ "content": "I'm so sorry they hurt you." }))
+            .send()
+            .await
+            .assert_status(201);
+        let origins = origins + 1;
         let detail = get_json(&app, &writer, &format!("/api/v1/letters/{id}")).await;
-        assert_eq!(detail["comments"].as_array().unwrap().len(), 1);
+        assert_eq!(detail["comments"].as_array().unwrap().len(), 2);
         assert_eq!(
             hz_storage::testing::text_values(&app.sql, "origin_records", "target_type")
                 .await

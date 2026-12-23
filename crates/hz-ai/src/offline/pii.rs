@@ -354,8 +354,9 @@ static NAME_RULES: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
         // Korean: "제 이름은 홍길동입니다", "내 이름: 김철수"
         r"((?:제\s*|내\s*|저의\s*)?(?:이름|성함)\s*(?:은|는|이|:|：)\s*)([가-힣]{2,4}?)(?=입니다|이에요|예요|이야|이라고|라고|이고|이다|야|[\s,.!?~]|$)",
-        // Korean: "저는 홍길동이라고 해요"
-        r"((?:저는|제가|저를|나는)\s*)([가-힣]{2,4}?)(?=(?:이)?라고\s*(?:불러|해요|합니다|해|불리))",
+        // Korean: "저는 홍길동이라고 해요". "저를 죽으라고 해요" names nobody, and a
+        // moderator must be able to read it.
+        r"((?:저는|제가|저를|나는)\s*)(?!죽|자살|자해|나가|꺼져)([가-힣]{2,4}?)(?=(?:이)?라고\s*(?:불러|해요|합니다|해|불리))",
         // English: "I am Jane Doe" (two or more capitalised words only)
         r"\b(I(?:'m| am)\s+)([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)",
         // Chinese: "我叫李明，", "我的名字是李明"

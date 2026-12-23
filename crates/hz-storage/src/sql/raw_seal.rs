@@ -390,7 +390,7 @@ async fn complete_pending_letter_tx(
     }
     let old_risk = letter.risk_level;
     let old_status = letter.status;
-    let new_risk = old_risk.max(update.risk_level);
+    let new_risk = old_risk.combine_for_letter(update.risk_level);
     let escalated =
         new_risk != old_risk && matches!(new_risk, RiskLevel::High | RiskLevel::Blocked);
     let new_status = if old_status == LetterStatus::Draft {

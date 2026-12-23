@@ -4,6 +4,7 @@
 
 pub(crate) mod fold;
 mod jsre;
+mod lexicon;
 mod pii;
 mod risk;
 mod spam;
@@ -14,8 +15,8 @@ pub use jsre::{JS_WHITESPACE, JS_WHITESPACE_CHARS};
 pub use pii::{anonymize_offline, anonymize_reply_offline};
 pub use risk::{
     assess_risk_offline, fail_safe_reply_risk, fail_safe_risk, held_for_review_risk,
-    merge_with_screen, screen_reply_risk_level, screen_reply_risk_offline, screen_risk_level,
-    screen_risk_offline,
+    merge_letter_with_screen, merge_with_screen, screen_comment_risk_level,
+    screen_reply_risk_level, screen_reply_risk_offline, screen_risk_level, screen_risk_offline,
 };
 pub use spam::{OfflineSpamReason, screen_spam_offline};
 

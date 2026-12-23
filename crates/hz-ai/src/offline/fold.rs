@@ -61,8 +61,21 @@ fn is_dash_like(c: char) -> bool {
     )
 }
 
+/// Double quotation marks of every kind → `“`, the one the word lists name.
+fn is_quote_like(c: char) -> bool {
+    matches!(
+        c,
+        '"' | '\u{201C}'..='\u{201F}'
+            | '\u{00AB}'
+            | '\u{00BB}'
+            | '\u{300C}'..='\u{300F}'
+            | '\u{301D}'..='\u{301F}'
+    )
+}
+
 /// Text used by the crisis lexicon screen: format characters removed, NFKC
-/// (full-width letters, compatibility forms), apostrophes and dashes folded.
+/// (full-width letters, compatibility forms), apostrophes, double quotation
+/// marks and dashes folded.
 pub(crate) fn screen_text(text: &str) -> String {
     let stripped: String = text.chars().filter(|c| !is_default_ignorable(*c)).collect();
     stripped
@@ -71,6 +84,8 @@ pub(crate) fn screen_text(text: &str) -> String {
         .map(|c| {
             if is_apostrophe_like(c) {
                 '\''
+            } else if is_quote_like(c) {
+                '\u{201C}'
             } else if is_dash_like(c) {
                 '-'
             } else {
@@ -104,43 +119,81 @@ fn is_gap(c: char) -> bool {
         )
 }
 
+/// A sign that ends a clause, unlike one put inside a word (`自-杀`). The full
+/// stop of full-width input folds to `.`, which writers also use as a splitter.
+fn ends_clause(c: char) -> bool {
+    matches!(
+        c,
+        ',' | '!' | '?' | ';' | ':' | '。' | '、' | '…' | '\n' | '\r' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// The mark that keeps two sentences apart in the compacted view.
+fn sentence_end(c: char) -> Option<char> {
+    match c {
+        '.' | '!' | '?' | '\n' => Some(c),
+        '。' => Some('.'),
+        '\r' | '\u{2028}' | '\u{2029}' => Some('\n'),
+        _ => None,
+    }
+}
+
 /// A second view of [`screen_text`] that closes the gaps writers use to split
 /// a word: a gap between two Han characters (Chinese is written without
 /// spaces) and a gap between two single-character tokens (`죽 고 싶 어 요`,
-/// `자.살`, `s u i c i d e`) are removed; every other gap becomes one space.
-/// Gaps next to longer tokens are kept, so `피자 살게` does not become `자살`.
+/// `자.살`, `s u i c i d e`) are removed; every other gap becomes one space,
+/// after the mark of a sentence that ended there, so that a pattern bound to
+/// one sentence stays in it. Gaps next to longer tokens are kept, so
+/// `피자 살게` does not become `자살`. Between Han characters the end of a clause
+/// closes only next to a single character: `我还年轻，生活…` must not read as
+/// `轻生`.
 pub(crate) fn compact_text(screened: &str) -> String {
-    let mut tokens: Vec<&str> = Vec::new();
+    struct Gap {
+        clause: bool,
+        sentence: Option<char>,
+    }
+    const NONE: Gap = Gap {
+        clause: false,
+        sentence: None,
+    };
+    // Each token with the gap before it.
+    let mut tokens: Vec<(&str, Gap)> = Vec::new();
     let mut start: Option<usize> = None;
+    let mut gap = NONE;
     for (idx, c) in screened.char_indices() {
         if is_gap(c) {
             if let Some(s) = start.take() {
-                tokens.push(&screened[s..idx]);
+                tokens.push((&screened[s..idx], std::mem::replace(&mut gap, NONE)));
             }
+            gap.clause |= ends_clause(c);
+            gap.sentence = sentence_end(c).or(gap.sentence);
         } else if start.is_none() {
             start = Some(idx);
         }
     }
     if let Some(s) = start {
-        tokens.push(&screened[s..]);
+        tokens.push((&screened[s..], std::mem::replace(&mut gap, NONE)));
     }
     let mut out = String::with_capacity(screened.len());
     let mut prev: Option<&str> = None;
-    for token in tokens {
+    for (token, before) in tokens {
         if let Some(p) = prev {
             let single = |t: &str| t.chars().nth(1).is_none();
-            let han_join =
+            let han =
                 p.chars().last().is_some_and(is_han) && token.chars().next().is_some_and(is_han);
+            let han_join = han && (!before.clause || single(p) || single(token));
             if !(han_join || (single(p) && single(token))) {
+                out.extend(before.sentence);
                 out.push(' ');
             }
         }
         out.push_str(token);
         prev = Some(token);
     }
+    // The end of the text: `죽이겠어요?` asks in this view too.
+    out.extend(gap.sentence);
     out
 }
-
 /// Appends the folded form of one character for the PII view (nothing for a
 /// format character).
 fn fold_pii_char(c: char, out: &mut String) {
@@ -226,6 +279,10 @@ mod tests {
         assert_eq!(screen_text("don\u{2019}t"), "don't");
         assert_eq!(screen_text("ｓｕｉｃｉｄｅ"), "suicide");
         assert_eq!(screen_text("a\u{2013}b"), "a-b");
+        assert_eq!(
+            screen_text("\u{300C}a\u{300D} \"b\u{201D}"),
+            "\u{201C}a\u{201C} \u{201C}b\u{201C}"
+        );
     }
 
     #[test]
@@ -237,6 +294,27 @@ mod tests {
         assert_eq!(compact_text("자.살"), "자살");
         assert_eq!(compact_text("피자 살게요"), "피자 살게요");
         assert_eq!(compact_text("I want, to go"), "I want to go");
+    }
+
+    #[test]
+    fn compact_keeps_chinese_clauses_apart() {
+        assert_eq!(compact_text("我还年轻,生活刚开始"), "我还年轻 生活刚开始");
+        assert_eq!(compact_text("我想自杀。人生"), "我想自杀. 人生");
+        assert_eq!(compact_text("我想自杀\n人生"), "我想自杀\n 人生");
+        // One character cut off, or a sign inside a word, is still a split word.
+        assert_eq!(compact_text("我想自。杀"), "我想自杀");
+        assert_eq!(compact_text("我想 自杀"), "我想自杀");
+        assert_eq!(compact_text("我想自-杀很久了"), "我想自杀很久了");
+        assert_eq!(compact_text("我想自.杀了"), "我想自杀了");
+    }
+
+    #[test]
+    fn compact_keeps_sentences_apart() {
+        assert_eq!(
+            compact_text("기차를 탔어요. 뛰었어요!"),
+            "기차를 탔어요. 뛰었어요!"
+        );
+        assert_eq!(compact_text("해치겠어요?"), "해치겠어요?");
     }
 
     #[test]

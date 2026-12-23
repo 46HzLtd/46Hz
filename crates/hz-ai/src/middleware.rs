@@ -23,8 +23,8 @@ use serde_json::{Map, Value};
 
 use crate::config::{AiEnv, ResolvedConfig, curated_models_for};
 use crate::offline::{
-    anonymize_offline, fail_safe_reply_risk, fail_safe_risk, merge_with_screen,
-    offline_processed_letter, offline_text, screen_reply_risk_offline, screen_risk_offline,
+    anonymize_offline, fail_safe_reply_risk, fail_safe_risk, merge_letter_with_screen,
+    merge_with_screen, offline_processed_letter, offline_text, screen_reply_risk_offline,
 };
 use crate::prompts::{self, Prompt};
 use crate::transport::{self, AiError, JsonMode};
@@ -354,10 +354,7 @@ impl LlmMiddleware {
                 .get("risk")
                 .and_then(Value::as_object)
                 .ok_or_else(|| invalid("risk object"))?;
-            merge_with_screen(
-                coerce_llm_risk(risk_obj)?,
-                screen_risk_offline(&input.text, &input.language),
-            )
+            merge_letter_with_screen(coerce_llm_risk(risk_obj)?, &input.text, &input.language)
         } else {
             fail_safe_risk(&input.text, &input.language)
         };
@@ -410,12 +407,15 @@ impl LlmMiddleware {
     ) -> Result<RiskClassificationResult, AiError> {
         let prompt = prompts::classify_risk(cfg, &input.text, &input.language, reply);
         let parsed = self.ask_with(cfg, &prompt, JsonMode::Strict).await?;
-        let screened = if reply {
-            screen_reply_risk_offline(&input.text, &input.language)
+        let risk = coerce_llm_risk(&parsed)?;
+        Ok(if reply {
+            merge_with_screen(
+                risk,
+                screen_reply_risk_offline(&input.text, &input.language),
+            )
         } else {
-            screen_risk_offline(&input.text, &input.language)
-        };
-        Ok(merge_with_screen(coerce_llm_risk(&parsed)?, screened))
+            merge_letter_with_screen(risk, &input.text, &input.language)
+        })
     }
 
     async fn try_anonymize(
