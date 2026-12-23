@@ -32,7 +32,8 @@ import { useI18n } from "@/lib/i18n/context";
 import { usePageTitle } from "@/lib/use-page-title";
 
 const BASE = "/admin/letters";
-const STATUS_KEYS = ["PENDING", "APPROVED", "REJECTED", "ROUTED_TO_SUPPORT", "DRAFT"] as const;
+/** Every status of a sent letter: one its writer never sent (DRAFT) is not for staff. */
+const STATUS_KEYS = ["PENDING", "APPROVED", "REJECTED", "ROUTED_TO_SUPPORT"] as const;
 
 /**
  * `/admin/letters` — filtered, paginated letter queue with an optional month calendar (the URL is the state). What

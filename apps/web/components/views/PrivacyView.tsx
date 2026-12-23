@@ -27,6 +27,8 @@ export interface PrivacyFacts {
   troublingMonths: string | null;
   /** `privacy.staffAccessLogRetentionMonths`. */
   staffLogMonths: string | null;
+  /** `privacy.draftRetentionDays`: a letter never sent is kept this many days. */
+  draftDays: string | null;
   /** `privacy.expiredMailboxLetterDays`: a letterbox without any session keeps its letters this many days. */
   expiredMailboxDays: string | null;
   /** `privacy.backupRetentionDays`: how long a database backup copy is kept. */
@@ -57,6 +59,7 @@ const LIVE_NUMBERS = [
   "originMonths",
   "troublingMonths",
   "staffLogMonths",
+  "draftDays",
   "expiredMailboxDays",
   "backupDays",
   "holdDays",
@@ -77,6 +80,7 @@ export function privacyFacts(config: PublicConfig): PrivacyFacts {
     originMonths: count(privacy.originRetentionMonths),
     troublingMonths: count(privacy.troublingRetentionMonths),
     staffLogMonths: count(privacy.staffAccessLogRetentionMonths),
+    draftDays: count(privacy.draftRetentionDays),
     expiredMailboxDays: count(privacy.expiredMailboxLetterDays),
     backupDays: count(privacy.backupRetentionDays),
     holdDays: count(privacy.preservationHoldDays),
@@ -430,6 +434,7 @@ export function PrivacyView() {
             <Bullets
               items={[
                 t("privacy.retentionContent"),
+                live("privacy.retentionDraft", { draftDays: facts.draftDays }),
                 live("privacy.retentionAccount", { cookieDays: facts.cookieDays }),
                 live("privacy.retentionExpiredMailbox", { expiredMailboxDays: facts.expiredMailboxDays }),
                 live("privacy.retentionOrigin", { originMonths: facts.originMonths }),

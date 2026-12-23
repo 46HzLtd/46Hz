@@ -42,7 +42,7 @@ use crate::api::{rfc3339, rfc3339_opt};
 use crate::auth::{Moderator, StaffSession};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiPath, Fields, JsonBody};
-use crate::routes::admin::{latest_event, opt_reason};
+use crate::routes::admin::{latest_event, letter_for_staff, opt_reason};
 use crate::routes::letters::ID_MAX;
 use crate::state::AppState;
 
@@ -124,11 +124,7 @@ async fn moderate_letter(
     reason: Option<String>,
     spam: bool,
 ) -> ApiResult<ModerateResponse> {
-    let before = state
-        .storage
-        .get_letter(&id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+    let before = letter_for_staff(state, &id).await?;
     tracked.set_target("LETTER", Some(&before.id), Some(&before.author_id));
     let after = state
         .storage
@@ -160,11 +156,7 @@ async fn restore_false_positive_letter(
     risk: RiskLevel,
     reason: Option<String>,
 ) -> ApiResult<ModerateResponse> {
-    let before = state
-        .storage
-        .get_letter(&id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+    let before = letter_for_staff(state, &id).await?;
     tracked.set_target("LETTER", Some(&before.id), Some(&before.author_id));
     let after = state
         .storage
@@ -194,11 +186,7 @@ async fn override_letter_risk(
     risk: RiskLevel,
     reason: Option<String>,
 ) -> ApiResult<ModerateResponse> {
-    let before = state
-        .storage
-        .get_letter(&id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+    let before = letter_for_staff(state, &id).await?;
     tracked.set_target("LETTER", Some(&before.id), Some(&before.author_id));
     let after = state
         .storage

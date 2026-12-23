@@ -41,6 +41,11 @@ pub(super) fn page_window(page: u32, page_size: u32) -> (i64, i64) {
     (size, i64::from(page).saturating_mul(size))
 }
 
+/// Letters `l` that their writer sent. A `DRAFT` (a preview never confirmed)
+/// belongs to its writer alone: staff neither see nor count one (the size of
+/// the masking queue, which is work left for this server, includes it).
+const SENT: &str = "l.status <> 'DRAFT'";
+
 /// Letters `l` of [`LetterAttention::Unreviewed`]. Every staff decision writes
 /// a staff row to `moderation_events`, also one that keeps the status and the
 /// risk; a counselor's reply answers a counselor-pool letter without one.
@@ -113,9 +118,10 @@ impl SqlStorage {
         pool: LetterPool,
         statuses: &[&'static str],
     ) -> StorageResult<BTreeMap<String, i64>> {
-        let rows = sqlx::query(
-            "SELECT status, COUNT(*) AS n FROM letters WHERE pool = $1 AND mask_state = 'FULL' GROUP BY status",
-        )
+        let rows = sqlx::query(&format!(
+            "SELECT l.status, COUNT(*) AS n FROM letters l \
+             WHERE l.pool = $1 AND l.mask_state = 'FULL' AND {SENT} GROUP BY l.status"
+        ))
         .bind(pool.as_str())
         .fetch_all(&self.pool)
         .await?;
@@ -142,6 +148,7 @@ impl SqlStorage {
         let n = f.arg(Arg::Text(pool.as_str().to_owned()));
         f.clause(format!("l.pool = ${n}"));
         f.clause("l.mask_state = 'FULL'".to_owned());
+        f.clause(SENT.to_owned());
         if let Some(status) = query.status {
             let n = f.arg(Arg::Text(status.as_str().to_owned()));
             f.clause(format!("l.status = ${n}"));
@@ -308,7 +315,8 @@ impl SqlStorage {
             "SELECT {LETTER_COLS}, u.anonymous_handle AS author_handle, u.trust_score AS author_trust_score, \
              (SELECT COUNT(*) FROM replies rt WHERE rt.letter_id = l.id) AS total_reply_count, \
              {} AS needs_review \
-             FROM letters l JOIN users u ON u.id = l.author_id WHERE l.id = $1 AND l.mask_state = 'FULL'",
+             FROM letters l JOIN users u ON u.id = l.author_id \
+             WHERE l.id = $1 AND l.mask_state = 'FULL' AND {SENT}",
             unreviewed()
         );
         let Some(row) = sqlx::query(&sql)
@@ -358,7 +366,7 @@ impl SqlStorage {
         to: DateTime<Utc>,
     ) -> StorageResult<Vec<DateTime<Utc>>> {
         let rows = sqlx::query(
-            "SELECT created_at FROM letters WHERE created_at >= $1 AND created_at < $2 ORDER BY created_at ASC",
+            "SELECT created_at FROM letters WHERE status <> 'DRAFT' AND created_at >= $1 AND created_at < $2 ORDER BY created_at ASC",
         )
         .bind(ms(from))
         .bind(ms(to))
@@ -373,9 +381,9 @@ impl SqlStorage {
     ) -> StorageResult<DashboardMetrics> {
         let row = sqlx::query(&format!(
             "SELECT \
-             (SELECT COUNT(*) FROM letters WHERE created_at >= $1) AS letters_today, \
+             (SELECT COUNT(*) FROM letters l WHERE l.created_at >= $1 AND {SENT}) AS letters_today, \
              (SELECT COUNT(*) FROM letters WHERE status = 'PENDING' AND pool = 'PEER' AND mask_state = 'FULL') AS pending_letters, \
-             (SELECT COUNT(*) FROM letters WHERE risk_level = 'HIGH') AS high_risk, \
+             (SELECT COUNT(*) FROM letters l WHERE l.risk_level = 'HIGH' AND {SENT}) AS high_risk, \
              (SELECT COUNT(*) FROM letters l WHERE l.pool = 'PEER' AND {}) AS unreviewed_letters, \
              (SELECT COUNT(*) FROM letters l WHERE {WITHHELD}) AS withheld_letters, \
              (SELECT COUNT(*) FROM feedback) AS feedback_count, \
@@ -606,7 +614,8 @@ impl SqlStorage {
             "SELECT l.id, l.raw_text, l.risk_level AS classification, l.created_at, \
              u.anonymous_handle AS author_handle, {} \
              FROM letters l JOIN users u ON u.id = l.author_id \
-             WHERE l.mask_state = 'FULL' AND (l.risk_level IN ('HIGH', 'BLOCKED') OR l.status = 'ROUTED_TO_SUPPORT') \
+             WHERE l.mask_state = 'FULL' AND {SENT} \
+             AND (l.risk_level IN ('HIGH', 'BLOCKED') OR l.status = 'ROUTED_TO_SUPPORT') \
              ORDER BY l.created_at DESC, l.id DESC LIMIT $1",
             origin_cols(OriginTargetType::Letter, "l.id"),
         ))
@@ -655,7 +664,8 @@ impl SqlStorage {
             IncidentTargetType::Letter => (
                 "SELECT l.id, l.raw_text, l.created_at, l.risk_level AS classification, \
                  u.anonymous_handle AS author_handle \
-                 FROM letters l JOIN users u ON u.id = l.author_id WHERE l.id = $1",
+                 FROM letters l JOIN users u ON u.id = l.author_id \
+                 WHERE l.id = $1 AND l.status <> 'DRAFT'",
                 ModerationTargetType::Letter,
             ),
             IncidentTargetType::Reply => (

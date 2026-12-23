@@ -50,6 +50,7 @@ export const SETTINGS: SystemSettings = {
   enableAiWritingSparks: true,
   enableChinaSupportInfo: false,
   expandedMaxReplies: 15,
+  draftRetentionDays: 7,
   expiredMailboxLetterDays: 180,
   leaseDurationMinutes: 15,
   legalBasis: "Legitimate interest",

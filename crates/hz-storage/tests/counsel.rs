@@ -266,17 +266,14 @@ async fn minors_letters_stay_out_of_the_peer_pool(s: SqlStorage) {
         })
         .await
         .unwrap();
-    let mut listed: Vec<&str> = counsel_page
+    let listed: Vec<&str> = counsel_page
         .rows
         .iter()
         .map(|r| r.letter.id.as_str())
         .collect();
-    listed.sort_unstable();
-    let mut expected = vec![theirs.id.as_str(), draft.id.as_str()];
-    expected.sort_unstable();
-    assert_eq!(listed, expected);
+    assert_eq!(listed, [theirs.id.as_str()], "never the unsent one");
     assert_eq!(counsel_page.status_counts["APPROVED"], 1);
-    assert_eq!(counsel_page.status_counts["DRAFT"], 1);
+    assert_eq!(counsel_page.status_counts["DRAFT"], 0);
 
     // The dashboard's pending letters are the peer pool's.
     let pending = testing::create_submitted_letter(&s, &young.id, RiskLevel::Normal, mins(4)).await;

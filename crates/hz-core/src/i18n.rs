@@ -156,6 +156,7 @@ mod tests {
             ("privacy.retentionTroubling", &["troublingMonths"][..]),
             ("privacy.retentionSealedCopy", &["troublingMonths"][..]),
             ("privacy.retentionStaffLog", &["staffLogMonths"][..]),
+            ("privacy.retentionDraft", &["draftDays"][..]),
             (
                 "privacy.retentionExpiredMailbox",
                 &["expiredMailboxDays"][..],

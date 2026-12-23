@@ -1174,26 +1174,21 @@ async fn admin_letter_queue_filters_pages_and_details() {
         let all = get("?tz=UTC").await;
         all.assert_status(200);
         let all = all.json();
-        assert_eq!(all["statusCounts"]["ALL"], 4);
-        assert_eq!(all["statusCounts"]["DRAFT"], 1);
+        assert_eq!(all["statusCounts"]["ALL"], 3, "not the one never sent");
+        assert_eq!(all["statusCounts"]["DRAFT"], 0);
         assert_eq!(all["statusCounts"]["PENDING"], 1);
         assert_eq!(all["statusCounts"]["APPROVED"], 1);
         assert_eq!(all["statusCounts"]["ROUTED_TO_SUPPORT"], 1);
         assert_eq!(all["statusCounts"]["REJECTED"], 0);
         assert_eq!(
             (all["totalCount"].clone(), all["filteredCount"].clone()),
-            (json!(4), json!(4))
+            (json!(3), json!(3))
         );
         assert_eq!(
             item_ids(&all),
-            [
-                draft.as_str(),
-                high.as_str(),
-                anxious.as_str(),
-                lonely.as_str()
-            ]
+            [high.as_str(), anxious.as_str(), lonely.as_str()]
         );
-        let first = &all["items"][3];
+        let first = &all["items"][2];
         assert_eq!(first["authorHandle"], writer.handle.as_str());
         assert_eq!(first["emotionTags"], json!(["lonely"]));
         assert!(
@@ -1201,12 +1196,40 @@ async fn admin_letter_queue_filters_pages_and_details() {
             "lists carry processed text only"
         );
         assert_eq!(all["appliedFilters"]["sort"], "desc");
-        assert_eq!(all["calendar"]["statsByDate"]["2026-03-01"]["total"], 4);
+        assert_eq!(all["calendar"]["statsByDate"]["2026-03-01"]["total"], 3);
 
         assert_eq!(
             item_ids(&get("?status=pending").await.json()),
             [anxious.as_str()]
         );
+        assert_eq!(get("?status=DRAFT").await.json()["filteredCount"], 0);
+        // By its id, too, the unsent letter is unknown to staff.
+        app.get(&format!("/api/v1/admin/letters/{draft}"))
+            .admin()
+            .send()
+            .await
+            .assert_error(404, "NOT_FOUND");
+        for (path, body) in [
+            (
+                "/api/v1/admin/moderate".to_owned(),
+                json!({"targetType": "LETTER", "targetId": draft, "status": "PENDING", "riskLevel": "NORMAL"}),
+            ),
+            (
+                format!("/api/v1/admin/letters/{draft}/risk"),
+                json!({"riskLevel": "NORMAL"}),
+            ),
+            (
+                "/api/v1/admin/translations".to_owned(),
+                json!({"targetType": "LETTER", "targetId": draft}),
+            ),
+        ] {
+            app.post(&path)
+                .admin()
+                .json(&body)
+                .send()
+                .await
+                .assert_error(404, "NOT_FOUND");
+        }
         assert_eq!(
             item_ids(&get("?risk=HIGH&status=ALL").await.json()),
             [high.as_str()]
@@ -1215,31 +1238,28 @@ async fn admin_letter_queue_filters_pages_and_details() {
             item_ids(&get("?tag=LONELY").await.json()),
             [lonely.as_str()]
         );
-        let asc = get("?sort=asc&pageSize=3").await.json();
-        assert_eq!(
-            item_ids(&asc),
-            [lonely.as_str(), anxious.as_str(), high.as_str()]
-        );
+        let asc = get("?sort=asc&pageSize=2").await.json();
+        assert_eq!(item_ids(&asc), [lonely.as_str(), anxious.as_str()]);
         assert_eq!(
             (asc["totalPages"].clone(), asc["pageSize"].clone()),
-            (json!(2), json!(3))
+            (json!(2), json!(2))
         );
-        let page2 = get("?sort=asc&pageSize=3&page=2").await.json();
-        assert_eq!(item_ids(&page2), [draft.as_str()]);
+        let page2 = get("?sort=asc&pageSize=2&page=2").await.json();
+        assert_eq!(item_ids(&page2), [high.as_str()]);
         assert_eq!(page2["page"], 2);
         assert_eq!(
             get("?date=2026-03-01&tz=UTC").await.json()["filteredCount"],
-            4
+            3
         );
         assert_eq!(
             get("?date=2026-03-02&tz=UTC").await.json()["filteredCount"],
             0
         );
         let ignored = get("?date=yesterday&page=zero&month=13").await.json();
-        assert_eq!(ignored["filteredCount"], 4);
+        assert_eq!(ignored["filteredCount"], 3);
         assert_eq!(ignored["appliedFilters"]["date"], Value::Null);
         assert_eq!(ignored["page"], 1);
-        assert_eq!(get("?filter=today&tz=UTC").await.json()["filteredCount"], 4);
+        assert_eq!(get("?filter=today&tz=UTC").await.json()["filteredCount"], 3);
 
         let bad = get("?status=NOPE&risk=MEH&pageSize=0").await;
         bad.assert_error(422, "VALIDATION_FAILED");

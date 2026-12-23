@@ -643,7 +643,8 @@ pub struct OperationsReportResponse {
 
 // ───────────────────────────── letters & replies ─────────────────────────────
 
-/// Letter counts per status over every letter of the listed pool (no other filter).
+/// Letter counts per status over every sent letter of the listed pool (no other
+/// filter). `DRAFT` is always 0: a letter its writer never sent is not for staff.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct LetterStatusCounts {
     #[serde(rename = "ALL")]

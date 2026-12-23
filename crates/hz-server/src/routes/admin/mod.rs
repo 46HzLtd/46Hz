@@ -44,13 +44,13 @@ pub mod translations;
 pub mod users;
 
 use axum::Router;
-use hz_core::ModerationTargetType;
+use hz_core::{Letter, LetterStatus, ModerationTargetType};
 use hz_storage::ModerationLogQuery;
 use utoipa::OpenApi;
 
 use crate::api::admin::ModerationEventDto;
 use crate::api::limits::STAFF_REASON_MAX;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::extract::Fields;
 use crate::state::AppState;
 
@@ -100,6 +100,17 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 pub(crate) fn opt_reason(f: &mut Fields<'_>) -> Option<String> {
     f.opt_string_len("reason", 0, STAFF_REASON_MAX)
         .filter(|r| !r.is_empty())
+}
+
+/// The letter a staff route acts on. One its writer never sent (a `DRAFT`) is
+/// as unknown to staff as one that does not exist.
+pub(crate) async fn letter_for_staff(state: &AppState, id: &str) -> ApiResult<Letter> {
+    state
+        .storage
+        .get_letter(id)
+        .await?
+        .filter(|letter| letter.status != LetterStatus::Draft)
+        .ok_or_else(ApiError::not_found)
 }
 
 /// The newest audit row of a target (the one a mutation just wrote).

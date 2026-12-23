@@ -1453,6 +1453,14 @@ public sealed record ConfigPrivacy
     public int? DisclosureNoticeDelayDays { get; init; }
 
     /// <summary>
+    /// Live `draftRetentionDays` (1..=30): how long a letter written up to the
+    /// review screen and never sent is kept. Only its writer can open it.
+    /// </summary>
+    [JsonPropertyName("draftRetentionDays")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DraftRetentionDays { get; init; }
+
+    /// <summary>
     /// Live `expiredMailboxLetterDays` (30..=730): how long a letterbox may stay
     /// without any device session before its letters are deleted.
     /// </summary>
@@ -3093,6 +3101,14 @@ public sealed record EditableSystemSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DisclosureNoticeDelayDays { get; init; }
 
+    /// <summary>
+    /// Days a letter written up to the review screen and never sent (a `DRAFT`)
+    /// is kept before the scheduler deletes it. Only its writer can open it.
+    /// </summary>
+    [JsonPropertyName("draftRetentionDays")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DraftRetentionDays { get; init; }
+
     [JsonPropertyName("enableAi")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? EnableAi { get; init; }
@@ -4221,7 +4237,8 @@ public sealed class LetterStatusJsonConverter() : OpenEnumConverter<LetterStatus
     ("ROUTED_TO_SUPPORT", LetterStatus.RoutedToSupport));
 
 /// <summary>
-/// Letter counts per status over every letter of the listed pool (no other filter).
+/// Letter counts per status over every sent letter of the listed pool (no other
+/// filter). `DRAFT` is always 0: a letter its writer never sent is not for staff.
 /// </summary>
 public sealed record LetterStatusCounts
 {
@@ -7707,6 +7724,15 @@ public sealed record SystemSettings
     [JsonPropertyName("disclosureNoticeDelayDays")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DisclosureNoticeDelayDays { get; init; }
+
+    /// <summary>
+    /// Days a letter written up to the review screen and never sent (a `DRAFT`)
+    /// is kept before the scheduler deletes it. Only its writer can open it.
+    /// </summary>
+    /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
+    [JsonPropertyName("draftRetentionDays")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DraftRetentionDays { get; init; }
 
     [JsonPropertyName("enableAi")]
     public required bool EnableAi { get; init; }

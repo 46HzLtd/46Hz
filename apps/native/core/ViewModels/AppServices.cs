@@ -296,6 +296,10 @@ public sealed class ServerConfigService
 
     public int? DeliveryDelaySeconds => Current?.Delivery.DeliveryDelaySeconds;
 
+    /// <summary>Days a letter left on the review screen is kept (<c>privacy.draftRetentionDays</c>); null while
+    /// unknown and from a server that does not say (there staff can still see such a letter).</summary>
+    public int? DraftRetentionDays => Current?.Privacy?.DraftRetentionDays is > 0 and var days ? days : null;
+
     /// <summary>The server has the counselor pool (<c>counselorPool</c>): the letters of people aged 14 to 17 are
     /// answered by counselors, and they answer no peer letter. <c>false</c> until the config is fetched and for a server
     /// from before the pool (which sends no flag), where nothing may be said about counselors.</summary>

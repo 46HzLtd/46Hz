@@ -2818,6 +2818,12 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// DRAFT → routed status + audit. `DraftNotFound` unless it is the author's DRAFT.
     async fn confirm_draft(&self, input: ConfirmDraft, now: DateTime<Utc>)
     -> StorageResult<Letter>;
+    /// Deletes the `DRAFT` letters created before `created_before`, with their
+    /// sealed originals and cached translations, in short batches. A draft was
+    /// never sent: it has no origin record, no preservation request can name it
+    /// and nobody but its writer could open it. Returns how many went.
+    async fn purge_unsent_drafts(&self, created_before: DateTime<Utc>) -> StorageResult<u64>;
+
     /// Deletes the author's DRAFT (no event). Returns whether a row was removed.
     async fn cancel_draft(&self, author_id: &str, letter_id: &str) -> StorageResult<bool>;
     /// Hard delete (cascade) + `DELETED_BY_AUTHOR`. `NotFound` unless author.
@@ -3158,7 +3164,7 @@ pub trait StorageEngine: Send + Sync + 'static {
         letter_id: &str,
     ) -> StorageResult<Option<AdminLetterDetail>>;
     async fn admin_reply_detail(&self, reply_id: &str) -> StorageResult<Option<AdminReplyDetail>>;
-    /// `created_at` of letters in `[from, to)` for the admin calendar.
+    /// `created_at` of the sent letters in `[from, to)` for the admin calendar.
     async fn letter_created_times(
         &self,
         from: DateTime<Utc>,

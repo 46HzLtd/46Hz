@@ -19,6 +19,7 @@ use crate::api::translations::{
 use crate::auth::Moderator;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Fields, JsonBody};
+use crate::routes::admin::letter_for_staff;
 use crate::routes::letters::ID_MAX;
 use crate::state::AppState;
 use crate::translations::{external_ai_allowed_for_stored, translate_cached_or_live};
@@ -38,7 +39,7 @@ pub fn routes() -> Router<AppState> {
         (status = 200, description = "Translated masked letter or reply text for staff review (default targetLocale: ko_KR; DB-cached)", body = TranslateContentResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN", body = ErrorBody),
-        (status = 404, description = "NOT_FOUND (unknown or still awaiting local PII masking)", body = ErrorBody),
+        (status = 404, description = "NOT_FOUND (unknown, never sent, or still awaiting local PII masking)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`targetType` / `targetLocale` enum, `targetId` length_1_128)", body = ErrorBody),
         (status = 503, description = "AI_UNAVAILABLE (translation disabled, unconfigured, or provider error)", body = ErrorBody)
     )
@@ -66,11 +67,7 @@ pub async fn translate_admin_content(
 
     let (source_text, source_hint, mask_kind, mask_state) = match target_type {
         TranslationTargetType::Letter => {
-            let letter = state
-                .storage
-                .get_letter(&target_id)
-                .await?
-                .ok_or_else(ApiError::not_found)?;
+            let letter = letter_for_staff(&state, &target_id).await?;
             tracked.set_target("LETTER", Some(&letter.id), Some(&letter.author_id));
             if letter.mask_state != MaskState::Full {
                 return Err(ApiError::not_found());

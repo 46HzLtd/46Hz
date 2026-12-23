@@ -86,6 +86,7 @@ export function WriteReviewView() {
   const letterId = letter.id;
 
   const { letterMin, letterMax } = config.validation;
+  const draftDays = config.privacy.draftRetentionDays;
 
   async function handleConfirm(formData: FormData) {
     if (submitting) return;
@@ -237,6 +238,11 @@ export function WriteReviewView() {
         </form>
 
         <div className="mt-3">
+          {draftDays ? (
+            <p data-testid="review-unsent-note" className="mb-2 text-xs leading-relaxed text-muted-foreground">
+              {t("review.unsentNote", { draftDays: String(draftDays) })}
+            </p>
+          ) : null}
           <button
             type="button"
             onClick={() => void handleCancel()}

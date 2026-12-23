@@ -192,6 +192,12 @@ impl SqlStorage {
     }
 }
 
+/// Whether staff may act on the letter: it is masked, and its writer sent it.
+/// A `DRAFT` is as unknown to staff as a letter that does not exist.
+fn is_for_staff(letter: &Letter) -> bool {
+    letter.mask_state == MaskState::Full && letter.status != LetterStatus::Draft
+}
+
 async fn moderate_letter_tx(
     conn: &mut Conn,
     d: Dialect,
@@ -202,7 +208,7 @@ async fn moderate_letter_tx(
 ) -> StorageResult<Letter> {
     let mut letter = fetch_letter(conn, d, &input.letter_id, true)
         .await?
-        .filter(|l| l.mask_state == MaskState::Full)
+        .filter(is_for_staff)
         .ok_or(StorageError::NotFound)?;
     let (from, to) = (letter.status, input.status);
     // Same status is allowed: a risk-only edit.
@@ -328,7 +334,7 @@ async fn restore_blocked_letter_tx(
     }
     let mut letter = fetch_letter(conn, d, &input.letter_id, true)
         .await?
-        .filter(|l| l.mask_state == MaskState::Full)
+        .filter(is_for_staff)
         .ok_or(StorageError::NotFound)?;
     if !can_restore_blocked_letter(
         letter.status,
@@ -408,7 +414,7 @@ async fn override_tx(
 ) -> StorageResult<Letter> {
     let mut letter = fetch_letter(conn, d, &input.letter_id, true)
         .await?
-        .filter(|l| l.mask_state == MaskState::Full)
+        .filter(is_for_staff)
         .ok_or(StorageError::NotFound)?;
     let previous = letter.risk_level;
     let rearm = reenters_pool(letter.status, previous, input.risk_level);

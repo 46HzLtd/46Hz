@@ -188,7 +188,7 @@ pub enum Bucket {
     Approved,
     Rejected,
     Routed,
-    /// Counted in `total` only (DRAFT).
+    /// Counted in `total` only (DRAFT, which no staff list holds).
     TotalOnly,
 }
 

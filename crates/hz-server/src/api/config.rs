@@ -143,6 +143,10 @@ pub struct ConfigPrivacy {
     /// access log (who viewed which record, from which staff address) is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub staff_access_log_retention_months: Option<u32>,
+    /// Live `draftRetentionDays` (1..=30): how long a letter written up to the
+    /// review screen and never sent is kept. Only its writer can open it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_retention_days: Option<u32>,
     /// Live `expiredMailboxLetterDays` (30..=730): how long a letterbox may stay
     /// without any device session before its letters are deleted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -320,6 +324,7 @@ impl PublicConfig {
                 troubling_retention_months: Some(s.troubling_retention_months),
                 retention_appeal_contact: non_empty_trimmed(&s.retention_appeal_contact),
                 staff_access_log_retention_months: Some(s.staff_access_log_retention_months),
+                draft_retention_days: Some(s.draft_retention_days),
                 expired_mailbox_letter_days: Some(s.expired_mailbox_letter_days),
                 backup_retention_days: Some(s.backup_retention_days),
                 preservation_hold_days: Some(s.preservation_hold_days),
@@ -419,6 +424,7 @@ mod tests {
         assert_eq!(privacy["originRetentionMonths"], 3);
         assert_eq!(privacy["troublingRetentionMonths"], 12);
         assert_eq!(privacy["staffAccessLogRetentionMonths"], 24);
+        assert_eq!(privacy["draftRetentionDays"], 7);
         assert_eq!(privacy["expiredMailboxLetterDays"], 180);
         assert_eq!(privacy["backupRetentionDays"], 30);
         assert_eq!(privacy["preservationHoldDays"], 60);

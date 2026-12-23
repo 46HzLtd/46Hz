@@ -218,6 +218,27 @@ public sealed class ReviewDiffViewModelTests : IDisposable
         Assert.Equal(_vm.I18n.Format(LocaleKeys.ReviewDeliveryDelayNote, ("minutes", 46)), vm.DeliveryNoteText);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(9)]
+    public async Task Unsent_note_states_the_servers_days_or_nothing(int? days)
+    {
+        var vm = Create();
+        Assert.False(vm.HasUnsentNote);
+
+        // An older server does not say how long it keeps an unsent letter: then nothing is promised.
+        _vm.OnJson("GET", "/api/v1/config/public",
+            M.Config() with { Privacy = new ConfigPrivacy { OriginRetentionMonths = 3, DraftRetentionDays = days } },
+            HzJsonContext.Default.PublicConfig);
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        await vm.OnAppearingAsync();
+
+        Assert.Contains(nameof(vm.HasUnsentNote), raised);
+        Assert.Equal(days is not null, vm.HasUnsentNote);
+        Assert.Equal(days is { } n ? _vm.I18n.Format(LocaleKeys.ReviewUnsentNote, ("draftDays", n)) : null, vm.UnsentNoteText);
+    }
+
     [Fact]
     public async Task Origin_notice_states_the_servers_retention_months()
     {

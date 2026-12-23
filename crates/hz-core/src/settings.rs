@@ -137,6 +137,7 @@ pub const NUMBER_BOUNDS: &[(&str, Bounds)] = &[
     ("originRetentionMonths", Bounds::new(3, 12)),
     ("troublingRetentionMonths", Bounds::new(12, 36)),
     ("staffAccessLogRetentionMonths", Bounds::new(24, 60)),
+    ("draftRetentionDays", Bounds::new(1, 30)),
     ("expiredMailboxLetterDays", Bounds::new(30, 730)),
     ("backupRetentionDays", Bounds::new(7, 90)),
     ("preservationHoldDays", Bounds::new(1, 90)),
@@ -239,6 +240,9 @@ pub struct EditableSystemSettings {
     pub troubling_retention_months: u32,
     /// Months staff access log entries are kept before the scheduler deletes them.
     pub staff_access_log_retention_months: u32,
+    /// Days a letter written up to the review screen and never sent (a `DRAFT`)
+    /// is kept before the scheduler deletes it. Only its writer can open it.
+    pub draft_retention_days: u32,
     /// Days a mailbox may stay without any device session (they expire after
     /// `cookieMaxAgeDays` without use, or are all signed out) before the
     /// scheduler deletes its letters the way the author would; a troubling or
@@ -364,6 +368,7 @@ impl EditableSystemSettings {
             origin_retention_months: 3,
             troubling_retention_months: 12,
             staff_access_log_retention_months: 24,
+            draft_retention_days: 7,
             expired_mailbox_letter_days: 180,
             backup_retention_days: 30,
             preservation_hold_days: 60,
@@ -783,6 +788,7 @@ pub struct ComplianceSection {
     pub origin_retention_months: Option<u32>,
     pub troubling_retention_months: Option<u32>,
     pub staff_access_log_retention_months: Option<u32>,
+    pub draft_retention_days: Option<u32>,
     pub expired_mailbox_letter_days: Option<u32>,
     pub backup_retention_days: Option<u32>,
     pub preservation_hold_days: Option<u32>,
@@ -959,6 +965,7 @@ impl SettingsFile {
             s.staff_access_log_retention_months,
             self.compliance.staff_access_log_retention_months
         );
+        set!(s.draft_retention_days, self.compliance.draft_retention_days);
         set!(
             s.expired_mailbox_letter_days,
             self.compliance.expired_mailbox_letter_days
@@ -1668,6 +1675,20 @@ mod tests {
             serde_json::to_value(&s).unwrap()["aiApiKey"],
             "AQ.provider-secret-key"
         );
+    }
+
+    #[test]
+    fn draft_retention_bounds_and_toml() {
+        let mut s = EditableSystemSettings::factory();
+        assert_eq!(s.draft_retention_days, 7);
+        for bad in [0, 31, 365] {
+            s.draft_retention_days = bad;
+            assert!(s.validate().is_err(), "draftRetentionDays {bad}");
+        }
+        let file = SettingsFile::parse("[compliance]\ndraft_retention_days = 1\n").unwrap();
+        let applied = file.apply_to(&EditableSystemSettings::factory());
+        assert_eq!(applied.draft_retention_days, 1);
+        assert!(applied.validate().is_ok());
     }
 
     #[test]

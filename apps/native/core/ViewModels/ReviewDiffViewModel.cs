@@ -227,6 +227,12 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
     /// <c>originRetentionMonths</c>), said once before the confirm button.</summary>
     public string OriginNoticeText => F(LocaleKeys.PrivacyOriginNotice, ("months", _config.OriginRetentionMonths));
 
+    /// <summary>Until it is sent, staff do not see the letter, and it is deleted after some days; null when the server
+    /// does not say how many (an older one).</summary>
+    public string? UnsentNoteText => _config.DraftRetentionDays is { } days ? F(LocaleKeys.ReviewUnsentNote, ("draftDays", days)) : null;
+
+    public bool HasUnsentNote => UnsentNoteText is not null;
+
     public bool CanConfirm => Draft is not null && LengthHint.Length == 0 && !IsBusy;
 
     public override void ApplyParameters(IReadOnlyDictionary<string, object> parameters)
@@ -251,6 +257,8 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
         ConfirmCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(DeliveryNoteText));
         OnPropertyChanged(nameof(OriginNoticeText));
+        OnPropertyChanged(nameof(UnsentNoteText));
+        OnPropertyChanged(nameof(HasUnsentNote));
     }
 
     public void Load(LetterDraft draft)

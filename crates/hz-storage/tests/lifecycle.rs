@@ -32,6 +32,7 @@ dual!(
     dispatch_takers_hand_out_rows_once,
     drafts_route_by_risk,
     cancel_and_draft_visibility,
+    unsent_letters_are_purged_by_age,
     delete_cascades_to_dependents,
     expand_and_desired_reply_type,
     feedback_rules_and_trust,
@@ -869,6 +870,58 @@ async fn drafts_route_by_risk(s: SqlStorage) {
         (escalated.status, escalated.risk_level),
         (LetterStatus::RoutedToSupport, RiskLevel::High)
     );
+}
+
+/// Only letters never sent go, by the age of the preview, with their cached
+/// translations; a sent letter of the same age and its translation stay.
+async fn unsent_letters_are_purged_by_age(s: SqlStorage) {
+    let author = user(&s).await;
+    let translate = async |id: &str| {
+        s.upsert_translation(
+            hz_storage::NewContentTranslation {
+                target_type: hz_core::TranslationTargetType::Letter,
+                target_id: id.to_owned(),
+                target_locale: "en_US".into(),
+                source_locale: Some("ko_KR".into()),
+                source_hash: hz_core::crypto::sha256_hex(id),
+                translated_text: "A translated letter.".into(),
+                model: "test-model".into(),
+            },
+            t0(),
+        )
+        .await
+        .unwrap();
+    };
+    let sent = testing::create_submitted_letter(&s, &author.id, RiskLevel::Normal, t0()).await;
+    let old = s
+        .create_draft(draft_input(&author.id, RiskLevel::High), t0())
+        .await
+        .unwrap();
+    let recent = s
+        .create_draft(draft_input(&author.id, RiskLevel::Normal), mins(5))
+        .await
+        .unwrap();
+    for id in [&sent.id, &old.id, &recent.id] {
+        translate(id).await;
+    }
+
+    assert_eq!(s.purge_unsent_drafts(t0()).await.unwrap(), 0, "not older");
+    assert_eq!(s.purge_unsent_drafts(mins(5)).await.unwrap(), 1);
+    assert!(s.get_letter(&old.id).await.unwrap().is_none());
+    assert!(s.get_letter(&sent.id).await.unwrap().is_some());
+    assert!(s.get_draft(&author.id, &recent.id).await.unwrap().is_some());
+    let translations = "SELECT COUNT(*) AS n FROM content_translations";
+    assert_eq!(count(&s, translations).await, 2, "the purged one's is gone");
+
+    // More than one batch.
+    for _ in 0..501 {
+        s.create_draft(draft_input(&author.id, RiskLevel::Normal), mins(6))
+            .await
+            .unwrap();
+    }
+    assert_eq!(s.purge_unsent_drafts(mins(7)).await.unwrap(), 502);
+    assert_eq!(count(&s, "SELECT COUNT(*) AS n FROM letters").await, 1);
+    assert_eq!(count(&s, translations).await, 1);
 }
 
 async fn cancel_and_draft_visibility(s: SqlStorage) {

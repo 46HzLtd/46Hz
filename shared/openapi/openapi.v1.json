@@ -3610,7 +3610,7 @@
             }
           },
           "404": {
-            "description": "NOT_FOUND (unknown or still awaiting local PII masking)",
+            "description": "NOT_FOUND (unknown, never sent, or still awaiting local PII masking)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8447,6 +8447,15 @@
             "description": "Live `disclosureNoticeDelayDays`: by default, the days after an\nemergency provision from which the person sees it in \"my records\".",
             "minimum": 0
           },
+          "draftRetentionDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Live `draftRetentionDays` (1..=30): how long a letter written up to the\nreview screen and never sent is kept. Only its writer can open it.",
+            "minimum": 0
+          },
           "expiredMailboxLetterDays": {
             "type": [
               "integer",
@@ -10234,6 +10243,13 @@
             "default": 30,
             "minimum": 0
           },
+          "draftRetentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days a letter written up to the review screen and never sent (a `DRAFT`)\nis kept before the scheduler deletes it. Only its writer can open it.",
+            "default": 7,
+            "minimum": 0
+          },
           "enableAi": {
             "type": "boolean",
             "default": true
@@ -11440,7 +11456,7 @@
       },
       "LetterStatusCounts": {
         "type": "object",
-        "description": "Letter counts per status over every letter of the listed pool (no other filter).",
+        "description": "Letter counts per status over every sent letter of the listed pool (no other\nfilter). `DRAFT` is always 0: a letter its writer never sent is not for staff.",
         "required": [
           "ALL",
           "DRAFT",
@@ -14891,6 +14907,7 @@
           "defaultTheme",
           "deliveryDelaySeconds",
           "disclosureNoticeDelayDays",
+          "draftRetentionDays",
           "enableAi",
           "enableAiAnonymization",
           "enableAiReplyCoach",
@@ -15117,6 +15134,13 @@
             "format": "int32",
             "description": "Days after an emergency provision from which the person may see it in\n\"my records\" (the default the requests screen offers; the\nrepresentative sets the date on each provision).",
             "default": 30,
+            "minimum": 0
+          },
+          "draftRetentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days a letter written up to the review screen and never sent (a `DRAFT`)\nis kept before the scheduler deletes it. Only its writer can open it.",
+            "default": 7,
             "minimum": 0
           },
           "enableAi": {

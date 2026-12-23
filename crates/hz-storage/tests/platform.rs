@@ -36,6 +36,7 @@ dual!(
     origin_stats_count_by_seal_state,
     privacy_no_plaintext_credentials_at_rest,
     admin_letter_list_filters_and_paging,
+    unsent_letters_are_unknown_to_staff,
     peer_letters_are_approved_only_at_normal,
     letters_that_need_a_person_come_first,
     replies_that_need_a_person_come_first,
@@ -812,7 +813,7 @@ async fn admin_letter_list_filters_and_paging(s: SqlStorage) {
     let author = user(&s).await;
     let mut tagged = draft_input(&author.id, RiskLevel::Normal);
     tagged.emotion_tags = vec!["Anxious".into()];
-    let anxious = s.create_draft(tagged, mins(0)).await.unwrap();
+    let anxious = testing::submit_draft(&s, tagged, mins(0)).await;
     let pending =
         testing::create_submitted_letter(&s, &author.id, RiskLevel::Normal, mins(1)).await;
     let high = testing::create_submitted_letter(&s, &author.id, RiskLevel::High, mins(2)).await;
@@ -848,8 +849,8 @@ async fn admin_letter_list_filters_and_paging(s: SqlStorage) {
         vec![
             ("ALL", 4),
             ("APPROVED", 1),
-            ("DRAFT", 1),
-            ("PENDING", 1),
+            ("DRAFT", 0),
+            ("PENDING", 2),
             ("REJECTED", 0),
             ("ROUTED_TO_SUPPORT", 1),
         ]
@@ -939,9 +940,7 @@ async fn admin_letter_list_filters_and_paging(s: SqlStorage) {
     );
 
     for i in 0..50 {
-        s.create_draft(draft_input(&author.id, RiskLevel::Normal), mins(10 + i))
-            .await
-            .unwrap();
+        testing::create_submitted_letter(&s, &author.id, RiskLevel::Normal, mins(10 + i)).await;
     }
     let default_page = s
         .admin_list_letters(AdminLetterQuery::default())
@@ -949,6 +948,120 @@ async fn admin_letter_list_filters_and_paging(s: SqlStorage) {
         .unwrap();
     assert_eq!(default_page.rows.len(), 50, "page_size 0 means 50");
     assert_eq!(default_page.total_filtered, 54);
+}
+
+/// A letter its writer previewed and never sent: staff cannot list, count,
+/// open or change it, no compliance packet names it, and no preservation
+/// request can keep it. Its writer still can open and send it.
+async fn unsent_letters_are_unknown_to_staff(s: SqlStorage) {
+    let author = user(&s).await;
+    let sent = testing::create_submitted_letter(&s, &author.id, RiskLevel::High, mins(1)).await;
+    let mut drafts = Vec::new();
+    for risk in [RiskLevel::Normal, RiskLevel::High, RiskLevel::Blocked] {
+        let draft = s
+            .create_draft(draft_input(&author.id, risk), mins(2))
+            .await
+            .unwrap();
+        drafts.push(draft.id);
+    }
+
+    for query in [
+        AdminLetterQuery::default(),
+        AdminLetterQuery {
+            order: AdminListOrder::AttentionFirst,
+            ..Default::default()
+        },
+    ] {
+        let page = s.admin_list_letters(query).await.unwrap();
+        assert_eq!(page.total_filtered, 1);
+        assert_eq!(page.rows[0].letter.id, sent.id);
+        assert_eq!(
+            (page.status_counts["ALL"], page.status_counts["DRAFT"]),
+            (1, 0)
+        );
+    }
+    let asked = s
+        .admin_list_letters(AdminLetterQuery {
+            status: Some(LetterStatus::Draft),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!((asked.total_filtered, asked.rows.len()), (0, 0));
+
+    let metrics = s.dashboard_metrics(t0()).await.unwrap();
+    assert_eq!(
+        (
+            metrics.letters_today,
+            metrics.high_risk,
+            metrics.unreviewed_letters
+        ),
+        (1, 1, 1)
+    );
+    let row = &s.list_users(0).await.unwrap()[0];
+    assert_eq!((row.id.as_str(), row.letter_count), (author.id.as_str(), 1));
+    let candidates = s.compliance_candidates(0).await.unwrap();
+    assert_eq!(
+        candidates.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        [sent.id.as_str()]
+    );
+
+    for id in &drafts {
+        assert!(s.admin_letter_detail(id).await.unwrap().is_none());
+        assert!(
+            s.incident_source(IncidentTargetType::Letter, id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        for status in [
+            LetterStatus::Draft,
+            LetterStatus::Pending,
+            LetterStatus::Rejected,
+        ] {
+            let decided = s
+                .moderate_letter(decide(id, status, RiskLevel::Normal), mins(3), 0)
+                .await;
+            assert!(
+                matches!(decided, Err(StorageError::NotFound)),
+                "{decided:?}"
+            );
+        }
+        let actor = testing::test_actor(StaffRole::Admin);
+        let overridden = s
+            .override_letter_risk(
+                OverrideLetterRisk {
+                    letter_id: id.clone(),
+                    risk_level: RiskLevel::Normal,
+                    reason: None,
+                    actor: actor.clone(),
+                },
+                mins(3),
+            )
+            .await;
+        assert!(
+            matches!(overridden, Err(StorageError::NotFound)),
+            "{overridden:?}"
+        );
+        let restored = s
+            .restore_blocked_letter(
+                RestoreBlockedLetter {
+                    letter_id: id.clone(),
+                    risk_level: RiskLevel::Normal,
+                    reason: None,
+                    actor,
+                },
+                mins(3),
+                0,
+            )
+            .await;
+        assert!(
+            matches!(restored, Err(StorageError::NotFound)),
+            "{restored:?}"
+        );
+        let kept = s.get_draft(&author.id, id).await.unwrap().unwrap();
+        assert_eq!(kept.status, LetterStatus::Draft, "nothing changed it");
+    }
 }
 
 fn decide(letter_id: &str, status: LetterStatus, risk_level: RiskLevel) -> ModerateLetter {
@@ -1161,9 +1274,9 @@ async fn letters_that_need_a_person_come_first(s: SqlStorage) {
     let first = AdminListOrder::AttentionFirst;
 
     let (ids, open, total) = list(None, first, 0, 0).await;
-    assert_eq!(total, 8);
+    assert_eq!(total, 7);
     assert_eq!(
-        ids[..7],
+        ids,
         [
             &old_crisis.id,
             &blocked.id,
@@ -1387,8 +1500,8 @@ async fn dashboard_users_and_calendar(s: SqlStorage) {
     let responder = user(&s).await;
     let mut tagged = draft_input(&author.id, RiskLevel::Normal);
     tagged.emotion_tags = vec!["Lonely".into(), "SAD".into()];
-    let draft = s
-        .create_draft(tagged, t0() - Duration::days(1))
+    let earlier = testing::submit_draft(&s, tagged, t0() - Duration::days(1)).await;
+    s.create_draft(draft_input(&author.id, RiskLevel::High), mins(1))
         .await
         .unwrap();
     testing::create_submitted_letter(&s, &author.id, RiskLevel::Normal, mins(1)).await;
@@ -1412,8 +1525,11 @@ async fn dashboard_users_and_calendar(s: SqlStorage) {
     .unwrap();
 
     let m = s.dashboard_metrics(t0()).await.unwrap();
-    assert_eq!(m.letters_today, 3, "yesterday's draft is not today");
-    assert_eq!(m.pending_letters, 1);
+    assert_eq!(
+        m.letters_today, 3,
+        "not yesterday's letter, nor one never sent"
+    );
+    assert_eq!(m.pending_letters, 2);
     assert_eq!(m.high_risk, 1);
     assert_eq!((m.unreviewed_letters, m.withheld_letters), (1, 0));
     assert_eq!((m.feedback_count, m.reports, m.understood_count), (1, 1, 1));
@@ -1450,7 +1566,7 @@ async fn dashboard_users_and_calendar(s: SqlStorage) {
         .unwrap();
     assert_eq!(
         times,
-        vec![draft.created_at, mins(1), mins(2)],
+        vec![earlier.created_at, mins(1), mins(2)],
         "[from, to) ascending"
     );
 }
@@ -2113,7 +2229,7 @@ async fn admin_tag_filter_folds_unicode_case(s: SqlStorage) {
     let author = user(&s).await;
     let mut tagged = draft_input(&author.id, RiskLevel::Normal);
     tagged.emotion_tags = vec!["Épuisé".into(), "  ".into(), "ÜBERFORDERT".into()];
-    let letter = s.create_draft(tagged, t0()).await.unwrap();
+    let letter = testing::submit_draft(&s, tagged, t0()).await;
     assert_eq!(letter.emotion_tags, vec!["épuisé", "überfordert"]);
     assert_eq!(
         s.get_letter(&letter.id)
@@ -2124,9 +2240,7 @@ async fn admin_tag_filter_folds_unicode_case(s: SqlStorage) {
         vec!["épuisé", "überfordert"],
         "stored lowercased"
     );
-    s.create_draft(draft_input(&author.id, RiskLevel::Normal), t0())
-        .await
-        .unwrap();
+    testing::create_submitted_letter(&s, &author.id, RiskLevel::Normal, t0()).await;
     for query in ["Épuisé", "épuisé", "ÉPUISÉ", "überFORDERT"] {
         let page = s
             .admin_list_letters(AdminLetterQuery {
