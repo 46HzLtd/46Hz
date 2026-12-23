@@ -17,9 +17,10 @@ use super::{
     event_from_row, letter_from_row, limit_or, ms, reply_from_row,
 };
 use crate::engine::{
-    AdminLetterDetail, AdminLetterPage, AdminLetterQuery, AdminLetterRow, AdminReplyDetail,
-    AdminReplyPage, AdminReplyQuery, AdminReplyRow, ComplianceCandidate, DashboardMetrics,
-    ModerationLogQuery, OperationsReportCounts, ReplyRow, ReportRow,
+    AdminLetterDetail, AdminLetterPage, AdminLetterQuery, AdminLetterRow, AdminListOrder,
+    AdminReplyDetail, AdminReplyPage, AdminReplyQuery, AdminReplyRow, ComplianceCandidate,
+    DashboardMetrics, LetterAttention, ModerationLogQuery, OperationsReportCounts, ReplyRow,
+    ReportRow,
 };
 use crate::error::StorageResult;
 
@@ -40,8 +41,33 @@ pub(super) fn page_window(page: u32, page_size: u32) -> (i64, i64) {
     (size, i64::from(page).saturating_mul(size))
 }
 
-fn order_dir(oldest_first: bool) -> &'static str {
-    if oldest_first { "ASC" } else { "DESC" }
+/// Letters `l` of [`LetterAttention::Unreviewed`]. Every staff decision writes
+/// a staff row to `moderation_events`, also one that keeps the status and the
+/// risk; a counselor's reply answers a counselor-pool letter without one.
+fn unreviewed() -> String {
+    format!(
+        "(l.risk_level IN ('HIGH', 'BLOCKED') AND l.status <> 'DRAFT' AND l.mask_state = 'FULL' \
+         AND NOT EXISTS (SELECT 1 FROM moderation_events me WHERE me.target_type = 'LETTER' \
+         AND me.target_id = l.id AND me.actor_role <> 'SYSTEM') AND NOT {ANSWERED})"
+    )
+}
+
+/// Letters `l` of [`LetterAttention::Withheld`].
+const WITHHELD: &str = "(l.pool = 'PEER' AND l.status = 'APPROVED' AND l.risk_level <> 'NORMAL' AND l.mask_state = 'FULL')";
+
+/// The `ORDER BY` of a staff list over the table `alias`. `urgent` and `waiting`
+/// are the conditions of the first two groups of
+/// [`AdminListOrder::AttentionFirst`].
+fn order_by(order: AdminListOrder, alias: &str, urgent: &str, waiting: &str) -> String {
+    match order {
+        AdminListOrder::NewestFirst => format!("{alias}.created_at DESC, {alias}.id DESC"),
+        AdminListOrder::OldestFirst => format!("{alias}.created_at ASC, {alias}.id ASC"),
+        AdminListOrder::AttentionFirst => format!(
+            "CASE WHEN {urgent} THEN 0 WHEN {waiting} THEN 1 ELSE 2 END ASC, \
+             CASE WHEN {urgent} OR {waiting} THEN {alias}.created_at ELSE -{alias}.created_at END ASC, \
+             {alias}.id ASC"
+        ),
+    }
 }
 
 fn reply_row_from(row: &sqlx::any::AnyRow) -> StorageResult<ReplyRow> {
@@ -141,6 +167,12 @@ impl SqlStorage {
             let n = f.arg(Arg::Int(ms(to)));
             f.clause(format!("l.created_at < ${n}"));
         }
+        let unreviewed = unreviewed();
+        match query.attention {
+            None => {}
+            Some(LetterAttention::Unreviewed) => f.clause(unreviewed.clone()),
+            Some(LetterAttention::Withheld) => f.clause(WITHHELD.to_owned()),
+        }
         let where_sql = f.where_sql();
         let count_sql = format!("SELECT COUNT(*) AS n FROM letters l{where_sql}");
         let total_filtered = bind_args(sqlx::query(&count_sql), &f.args)
@@ -156,13 +188,19 @@ impl SqlStorage {
         let limit_param = args.len();
         args.push(Arg::Int(offset));
         let offset_param = args.len();
-        let dir = order_dir(query.oldest_first);
+        // A letter staff raised to HIGH while it still waits is as urgent as one
+        // the screen found, though staff have already acted on it.
+        let urgent = format!(
+            "({unreviewed} OR (l.status = 'PENDING' AND l.risk_level IN ('HIGH', 'BLOCKED')))"
+        );
+        let order = order_by(query.order, "l", &urgent, "l.status = 'PENDING'");
         let rows_sql = format!(
             "SELECT {LETTER_COLS}, u.anonymous_handle AS author_handle, u.trust_score AS author_trust_score, \
              {}, {ACTIVE_COUNT}, \
-             (SELECT COUNT(*) FROM replies rt WHERE rt.letter_id = l.id) AS total_reply_count \
+             (SELECT COUNT(*) FROM replies rt WHERE rt.letter_id = l.id) AS total_reply_count, \
+             {unreviewed} AS needs_review \
              FROM letters l JOIN users u ON u.id = l.author_id{where_sql} \
-             ORDER BY l.created_at {dir}, l.id {dir} LIMIT ${limit_param} OFFSET ${offset_param}",
+             ORDER BY {order} LIMIT ${limit_param} OFFSET ${offset_param}",
             delivered_count(now_param)
         );
         let rows = bind_args(sqlx::query(&rows_sql), &args)
@@ -177,6 +215,7 @@ impl SqlStorage {
                     author_handle: row.text("author_handle")?,
                     author_trust_score: row.int32("author_trust_score")?,
                     total_reply_count: row.int("total_reply_count")?,
+                    needs_review: row.flag("needs_review")?,
                 })
             })
             .collect::<StorageResult<Vec<_>>>()?;
@@ -224,12 +263,19 @@ impl SqlStorage {
         let limit_param = args.len();
         args.push(Arg::Int(offset));
         let offset_param = args.len();
-        let dir = order_dir(query.oldest_first);
+        // A reply the screen found HIGH waits as PENDING; a BLOCKED one is
+        // already rejected for good and needs nobody.
+        let order = order_by(
+            query.order,
+            "r",
+            "(r.status = 'PENDING' AND r.risk_level = 'HIGH')",
+            "r.status = 'PENDING'",
+        );
         let rows_sql = format!(
             "SELECT {REPLY_COLS}, l.processed_text AS letter_processed_text, \
              u.anonymous_handle AS responder_handle, u.trust_score AS responder_trust_score \
              FROM replies r JOIN letters l ON l.id = r.letter_id JOIN users u ON u.id = r.responder_id{where_sql} \
-             ORDER BY r.created_at {dir}, r.id {dir} LIMIT ${limit_param} OFFSET ${offset_param}"
+             ORDER BY {order} LIMIT ${limit_param} OFFSET ${offset_param}"
         );
         let rows = bind_args(sqlx::query(&rows_sql), &args)
             .fetch_all(&self.pool)
@@ -260,8 +306,10 @@ impl SqlStorage {
     ) -> StorageResult<Option<AdminLetterDetail>> {
         let sql = format!(
             "SELECT {LETTER_COLS}, u.anonymous_handle AS author_handle, u.trust_score AS author_trust_score, \
-             (SELECT COUNT(*) FROM replies rt WHERE rt.letter_id = l.id) AS total_reply_count \
-             FROM letters l JOIN users u ON u.id = l.author_id WHERE l.id = $1 AND l.mask_state = 'FULL'"
+             (SELECT COUNT(*) FROM replies rt WHERE rt.letter_id = l.id) AS total_reply_count, \
+             {} AS needs_review \
+             FROM letters l JOIN users u ON u.id = l.author_id WHERE l.id = $1 AND l.mask_state = 'FULL'",
+            unreviewed()
         );
         let Some(row) = sqlx::query(&sql)
             .bind(letter_id)
@@ -275,6 +323,7 @@ impl SqlStorage {
             author_handle: row.text("author_handle")?,
             author_trust_score: row.int32("author_trust_score")?,
             total_reply_count: row.int("total_reply_count")?,
+            needs_review: row.flag("needs_review")?,
         }))
     }
 
@@ -327,6 +376,8 @@ impl SqlStorage {
              (SELECT COUNT(*) FROM letters WHERE created_at >= $1) AS letters_today, \
              (SELECT COUNT(*) FROM letters WHERE status = 'PENDING' AND pool = 'PEER' AND mask_state = 'FULL') AS pending_letters, \
              (SELECT COUNT(*) FROM letters WHERE risk_level = 'HIGH') AS high_risk, \
+             (SELECT COUNT(*) FROM letters l WHERE l.pool = 'PEER' AND {}) AS unreviewed_letters, \
+             (SELECT COUNT(*) FROM letters l WHERE {WITHHELD}) AS withheld_letters, \
              (SELECT COUNT(*) FROM feedback) AS feedback_count, \
              (SELECT COUNT(*) FROM feedback WHERE report_reason IS NOT NULL) AS reports, \
              (SELECT COUNT(*) FROM feedback WHERE felt_understood = TRUE) AS understood_count, \
@@ -341,6 +392,7 @@ impl SqlStorage {
              ((SELECT COUNT(*) FROM letters WHERE mask_state = 'PENDING') + \
               (SELECT COUNT(*) FROM replies WHERE mask_state = 'PENDING') + \
               (SELECT COUNT(*) FROM letter_comments WHERE mask_state = 'PENDING')) AS pending_masking_count",
+            unreviewed()
         ))
         .bind(ms(today_start))
         .fetch_one(&self.pool)
@@ -349,6 +401,8 @@ impl SqlStorage {
             letters_today: row.int("letters_today")?,
             pending_letters: row.int("pending_letters")?,
             high_risk: row.int("high_risk")?,
+            unreviewed_letters: row.int("unreviewed_letters")?,
+            withheld_letters: row.int("withheld_letters")?,
             feedback_count: row.int("feedback_count")?,
             reports: row.int("reports")?,
             understood_count: row.int("understood_count")?,

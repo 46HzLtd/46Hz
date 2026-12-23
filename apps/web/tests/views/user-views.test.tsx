@@ -95,7 +95,9 @@ describe("OnboardingView", () => {
     });
     await render(<OnboardingView />, { live: true });
     const form = container.querySelector("form") as HTMLFormElement;
-    // A letterbox is made only with the separate consent to the processing of sensitive information.
+    // A letterbox is made only with an age range the person chose and the separate consent to the processing of
+    // sensitive information.
+    await act(async () => (container.querySelector('input[name="ageRange"][value="ADULT"]') as HTMLInputElement).click());
     const consent = container.querySelector('input[name="sensitiveConsent"]') as HTMLInputElement;
     await act(async () => consent.click());
     await act(async () => form.requestSubmit());

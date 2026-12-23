@@ -8,6 +8,7 @@ import {
   ActiveFilters,
   AdminListHeader,
   ADMIN_PAGE_SIZE,
+  EmptyAdminPage,
   FilterChips,
   Pagination,
   StatusChips,
@@ -34,7 +35,8 @@ const BASE = "/admin/letters";
 const STATUS_KEYS = ["PENDING", "APPROVED", "REJECTED", "ROUTED_TO_SUPPORT", "DRAFT"] as const;
 
 /**
- * `/admin/letters` — filtered, paginated letter queue with an optional month calendar (the URL is the state). The
+ * `/admin/letters` — filtered, paginated letter queue with an optional month calendar (the URL is the state). What
+ * waits for a person comes first: crisis letters no staff member has decided on, then the other pending ones. The
  * peer letters are listed by default; `?pool=COUNSELOR` lists the letters of people aged 14 to 17 instead (counselors
  * answer them; the status counts follow the pool shown).
  */
@@ -81,6 +83,12 @@ export function AdminLettersView() {
     { key: "COUNSELOR", label: t("admin.pool.COUNSELOR") }
   ];
 
+  const attentionChips = [
+    { key: "ALL", label: t("admin.statusAll") },
+    { key: "unreviewed", label: t("admin.filterUnreviewed") },
+    { key: "withheld", label: t("admin.filterWithheld") }
+  ];
+
   const calendarMonth = data?.calendar;
   const chips = [
     { key: "ALL", label: t("admin.statusAll"), count: data?.statusCounts.ALL ?? 0 },
@@ -106,6 +114,12 @@ export function AdminLettersView() {
           chips={poolChips}
           selected={current.pool}
           href={(pool) => href({ pool, page: undefined, status: undefined })}
+        />
+        <FilterChips
+          label={t("admin.filterAttentionLabel")}
+          chips={attentionChips}
+          selected={current.filter === "unreviewed" || current.filter === "withheld" ? current.filter : undefined}
+          href={(filter) => href({ filter, page: undefined })}
         />
         <StatusChips chips={chips} selected={current.status} href={href} />
         {hasActiveFilters ? <ActiveFilters base={BASE} current={current} href={href} /> : null}
@@ -159,10 +173,16 @@ export function AdminLettersView() {
               href={href}
             />
 
-            {letters.length === 0 ? (
+            {letters.length === 0 && data.filteredCount > 0 ? (
+              <EmptyAdminPage total={data.filteredCount} href={href} />
+            ) : letters.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-border/80 bg-surface/60 p-10 text-center text-sm text-muted-foreground shadow-soft">
                 <p className="font-medium text-foreground">
-                  {current.date ? t("admin.noLettersOnDate") : t("admin.noPendingLetters")}
+                  {current.date
+                    ? t("admin.noLettersOnDate")
+                    : hasActiveFilters && current.status !== "PENDING"
+                      ? t("admin.noMatchingLetters")
+                      : t("admin.noPendingLetters")}
                 </p>
                 {hasActiveFilters ? (
                   <div className="mt-3">

@@ -1082,6 +1082,11 @@ async fn dashboard_metrics_radar_and_calendar() {
         assert_eq!(d["letters"]["lettersToday"], 3);
         assert_eq!(d["letters"]["pendingLetters"], 1);
         assert_eq!(d["letters"]["highRisk"], 1);
+        assert_eq!(
+            d["letters"]["unreviewed"], 1,
+            "nobody has decided on it yet"
+        );
+        assert_eq!(d["letters"]["withheld"], 0);
         assert_eq!(d["replies"]["replyCount"], 1);
         assert_eq!(d["replies"]["repliesToday"], 1);
         assert_eq!(d["replies"]["pendingReplies"], 0);
@@ -1607,6 +1612,83 @@ async fn moderation_transitions_delays_events_and_audit() {
 /// risk override (B) or a same-status moderation (A) — gets a fresh Schumann
 /// buffer from the live `deliveryDelaySeconds` instead of entering the pool
 /// at once.
+/// Without an AI every letter is held at SENSITIVE. Approving one there used to
+/// answer 200 and leave it approved, seen by nobody; the server now says what is
+/// missing, and the lists show what waits for a person.
+#[tokio::test]
+async fn an_approval_that_peers_would_never_see_is_refused() {
+    for app in TestApp::engines().await {
+        let admin = app.admin_token();
+        let writer = app.onboard().await;
+        app.set_settings(|s| s.delivery_delay_seconds = 0);
+        let held = submitted_letter(&app, &writer, &format!("{LETTER} [SENSITIVE]")).await;
+        let crisis = submitted_letter(&app, &writer, HIGH_LETTER).await;
+        let list = |query: &str| {
+            let request = app
+                .get(&format!("/api/v1/admin/letters{query}"))
+                .moderator();
+            async move {
+                let res = request.send().await;
+                res.assert_status(200);
+                res.json()
+            }
+        };
+
+        for body in [
+            // As the letter page used to send it, and without naming a risk.
+            json!({"targetType": "LETTER", "targetId": held, "status": "APPROVED", "riskLevel": "SENSITIVE"}),
+            json!({"targetType": "LETTER", "targetId": held, "status": "APPROVED"}),
+            json!({"targetType": "LETTER", "targetId": crisis, "status": "APPROVED", "riskLevel": "HIGH"}),
+        ] {
+            let res = moderate(&app, &admin, body).await;
+            res.assert_error(422, "VALIDATION_FAILED");
+            assert!(has_field(&res, "riskLevel", "required"));
+        }
+
+        // The crisis letter waits on top, though it came last and is not PENDING.
+        let queue = list("?sort=attention").await;
+        assert_eq!(item_ids(&queue), [crisis.as_str(), held.as_str()]);
+        assert_eq!(queue["appliedFilters"]["sort"], "attention");
+        assert!(queue["appliedFilters"].get("attention").is_none());
+        assert_eq!(queue["items"][0]["needsReview"], true);
+        assert_eq!(queue["items"][1]["needsReview"], false);
+        let unreviewed = list("?filter=Unreviewed").await;
+        assert_eq!(item_ids(&unreviewed), [crisis.as_str()]);
+        assert_eq!(unreviewed["appliedFilters"]["attention"], "unreviewed");
+        assert_eq!(unreviewed["appliedFilters"]["today"], false);
+
+        let approve = |letter: &str, risk: &str| json!({"targetType": "LETTER", "targetId": letter, "status": "APPROVED", "riskLevel": risk});
+        moderate(&app, &admin, approve(&held, "NORMAL"))
+            .await
+            .assert_status(200);
+        assert_eq!(list("?filter=withheld").await["filteredCount"], 0);
+        // Taken back out of the pool on purpose, it is listed as withheld.
+        moderate(&app, &admin, approve(&held, "SENSITIVE"))
+            .await
+            .assert_status(200);
+        assert_eq!(item_ids(&list("?filter=withheld").await), [held.as_str()]);
+        let detail = app
+            .get(&format!("/api/v1/admin/letters/{crisis}"))
+            .moderator()
+            .send()
+            .await
+            .json();
+        assert_eq!(
+            (&detail["pool"], &detail["needsReview"]),
+            (&json!("PEER"), &json!(true))
+        );
+        let dashboard = app
+            .get("/api/v1/admin/dashboard?tz=UTC")
+            .moderator()
+            .send()
+            .await
+            .json();
+        assert_eq!(dashboard["letters"]["unreviewed"], 1);
+        assert_eq!(dashboard["letters"]["withheld"], 1);
+        app.close().await;
+    }
+}
+
 #[tokio::test]
 async fn clearing_risk_restarts_the_schumann_buffer() {
     for app in TestApp::engines().await {
@@ -1625,14 +1707,16 @@ async fn clearing_risk_restarts_the_schumann_buffer() {
 
         for variant in ["RISK_OVERRIDE", "MODERATE"] {
             let letter = submitted_letter(&app, &writer, LETTER).await;
-            // Approved while SENSITIVE, then left alone for two hours.
-            moderate(
-                &app,
-                &admin,
-                json!({"targetType": "LETTER", "targetId": letter, "status": "APPROVED", "riskLevel": "SENSITIVE"}),
-            )
-            .await
-            .assert_status(200);
+            // Approved, taken back out of the pool, then left alone for two hours.
+            for risk in ["NORMAL", "SENSITIVE"] {
+                moderate(
+                    &app,
+                    &admin,
+                    json!({"targetType": "LETTER", "targetId": letter, "status": "APPROVED", "riskLevel": risk}),
+                )
+                .await
+                .assert_status(200);
+            }
             app.advance(Duration::hours(2));
             assert!(!in_pool(letter.clone()).await);
 
@@ -1666,13 +1750,15 @@ async fn clearing_risk_restarts_the_schumann_buffer() {
 
         // The dedicated risk route behaves the same.
         let letter = submitted_letter(&app, &writer, LETTER).await;
-        moderate(
-            &app,
-            &admin,
-            json!({"targetType": "LETTER", "targetId": letter, "status": "APPROVED", "riskLevel": "HIGH"}),
-        )
-        .await
-        .assert_status(200);
+        for risk in ["NORMAL", "HIGH"] {
+            moderate(
+                &app,
+                &admin,
+                json!({"targetType": "LETTER", "targetId": letter, "status": "APPROVED", "riskLevel": risk}),
+            )
+            .await
+            .assert_status(200);
+        }
         app.advance(Duration::hours(1));
         let res = app
             .post(&format!("/api/v1/admin/letters/{letter}/risk"))

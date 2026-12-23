@@ -725,7 +725,7 @@ pub struct ModerateLetter {
 #[derive(Debug, Clone)]
 pub struct RestoreBlockedLetter {
     pub letter_id: String,
-    /// Must be `NORMAL` or `SENSITIVE`.
+    /// `NORMAL`, or `SENSITIVE` for a counselor-pool letter only.
     pub risk_level: RiskLevel,
     pub reason: Option<String>,
     pub actor: StaffActor,
@@ -967,6 +967,30 @@ pub struct StaffAccountEvent {
     pub created_at: DateTime<Utc>,
 }
 
+/// The order of a staff list of letters or replies.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AdminListOrder {
+    #[default]
+    NewestFirst,
+    OldestFirst,
+    /// What waits for a person comes first: letters and replies the screen
+    /// found HIGH (or BLOCKED) that no staff member has decided on, then the
+    /// other PENDING ones, each with the longest wait on top; everything
+    /// already decided follows, newest first.
+    AttentionFirst,
+}
+
+/// A staff letter list narrowed to one kind of letter that needs a person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LetterAttention {
+    /// HIGH or BLOCKED, confirmed by its writer, and without any staff
+    /// decision yet (saving a decision that changes nothing counts as one).
+    Unreviewed,
+    /// APPROVED in the peer pool at a risk peers never see: its writer waits
+    /// for replies that cannot come.
+    Withheld,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct AdminLetterQuery {
     /// The pool listed: `None` is the peer pool (the moderation queues leave
@@ -980,7 +1004,9 @@ pub struct AdminLetterQuery {
     /// computes local-day boundaries).
     pub created_from: Option<DateTime<Utc>>,
     pub created_to: Option<DateTime<Utc>>,
-    pub oldest_first: bool,
+    /// Only the letters that need a person in this way (`None`: no filter).
+    pub attention: Option<LetterAttention>,
+    pub order: AdminListOrder,
     /// Zero-based page index.
     pub page: u32,
     pub page_size: u32,
@@ -994,7 +1020,7 @@ pub struct AdminReplyQuery {
     pub risk_level: Option<RiskLevel>,
     pub created_from: Option<DateTime<Utc>>,
     pub created_to: Option<DateTime<Utc>>,
-    pub oldest_first: bool,
+    pub order: AdminListOrder,
     pub page: u32,
     pub page_size: u32,
 }
@@ -1170,6 +1196,8 @@ pub struct AdminLetterRow {
     pub author_trust_score: i32,
     /// All replies regardless of status.
     pub total_reply_count: i64,
+    /// [`LetterAttention::Unreviewed`].
+    pub needs_review: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1220,6 +1248,8 @@ pub struct AdminLetterDetail {
     pub author_handle: String,
     pub author_trust_score: i32,
     pub total_reply_count: i64,
+    /// [`LetterAttention::Unreviewed`].
+    pub needs_review: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1736,6 +1766,10 @@ pub struct DashboardMetrics {
     pub pending_letters: i64,
     /// `risk_level = HIGH` (BLOCKED intentionally not counted, v0.2.2 parity).
     pub high_risk: i64,
+    /// Peer-pool letters of [`LetterAttention::Unreviewed`].
+    pub unreviewed_letters: i64,
+    /// Peer-pool letters of [`LetterAttention::Withheld`].
+    pub withheld_letters: i64,
     pub feedback_count: i64,
     pub reports: i64,
     pub understood_count: i64,
@@ -3035,6 +3069,11 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// clears `dispatched_at`. A risk-only edit that brings an APPROVED letter
     /// back to `NORMAL` re-enters the pool the same way (spec-api §7.25):
     /// `available_at = now + delivery_delay`, `dispatched_at` cleared.
+    ///
+    /// A peer-pool letter becomes APPROVED only at `NORMAL`
+    /// (`hz_core::routing::letter_approval_needs_normal_risk`), else
+    /// `Validation` (`riskLevel: required`) and nothing changes. A risk-only
+    /// edit of an APPROVED letter still takes it back out of the pool.
     async fn moderate_letter(
         &self,
         input: ModerateLetter,
@@ -3056,8 +3095,9 @@ pub trait StorageEngine: Send + Sync + 'static {
             .await
     }
     /// Explicit moderator false-positive recovery of a `REJECTED` + `BLOCKED`
-    /// letter back to `APPROVED` with `NORMAL` or `SENSITIVE` risk, restarting
-    /// the Schumann buffer and restoring the author's trust score.
+    /// letter back to `APPROVED`, restarting the Schumann buffer and restoring
+    /// the author's trust score. The risk is `NORMAL`; a counselor-pool letter
+    /// may keep `SENSITIVE`, a peer-pool one may not (nobody would see it).
     async fn restore_blocked_letter(
         &self,
         input: RestoreBlockedLetter,

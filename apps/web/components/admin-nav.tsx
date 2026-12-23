@@ -18,6 +18,7 @@ import {
   Landmark,
   MessageCircleHeart
 } from "lucide-react";
+import { StaffAlertBar } from "@/components/staff-alert-bar";
 import type { StaffRole } from "@/lib/api/types.gen";
 import { useI18n } from "@/lib/i18n/context";
 import type { TranslationKey } from "@/lib/i18n/types";
@@ -111,6 +112,8 @@ export function AdminNav({
 
   return (
     <div className="mb-6 space-y-2.5">
+      {/* Above the links: on a phone they take several rows. */}
+      <StaffAlertBar />
       {/* The links wrap onto more rows instead of scrolling behind a hidden scrollbar. */}
       <nav aria-label={t("admin.staffNavAria")} className="flex flex-wrap gap-2 pb-2">
       {visibleAdminNavLinks(effectiveRole, staffCapabilities, representative).map(({ href, labelKey, adminOnly, icon: Icon }) => {

@@ -24,6 +24,10 @@ export interface ModerationSelectProps {
   onChange?: (value: string) => void;
   options: ModerationOption[];
   ariaLabel?: string;
+  /** Id(s) of a hint, or of an error while it shows, read with the control. */
+  ariaDescribedBy?: string;
+  /** The current choice was refused. */
+  invalid?: boolean;
   disabled?: boolean;
   className?: string;
   required?: boolean;
@@ -37,6 +41,8 @@ export function ModerationSelect({
   onChange,
   options,
   ariaLabel,
+  ariaDescribedBy,
+  invalid = false,
   disabled = false,
   className,
   required = false
@@ -144,6 +150,8 @@ export function ModerationSelect({
         aria-expanded={menuOpen}
         aria-controls={listboxId}
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={invalid || undefined}
         disabled={disabled}
         onClick={() => setMenuOpen((prev) => !prev)}
         onKeyDown={handleKeyDown}
@@ -151,6 +159,7 @@ export function ModerationSelect({
           "w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl border border-input bg-background text-xs font-medium text-foreground transition-all select-none shadow-2xs hover:bg-muted/40",
           "focus-visible:border-accent",
           disabled && "opacity-50 cursor-not-allowed",
+          invalid && "border-2 border-danger",
           menuOpen && "border-accent ring-2 ring-accent/20"
         )}
       >

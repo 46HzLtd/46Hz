@@ -14,9 +14,11 @@ export const ADMIN_PAGE_SIZE = 50;
 export interface AdminListParams {
   status?: string;
   risk?: string;
+  /** `today`, and for letters `unreviewed` (crisis letters nobody has decided on) or `withheld` (approved, unseen). */
   filter?: string;
   tag?: string;
-  sort: "asc" | "desc";
+  /** `attention` (the default): undecided crisis items, then the other waiting ones, the longest wait on top. */
+  sort: "attention" | "asc" | "desc";
   view: "list" | "calendar";
   date?: string;
   month?: string;
@@ -29,6 +31,8 @@ type SearchParamsLike = { get(name: string): string | null };
 
 const nonEmpty = (value: string | null): string | undefined => (value && value.trim() ? value.trim() : undefined);
 
+const SORTS: readonly AdminListParams["sort"][] = ["attention", "desc", "asc"];
+
 /** Reads the v0.2.2 list parameters (`status=ALL` means none, `tag` lower-cased, `page = max(1, Number(page) || 1)`). */
 export function readAdminListParams(params: SearchParamsLike): AdminListParams {
   const status = nonEmpty(params.get("status"));
@@ -38,7 +42,7 @@ export function readAdminListParams(params: SearchParamsLike): AdminListParams {
     risk: nonEmpty(params.get("risk")),
     filter: nonEmpty(params.get("filter")),
     tag: tag ? tag.toLowerCase() : undefined,
-    sort: params.get("sort") === "asc" ? "asc" : "desc",
+    sort: SORTS.find((sort) => sort === params.get("sort")) ?? "attention",
     view: params.get("view") === "calendar" ? "calendar" : "list",
     date: nonEmpty(params.get("date")),
     month: nonEmpty(params.get("month")),
@@ -49,14 +53,14 @@ export function readAdminListParams(params: SearchParamsLike): AdminListParams {
 
 export type AdminUrlChanges = Partial<Record<keyof AdminListParams, string | undefined>>;
 
-/** The current parameters as a v0.2.2 `currentParams` record (defaults dropped: `sort=desc`, `view=list`, `page=1`). */
+/** The current parameters as a record (defaults dropped: `sort=attention`, `view=list`, `page=1`). */
 export function adminParamsRecord(current: AdminListParams): Record<string, string | undefined> {
   return {
     status: current.status,
     risk: current.risk,
     filter: current.filter,
     tag: current.tag,
-    sort: current.sort !== "desc" ? current.sort : undefined,
+    sort: current.sort !== "attention" ? current.sort : undefined,
     view: current.view !== "list" ? current.view : undefined,
     date: current.date,
     month: current.month,
@@ -72,7 +76,7 @@ export function adminParamsRecord(current: AdminListParams): Record<string, stri
  */
 export function buildAdminUrl(base: string, current: AdminListParams, changes: AdminUrlChanges = {}): string {
   const merged: Record<string, string | undefined> = { ...adminParamsRecord(current), ...changes };
-  if (merged.sort === "desc") merged.sort = undefined;
+  if (merged.sort === "attention") merged.sort = undefined;
   if (merged.view === "list") merged.view = undefined;
   if (merged.page === "1") merged.page = undefined;
   const search = new URLSearchParams();
@@ -142,9 +146,10 @@ export function AdminListHeader({
           ))}
         </div>
 
-        <div className="flex items-center rounded-xl border border-border/80 bg-surface p-1 shadow-2xs">
+        <div className="flex flex-wrap items-center rounded-xl border border-border/80 bg-surface p-1 shadow-2xs">
           {(
             [
+              ["attention", "admin.sortAttention"],
               ["desc", "admin.sortNewest"],
               ["asc", "admin.sortOldest"]
             ] as const
@@ -298,6 +303,11 @@ export function ActiveFilters({
           {t("admin.filterToday")}
         </FilterPill>
       ) : null}
+      {current.filter === "unreviewed" || current.filter === "withheld" ? (
+        <FilterPill className={pill} href={href({ filter: undefined })} remove={remove}>
+          {t(current.filter === "unreviewed" ? "admin.filterUnreviewed" : "admin.filterWithheld")}
+        </FilterPill>
+      ) : null}
       {current.risk ? (
         <FilterPill className={pill} href={href({ risk: undefined })} remove={remove}>
           <AlertTriangle className="mr-1 inline h-3 w-3 text-danger" aria-hidden="true" />
@@ -367,6 +377,22 @@ export function Pagination({
           </Link>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** A page past the end of a list that is not empty: says how many items match and leads back to the first page. */
+export function EmptyAdminPage({ total, href }: { total: number; href: (changes: AdminUrlChanges) => string }) {
+  const { t } = useI18n();
+  return (
+    <div className="rounded-2xl border border-dashed border-border/80 bg-surface/60 p-10 text-center text-sm shadow-soft">
+      <p className="font-medium text-foreground">{t("admin.emptyPageNotice", { count: String(total) })}</p>
+      <Link
+        href={href({ page: undefined })}
+        className="mt-3 inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-accent hover:bg-surface"
+      >
+        {t("admin.goFirstPage")}
+      </Link>
     </div>
   );
 }

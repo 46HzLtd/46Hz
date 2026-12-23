@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Ban, Calendar, FileText, Mail, ShieldAlert, Sparkles, User } from "lucide-react";
 import { AdminNav } from "@/components/admin-nav";
 import { ModerationSelect, type ModerationOption } from "@/components/moderation-select";
 import { fieldErrorCode } from "@/components/staff-form-fields";
 import { TranslatedContentBox } from "@/components/translated-content-box";
-import { riskLabelKey, riskTone } from "@/components/views/AdminRepliesView";
+import { riskLabelKey } from "@/components/views/AdminRepliesView";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
@@ -23,7 +23,8 @@ import { useAuthErrorHandler, useRequireStaff } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
 import { usePageTitle } from "@/lib/use-page-title";
 import { useRouteParam } from "@/lib/route-param";
-import { replyApprovalNeedsLowerRisk } from "@/lib/routing";
+import { dismissLiveAlert } from "@/lib/live-alerts";
+import { replyApprovalNeedsLowerRisk, riskTone } from "@/lib/routing";
 import { formatDate } from "@/lib/utils";
 
 /**
@@ -49,6 +50,11 @@ export function AdminReplyDetailView() {
   );
   const [moderationError, setModerationError] = useState<unknown>(null);
   const [spamRejecting, setSpamRejecting] = useState(false);
+  // Opened here: its crisis alert has done its work.
+  const openedId = detail.data?.id;
+  useEffect(() => {
+    if (openedId) dismissLiveAlert("REPLY", openedId);
+  }, [openedId]);
 
   if (!ready) return <GuardFallback guard={guard} />;
   if (id.status === "missing") return <NotFoundView />;

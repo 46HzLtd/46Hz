@@ -14,7 +14,7 @@ use hz_core::moderation::{
     action, apply_trust_delta, can_restore_blocked_letter, can_transition_letter,
     can_transition_reply, reason, recover_trust_on_approval, status_risk_label, troubling_reason,
 };
-use hz_core::routing::reply_approval_needs_lower_risk;
+use hz_core::routing::{letter_approval_needs_normal_risk, reply_approval_needs_lower_risk};
 use hz_core::{
     Letter, LetterStatus, MaskState, ModerationTargetType, OriginTargetType, Reply, ReplyStatus,
     RiskLevel, StaffActor, StaffRole, UserKind,
@@ -212,6 +212,14 @@ async fn moderate_letter_tx(
             to: to.as_str().into(),
         });
     }
+    // An approval is the promise that the people who reply will see the letter:
+    // refuse one at a risk that would keep it out of their pool.
+    if from != to
+        && to == LetterStatus::Approved
+        && letter_approval_needs_normal_risk(letter.pool, input.risk_level)
+    {
+        return Err(StorageError::validation("riskLevel", "required"));
+    }
     let previous = status_risk_label(from, letter.risk_level);
     let next = status_risk_label(to, input.risk_level);
     if from != LetterStatus::Approved && to == LetterStatus::Approved {
@@ -332,6 +340,9 @@ async fn restore_blocked_letter_tx(
             from: letter.status.as_str().into(),
             to: LetterStatus::Approved.as_str().into(),
         });
+    }
+    if letter_approval_needs_normal_risk(letter.pool, input.risk_level) {
+        return Err(StorageError::validation("riskLevel", "required"));
     }
     let previous = status_risk_label(letter.status, letter.risk_level);
     let next = status_risk_label(LetterStatus::Approved, input.risk_level);

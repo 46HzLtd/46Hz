@@ -299,7 +299,7 @@ fn upper<E>(parse: fn(&str) -> Option<E>) -> impl Fn(&str) -> Option<E> {
         (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "INVALID_TRANSITION (`status` invalid_transition)", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`targetType` / `action` / `status` / `riskLevel` enum, `reason` length_0_800; `riskLevel` required: approving a reply the screen found HIGH needs NORMAL or SENSITIVE; `riskLevel` invalid: a reply's risk is only ever named as NORMAL or SENSITIVE, and a REJECTED decision keeps the reply's stored risk)", body = ErrorBody)
+        (status = 422, description = "VALIDATION_FAILED (`targetType` / `action` / `status` / `riskLevel` enum, `reason` length_0_800; `riskLevel` required: approving a peer-pool letter needs NORMAL, and approving a reply the screen found HIGH needs NORMAL or SENSITIVE; `riskLevel` invalid: a reply's risk is only ever named as NORMAL or SENSITIVE, and a REJECTED decision keeps the reply's stored risk)", body = ErrorBody)
     )
 )]
 pub async fn moderate(

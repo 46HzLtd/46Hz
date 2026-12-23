@@ -319,25 +319,29 @@ async fn reply_delivered_after_delivery_delay(s: SqlStorage) {
     );
 }
 
+/// An APPROVED letter staff raised to HIGH before its dispatch.
+async fn approved_then_raised(s: &SqlStorage, author_id: &str) -> hz_core::Letter {
+    let letter = testing::create_approved_letter(s, author_id, t0()).await;
+    s.moderate_letter(
+        ModerateLetter {
+            letter_id: letter.id,
+            status: LetterStatus::Approved,
+            risk_level: RiskLevel::High,
+            reason: None,
+            actor: hz_storage::testing::test_actor(StaffRole::Admin),
+        },
+        t0(),
+        0,
+    )
+    .await
+    .unwrap()
+}
+
 async fn non_peer_visible_letters_are_withheld(s: SqlStorage) {
     let author = testing::create_user(&s, t0()).await;
     let visible = testing::create_approved_letter(&s, &author.id, t0()).await;
-    // APPROVED by staff but kept at HIGH risk: never enters the peer pool.
-    let pending = testing::create_submitted_letter(&s, &author.id, RiskLevel::Normal, t0()).await;
-    let high = s
-        .moderate_letter(
-            ModerateLetter {
-                letter_id: pending.id.clone(),
-                status: LetterStatus::Approved,
-                risk_level: RiskLevel::High,
-                reason: None,
-                actor: hz_storage::testing::test_actor(StaffRole::Admin),
-            },
-            t0(),
-            0,
-        )
-        .await
-        .unwrap();
+    // APPROVED, then raised to HIGH risk by staff: leaves the peer pool.
+    let high = approved_then_raised(&s, &author.id).await;
     assert_eq!(
         (high.status, high.risk_level),
         (LetterStatus::Approved, RiskLevel::High)
@@ -418,20 +422,7 @@ async fn failing_letter_reads_never_cost_an_announcement(s: SqlStorage) {
 /// by the next run: exactly one `letter.available`, never two.
 async fn risk_cleared_right_after_the_take_is_announced_once(s: SqlStorage) {
     let author = testing::create_user(&s, t0()).await;
-    let pending = testing::create_submitted_letter(&s, &author.id, RiskLevel::Normal, t0()).await;
-    s.moderate_letter(
-        ModerateLetter {
-            letter_id: pending.id.clone(),
-            status: LetterStatus::Approved,
-            risk_level: RiskLevel::High,
-            reason: None,
-            actor: hz_storage::testing::test_actor(StaffRole::Admin),
-        },
-        t0(),
-        0,
-    )
-    .await
-    .unwrap();
+    let pending = approved_then_raised(&s, &author.id).await;
 
     let double = TestStorage::wrapping(dyn_storage(&s), Mode::Delegate);
     let letter_id = pending.id.clone();

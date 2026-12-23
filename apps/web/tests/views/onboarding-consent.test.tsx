@@ -108,6 +108,7 @@ function unmount() {
 const createForm = () => (container.querySelector('input[name="ageRange"]')?.closest("form") ?? null) as HTMLFormElement | null;
 const consentBox = () => container.querySelector('input[name="sensitiveConsent"]') as HTMLInputElement | null;
 const ageRadio = (value: string) => container.querySelector(`input[name="ageRange"][value="${value}"]`) as HTMLInputElement | null;
+const chooseAge = (value: string) => act(async () => ageRadio(value)?.click());
 const telLinks = () => Array.from(container.querySelectorAll('a[href^="tel:"]')).map((a) => a.getAttribute("href"));
 const alerts = () => Array.from(container.querySelectorAll('[role="alert"]')).map((node) => node.textContent ?? "");
 
@@ -158,6 +159,7 @@ describe("onboarding consent before /config/public answered", () => {
     const statuses = Array.from(container.querySelectorAll('[role="status"]')).map((node) => node.textContent);
     expect(statuses).toContain(translate("en_US", "onboarding.consentLoading"));
     expect(container.textContent).not.toContain("{originMonths}");
+    await chooseAge("ADULT");
     await submit();
     expect(onboard).not.toHaveBeenCalled();
     expect(alerts()).toContain(translate("en_US", "onboarding.consentUnavailable"));
@@ -200,11 +202,40 @@ describe("onboarding consent", () => {
     const values = Array.from(container.querySelectorAll('input[name="ageRange"]')).map((input) => (input as HTMLInputElement).value);
     expect(values).toEqual(["UNDER_14", "UNDER_18", "ADULT"]);
     expect(container.textContent).toContain(translate("en_US", "age.under14"));
-    expect(ageRadio("ADULT")?.checked).toBe(true);
+  });
+
+  // The age decides whether counselors or peers read the letters and cannot be changed later. A choice made beforehand
+  // would turn a 15-year-old who skips the question into an adult.
+  it("chooses no age beforehand and asks for one before anything else", async () => {
+    await render();
+    for (const value of ["UNDER_14", "UNDER_18", "ADULT"]) expect(ageRadio(value)?.checked, value).toBe(false);
+    const group = ageRadio("ADULT")?.closest('[role="radiogroup"]');
+    expect(group?.getAttribute("aria-required")).toBe("true");
+    expect(group?.getAttribute("aria-invalid")).toBe("false");
+    expect(group?.textContent).toContain(translate("en_US", "onboarding.ageHint"));
+
+    // Consenting is not enough.
+    await act(async () => consentBox()?.click());
+    await submit();
+    expect(onboard).not.toHaveBeenCalled();
+    expect(alerts()).toEqual([translate("en_US", "onboarding.ageRequired")]);
+    expect(group?.getAttribute("aria-invalid")).toBe("true");
+    expect(group?.getAttribute("aria-describedby")).toContain("onboarding-age-error");
+    expect(document.activeElement).toBe(ageRadio("UNDER_14"));
+
+    // Choosing one clears the message and keeps the consent.
+    await chooseAge("ADULT");
+    expect(alerts()).toEqual([]);
+    expect(group?.getAttribute("aria-invalid")).toBe("false");
+    expect(consentBox()?.checked).toBe(true);
+    vi.mocked(onboard).mockResolvedValueOnce(CREATED);
+    await submit();
+    expect(vi.mocked(onboard).mock.calls[0][0]).toMatchObject({ ageRange: "ADULT", sensitiveConsent: true });
   });
 
   it("creates no session without the consent: no API call, an announced message, focus on the box", async () => {
     await render();
+    await chooseAge("ADULT");
     await submit();
     expect(onboard).not.toHaveBeenCalled();
     expect(alerts()).toContain(translate("en_US", "onboarding.consentRequired"));
@@ -340,13 +371,14 @@ describe("onboarding under 14", () => {
     document.cookie = `${UNDER14_COOKIE}=${Date.now() - 1000}; Path=${UNDER14_COOKIE_PATH}`;
     await render();
     expect(createForm()).not.toBeNull();
-    expect(ageRadio("UNDER_14")).not.toBeNull();
+    expect(ageRadio("UNDER_14")?.checked).toBe(false);
     expect(container.textContent).not.toContain(translate("en_US", "onboarding.under14Title"));
   });
 
   it("shows the same notice when the server itself refuses the age", async () => {
     vi.mocked(onboard).mockRejectedValueOnce(new ApiError(403, "UNDER_14"));
     await render();
+    await chooseAge("ADULT");
     await act(async () => consentBox()?.click());
     await submit();
     expect(onboard).toHaveBeenCalledTimes(1);

@@ -2,9 +2,10 @@
 //! MODERATOR (a COUNSELOR gets `403`); views are never masked.
 //!
 //! List filters: `pool` (letters: `PEER` by default, `COUNSELOR` for the
-//! letters of people aged 14 to 17), `status` (`ALL` = none), `risk`, `filter=today`,
+//! letters of people aged 14 to 17), `status` (`ALL` = none), `risk`, `filter=today`
+//! (letters also `unreviewed` and `withheld`),
 //! `tag` (letters, lower-cased emotion tag), `date=YYYY-MM-DD` (local day),
-//! `sort=asc`, `page` (1-based), `pageSize` (1..100, default 50), `month`
+//! `sort=asc|attention`, `page` (1-based), `pageSize` (1..100, default 50), `month`
 //! (calendar) and `tz`. Unknown enum values and zones are `422`; malformed
 //! `date` / `month` / `page` are ignored and the effective values echoed in
 //! `appliedFilters` (v0.2.2 parity).
@@ -20,7 +21,7 @@ use chrono_tz::Tz;
 use hz_core::moderation::{can_transition_letter, can_transition_reply};
 use hz_core::settings::FieldError;
 use hz_core::{LetterPool, LetterStatus, MaskState, ReplyStatus, RiskLevel, TranslationTargetType};
-use hz_storage::{AdminLetterQuery, AdminReplyQuery};
+use hz_storage::{AdminLetterQuery, AdminListOrder, AdminReplyQuery, LetterAttention};
 use utoipa::OpenApi;
 
 use crate::access_log::TrackedAccess;
@@ -91,6 +92,31 @@ pub(crate) fn pool_param(
     }
 }
 
+/// `filter` of the letter list, besides `today` (any case; an unknown value is
+/// no filter, as before).
+fn attention_param(pairs: &BTreeMap<String, String>) -> Option<LetterAttention> {
+    let raw = pairs.get("filter")?.trim();
+    [LetterAttention::Unreviewed, LetterAttention::Withheld]
+        .into_iter()
+        .find(|a| raw.eq_ignore_ascii_case(attention_key(*a)))
+}
+
+const fn attention_key(attention: LetterAttention) -> &'static str {
+    match attention {
+        LetterAttention::Unreviewed => "unreviewed",
+        LetterAttention::Withheld => "withheld",
+    }
+}
+
+/// `sort`: `attention` or `asc`, any case; anything else is newest first.
+fn order_param(pairs: &BTreeMap<String, String>) -> AdminListOrder {
+    match pairs.get("sort").map(|s| s.trim().to_ascii_lowercase()) {
+        Some(s) if s == "attention" => AdminListOrder::AttentionFirst,
+        Some(s) if s == "asc" => AdminListOrder::OldestFirst,
+        _ => AdminListOrder::NewestFirst,
+    }
+}
+
 /// The filters every staff list shares.
 #[derive(Debug, Clone)]
 struct ListWindow {
@@ -99,7 +125,7 @@ struct ListWindow {
     date: Option<NaiveDate>,
     created_from: Option<DateTime<Utc>>,
     created_to: Option<DateTime<Utc>>,
-    oldest_first: bool,
+    order: AdminListOrder,
     page: u32,
     page_size: u32,
     month: Month,
@@ -125,9 +151,6 @@ impl ListWindow {
         let today_from = today.then(|| today_start(tz, now));
         let (day_from, day_to) = date.map(|d| day_window(tz, d)).unzip();
         let created_from = [today_from, day_from].into_iter().flatten().max();
-        let oldest_first = pairs
-            .get("sort")
-            .is_some_and(|s| s.trim().eq_ignore_ascii_case("asc"));
         let page = pairs
             .get("page")
             .and_then(|p| p.trim().parse::<u32>().ok())
@@ -147,7 +170,7 @@ impl ListWindow {
             date,
             created_from,
             created_to: day_to,
-            oldest_first,
+            order: order_param(pairs),
             page,
             page_size,
             month,
@@ -155,7 +178,12 @@ impl ListWindow {
     }
 
     fn sort(&self) -> String {
-        if self.oldest_first { "asc" } else { "desc" }.to_owned()
+        match self.order {
+            AdminListOrder::AttentionFirst => "attention",
+            AdminListOrder::OldestFirst => "asc",
+            AdminListOrder::NewestFirst => "desc",
+        }
+        .to_owned()
     }
 }
 
@@ -187,6 +215,7 @@ pub async fn list_letters(
         .get("tag")
         .map(|t| t.trim().to_lowercase())
         .filter(|t| !t.is_empty());
+    let attention = attention_param(&pairs);
     let window = ListWindow::parse(&pairs, state.now(), &mut errors);
     if !errors.is_empty() {
         return Err(ApiError::validation(errors));
@@ -196,13 +225,14 @@ pub async fn list_letters(
             state
                 .storage
                 .admin_list_letters(AdminLetterQuery {
+                    attention,
                     pool: Some(pool),
                     status,
                     risk_level: risk,
                     emotion_tag: tag.clone(),
                     created_from: window.created_from,
                     created_to: window.created_to,
-                    oldest_first: window.oldest_first,
+                    order: window.order,
                     page: window.page - 1,
                     page_size: window.page_size,
                 })
@@ -225,6 +255,7 @@ pub async fn list_letters(
             today: window.today,
             tag,
             date: window.date.map(date_key),
+            attention: attention.map(|a| attention_key(a).to_owned()),
             sort: window.sort(),
             month: window.month.key(),
             time_zone: window.tz.name().to_owned(),
@@ -295,6 +326,8 @@ pub async fn letter_detail(
             .filter(|to| can_transition_letter(l.status, *to))
             .collect(),
         korean_translation,
+        pool: Some(l.pool),
+        needs_review: Some(detail.needs_review),
     }))
 }
 
@@ -334,7 +367,7 @@ pub async fn list_replies(
                     risk_level: risk,
                     created_from: window.created_from,
                     created_to: window.created_to,
-                    oldest_first: window.oldest_first,
+                    order: window.order,
                     page: window.page - 1,
                     page_size: window.page_size,
                 })

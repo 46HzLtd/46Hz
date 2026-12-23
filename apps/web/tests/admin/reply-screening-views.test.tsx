@@ -37,7 +37,8 @@ const session = {
 };
 vi.mock("@/lib/session/provider", () => ({ useSession: () => session }));
 
-import { AdminRepliesView, replyRiskParam, riskLabelKey, riskTone } from "@/components/views/AdminRepliesView";
+import { AdminRepliesView, replyRiskParam, riskLabelKey } from "@/components/views/AdminRepliesView";
+import { riskTone } from "@/lib/routing";
 import { AdminReplyDetailView } from "@/components/views/AdminReplyDetailView";
 import { ApiError } from "@/lib/api/client";
 import { getAdminReply, listAdminReplies, moderate } from "@/lib/api/endpoints";

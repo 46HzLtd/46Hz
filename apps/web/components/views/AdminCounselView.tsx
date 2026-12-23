@@ -7,7 +7,7 @@ import { ArrowLeft, Calendar, CheckCircle2, EyeOff, MessageCircleHeart, ShieldAl
 import { AdminNav } from "@/components/admin-nav";
 import { fieldErrorCode } from "@/components/staff-form-fields";
 import { TranslatedContentBox } from "@/components/translated-content-box";
-import { riskLabelKey, riskTone } from "@/components/views/AdminRepliesView";
+import { riskLabelKey } from "@/components/views/AdminRepliesView";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
@@ -23,6 +23,7 @@ import { counselLiveText } from "@/lib/crisis-alerts";
 import { useHzEvent } from "@/lib/events/provider";
 import { useAuthErrorHandler, useRequireStaff } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
+import { riskTone } from "@/lib/routing";
 import { usePageTitle } from "@/lib/use-page-title";
 import { useSession } from "@/lib/session/provider";
 import { formatDate } from "@/lib/utils";

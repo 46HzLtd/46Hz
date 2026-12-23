@@ -425,6 +425,16 @@ pub struct DashboardLetters {
     pub pending_letters: i64,
     /// `riskLevel = HIGH` (BLOCKED is not counted, v0.2.2 parity).
     pub high_risk: i64,
+    /// Peer-pool letters the screen found HIGH or BLOCKED that no staff member
+    /// has decided on yet (`GET /admin/letters?filter=unreviewed`). Absent
+    /// from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreviewed: Option<i64>,
+    /// APPROVED peer-pool letters at a risk peers never see
+    /// (`GET /admin/letters?filter=withheld`): their writers wait for replies
+    /// that cannot come. Absent from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withheld: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -703,7 +713,11 @@ pub struct AppliedLetterFilters {
     /// `YYYY-MM-DD` (local day in `timeZone`).
     #[schema(required = true)]
     pub date: Option<String>,
-    /// `asc` | `desc`.
+    /// `unreviewed` | `withheld`; absent without that filter and from older
+    /// servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attention: Option<String>,
+    /// `attention` | `asc` | `desc`.
     pub sort: String,
     /// Calendar month `YYYY-MM`.
     pub month: String,
@@ -726,6 +740,7 @@ pub struct AppliedReplyFilters {
     pub today: bool,
     #[schema(required = true)]
     pub date: Option<String>,
+    /// `attention` | `asc` | `desc`.
     pub sort: String,
     pub month: String,
     pub time_zone: String,
@@ -758,6 +773,10 @@ pub struct AdminLetterItem {
     /// 17). Absent from older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<LetterPool>,
+    /// The screen found it HIGH or BLOCKED and no staff member has decided on
+    /// it yet. Absent from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_review: Option<bool>,
 }
 
 impl AdminLetterItem {
@@ -780,6 +799,7 @@ impl AdminLetterItem {
             created_at: rfc3339(l.created_at),
             available_at: rfc3339(l.available_at),
             pool: Some(l.pool),
+            needs_review: Some(row.needs_review),
         }
     }
 }
@@ -812,11 +832,15 @@ pub struct AdminLetterQueryParams {
     pub status: Option<String>,
     /// RiskLevel or `ALL`.
     pub risk: Option<String>,
-    /// `today`: created since local midnight.
+    /// `today`: created since local midnight. `unreviewed`: found HIGH or
+    /// BLOCKED by the screen and not decided on by any staff member yet.
+    /// `withheld`: APPROVED in the peer pool at a risk peers never see.
     pub filter: Option<String>,
     /// Emotion tag (matched lower-cased).
     pub tag: Option<String>,
-    /// `asc` (oldest first); anything else is newest first.
+    /// `attention` (the `unreviewed` letters, then the other PENDING ones,
+    /// each oldest first; the rest newest first) or `asc` (oldest first);
+    /// anything else is newest first.
     pub sort: Option<String>,
     /// Local day `YYYY-MM-DD`.
     pub date: Option<String>,
@@ -842,7 +866,9 @@ pub struct AdminReplyQueryParams {
     pub risk: Option<String>,
     /// `today`: created since local midnight.
     pub filter: Option<String>,
-    /// `asc` (oldest first); anything else is newest first.
+    /// `attention` (PENDING replies the screen found HIGH, then the other
+    /// PENDING ones, each oldest first; the rest newest first) or `asc`
+    /// (oldest first); anything else is newest first.
     pub sort: Option<String>,
     /// Local day `YYYY-MM-DD`.
     pub date: Option<String>,
@@ -887,6 +913,15 @@ pub struct AdminLetterDetail {
     /// Cached Korean translation of `processedText` when available in DB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub korean_translation: Option<ContentTranslationView>,
+    /// Who answers it (`PEER` or `COUNSELOR`): a `PEER` letter is approved
+    /// only with `riskLevel` NORMAL. Absent from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<LetterPool>,
+    /// The screen found it HIGH or BLOCKED and no staff member has decided on
+    /// it yet (saving the current status and risk counts as a decision).
+    /// Absent from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_review: Option<bool>,
 }
 
 /// One row of `GET /admin/replies`.
@@ -1030,8 +1065,8 @@ impl ModerationEventDto {
 /// `POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`
 /// required, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`
 /// (`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`
-/// letters only: `riskLevel` NORMAL or SENSITIVE and non-empty `reason`
-/// required). Replies: `status` required, `action` absent or `MODERATE`.
+/// letters only: `riskLevel` NORMAL, or SENSITIVE for a counselor-pool letter,
+/// and non-empty `reason` required). Replies: `status` required, `action` absent or `MODERATE`.
 /// `newStatus` is accepted as an alias of `status`. Optional `spam: true` with
 /// a `REJECTED` decision applies the spam trust penalty and keeps ordinary
 /// origin retention.
@@ -1046,7 +1081,10 @@ pub struct ModerateRequest {
     /// LetterStatus (letters) or ReplyStatus (replies).
     pub status: Option<String>,
     /// Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`
-    /// (`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). Replies: optional,
+    /// (`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). A peer-pool
+    /// letter is approved (or restored) only with NORMAL, else
+    /// `422 VALIDATION_FAILED riskLevel: required`: the people who reply never
+    /// see one at another risk. Replies: optional,
     /// NORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:
     /// invalid`); stored with an APPROVED or PENDING decision, ignored with a
     /// REJECTED one (the reply keeps its risk). Approving a reply the screen

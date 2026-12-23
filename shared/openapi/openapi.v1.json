@@ -943,7 +943,7 @@
           {
             "name": "filter",
             "in": "query",
-            "description": "`today`: created since local midnight.",
+            "description": "`today`: created since local midnight. `unreviewed`: found HIGH or\nBLOCKED by the screen and not decided on by any staff member yet.\n`withheld`: APPROVED in the peer pool at a risk peers never see.",
             "required": false,
             "schema": {
               "type": "string"
@@ -961,7 +961,7 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "`asc` (oldest first); anything else is newest first.",
+            "description": "`attention` (the `unreviewed` letters, then the other PENDING ones,\neach oldest first; the rest newest first) or `asc` (oldest first);\nanything else is newest first.",
             "required": false,
             "schema": {
               "type": "string"
@@ -1389,7 +1389,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`targetType` / `action` / `status` / `riskLevel` enum, `reason` length_0_800; `riskLevel` required: approving a reply the screen found HIGH needs NORMAL or SENSITIVE; `riskLevel` invalid: a reply's risk is only ever named as NORMAL or SENSITIVE, and a REJECTED decision keeps the reply's stored risk)",
+            "description": "VALIDATION_FAILED (`targetType` / `action` / `status` / `riskLevel` enum, `reason` length_0_800; `riskLevel` required: approving a peer-pool letter needs NORMAL, and approving a reply the screen found HIGH needs NORMAL or SENSITIVE; `riskLevel` invalid: a reply's risk is only ever named as NORMAL or SENSITIVE, and a REJECTED decision keeps the reply's stored risk)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1630,7 +1630,7 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "`asc` (oldest first); anything else is newest first.",
+            "description": "`attention` (PENDING replies the screen found HIGH, then the other\nPENDING ones, each oldest first; the rest newest first) or `asc`\n(oldest first); anything else is newest first.",
             "required": false,
             "schema": {
               "type": "string"
@@ -6868,6 +6868,24 @@
             "type": "integer",
             "format": "int32"
           },
+          "needsReview": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The screen found it HIGH or BLOCKED and no staff member has decided on\nit yet (saving the current status and risk counts as a decision).\nAbsent from older servers."
+          },
+          "pool": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LetterPool",
+                "description": "Who answers it (`PEER` or `COUNSELOR`): a `PEER` letter is approved\nonly with `riskLevel` NORMAL. Absent from older servers."
+              }
+            ]
+          },
           "processedText": {
             "type": "string"
           },
@@ -6955,6 +6973,13 @@
           "maxReplies": {
             "type": "integer",
             "format": "int32"
+          },
+          "needsReview": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The screen found it HIGH or BLOCKED and no staff member has decided on\nit yet. Absent from older servers."
           },
           "pool": {
             "oneOf": [
@@ -7762,6 +7787,13 @@
           "timeZone"
         ],
         "properties": {
+          "attention": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`unreviewed` | `withheld`; absent without that filter and from older\nservers."
+          },
           "date": {
             "type": [
               "string",
@@ -7796,7 +7828,7 @@
           },
           "sort": {
             "type": "string",
-            "description": "`asc` | `desc`."
+            "description": "`attention` | `asc` | `desc`."
           },
           "status": {
             "oneOf": [
@@ -7854,7 +7886,8 @@
             ]
           },
           "sort": {
-            "type": "string"
+            "type": "string",
+            "description": "`attention` | `asc` | `desc`."
           },
           "status": {
             "oneOf": [
@@ -9237,6 +9270,22 @@
           "pendingLetters": {
             "type": "integer",
             "format": "int64"
+          },
+          "unreviewed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Peer-pool letters the screen found HIGH or BLOCKED that no staff member\nhas decided on yet (`GET /admin/letters?filter=unreviewed`). Absent\nfrom older servers."
+          },
+          "withheld": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "APPROVED peer-pool letters at a risk peers never see\n(`GET /admin/letters?filter=withheld`): their writers wait for replies\nthat cannot come. Absent from older servers."
           }
         }
       },
@@ -11585,7 +11634,7 @@
       },
       "ModerateRequest": {
         "type": "object",
-        "description": "`POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`\nrequired, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`\n(`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`\nletters only: `riskLevel` NORMAL or SENSITIVE and non-empty `reason`\nrequired). Replies: `status` required, `action` absent or `MODERATE`.\n`newStatus` is accepted as an alias of `status`. Optional `spam: true` with\na `REJECTED` decision applies the spam trust penalty and keeps ordinary\norigin retention.",
+        "description": "`POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`\nrequired, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`\n(`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`\nletters only: `riskLevel` NORMAL, or SENSITIVE for a counselor-pool letter,\nand non-empty `reason` required). Replies: `status` required, `action` absent or `MODERATE`.\n`newStatus` is accepted as an alias of `status`. Optional `spam: true` with\na `REJECTED` decision applies the spam trust penalty and keeps ordinary\norigin retention.",
         "required": [
           "targetType",
           "targetId"
@@ -11612,7 +11661,7 @@
               },
               {
                 "$ref": "#/components/schemas/RiskLevel",
-                "description": "Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`\n(`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). Replies: optional,\nNORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:\ninvalid`); stored with an APPROVED or PENDING decision, ignored with a\nREJECTED one (the reply keeps its risk). Approving a reply the screen\nfound HIGH needs it (`422 VALIDATION_FAILED riskLevel: required`)."
+                "description": "Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`\n(`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). A peer-pool\nletter is approved (or restored) only with NORMAL, else\n`422 VALIDATION_FAILED riskLevel: required`: the people who reply never\nsee one at another risk. Replies: optional,\nNORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:\ninvalid`); stored with an APPROVED or PENDING decision, ignored with a\nREJECTED one (the reply keeps its risk). Approving a reply the screen\nfound HIGH needs it (`422 VALIDATION_FAILED riskLevel: required`)."
               }
             ]
           },
