@@ -24,8 +24,11 @@
                     <HyperlinkButton Command="{x:Bind Vm.ChangeServerCommand}" Content="{x:Bind Strings.ServerChange, Mode=OneWay}" />
                 </controls:HzWrapPanel>
 
+                <!-- No age is checked beforehand: it decides who reads the letters and cannot be changed later. -->
                 <RadioButtons
                     x:Name="AgeChoices"
+                    AutomationProperties.HelpText="{x:Bind Strings.OnboardingAgeHint, Mode=OneWay}"
+                    AutomationProperties.IsRequiredForForm="True"
                     Header="{x:Bind Strings.OnboardingAgeRange, Mode=OneWay}"
                     ItemsSource="{x:Bind Vm.AgeOptions}"
                     MaxColumns="3"
@@ -36,7 +39,8 @@
                         </DataTemplate>
                     </RadioButtons.ItemTemplate>
                 </RadioButtons>
-                <!-- "Under 18" on a server with the counselor pool: counselors answer, no peer letters, the band stays.
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.OnboardingAgeHint, Mode=OneWay}" />
+                <!-- "14 to 17" on a server with the counselor pool: counselors answer, no peer letters, the band stays.
                      It shows and hides only (always open), so it is read where it stands, not announced. -->
                 <InfoBar
                     x:Name="Under18CounselorNote"

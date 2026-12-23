@@ -8,6 +8,7 @@ import {
   ActiveFilters,
   AdminListHeader,
   ADMIN_PAGE_SIZE,
+  EmptyAdminPage,
   FilterChips,
   Pagination,
   StatusChips,
@@ -28,6 +29,7 @@ import { browserTimeZone } from "@/lib/dates";
 import { useHzEvent } from "@/lib/events/provider";
 import { useRequireStaff } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
+import { riskTone } from "@/lib/routing";
 import { usePageTitle } from "@/lib/use-page-title";
 import { excerpt, formatDate } from "@/lib/utils";
 
@@ -37,14 +39,6 @@ const KNOWN_RISKS = new Set<string>(RiskLevelValues);
 
 export function replyStatusTone(status: ReplyStatus): StatusBadgeTone {
   return status === "APPROVED" ? "good" : status === "REJECTED" ? "danger" : "warning";
-}
-
-/** Badge tone of an automatic screening result. */
-export function riskTone(risk: RiskLevel | string | null | undefined): StatusBadgeTone {
-  if (risk === "NORMAL") return "good";
-  if (risk === "SENSITIVE") return "warning";
-  if (risk === "HIGH" || risk === "BLOCKED") return "danger";
-  return "neutral";
 }
 
 /** Locale key of a screening result's label; a level a newer server adds reads as unknown. */
@@ -206,7 +200,9 @@ export function AdminRepliesView() {
               href={href}
             />
 
-            {replies.length === 0 ? (
+            {replies.length === 0 && data.filteredCount > 0 ? (
+              <EmptyAdminPage total={data.filteredCount} href={href} />
+            ) : replies.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-border/80 bg-surface/60 p-10 text-center text-sm text-muted-foreground shadow-soft">
                 <p className="font-medium text-foreground">
                   {current.date ? t("admin.noRepliesOnDate") : t("admin.noPendingReplies")}

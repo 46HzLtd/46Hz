@@ -69,6 +69,32 @@ export function replyApprovalNeedsLowerRisk(riskLevel: RiskLevel | null | undefi
   return riskLevel === "HIGH" || riskLevel === "BLOCKED";
 }
 
+/**
+ * A peer letter is approved only at NORMAL: at any other risk the people who reply never see it (hz-core
+ * `letter_approval_needs_normal_risk`; hz-server refuses such an approval). A counselor-pool letter is answered at
+ * every risk. An absent pool (an older server) is the peer pool.
+ */
+export function letterApprovalNeedsNormalRisk(pool: LetterPool | null | undefined, riskLevel: RiskLevel): boolean {
+  return pool !== "COUNSELOR" && riskLevel !== "NORMAL";
+}
+
+/** An approved letter that nobody who replies can see: its writer waits for replies that cannot come. */
+export function isWithheldFromPeers(letter: {
+  status: LetterStatus;
+  riskLevel: RiskLevel;
+  pool?: LetterPool | null;
+}): boolean {
+  return letter.status === "APPROVED" && letterApprovalNeedsNormalRisk(letter.pool, letter.riskLevel);
+}
+
+/** Badge tone of a risk level for staff: HIGH and BLOCKED stand out from SENSITIVE. */
+export function riskTone(risk: RiskLevel | string | null | undefined): "neutral" | "good" | "warning" | "danger" {
+  if (risk === "NORMAL") return "good";
+  if (risk === "SENSITIVE") return "warning";
+  if (risk === "HIGH" || risk === "BLOCKED") return "danger";
+  return "neutral";
+}
+
 /** Support resources page for a reply the screen held back. */
 export const REPLY_ROUTED_PATH = "/support-resources?routed=reply";
 /** Support resources page for a letter or reply blocked by safety policy. */

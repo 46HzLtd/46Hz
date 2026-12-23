@@ -28,9 +28,12 @@ import { readUnder14Hold, startUnder14Hold } from "@/lib/under14";
 import { cn } from "@/lib/utils";
 
 const RADIO_CARD =
-  "group relative flex items-center min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border/70 bg-background/40 text-xs sm:text-sm font-medium cursor-pointer transition-all hover:border-accent/40 hover:bg-muted/30 has-[:checked]:border-accent has-[:checked]:bg-accent/5 has-[:checked]:font-semibold has-[:focus-visible]:focus-ring";
+  "group relative flex items-center min-h-[44px] px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-medium cursor-pointer transition-all hover:border-accent/40 hover:bg-muted/30 has-[:checked]:border-accent has-[:checked]:bg-accent/5 has-[:checked]:font-semibold has-[:focus-visible]:focus-ring";
 
 const CONSENT_ERROR_ID = "onboarding-consent-error";
+const AGE_ERROR_ID = "onboarding-age-error";
+const AGE_HINT_ID = "onboarding-age-hint";
+const AGE_LABEL_ID = "onboarding-age-label";
 
 /** Why no consent could be taken at the last submit. */
 type ConsentProblem = "required" | "unavailable";
@@ -40,6 +43,7 @@ type ConsentProblem = "required" | "unavailable";
  *
  * A session is created only with the separate consent to the processing of sensitive information (purpose, items,
  * retention with the server's live months, the right to refuse) and a link to the full privacy policy (`/privacy`).
+ * No age is chosen beforehand: it decides who reads the letters and cannot be changed later, so the person says it.
  * Answering "under 14" and pressing the button makes no account and calls no API: the view shows the youth line and
  * the way to the EXIT page instead, and this browser remembers the answer for a day (lib/under14.ts), after which the
  * age question can be answered again.
@@ -55,13 +59,15 @@ export function OnboardingView() {
   const [created, setCreated] = useState<{ user: UserProfile; code: string } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [restoring, setRestoring] = useState(false);
-  const [age, setAge] = useState<OnboardAgeRange>("ADULT");
+  const [age, setAge] = useState<OnboardAgeRange | null>(null);
+  const [ageMissing, setAgeMissing] = useState(false);
   const [consented, setConsented] = useState(false);
   const [consentProblem, setConsentProblem] = useState<ConsentProblem | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(() => params.get("error") === "invalid_code");
   // `answeredHere`: the person answered on this page view (focus moves to the notice), not on an earlier visit.
   const [under14, setUnder14] = useState<{ until: number; answeredHere: boolean } | null>(null);
+  const ageRef = useRef<HTMLFieldSetElement>(null);
   const consentRef = useRef<HTMLInputElement>(null);
   const guard = useRedirectSignedIn("/write", !restoring);
 
@@ -169,9 +175,10 @@ export function OnboardingView() {
   function holdUnder14() {
     setError(null);
     setConsentProblem(null);
-    // The form comes back on its default choice, with the consent unchecked, once the hold has passed.
+    // The form comes back with no age chosen and the consent unchecked once the hold has passed.
     setConsented(false);
-    setAge("ADULT");
+    setAge(null);
+    setAgeMissing(false);
     setUnder14({ until: startUnder14Hold(), answeredHere: true });
   }
 
@@ -181,6 +188,13 @@ export function OnboardingView() {
     if (submitting) return;
     setError(null);
     setConsentProblem(null);
+    if (!age) {
+      setAgeMissing(true);
+      const first = ageRef.current?.querySelector<HTMLInputElement>('input[name="ageRange"]');
+      first?.focus();
+      first?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      return;
+    }
     // The age comes first, as on the server: under 14 is answered before the consent is looked at, and never sent.
     if (age === "UNDER_14") {
       holdUnder14();
@@ -302,20 +316,39 @@ export function OnboardingView() {
           options={localeOptions.map((option) => ({ value: option.value, label: option.label }))}
         />
 
-        <fieldset className="mt-5">
-          <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-            {t("onboarding.ageRange")}
+        {/* role="radiogroup": a fieldset is a plain group, and only a radio group can say that a choice is required or
+            was missing. */}
+        <fieldset
+          ref={ageRef}
+          role="radiogroup"
+          aria-labelledby={AGE_LABEL_ID}
+          aria-required="true"
+          aria-invalid={ageMissing}
+          aria-describedby={ageMissing ? `${AGE_ERROR_ID} ${AGE_HINT_ID}` : AGE_HINT_ID}
+          className="mt-5"
+        >
+          <legend className="mb-1.5 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <span id={AGE_LABEL_ID}>{t("onboarding.ageRange")}</span>
+            <span className="rounded-md bg-danger/12 px-1.5 py-0.5 text-2xs font-bold text-danger" aria-hidden="true">
+              {t("common.requiredTag")}
+            </span>
           </legend>
+          <p id={AGE_HINT_ID} className="mb-2 text-xs leading-relaxed text-muted-foreground">
+            {t("onboarding.ageHint")}
+          </p>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             {OnboardAgeRangeValues.map((value) => (
-              <label key={value} className={RADIO_CARD}>
+              <label key={value} className={cn(RADIO_CARD, ageMissing ? "border-danger/60 bg-danger/[0.03]" : "border-border/70 bg-background/40")}>
                 <input
                   className="sr-only peer"
                   type="radio"
                   name="ageRange"
                   value={value}
                   checked={age === value}
-                  onChange={() => setAge(value)}
+                  onChange={() => {
+                    setAge(value);
+                    setAgeMissing(false);
+                  }}
                   required
                 />
                 {/* The chosen age shows a filled dot (drawn as a border, which forced colors keep) and bold text, never
@@ -330,6 +363,16 @@ export function OnboardingView() {
               </label>
             ))}
           </div>
+          {ageMissing ? (
+            <p
+              id={AGE_ERROR_ID}
+              role="alert"
+              className="mt-2.5 flex items-start gap-2 rounded-lg border border-danger/35 bg-danger/10 px-3 py-2 text-sm font-semibold text-danger"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{t("onboarding.ageRequired")}</span>
+            </p>
+          ) : null}
           {/* A server with the counselor pool says what 14 to 17 means before the account exists (older servers: nothing). */}
           <div aria-live="polite">
             {age === "UNDER_18" && publicConfig?.counselorPool === true ? (

@@ -107,6 +107,8 @@ pub async fn dashboard(
             letters_today: metrics.letters_today,
             pending_letters: metrics.pending_letters,
             high_risk: metrics.high_risk,
+            unreviewed: Some(metrics.unreviewed_letters),
+            withheld: Some(metrics.withheld_letters),
         },
         replies: DashboardReplies {
             reply_count: metrics.reply_count,

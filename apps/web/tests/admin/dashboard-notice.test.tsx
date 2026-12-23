@@ -204,25 +204,45 @@ describe("AdminView dashboard notices", () => {
     expect(container.textContent).toContain(translate("en_US", "admin.staffAccessNotice"));
   });
 
-  it("names the kind of a live alert (letter, reply or other) with its risk level and nothing else", async () => {
+  // What an alert says and where it leads: staff-alert-bar.test.tsx.
+  it("asks for the numbers again when an alert comes", async () => {
     vi.mocked(getAdminDashboard).mockResolvedValue(BASE_DASHBOARD);
     await renderAdmin("en_US");
-    const status = () => container.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? "";
-    const high = translate("en_US", "status.HIGH");
-    const blocked = translate("en_US", "status.BLOCKED");
-
+    expect(getAdminDashboard).toHaveBeenCalledTimes(1);
     await act(async () => alertHandler()({ targetType: "LETTER", targetId: "l1", riskLevel: "HIGH", action: "SAFETY_ROUTED", at: "2026-11-22T00:00:00Z" }));
-    expect(status()).toBe(translate("en_US", "admin.liveAlertHighRisk", { riskLevel: high }));
+    expect(getAdminDashboard).toHaveBeenCalledTimes(2);
+  });
 
-    await act(async () => alertHandler()({ targetType: "REPLY", targetId: "r1", riskLevel: "BLOCKED", action: "SAFETY_ROUTED", at: "2026-11-22T00:00:00Z" }));
-    expect(status()).toBe(translate("en_US", "admin.liveAlertReply", { riskLevel: blocked }));
+  it("puts the crisis letters nobody has decided on first and opens exactly those", async () => {
+    vi.mocked(getAdminDashboard).mockResolvedValue({
+      ...BASE_DASHBOARD,
+      letters: { ...BASE_DASHBOARD.letters, highRisk: 41, unreviewed: 2, withheld: 0 }
+    });
+    await renderAdmin("en_US");
+    const card = container.querySelector('a[href="/admin/letters?filter=unreviewed"]');
+    expect(card?.textContent).toContain(translate("en_US", "admin.metricsUnreviewed"));
+    expect(card?.textContent).toContain("2");
+    expect(card?.textContent, "not every crisis letter there ever was").not.toContain("41");
+    expect(card?.parentElement?.firstElementChild).toBe(card);
+    expect(container.querySelector('[data-testid="withheld-letters-notice"]')).toBeNull();
+  });
 
-    await act(async () =>
-      alertHandler()({ targetType: "COMMENT", targetId: "c1", riskLevel: "SEVERE" as never, action: "SAFETY_ROUTED", at: "2026-11-22T00:00:00Z" })
-    );
-    expect(status()).toBe(translate("en_US", "admin.liveAlertOther", { riskLevel: translate("en_US", "status.unrecognized") }));
-    expect(status()).not.toContain("SEVERE");
-    expect(getAdminDashboard).toHaveBeenCalledTimes(4);
+  it("tells about approved letters nobody who replies can see, with the way to them", async () => {
+    vi.mocked(getAdminDashboard).mockResolvedValue({
+      ...BASE_DASHBOARD,
+      letters: { ...BASE_DASHBOARD.letters, unreviewed: 0, withheld: 5 }
+    });
+    await renderAdmin("en_US");
+    const notice = container.querySelector('[data-testid="withheld-letters-notice"]');
+    expect(notice?.textContent).toContain(translate("en_US", "admin.withheldNotice", { count: "5" }));
+    expect(notice?.querySelector("a")?.getAttribute("href")).toBe("/admin/letters?filter=withheld");
+  });
+
+  it("keeps the old crisis card for a server that does not say what was decided", async () => {
+    vi.mocked(getAdminDashboard).mockResolvedValue({ ...BASE_DASHBOARD, letters: { ...BASE_DASHBOARD.letters, highRisk: 3 } });
+    await renderAdmin("en_US");
+    expect(container.querySelector('a[href="/admin/letters?risk=HIGH"]')?.textContent).toContain("3");
+    expect(container.querySelector('a[href="/admin/letters?filter=unreviewed"]')).toBeNull();
   });
 
   it("hides logout, the browser alert switch, and the retired emotion radar on /admin", async () => {

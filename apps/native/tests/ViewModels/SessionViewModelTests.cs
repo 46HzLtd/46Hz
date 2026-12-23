@@ -29,6 +29,14 @@ public sealed class OnboardingViewModelTests : IDisposable
 
     private static OptionItem<OnboardAgeRange> Age(OnboardingViewModel vm, OnboardAgeRange age) => vm.AgeOptions.Single(o => o.Value == age);
 
+    /// <summary>A screen on which 18 and over is already chosen (nothing is chosen beforehand).</summary>
+    private OnboardingViewModel CreateAdult()
+    {
+        var vm = Create();
+        vm.SelectAgeCommand.Execute(Age(vm, OnboardAgeRange.Adult));
+        return vm;
+    }
+
     [Fact]
     public async Task Onboarding_stores_the_token_reveals_the_code_once_and_forgets_it_on_continue()
     {
@@ -67,7 +75,7 @@ public sealed class OnboardingViewModelTests : IDisposable
     public async Task Opt_in_keeps_the_code_in_secure_storage_for_this_server_only()
     {
         OnboardReturns();
-        var vm = Create();
+        var vm = CreateAdult();
         vm.HasConsented = true;
         await vm.StartCommand.ExecuteAsync(null);
 
@@ -83,7 +91,7 @@ public sealed class OnboardingViewModelTests : IDisposable
     public async Task Server_errors_show_only_the_error_key()
     {
         _vm.OnError("POST", OnboardPath, HttpStatusCode.TooManyRequests, "RATE_LIMITED");
-        var vm = Create();
+        var vm = CreateAdult();
         vm.HasConsented = true;
 
         await vm.StartCommand.ExecuteAsync(null);
@@ -153,13 +161,40 @@ public sealed class OnboardingViewModelTests : IDisposable
         Assert.Contains(nameof(vm.ShowsUnder18CounselorNote), raised);
     }
 
+    // ---- the age range ----
+
+    /// <summary>The range decides whether counselors or peers read the letters and cannot be changed later: a choice
+    /// made beforehand would turn a 15-year-old who skips the question into an adult.</summary>
+    [Fact]
+    public async Task No_age_is_chosen_beforehand_and_nothing_is_sent_without_one()
+    {
+        OnboardReturns();
+        var vm = Create();
+        Assert.Null(vm.SelectedAge);
+        Assert.All(vm.AgeOptions, option => Assert.False(option.IsSelected));
+
+        // Consenting is not enough.
+        vm.HasConsented = true;
+        await vm.StartCommand.ExecuteAsync(null);
+        Assert.Empty(_vm.Handler.Requests);
+        Assert.Equal(LocaleKeys.OnboardingAgeRequired, vm.ErrorKey);
+        Assert.False(vm.IsCodeRevealed);
+
+        // Choosing one takes the reminder away and keeps the consent.
+        vm.SelectAgeCommand.Execute(Age(vm, OnboardAgeRange.Under18));
+        Assert.Null(vm.ErrorKey);
+        Assert.True(vm.HasConsented);
+        await vm.StartCommand.ExecuteAsync(null);
+        Assert.Contains("\"ageRange\":\"UNDER_18\"", Assert.Single(_vm.Requests("POST", OnboardPath)).Body, StringComparison.Ordinal);
+    }
+
     // ---- consent to the processing of sensitive information ----
 
     [Fact]
     public async Task Without_the_consent_nothing_is_sent_and_the_screen_asks_for_it()
     {
         OnboardReturns();
-        var vm = Create();
+        var vm = CreateAdult();
         Assert.False(vm.HasConsented);
 
         await vm.StartCommand.ExecuteAsync(null);
@@ -223,7 +258,7 @@ public sealed class OnboardingViewModelTests : IDisposable
         Assert.Empty(_vm.Handler.Requests);
         Assert.Null(vm.ErrorKey);
         Assert.False(vm.HasConsented);
-        Assert.Equal(OnboardAgeRange.Under18, vm.SelectedAge.Value);
+        Assert.Equal(OnboardAgeRange.Under18, vm.SelectedAge?.Value);
         Assert.True(vm.ShowsChoices);
         Assert.Empty(_vm.Navigator.Calls);
 
@@ -255,7 +290,6 @@ public sealed class OnboardingViewModelTests : IDisposable
     {
         OnboardReturns();
         var vm = Create();
-        Assert.Equal(OnboardAgeRange.Adult, vm.SelectedAge.Value);
         Assert.Equal([OnboardAgeRange.Under14, OnboardAgeRange.Under18, OnboardAgeRange.Adult], vm.AgeOptions.Select(o => o.Value));
         Assert.Equal(_vm.I18n[LocaleKeys.AgeUnder14], vm.AgeOptions[0].Label);
 
@@ -311,7 +345,7 @@ public sealed class OnboardingViewModelTests : IDisposable
 
         // Pressing Start again, or choosing another age, does nothing while the answer is remembered.
         vm.SelectAgeCommand.Execute(Age(vm, OnboardAgeRange.Adult));
-        Assert.Equal(OnboardAgeRange.Under14, vm.SelectedAge.Value);
+        Assert.Equal(OnboardAgeRange.Under14, vm.SelectedAge?.Value);
         vm.HasConsented = true;
         await vm.StartCommand.ExecuteAsync(null);
         Assert.Empty(_vm.Handler.Requests);
@@ -338,7 +372,7 @@ public sealed class OnboardingViewModelTests : IDisposable
         await later.StartCommand.ExecuteAsync(null);
         Assert.Empty(_vm.Requests("POST", OnboardPath));
 
-        // The day is over: the same screen opens the question again on its default choice, the consent unticked.
+        // The day is over: the same screen opens the question again with no age chosen, the consent unticked.
         _vm.Clock.Advance(TimeSpan.FromHours(1));
         await later.OnAppearingAsync();
         Assert.False(later.IsUnder14Blocked);
@@ -346,13 +380,13 @@ public sealed class OnboardingViewModelTests : IDisposable
         Assert.False(later.HasConsented);
         Assert.Null(_vm.Preferences.Get(Under14Gate.PreferenceKey));
 
-        // The first screen still showed "under 14" as its choice: it goes back to the default too.
+        // The first screen still showed "under 14" as its choice: it is taken away too.
         await first.OnAppearingAsync();
         Assert.False(first.IsUnder14Blocked);
-        Assert.Equal(OnboardAgeRange.Adult, first.SelectedAge.Value);
-        Assert.True(first.AgeOptions[^1].IsSelected);
-        Assert.False(first.AgeOptions[0].IsSelected);
+        Assert.Null(first.SelectedAge);
+        Assert.All(first.AgeOptions, option => Assert.False(option.IsSelected));
 
+        later.SelectAgeCommand.Execute(Age(later, OnboardAgeRange.Adult));
         later.HasConsented = true;
         await later.StartCommand.ExecuteAsync(null);
         Assert.Single(_vm.Requests("POST", OnboardPath));
@@ -363,7 +397,7 @@ public sealed class OnboardingViewModelTests : IDisposable
     public async Task A_server_that_refuses_for_age_is_believed_and_no_session_is_kept()
     {
         _vm.OnError("POST", OnboardPath, HttpStatusCode.Forbidden, "UNDER_14");
-        var vm = Create();
+        var vm = CreateAdult();
         vm.HasConsented = true;
 
         await vm.StartCommand.ExecuteAsync(null);

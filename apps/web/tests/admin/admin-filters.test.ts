@@ -10,7 +10,7 @@ describe("admin list URL state (v0.2.2 buildUrl)", () => {
       risk: undefined,
       filter: undefined,
       tag: undefined,
-      sort: "desc",
+      sort: "attention",
       view: "list",
       date: undefined,
       month: undefined,
@@ -24,15 +24,16 @@ describe("admin list URL state (v0.2.2 buildUrl)", () => {
     expect(p.page).toBe(3);
     expect(parse("page=-2").page).toBe(1);
     expect(parse("page=abc").page).toBe(1);
-    expect(parse("sort=sideways&view=grid").sort).toBe("desc");
+    expect(parse("sort=sideways&view=grid").sort).toBe("attention");
+    expect(parse("sort=desc").sort).toBe("desc");
   });
 
-  it("keeps the fixed key order and drops defaults (sort=desc, view=list, page=1)", () => {
+  it("keeps the fixed key order and drops defaults (sort=attention, view=list, page=1)", () => {
     const current = parse("page=2&month=2026-10&date=2026-10-01&view=calendar&sort=asc&tag=sad&filter=today&risk=HIGH&status=PENDING");
     expect(buildAdminUrl("/admin/letters", current)).toBe(
       "/admin/letters?status=PENDING&risk=HIGH&filter=today&tag=sad&sort=asc&view=calendar&date=2026-10-01&month=2026-10&page=2"
     );
-    expect(buildAdminUrl("/admin/letters", current, { sort: "desc", view: "list", page: "1" })).toBe(
+    expect(buildAdminUrl("/admin/letters", current, { sort: "attention", view: "list", page: "1" })).toBe(
       "/admin/letters?status=PENDING&risk=HIGH&filter=today&tag=sad&date=2026-10-01&month=2026-10"
     );
   });
@@ -45,7 +46,8 @@ describe("admin list URL state (v0.2.2 buildUrl)", () => {
   });
 
   it("exposes the calendar's currentParams record without defaults", () => {
-    expect(adminParamsRecord(parse("view=list&sort=desc&page=1&month=2026-11"))).toEqual({
+    expect(buildAdminUrl("/admin/letters", parse("sort=desc"))).toBe("/admin/letters?sort=desc");
+    expect(adminParamsRecord(parse("view=list&sort=attention&page=1&month=2026-11"))).toEqual({
       status: undefined,
       risk: undefined,
       filter: undefined,

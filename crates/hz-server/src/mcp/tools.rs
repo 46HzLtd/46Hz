@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use hz_core::ai::{AiMode, AnonymizationResult, ProcessLetterInput, RiskClassificationResult};
 use hz_core::{LetterPool as Pool, LetterStatus, ReplyType, RiskLevel};
-use hz_storage::{AdminLetterQuery, ModerationLogQuery, StorageError};
+use hz_storage::{AdminLetterQuery, AdminListOrder, ModerationLogQuery, StorageError};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -268,7 +268,7 @@ async fn resonance_status(state: &AppState) -> Result<ResonanceStatus, String> {
             .admin_list_letters(AdminLetterQuery {
                 status: Some(LetterStatus::Approved),
                 risk_level: Some(RiskLevel::Normal),
-                oldest_first: true,
+                order: AdminListOrder::OldestFirst,
                 page,
                 page_size: SCAN_PAGE_SIZE,
                 ..AdminLetterQuery::default()

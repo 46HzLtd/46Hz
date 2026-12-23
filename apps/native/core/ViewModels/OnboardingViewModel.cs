@@ -60,30 +60,29 @@ public sealed partial class OnboardingViewModel : ViewModelBase
         ];
         ReplyTypeOptions = [.. LabelKeys.ReplyTypes.Select(t => new OptionItem<ReplyType>(i18n, t, LabelKeys.Of(t)))];
         YouthLine = new HotlineItemViewModel(i18n, CrisisHotlines.ById(YouthLineId));
-        SelectedAge = DefaultAge;
         SelectedReplyType = ReplyTypeOptions[0];
         IsUnder14Blocked = _under14.IsBlocked;
     }
 
-    /// <summary>Under 14, under 18, 18 and over, in that order.</summary>
+    /// <summary>Under 14, 14 to 17, 18 and over, in that order.</summary>
     public IReadOnlyList<OptionItem<OnboardAgeRange>> AgeOptions { get; }
 
     public IReadOnlyList<OptionItem<ReplyType>> ReplyTypeOptions { get; }
 
-    /// <summary>The choice the screen starts with (and returns to once an "under 14" answer is forgotten).</summary>
-    private OptionItem<OnboardAgeRange> DefaultAge => AgeOptions[^1];
-
+    /// <summary>The chosen age range; <c>null</c> until the person chooses one (and again once an "under 14" answer is
+    /// forgotten). Nothing is chosen beforehand: the range decides who reads the letters and cannot be changed later, so
+    /// a 15-year-old who skips the question must not become an adult.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsUnder18CounselorNote))]
-    public partial OptionItem<OnboardAgeRange> SelectedAge { get; set; }
+    public partial OptionItem<OnboardAgeRange>? SelectedAge { get; set; }
 
     /// <summary>
-    /// "Under 18" is chosen on a server with the counselor pool (<c>counselorPool</c> in its public config, since this
+    /// "14 to 17" is chosen on a server with the counselor pool (<c>counselorPool</c> in its public config, since this
     /// screen runs before there is a session): the note that counselors answer the letters, that the letterbox answers
     /// no one else's, and that the band cannot be changed later. Never on a server without the pool, where minors are
     /// answered by peers as before.
     /// </summary>
-    public bool ShowsUnder18CounselorNote => SelectedAge.Value == OnboardAgeRange.Under18 && _config.CounselorPool;
+    public bool ShowsUnder18CounselorNote => SelectedAge?.Value == OnboardAgeRange.Under18 && _config.CounselorPool;
 
     [ObservableProperty]
     public partial OptionItem<ReplyType> SelectedReplyType { get; set; }
@@ -170,13 +169,13 @@ public sealed partial class OnboardingViewModel : ViewModelBase
     }
 
     /// <summary>Follows the remembered answer: holds the screen while it is remembered, and opens the question again
-    /// (on the default choice, with the consent unchecked) once it is forgotten.</summary>
+    /// (with no age chosen and the consent unchecked) once it is forgotten.</summary>
     private void RefreshUnder14()
     {
         var blocked = _under14.IsBlocked;
         if (IsUnder14Blocked && !blocked)
         {
-            SelectedAge = DefaultAge;
+            SelectedAge = null;
             HasConsented = false;
         }
         IsUnder14Blocked = blocked;
@@ -194,11 +193,15 @@ public sealed partial class OnboardingViewModel : ViewModelBase
         OnPropertyChanged(nameof(Under14RetryText));
     }
 
-    partial void OnSelectedAgeChanged(OptionItem<OnboardAgeRange> value)
+    partial void OnSelectedAgeChanged(OptionItem<OnboardAgeRange>? value)
     {
         foreach (var option in AgeOptions)
         {
             option.IsSelected = ReferenceEquals(option, value);
+        }
+        if (value is not null && ErrorKey == LocaleKeys.OnboardingAgeRequired)
+        {
+            ErrorKey = null;
         }
     }
 
@@ -240,8 +243,13 @@ public sealed partial class OnboardingViewModel : ViewModelBase
         {
             return;
         }
+        if (SelectedAge is not { Value: var age })
+        {
+            ErrorKey = LocaleKeys.OnboardingAgeRequired;
+            return;
+        }
         // The age comes first, as on the server: under 14 is answered before the consent is looked at.
-        if (SelectedAge.Value == OnboardAgeRange.Under14)
+        if (age == OnboardAgeRange.Under14)
         {
             HoldUnder14();
             return;
@@ -255,7 +263,7 @@ public sealed partial class OnboardingViewModel : ViewModelBase
         {
             var response = await _api.OnboardAsync(new OnboardRequest
             {
-                AgeRange = SelectedAge.Value,
+                AgeRange = age,
                 PreferredReplyType = SelectedReplyType.Value,
                 Language = I18n.CurrentLocale,
                 SensitiveConsent = true,

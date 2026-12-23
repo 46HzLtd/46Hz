@@ -14,16 +14,17 @@ use hz_core::crypto::{
     generate_migration_code, generate_session_token, hash_session_token, normalize_migration_code,
 };
 use hz_core::{
-    LetterStatus, OriginTargetType, OriginTier, OsFamily, ReplyStatus, ReplyType, RiskLevel,
-    SealState, StaffRole,
+    AgeRange, LetterStatus, OriginTargetType, OriginTier, OsFamily, ReplyStatus, ReplyType,
+    RiskLevel, SealState, StaffRole,
 };
 use hz_storage::migrate;
 use hz_storage::seed::{seed_demo_data, seed_support_resources_if_empty};
 use hz_storage::testing::{self, draft_input, new_user_input};
 use hz_storage::{
-    AdminLetterQuery, AdminReplyQuery, ConfirmDraft, EngineKind, NewUser, OriginSummary,
-    PreferencesPatch, SessionClient, SettingsAudit, SqlStorage, StorageEngine, StorageError,
-    SupportResourceInput, SupportResourceOrder,
+    AdminLetterQuery, AdminListOrder, AdminReplyQuery, ConfirmDraft, EngineKind, LetterAttention,
+    ModerateLetter, ModerationLogQuery, NewUser, OriginSummary, OverrideLetterRisk,
+    PreferencesPatch, RestoreBlockedLetter, SessionClient, SettingsAudit, SqlStorage,
+    StorageEngine, StorageError, SupportResourceInput, SupportResourceOrder,
 };
 
 dual!(
@@ -35,6 +36,9 @@ dual!(
     origin_stats_count_by_seal_state,
     privacy_no_plaintext_credentials_at_rest,
     admin_letter_list_filters_and_paging,
+    peer_letters_are_approved_only_at_normal,
+    letters_that_need_a_person_come_first,
+    replies_that_need_a_person_come_first,
     admin_reply_list_and_details,
     dashboard_users_and_calendar,
     compliance_candidates_and_incident_sources,
@@ -903,7 +907,7 @@ async fn admin_letter_list_filters_and_paging(s: SqlStorage) {
         .admin_list_letters(AdminLetterQuery {
             created_from: Some(mins(1)),
             created_to: Some(mins(3)),
-            oldest_first: true,
+            order: AdminListOrder::OldestFirst,
             ..Default::default()
         })
         .await
@@ -920,7 +924,7 @@ async fn admin_letter_list_filters_and_paging(s: SqlStorage) {
         .admin_list_letters(AdminLetterQuery {
             page: 1,
             page_size: 3,
-            oldest_first: true,
+            order: AdminListOrder::OldestFirst,
             ..Default::default()
         })
         .await
@@ -945,6 +949,342 @@ async fn admin_letter_list_filters_and_paging(s: SqlStorage) {
         .unwrap();
     assert_eq!(default_page.rows.len(), 50, "page_size 0 means 50");
     assert_eq!(default_page.total_filtered, 54);
+}
+
+fn decide(letter_id: &str, status: LetterStatus, risk_level: RiskLevel) -> ModerateLetter {
+    ModerateLetter {
+        letter_id: letter_id.to_owned(),
+        status,
+        risk_level,
+        reason: None,
+        actor: testing::test_actor(StaffRole::Moderator),
+    }
+}
+
+/// An approval promises that the people who reply will see the letter, so the
+/// storage refuses one that would leave a peer-pool letter approved and seen by
+/// nobody.
+async fn peer_letters_are_approved_only_at_normal(s: SqlStorage) {
+    let author = user(&s).await;
+    let responder = user(&s).await;
+    let refused = |result: Result<hz_core::Letter, StorageError>, what: &str| match result {
+        Err(StorageError::Validation { field, code }) => {
+            assert_eq!(
+                (field.as_str(), code.as_str()),
+                ("riskLevel", "required"),
+                "{what}"
+            );
+        }
+        other => panic!("{what}: expected riskLevel required, got {other:?}"),
+    };
+
+    // SENSITIVE is how every letter waits while no AI is configured; HIGH went
+    // to the support resources.
+    for start in [RiskLevel::Sensitive, RiskLevel::High] {
+        let letter = testing::create_submitted_letter(&s, &author.id, start, t0()).await;
+        for risk in [RiskLevel::Sensitive, RiskLevel::High, RiskLevel::Blocked] {
+            refused(
+                s.moderate_letter(decide(&letter.id, LetterStatus::Approved, risk), mins(1), 0)
+                    .await,
+                &format!("{start:?} letter approved at {risk:?}"),
+            );
+        }
+        assert_eq!(
+            s.get_letter(&letter.id).await.unwrap().unwrap(),
+            letter,
+            "a refused approval changes nothing"
+        );
+        let staff_rows = s
+            .list_moderation_events(ModerationLogQuery {
+                target_id: Some(letter.id.clone()),
+                limit: 50,
+                ..ModerationLogQuery::default()
+            })
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.actor_id.is_some())
+            .count();
+        assert_eq!(staff_rows, 0, "and records nothing");
+
+        let approved = s
+            .moderate_letter(
+                decide(&letter.id, LetterStatus::Approved, RiskLevel::Normal),
+                mins(1),
+                0,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (approved.status, approved.risk_level),
+            (LetterStatus::Approved, RiskLevel::Normal)
+        );
+        let pool = s
+            .find_available_reply_letters(&responder.id, mins(2), LEASE, 0)
+            .await
+            .unwrap();
+        assert!(
+            pool.iter().any(|p| p.id == letter.id),
+            "an approved letter is seen by the people who reply"
+        );
+
+        // Taking it back out of the pool stays possible.
+        let withdrawn = s
+            .moderate_letter(
+                decide(&letter.id, LetterStatus::Approved, RiskLevel::Sensitive),
+                mins(3),
+                0,
+            )
+            .await
+            .unwrap();
+        assert_eq!(withdrawn.risk_level, RiskLevel::Sensitive);
+    }
+
+    // The same for a letter restored from a wrong automatic rejection.
+    let blocked =
+        testing::create_submitted_letter(&s, &author.id, RiskLevel::Blocked, mins(4)).await;
+    assert_eq!(blocked.status, LetterStatus::Rejected);
+    let restore = |risk_level| RestoreBlockedLetter {
+        letter_id: blocked.id.clone(),
+        risk_level,
+        reason: Some("figurative".into()),
+        actor: testing::test_actor(StaffRole::Moderator),
+    };
+    refused(
+        s.restore_blocked_letter(restore(RiskLevel::Sensitive), mins(5), 0)
+            .await,
+        "restored at SENSITIVE",
+    );
+    assert_eq!(
+        s.get_letter(&blocked.id).await.unwrap().unwrap().status,
+        LetterStatus::Rejected
+    );
+    let restored = s
+        .restore_blocked_letter(restore(RiskLevel::Normal), mins(5), 0)
+        .await
+        .unwrap();
+    assert_eq!(restored.status, LetterStatus::Approved);
+
+    // Counselors answer a letter of someone aged 14 to 17 at every risk.
+    let young = s
+        .create_user(
+            NewUser {
+                age_range: AgeRange::Under18,
+                ..new_user_input()
+            },
+            t0(),
+        )
+        .await
+        .unwrap();
+    let theirs =
+        testing::create_submitted_letter(&s, &young.id, RiskLevel::Sensitive, mins(6)).await;
+    let kept = s
+        .moderate_letter(
+            decide(&theirs.id, LetterStatus::Approved, RiskLevel::Sensitive),
+            mins(7),
+            0,
+        )
+        .await
+        .unwrap();
+    assert_eq!(kept.status, LetterStatus::Approved);
+}
+
+async fn letters_that_need_a_person_come_first(s: SqlStorage) {
+    let author = user(&s).await;
+    // A HIGH draft is nobody's to review: its writer has not sent it.
+    s.create_draft(draft_input(&author.id, RiskLevel::High), mins(0))
+        .await
+        .unwrap();
+    let decided = testing::create_approved_letter(&s, &author.id, mins(1)).await;
+    let old_crisis =
+        testing::create_submitted_letter(&s, &author.id, RiskLevel::High, mins(2)).await;
+    let old_pending =
+        testing::create_submitted_letter(&s, &author.id, RiskLevel::Sensitive, mins(3)).await;
+    let blocked =
+        testing::create_submitted_letter(&s, &author.id, RiskLevel::Blocked, mins(4)).await;
+    let new_crisis =
+        testing::create_submitted_letter(&s, &author.id, RiskLevel::High, mins(5)).await;
+    let new_pending =
+        testing::create_submitted_letter(&s, &author.id, RiskLevel::Normal, mins(6)).await;
+    let latest = testing::create_approved_letter(&s, &author.id, mins(7)).await;
+
+    let list = |attention, order, page_size, page| {
+        let s = s.clone();
+        async move {
+            let page = s
+                .admin_list_letters(AdminLetterQuery {
+                    attention,
+                    order,
+                    page,
+                    page_size,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            let ids: Vec<String> = page.rows.iter().map(|r| r.letter.id.clone()).collect();
+            let open: Vec<String> = page
+                .rows
+                .iter()
+                .filter(|r| r.needs_review)
+                .map(|r| r.letter.id.clone())
+                .collect();
+            (ids, open, page.total_filtered)
+        }
+    };
+    let first = AdminListOrder::AttentionFirst;
+
+    let (ids, open, total) = list(None, first, 0, 0).await;
+    assert_eq!(total, 8);
+    assert_eq!(
+        ids[..7],
+        [
+            &old_crisis.id,
+            &blocked.id,
+            &new_crisis.id,
+            &old_pending.id,
+            &new_pending.id,
+            &latest.id,
+            &decided.id,
+        ]
+        .map(Clone::clone),
+        "undecided crisis letters, then the waiting ones, the longest wait on top; the rest newest first"
+    );
+    assert_eq!(
+        open,
+        [&old_crisis.id, &blocked.id, &new_crisis.id].map(Clone::clone)
+    );
+    // The groups hold across pages.
+    let (second_page, _, _) = list(None, first, 2, 1).await;
+    assert_eq!(
+        second_page,
+        [&new_crisis.id, &old_pending.id].map(Clone::clone)
+    );
+
+    let unreviewed = Some(LetterAttention::Unreviewed);
+    let (ids, _, total) = list(unreviewed, first, 0, 0).await;
+    assert_eq!(total, 3);
+    assert_eq!(
+        ids,
+        [&old_crisis.id, &blocked.id, &new_crisis.id].map(Clone::clone)
+    );
+    let metrics = s.dashboard_metrics(t0()).await.unwrap();
+    assert_eq!(
+        (metrics.unreviewed_letters, metrics.withheld_letters),
+        (3, 0)
+    );
+    assert!(
+        s.admin_letter_detail(&old_crisis.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .needs_review
+    );
+
+    // Saving a decision that changes nothing is a decision.
+    s.moderate_letter(
+        decide(
+            &old_crisis.id,
+            LetterStatus::RoutedToSupport,
+            RiskLevel::High,
+        ),
+        mins(8),
+        0,
+    )
+    .await
+    .unwrap();
+    assert!(
+        !s.admin_letter_detail(&old_crisis.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .needs_review
+    );
+    // Staff who raise a waiting letter to HIGH put it on top, already reviewed.
+    s.override_letter_risk(
+        OverrideLetterRisk {
+            letter_id: new_pending.id.clone(),
+            risk_level: RiskLevel::High,
+            reason: None,
+            actor: testing::test_actor(StaffRole::Moderator),
+        },
+        mins(8),
+    )
+    .await
+    .unwrap();
+    let (ids, open, _) = list(None, first, 0, 0).await;
+    assert_eq!(
+        ids[..4],
+        [
+            &blocked.id,
+            &new_crisis.id,
+            &new_pending.id,
+            &old_pending.id
+        ]
+        .map(Clone::clone)
+    );
+    assert_eq!(open, [&blocked.id, &new_crisis.id].map(Clone::clone));
+
+    // An approved letter taken out of the pool is listed as withheld until its
+    // risk is cleared again.
+    let risk = |risk_level| decide(&latest.id, LetterStatus::Approved, risk_level);
+    s.moderate_letter(risk(RiskLevel::Sensitive), mins(9), 0)
+        .await
+        .unwrap();
+    let withheld = Some(LetterAttention::Withheld);
+    let (ids, _, total) = list(withheld, first, 0, 0).await;
+    assert_eq!((ids, total), (vec![latest.id.clone()], 1));
+    let metrics = s.dashboard_metrics(t0()).await.unwrap();
+    assert_eq!(
+        (metrics.unreviewed_letters, metrics.withheld_letters),
+        (2, 1)
+    );
+    s.moderate_letter(risk(RiskLevel::Normal), mins(10), 0)
+        .await
+        .unwrap();
+    assert_eq!(list(withheld, first, 0, 0).await.2, 0);
+}
+
+async fn replies_that_need_a_person_come_first(s: SqlStorage) {
+    let author = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let mut replies = Vec::new();
+    for (minute, risk) in [
+        (1, "SENSITIVE"),
+        (2, "HIGH"),
+        (3, "NORMAL"),
+        (4, "HIGH"),
+        (5, "BLOCKED"),
+    ] {
+        let responder = user(&s).await;
+        let reply = reply_as(&s, &letter.id, &responder.id, mins(minute)).await;
+        sqlx::query("UPDATE replies SET risk_level = $1 WHERE id = $2")
+            .bind(risk)
+            .bind(reply.id.as_str())
+            .execute(s.pool())
+            .await
+            .unwrap();
+        replies.push(reply.id);
+    }
+    // The blocked one is already rejected; it needs nobody.
+    moderate_reply(&s, &replies[4], ReplyStatus::Rejected, mins(6), 0).await;
+
+    let page = s
+        .admin_list_replies(AdminReplyQuery {
+            order: AdminListOrder::AttentionFirst,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let order: Vec<usize> = page
+        .rows
+        .iter()
+        .map(|r| replies.iter().position(|id| *id == r.reply.id).unwrap())
+        .collect();
+    assert_eq!(
+        order,
+        [1, 3, 0, 2, 4],
+        "HIGH ones, then the other waiting ones, then the decided one"
+    );
 }
 
 async fn admin_reply_list_and_details(s: SqlStorage) {
@@ -984,7 +1324,7 @@ async fn admin_reply_list_and_details(s: SqlStorage) {
     let ranged = s
         .admin_list_replies(AdminReplyQuery {
             created_from: Some(mins(2)),
-            oldest_first: true,
+            order: AdminListOrder::OldestFirst,
             ..Default::default()
         })
         .await
@@ -1048,6 +1388,7 @@ async fn dashboard_users_and_calendar(s: SqlStorage) {
     assert_eq!(m.letters_today, 3, "yesterday's draft is not today");
     assert_eq!(m.pending_letters, 1);
     assert_eq!(m.high_risk, 1);
+    assert_eq!((m.unreviewed_letters, m.withheld_letters), (1, 0));
     assert_eq!((m.feedback_count, m.reports, m.understood_count), (1, 1, 1));
     assert_eq!(
         (

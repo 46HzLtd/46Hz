@@ -104,7 +104,7 @@ describe("consent and under-14 copy", () => {
   it("labels the three age choices, the Korean ones in the same style", () => {
     expect(OnboardAgeRangeValues).toEqual(["UNDER_14", "UNDER_18", "ADULT"]);
     expect(translate("ko_KR", "age.under14")).toBe("14세 미만");
-    expect(translate("ko_KR", "age.under18")).toBe("18세 미만");
+    expect(translate("ko_KR", "age.under18")).toBe("14~17세");
     expect(translate("ko_KR", "age.adult")).toBe("18세 이상");
     expect(translate("en_US", "age.under14")).toBe("Under 14");
     expect(translate("zh_CN", "age.under14")).toBe("未满 14 岁");

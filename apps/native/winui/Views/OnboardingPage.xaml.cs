@@ -70,7 +70,7 @@ public sealed partial class OnboardingPage : HzPage
         switch (e.PropertyName)
         {
             case nameof(OnboardingViewModel.SelectedAge):
-                // The view model can move this choice itself (back to the default once "under 14" is forgotten).
+                // The view model can move this choice itself (back to none once "under 14" is forgotten).
                 ShowSelection();
                 break;
             case nameof(OnboardingViewModel.IsUnder14Blocked) when Vm.IsUnder14Blocked && IsLoaded:
@@ -124,7 +124,8 @@ public sealed partial class OnboardingPage : HzPage
         }
     }
 
-    private static int IndexOf<T>(IReadOnlyList<T> options, T selected)
+    /// <summary>The position of the choice, or -1 (no radio button checked) while there is none.</summary>
+    private static int IndexOf<T>(IReadOnlyList<T> options, T? selected)
         where T : class
     {
         for (var i = 0; i < options.Count; i++)

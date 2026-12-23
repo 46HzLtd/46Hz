@@ -75,6 +75,17 @@ export interface AdminLetterDetail {
   language: string;
   /** @format int32 */
   maxReplies: number;
+  /**
+   * The screen found it HIGH or BLOCKED and no staff member has decided on
+   * it yet (saving the current status and risk counts as a decision).
+   * Absent from older servers.
+   */
+  needsReview?: boolean | null;
+  /**
+   * Who answers it (`PEER` or `COUNSELOR`): a `PEER` letter is approved
+   * only with `riskLevel` NORMAL. Absent from older servers.
+   */
+  pool?: LetterPool | null;
   processedText: string;
   rawText: string;
   /** @format int64 */
@@ -106,6 +117,11 @@ export interface AdminLetterItem {
   language: string;
   /** @format int32 */
   maxReplies: number;
+  /**
+   * The screen found it HIGH or BLOCKED and no staff member has decided on
+   * it yet. Absent from older servers.
+   */
+  needsReview?: boolean | null;
   /**
    * Who answers it: `PEER` or `COUNSELOR` (a letter of someone aged 14 to
    * 17). Absent from older servers.
@@ -414,6 +430,11 @@ export interface AnonymizeResponse {
 
 /** The effective filters (malformed `date` / `month` / `page` are ignored). */
 export interface AppliedLetterFilters {
+  /**
+   * `unreviewed` | `withheld`; absent without that filter and from older
+   * servers.
+   */
+  attention?: string | null;
   /** `YYYY-MM-DD` (local day in `timeZone`). */
   date: string | null;
   /** Calendar month `YYYY-MM`. */
@@ -424,7 +445,7 @@ export interface AppliedLetterFilters {
    */
   pool?: LetterPool | null;
   risk: RiskLevel | null;
-  /** `asc` | `desc`. */
+  /** `attention` | `asc` | `desc`. */
   sort: string;
   status: LetterStatus | null;
   tag: string | null;
@@ -440,6 +461,7 @@ export interface AppliedReplyFilters {
    * servers.
    */
   risk?: RiskLevel | null;
+  /** `attention` | `asc` | `desc`. */
   sort: string;
   status: ReplyStatus | null;
   timeZone: string;
@@ -1039,6 +1061,20 @@ export interface DashboardLetters {
   lettersToday: number;
   /** @format int64 */
   pendingLetters: number;
+  /**
+   * Peer-pool letters the screen found HIGH or BLOCKED that no staff member
+   * has decided on yet (`GET /admin/letters?filter=unreviewed`). Absent
+   * from older servers.
+   * @format int64
+   */
+  unreviewed?: number | null;
+  /**
+   * APPROVED peer-pool letters at a risk peers never see
+   * (`GET /admin/letters?filter=withheld`): their writers wait for replies
+   * that cannot come. Absent from older servers.
+   * @format int64
+   */
+  withheld?: number | null;
 }
 
 /** Whole percentages; `null` when the denominator is zero (clients show N/A). */
@@ -2062,8 +2098,8 @@ export interface MeResponse {
  * `POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`
  * required, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`
  * (`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`
- * letters only: `riskLevel` NORMAL or SENSITIVE and non-empty `reason`
- * required). Replies: `status` required, `action` absent or `MODERATE`.
+ * letters only: `riskLevel` NORMAL, or SENSITIVE for a counselor-pool letter,
+ * and non-empty `reason` required). Replies: `status` required, `action` absent or `MODERATE`.
  * `newStatus` is accepted as an alias of `status`. Optional `spam: true` with
  * a `REJECTED` decision applies the spam trust penalty and keeps ordinary
  * origin retention.
@@ -2078,7 +2114,10 @@ export interface ModerateRequest {
   reason?: string | null;
   /**
    * Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`
-   * (`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). Replies: optional,
+   * (`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). A peer-pool
+   * letter is approved (or restored) only with NORMAL, else
+   * `422 VALIDATION_FAILED riskLevel: required`: the people who reply never
+   * see one at another risk. Replies: optional,
    * NORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:
    * invalid`); stored with an APPROVED or PENDING decision, ignored with a
    * REJECTED one (the reply keeps its risk). Approving a reply the screen

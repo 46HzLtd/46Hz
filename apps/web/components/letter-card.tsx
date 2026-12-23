@@ -3,7 +3,7 @@ import { Clock, MessageCircleHeart, Sparkles } from "lucide-react";
 import type { LetterPool, LetterStatus, MaskState, ReplyType, RiskLevel } from "@/lib/api/types.gen";
 import { BUILD_DEFAULTS } from "@/lib/config/defaults";
 import { formatTag } from "@/lib/i18n/translator";
-import { maskedNoticeKey, shouldMaskLetterContent } from "@/lib/routing";
+import { isWithheldFromPeers, maskedNoticeKey, riskTone, shouldMaskLetterContent } from "@/lib/routing";
 import { excerpt, formatDate, nonNullTags } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/status-badge";
 
@@ -37,6 +37,8 @@ export function LetterCard({
     pool?: LetterPool | null;
     /** `PENDING`: waiting for the local PII model to finish masking; absent = `FULL`. */
     maskState?: MaskState | null;
+    /** Staff only: the screen found it HIGH or BLOCKED and no staff member has decided on it yet. */
+    needsReview?: boolean | null;
   };
   href: string;
   mode?: "writer" | "responder" | "admin";
@@ -86,9 +88,15 @@ export function LetterCard({
           <StatusBadge tone={letter.status === "APPROVED" ? "good" : "neutral"}>
             {t(`status.${letter.status}`)}
           </StatusBadge>
-          <StatusBadge tone={letter.riskLevel === "NORMAL" ? "good" : "warning"}>
+          <StatusBadge tone={mode === "admin" ? riskTone(letter.riskLevel) : letter.riskLevel === "NORMAL" ? "good" : "warning"}>
             {t(`status.${letter.riskLevel}`)}
           </StatusBadge>
+          {mode === "admin" && letter.needsReview ? (
+            <StatusBadge tone="danger">{t("admin.badgeUnreviewed")}</StatusBadge>
+          ) : null}
+          {mode === "admin" && isWithheldFromPeers(letter) ? (
+            <StatusBadge tone="warning">{t("admin.badgeWithheld")}</StatusBadge>
+          ) : null}
           {pendingMasking ? (
             <StatusBadge tone="warning">{t("letter.maskingPending")}</StatusBadge>
           ) : null}

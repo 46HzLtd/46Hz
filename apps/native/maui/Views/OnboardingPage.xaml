@@ -18,7 +18,9 @@
                     <Label Text="{Binding ServerName}" Style="{StaticResource Strong}" />
                 </HorizontalStackLayout>
 
+                <!-- No age is checked beforehand: it decides who reads the letters and cannot be changed later. -->
                 <Label Text="{i18n:Translate Key=onboarding.ageRange}" Style="{StaticResource Heading}" />
+                <Label Text="{i18n:Translate Key=onboarding.ageHint}" Style="{StaticResource Muted}" />
                 <FlexLayout BindableLayout.ItemsSource="{Binding AgeOptions}" Wrap="Wrap" JustifyContent="Start">
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="vm:OptionItem">
@@ -27,7 +29,7 @@
                         </DataTemplate>
                     </BindableLayout.ItemTemplate>
                 </FlexLayout>
-                <!-- "Under 18" on a server with the counselor pool: counselors answer, no peer letters, the band stays. -->
+                <!-- "14 to 17" on a server with the counselor pool: counselors answer, no peer letters, the band stays. -->
                 <Label Text="{i18n:Translate Key=onboarding.under18CounselorNote}" IsVisible="{Binding ShowsUnder18CounselorNote}"
                        Style="{StaticResource NoticeBanner}" />
 

@@ -82,19 +82,22 @@ async fn every_claim_refusal_reason(s: SqlStorage) {
 
     let sensitive =
         testing::create_submitted_letter(&s, &author.id, RiskLevel::Sensitive, t0()).await;
-    s.moderate_letter(
-        ModerateLetter {
-            letter_id: sensitive.id.clone(),
-            status: LetterStatus::Approved,
-            risk_level: RiskLevel::Sensitive,
-            reason: None,
-            actor: hz_storage::testing::test_actor(StaffRole::Moderator),
-        },
-        t0(),
-        0,
-    )
-    .await
-    .unwrap();
+    // Approved, then taken back out of the pool.
+    for risk_level in [RiskLevel::Normal, RiskLevel::Sensitive] {
+        s.moderate_letter(
+            ModerateLetter {
+                letter_id: sensitive.id.clone(),
+                status: LetterStatus::Approved,
+                risk_level,
+                reason: None,
+                actor: hz_storage::testing::test_actor(StaffRole::Moderator),
+            },
+            t0(),
+            0,
+        )
+        .await
+        .unwrap();
+    }
     assert_eq!(
         claim_err(
             s.claim_letter_for_reply(&sensitive.id, &responder.id, t0(), LEASE)
@@ -1569,9 +1572,13 @@ async fn risk_cleared_letters_are_redispatched(s: SqlStorage) {
         }
     };
 
-    // Approved while still SENSITIVE: matured and taken (not peer-visible).
+    // Approved, then taken out of the pool before its dispatch: matured and
+    // taken (not peer-visible).
     let sensitive =
         testing::create_submitted_letter(&s, &author.id, RiskLevel::Sensitive, t0()).await;
+    s.moderate_letter(moderate(&sensitive.id, RiskLevel::Normal), t0(), 0)
+        .await
+        .unwrap();
     s.moderate_letter(moderate(&sensitive.id, RiskLevel::Sensitive), t0(), 0)
         .await
         .unwrap();
@@ -1684,19 +1691,22 @@ async fn risk_override_with_delay_restarts_the_buffer(s: SqlStorage) {
         actor: hz_storage::testing::test_actor(StaffRole::Moderator),
     };
     let held = testing::create_submitted_letter(&s, &author.id, RiskLevel::Sensitive, t0()).await;
-    s.moderate_letter(
-        ModerateLetter {
-            letter_id: held.id.clone(),
-            status: LetterStatus::Approved,
-            risk_level: RiskLevel::Sensitive,
-            reason: None,
-            actor: hz_storage::testing::test_actor(StaffRole::Admin),
-        },
-        t0(),
-        2760,
-    )
-    .await
-    .unwrap();
+    // Approved for peers and taken back out of the pool at once.
+    for risk_level in [RiskLevel::Normal, RiskLevel::Sensitive] {
+        s.moderate_letter(
+            ModerateLetter {
+                letter_id: held.id.clone(),
+                status: LetterStatus::Approved,
+                risk_level,
+                reason: None,
+                actor: hz_storage::testing::test_actor(StaffRole::Admin),
+            },
+            t0(),
+            2760,
+        )
+        .await
+        .unwrap();
+    }
     let pool_ids = |at| {
         let (s, responder) = (s.clone(), responder.id.clone());
         async move {

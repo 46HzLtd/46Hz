@@ -27,7 +27,6 @@ import { ApiError, errorKey } from "@/lib/api/client";
 import { adminLogin, getAdminDashboard } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
 import type { StaffRole } from "@/lib/api/types.gen";
-import { liveAlertText } from "@/lib/crisis-alerts";
 import { browserTimeZone } from "@/lib/dates";
 import { useHzEvent } from "@/lib/events/provider";
 import { brandReplacements, useConfig } from "@/lib/config/provider";
@@ -235,28 +234,20 @@ function Dashboard({ role }: { role: StaffRole }) {
   const { t } = useI18n();
   const { config } = useConfig();
   const { staffCapabilities } = useSession();
-  const [toast, setToast] = useState("");
   const dashboard = useApiQuery(
     "admin-dashboard",
     (signal) => getAdminDashboard({ tz: browserTimeZone() ?? undefined }, { signal }),
     { auth: "staff" }
   );
 
-  useHzEvent("moderation.alert", (alert) => {
-    setToast(liveAlertText(alert, t));
-    void dashboard.refetch();
-  });
+  // The alert itself is shown by the console navigation (StaffAlertBar), here as on every other page.
+  useHzEvent("moderation.alert", () => void dashboard.refetch());
   // ADMIN streams also carry new counselor-queue letters: the queue count follows them.
   useHzEvent("counsel.letter", () => void dashboard.refetch());
   useHzEvent("resync", () => void dashboard.refetch());
 
   const header = (
-    <>
-      <StaffHeader role={role} title={t("admin.dashboardTitle", brandReplacements(config))} subtitle={t("admin.dashboardSubtitle")} />
-      <div role="status" aria-live="polite" className={toast ? "mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-semibold text-rose-800 dark:text-rose-300" : "sr-only"}>
-        {toast}
-      </div>
-    </>
+    <StaffHeader role={role} title={t("admin.dashboardTitle", brandReplacements(config))} subtitle={t("admin.dashboardSubtitle")} />
   );
 
   if (dashboard.error && !dashboard.data) {
@@ -278,6 +269,9 @@ function Dashboard({ role }: { role: StaffRole }) {
   }
 
   const { lettersToday, pendingLetters, highRisk } = data.letters;
+  // Crisis letters nobody has decided on, and approved letters nobody who replies can see (older servers send neither).
+  const unreviewed = data.letters.unreviewed ?? null;
+  const withheld = data.letters.withheld ?? 0;
   const { repliesToday, pendingReplies, rejectedReplyCount, replyCount } = data.replies;
   const { reports, feedbackCount, understoodCount } = data.feedback;
   const notAvailable = t("admin.notAvailable");
@@ -291,6 +285,23 @@ function Dashboard({ role }: { role: StaffRole }) {
     href: string;
     detail: string;
   }> = [
+    unreviewed === null
+      ? {
+          label: t("admin.metricsHighRisk"),
+          value: highRisk,
+          icon: ShieldAlert,
+          tone: highRisk > 0 ? "danger" : "good",
+          href: "/admin/letters?risk=HIGH",
+          detail: t("admin.metricsHighRiskDetail")
+        }
+      : {
+          label: t("admin.metricsUnreviewed"),
+          value: unreviewed,
+          icon: ShieldAlert,
+          tone: unreviewed > 0 ? "danger" : "good",
+          href: "/admin/letters?filter=unreviewed",
+          detail: t("admin.metricsUnreviewedDetail")
+        },
     {
       label: t("admin.metricsLettersToday"),
       value: lettersToday,
@@ -314,14 +325,6 @@ function Dashboard({ role }: { role: StaffRole }) {
       tone: pending > 0 ? "warning" : "good",
       href: "/admin/letters?status=PENDING",
       detail: t("admin.metricsPendingDetail", { letters: String(pendingLetters), replies: String(pendingReplies) })
-    },
-    {
-      label: t("admin.metricsHighRisk"),
-      value: highRisk,
-      icon: ShieldAlert,
-      tone: highRisk > 0 ? "danger" : "good",
-      href: "/admin/letters?risk=HIGH",
-      detail: t("admin.metricsHighRiskDetail")
     },
     {
       label: t("admin.metricsReports"),
@@ -370,6 +373,18 @@ function Dashboard({ role }: { role: StaffRole }) {
       {activeCounselors === 0 ? (
         <p role="note" data-testid="no-counselor-warning" className={`mb-4 ${NOTE}`}>
           {t("admin.noCounselorWarning")}
+        </p>
+      ) : null}
+
+      {withheld > 0 ? (
+        <p role="note" data-testid="withheld-letters-notice" className={`mb-4 ${NOTE}`}>
+          {t("admin.withheldNotice", { count: String(withheld) })}{" "}
+          <Link
+            href="/admin/letters?filter=withheld"
+            className="inline-flex min-h-[44px] items-center font-semibold underline underline-offset-4"
+          >
+            {t("admin.withheldOpen")}
+          </Link>
         </p>
       ) : null}
 

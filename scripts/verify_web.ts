@@ -904,6 +904,15 @@ async function flow(origin: string, hz: Hz, nextProc: Proc | null): Promise<void
     PRIVACY_PUBLIC_FACTS.every((key) => !(key in clearedPolicy)),
     "cleared privacy policy facts leave /config/public again (the page says not published yet)"
   );
+  // Without an AI the letter waits at SENSITIVE: approved like that, nobody who replies would ever see it.
+  const unseen = await staff.json("POST", "/api/v1/admin/moderate", 422, "an approval nobody who replies would see is refused", {
+    targetType: "LETTER",
+    targetId: letterId,
+    status: "APPROVED",
+    riskLevel: "SENSITIVE"
+  });
+  check(fieldCodesOf(unseen.json).includes("riskLevel:required"), "the refusal names the risk level (required)");
+
   await staff.json("POST", "/api/v1/admin/moderate", 200, "approve the letter", {
     targetType: "LETTER",
     targetId: letterId,

@@ -225,6 +225,9 @@ public sealed class MauiEndToEndTests
 
     private static Dictionary<string, object> Params(string key, object value) => new() { [key] = value };
 
+    private static void ChooseAdult(OnboardingViewModel vm) =>
+        vm.SelectAgeCommand.Execute(vm.AgeOptions.Single(o => o.Value == OnboardAgeRange.Adult));
+
     /// <summary>
     /// Signed directory → pick → onboard (Bearer, X-Hz-Client: maui) → write / preview / confirm → staff approval (the
     /// app opens the staff console in the browser; the run approves through the staff API with the development
@@ -264,11 +267,14 @@ public sealed class MauiEndToEndTests
         Assert.Equal(AppRoutes.Onboarding, author.Navigator.Last.Route);
         Assert.Equal(ServerId, author.Selection.SavedServer!.Id);
 
-        // 3. Onboard: nothing is sent without the consent to the processing of sensitive information; with it, the
-        //    token lands in secure storage for this origin and the code is shown once.
+        // 3. Onboard: nothing is sent without an age range and the consent to the processing of sensitive information;
+        //    with them, the token lands in secure storage for this origin and the code is shown once.
         var onboarding = author.Onboarding();
         await onboarding.OnAppearingAsync();
         Assert.True(onboarding.HasConsentRetention);
+        await onboarding.StartCommand.ExecuteAsync(null);
+        Assert.Equal(LocaleKeys.OnboardingAgeRequired, onboarding.ErrorKey);
+        ChooseAdult(onboarding);
         await onboarding.StartCommand.ExecuteAsync(null);
         Assert.Equal(LocaleKeys.OnboardingConsentRequired, onboarding.ErrorKey);
         Assert.DoesNotContain(author.ApiRequests, r => r.Path == "/api/v1/session/onboard");
@@ -339,6 +345,7 @@ public sealed class MauiEndToEndTests
         using var responder = new E2EDevice(stateDir, "responder", discovery);
         responder.Active.Connect(author.Selection.SavedServer!);
         var responderOnboarding = responder.Onboarding();
+        ChooseAdult(responderOnboarding);
         responderOnboarding.HasConsented = true;
         await responderOnboarding.StartCommand.ExecuteAsync(null);
         Assert.Null(responderOnboarding.ErrorKey);

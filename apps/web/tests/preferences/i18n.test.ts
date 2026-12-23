@@ -33,9 +33,9 @@ describe("i18n preferences", () => {
     expect(translate("zh_CN", "theme.dark")).toBe("纯深色");
     expect(translate("zh_CN", "unknown.key")).toBe("unknown.key");
     expect(translate("ko_KR", "age.adult")).toBe("18세 이상");
-    expect(translate("ko_KR", "age.under18")).toBe("18세 미만");
+    expect(translate("ko_KR", "age.under18")).toBe("14~17세");
     expect(translate("en_US", "age.adult")).toBe("18+");
-    expect(translate("en_US", "age.under18")).toBe("Under 18");
+    expect(translate("en_US", "age.under18")).toBe("14 to 17");
   });
 
   it("localizes emotion tags, situation tags, and AI tone flags across ko_KR, en_US, and zh_CN", () => {

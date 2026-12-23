@@ -1,7 +1,7 @@
 //! Safety routing: where a confirmed letter or a submitted reply goes based on
 //! its risk level.
 
-use crate::domain::{LetterStatus, ReplyStatus, RiskLevel};
+use crate::domain::{LetterPool, LetterStatus, ReplyStatus, RiskLevel};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LetterRouting {
@@ -79,6 +79,16 @@ pub const fn reply_approval_needs_lower_risk(risk: Option<RiskLevel>) -> bool {
     matches!(risk, Some(RiskLevel::High | RiskLevel::Blocked))
 }
 
+/// Whether approving a letter needs the moderator to name NORMAL: a peer-pool
+/// letter reaches the people who reply only at NORMAL ([`is_peer_matchable`]),
+/// so an approval at any other risk would leave it approved and seen by
+/// nobody. A counselor-pool letter is answered at every risk. The storage
+/// layer refuses such an approval with this same rule; taking an approved
+/// letter back out of the pool (a risk-only change) stays possible.
+pub const fn letter_approval_needs_normal_risk(pool: LetterPool, risk: RiskLevel) -> bool {
+    matches!(pool, LetterPool::Peer) && !matches!(risk, RiskLevel::Normal)
+}
+
 /// Only approved, normal-risk letters ever reach peers.
 pub const fn is_peer_matchable(status: LetterStatus, risk: RiskLevel) -> bool {
     matches!(status, LetterStatus::Approved) && matches!(risk, RiskLevel::Normal)
@@ -142,6 +152,22 @@ mod tests {
         assert!(reply_approval_needs_lower_risk(Some(RiskLevel::Blocked)));
         for risk in [None, Some(RiskLevel::Normal), Some(RiskLevel::Sensitive)] {
             assert!(!reply_approval_needs_lower_risk(risk), "{risk:?}");
+        }
+    }
+
+    #[test]
+    fn a_peer_letter_is_approved_only_at_normal() {
+        for risk in RiskLevel::ALL.iter().copied() {
+            // Whatever the rule lets through is what peers can see.
+            assert_eq!(
+                letter_approval_needs_normal_risk(LetterPool::Peer, risk),
+                !is_peer_matchable(LetterStatus::Approved, risk),
+                "{risk:?}"
+            );
+            assert!(
+                !letter_approval_needs_normal_risk(LetterPool::Counselor, risk),
+                "counselors answer at {risk:?}"
+            );
         }
     }
 

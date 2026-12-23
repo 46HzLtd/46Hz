@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use hz_core::{LetterPool, LetterStatus, ReplyStatus};
-use hz_storage::{AdminLetterQuery, AdminReplyQuery, StorageEngine};
+use hz_storage::{AdminLetterQuery, AdminListOrder, AdminReplyQuery, StorageEngine};
 
 use crate::api::admin::{CalendarMonth, DayStats};
 use crate::error::{ApiError, ApiResult};
@@ -299,7 +299,7 @@ pub async fn letter_calendar(
                 pool: Some(pool),
                 created_from: Some(from),
                 created_to: Some(to),
-                oldest_first: true,
+                order: AdminListOrder::OldestFirst,
                 page,
                 page_size: CALENDAR_PAGE_SIZE,
                 ..AdminLetterQuery::default()
@@ -331,7 +331,7 @@ pub async fn reply_calendar(
             .admin_list_replies(AdminReplyQuery {
                 created_from: Some(from),
                 created_to: Some(to),
-                oldest_first: true,
+                order: AdminListOrder::OldestFirst,
                 page,
                 page_size: CALENDAR_PAGE_SIZE,
                 ..AdminReplyQuery::default()

@@ -224,6 +224,23 @@ public sealed record AdminLetterDetail
     [JsonPropertyName("maxReplies")]
     public required int MaxReplies { get; init; }
 
+    /// <summary>
+    /// The screen found it HIGH or BLOCKED and no staff member has decided on
+    /// it yet (saving the current status and risk counts as a decision).
+    /// Absent from older servers.
+    /// </summary>
+    [JsonPropertyName("needsReview")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? NeedsReview { get; init; }
+
+    /// <summary>
+    /// Who answers it (`PEER` or `COUNSELOR`): a `PEER` letter is approved
+    /// only with `riskLevel` NORMAL. Absent from older servers.
+    /// </summary>
+    [JsonPropertyName("pool")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LetterPool? Pool { get; init; }
+
     [JsonPropertyName("processedText")]
     public required string ProcessedText { get; init; }
 
@@ -283,6 +300,14 @@ public sealed record AdminLetterItem
 
     [JsonPropertyName("maxReplies")]
     public required int MaxReplies { get; init; }
+
+    /// <summary>
+    /// The screen found it HIGH or BLOCKED and no staff member has decided on
+    /// it yet. Absent from older servers.
+    /// </summary>
+    [JsonPropertyName("needsReview")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? NeedsReview { get; init; }
 
     /// <summary>
     /// Who answers it: `PEER` or `COUNSELOR` (a letter of someone aged 14 to
@@ -921,6 +946,14 @@ public sealed record AnonymizeResponse
 public sealed record AppliedLetterFilters
 {
     /// <summary>
+    /// `unreviewed` | `withheld`; absent without that filter and from older
+    /// servers.
+    /// </summary>
+    [JsonPropertyName("attention")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Attention { get; init; }
+
+    /// <summary>
     /// `YYYY-MM-DD` (local day in `timeZone`).
     /// </summary>
     [JsonPropertyName("date")]
@@ -944,7 +977,7 @@ public sealed record AppliedLetterFilters
     public required RiskLevel? Risk { get; init; }
 
     /// <summary>
-    /// `asc` | `desc`.
+    /// `attention` | `asc` | `desc`.
     /// </summary>
     [JsonPropertyName("sort")]
     public required string Sort { get; init; }
@@ -978,6 +1011,9 @@ public sealed record AppliedReplyFilters
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RiskLevel? Risk { get; init; }
 
+    /// <summary>
+    /// `attention` | `asc` | `desc`.
+    /// </summary>
     [JsonPropertyName("sort")]
     public required string Sort { get; init; }
 
@@ -2151,6 +2187,24 @@ public sealed record DashboardLetters
 
     [JsonPropertyName("pendingLetters")]
     public required long PendingLetters { get; init; }
+
+    /// <summary>
+    /// Peer-pool letters the screen found HIGH or BLOCKED that no staff member
+    /// has decided on yet (`GET /admin/letters?filter=unreviewed`). Absent
+    /// from older servers.
+    /// </summary>
+    [JsonPropertyName("unreviewed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Unreviewed { get; init; }
+
+    /// <summary>
+    /// APPROVED peer-pool letters at a risk peers never see
+    /// (`GET /admin/letters?filter=withheld`): their writers wait for replies
+    /// that cannot come. Absent from older servers.
+    /// </summary>
+    [JsonPropertyName("withheld")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Withheld { get; init; }
 }
 
 /// <summary>
@@ -4338,8 +4392,8 @@ public sealed record MeResponse
 /// `POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`
 /// required, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`
 /// (`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`
-/// letters only: `riskLevel` NORMAL or SENSITIVE and non-empty `reason`
-/// required). Replies: `status` required, `action` absent or `MODERATE`.
+/// letters only: `riskLevel` NORMAL, or SENSITIVE for a counselor-pool letter,
+/// and non-empty `reason` required). Replies: `status` required, `action` absent or `MODERATE`.
 /// `newStatus` is accepted as an alias of `status`. Optional `spam: true` with
 /// a `REJECTED` decision applies the spam trust penalty and keeps ordinary
 /// origin retention.
@@ -4363,7 +4417,10 @@ public sealed record ModerateRequest
 
     /// <summary>
     /// Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`
-    /// (`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). Replies: optional,
+    /// (`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). A peer-pool
+    /// letter is approved (or restored) only with NORMAL, else
+    /// `422 VALIDATION_FAILED riskLevel: required`: the people who reply never
+    /// see one at another risk. Replies: optional,
     /// NORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:
     /// invalid`); stored with an APPROVED or PENDING decision, ignored with a
     /// REJECTED one (the reply keeps its risk). Approving a reply the screen
