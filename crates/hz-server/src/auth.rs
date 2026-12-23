@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, HeaderValue, Uri, header};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use hz_core::crypto::{TokenSigner, hash_session_token};
 use hz_core::{ErrorCode, StaffActor, StaffRole, User};
@@ -209,6 +209,31 @@ pub async fn resolve_user(parts: &mut Parts, state: &AppState) -> ApiResult<Opti
         .extensions
         .insert(ResolvedUser(resolved.clone().map(Arc::new)));
     Ok(resolved)
+}
+
+/// The session cookie of `ctx` again, with its whole lifetime.
+///
+/// A browser counts the lifetime from the day it got the cookie, the server
+/// from the session's last use. Without a new cookie a letterbox opened every
+/// day would still close `cookieMaxAgeDays` after sign-up. `GET /session/me`
+/// sends it: the web client asks for that once per page load, and the answer
+/// is never cached.
+///
+/// `None` for a bearer client, which keeps its token itself, and for a
+/// plain-named cookie over https, which [`resolve_user`] has just moved.
+pub fn renewed_session_cookie(
+    state: &AppState,
+    headers: &HeaderMap,
+    uri: &Uri,
+    ctx: &UserContext,
+) -> Option<HeaderValue> {
+    if ctx.carrier != TokenCarrier::Cookie {
+        return None;
+    }
+    let max_age = state.cookie_max_age_seconds();
+    let names = CookieNames::new(state.secure_cookies(headers, uri), state.now(), max_age);
+    let (token, name) = names.read(headers, Credential::Session)?;
+    (name == names.name(Credential::Session)).then(|| session_cookie(&token, max_age, names.secure))
 }
 
 /// Optional user (never rejects except on storage failure).
@@ -1250,7 +1275,7 @@ mod tests {
         assert_eq!(moved.set_cookies().len(), 2, "{:?}", moved.set_cookies());
 
         // Both names (the browser kept the old one): the `__Host-` one wins
-        // and only the plain one is cleared.
+        // (and is renewed, as at every page load) and the plain one is cleared.
         let both = app
             .get("/api/v1/session/me")
             .cookie(&format!("{SESSION_COOKIE}=stale-or-tossed"))
@@ -1259,10 +1284,10 @@ mod tests {
             .send()
             .await;
         assert_eq!(both.json()["user"]["id"], user.id.as_str());
-        assert_eq!(both.set_cookie(HOST_SESSION_COOKIE), None);
+        assert_eq!(both.set_cookie(HOST_SESSION_COOKIE), Some(host.clone()));
         assert_eq!(both.cookie_value(SESSION_COOKIE).as_deref(), Some(""));
 
-        // Moved already: nothing to set.
+        // Moved already: only the renewal.
         let settled = app
             .get("/api/v1/session/me")
             .cookie(&format!("{HOST_SESSION_COOKIE}={}", user.token))
@@ -1270,20 +1295,22 @@ mod tests {
             .send()
             .await;
         assert_eq!(settled.json()["user"]["id"], user.id.as_str());
-        assert!(
-            settled.set_cookies().is_empty(),
-            "{:?}",
-            settled.set_cookies()
-        );
+        assert_eq!(settled.set_cookies(), [host]);
 
-        // Plain http (development): the plain name is the only one, untouched.
+        // Plain http (development): the plain name is the only one.
         let http = app
             .get("/api/v1/session/me")
             .cookie(&format!("{SESSION_COOKIE}={}", user.token))
             .send()
             .await;
         assert_eq!(http.json()["user"]["id"], user.id.as_str());
-        assert!(http.set_cookies().is_empty(), "{:?}", http.set_cookies());
+        assert_eq!(
+            http.set_cookies(),
+            [format!(
+                "{SESSION_COOKIE}={}; Path=/; {max_age}; SameSite=Lax; HttpOnly",
+                user.token
+            )]
+        );
 
         // The staff cookie moves the same way, for the token's remaining lifetime.
         let token = app.admin_token();
