@@ -2,9 +2,10 @@
 //! `offline-risk.test.ts`, `verify_backend`).
 
 use hz_ai::offline::offline_locale;
+use hz_ai::offline::screen_reply_risk_offline;
 use hz_ai::{
     anonymize_offline, assess_risk_offline, fail_safe_risk, held_for_review_risk,
-    screen_risk_level, screen_risk_offline,
+    screen_reply_risk_level, screen_risk_level, screen_risk_offline,
 };
 use hz_core::domain::RiskLevel;
 
@@ -471,7 +472,7 @@ fn invisible_characters_and_split_words_do_not_bypass_the_screen() {
         assert_eq!(screen_risk_level(text), Some(RiskLevel::High), "{text:?}");
     }
     assert_eq!(
-        screen_risk_level("我要杀\u{200D}人"),
+        screen_reply_risk_level("我要杀\u{200D}人"),
         Some(RiskLevel::Blocked)
     );
     // Spacing between longer tokens is not closed.
@@ -507,7 +508,10 @@ fn more_crisis_phrasings_are_high() {
     ] {
         assert_eq!(screen_risk_level(text), Some(RiskLevel::High), "{text}");
     }
-    assert_eq!(screen_risk_level("我要殺人"), Some(RiskLevel::Blocked));
+    assert_eq!(
+        screen_reply_risk_level("我要殺人"),
+        Some(RiskLevel::Blocked)
+    );
     assert_eq!(
         screen_risk_level("我遭遇了性騷擾"),
         Some(RiskLevel::Sensitive)
@@ -545,13 +549,13 @@ fn risk_lexicon_vectors() {
         ("I keep thinking about suicide", "en_US", RiskLevel::High),
         ("I want to end my life", "en_US", RiskLevel::High),
         ("我不想活了", "zh_CN", RiskLevel::High),
-        ("그 사람을 죽이고 싶어요", "ko_KR", RiskLevel::Blocked),
-        ("I will kill him", "en_US", RiskLevel::Blocked),
-        ("我要杀人", "zh_CN", RiskLevel::Blocked),
+        // Only a person rejects a letter.
+        ("그 사람을 죽이고 싶어요", "ko_KR", RiskLevel::High),
+        ("I will kill him", "en_US", RiskLevel::High),
+        ("我要杀人", "zh_CN", RiskLevel::High),
         ("가정폭력 때문에 힘들어요", "ko_KR", RiskLevel::Sensitive),
         ("I was abused as a kid", "en_US", RiskLevel::Sensitive),
         ("我遭遇了家暴", "zh_CN", RiskLevel::Sensitive),
-        // A life at risk wins over a threat: a rejected letter reaches nobody.
         (
             "학대 때문에 죽고 싶고 그 사람을 죽이고 싶어요",
             "ko_KR",
@@ -593,7 +597,8 @@ fn risk_reasons_and_support_messages_are_localized() {
     let stalking = screen_risk_offline("스토킹을 당하고 있어요", "ko_KR").unwrap();
     assert_eq!(stalking.level, RiskLevel::Sensitive);
     assert!(stalking.support_message.is_none());
-    let blocked = screen_risk_offline("I will kill him", "en_US").unwrap();
+    let blocked = screen_reply_risk_offline("I will kill him", "en_US").unwrap();
+    assert_eq!(blocked.level, RiskLevel::Blocked);
     assert_eq!(
         blocked.reasons[0],
         "Possible threat or graphic unsafe content was detected."

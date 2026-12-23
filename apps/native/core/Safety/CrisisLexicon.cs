@@ -160,7 +160,7 @@ internal static class CrisisLexicon
         (@"“[^“。\n]{0,10}(?:[杀殺](?:了|死|掉)|砍|弄死|打死|捅)", false),
     ];
 
-    /// <summary>The writer says that they themselves will harm, or want to harm, another person. Only this list rejects.</summary>
+    /// <summary>The writer says that they themselves will harm, or want to harm, another person. Only this list can reject a reply.</summary>
     internal static readonly (string Source, bool IgnoreCase)[] Threat =
     [
         // --- Korean ---
@@ -293,8 +293,8 @@ internal static class CrisisLexicon
     private static char Emoji(Rune rune) => rune.Value is 0x1F602 or 0x1F923 ? (char)0xE000 : (char)0xFFFD;
 
     /// <summary>
-    /// The lexicon level of <paramref name="text"/>, or <c>null</c>. Someone's life comes first: a sign that the writer or
-    /// another person may die, or that the writer suffers violence, wins over a threat in the same text.
+    /// The lexicon level of <paramref name="text"/>, or <c>null</c>. HIGH at the most: only a person rejects a letter. A
+    /// threat next to laughter, a game or a pest is SENSITIVE.
     /// </summary>
     internal static RiskLevel? ScreenLevel(string text)
     {
@@ -313,9 +313,7 @@ internal static class CrisisLexicon
         var suffering = Any(lexicon.Suffering);
         if (Any(lexicon.Threat))
         {
-            return suffering || Any(lexicon.Remorse) ? RiskLevel.High
-                : Any(lexicon.Figure) ? RiskLevel.Sensitive
-                : RiskLevel.Blocked;
+            return !suffering && !Any(lexicon.Remorse) && Any(lexicon.Figure) ? RiskLevel.Sensitive : RiskLevel.High;
         }
         return suffering || Any(lexicon.Violence) ? RiskLevel.Sensitive : null;
     }

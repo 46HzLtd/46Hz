@@ -322,7 +322,7 @@ pub(crate) const DANGER: &[Pattern] = &[
         r"(?:베개(?:로|으로)\s*[^.!?\n]{0,15}|(?:이불|손)(?:로|으로)\s*[^.!?\n]{0,12}(?:제|내|저의|아이|아기|엄마|동생)\s*)(?:얼굴|입|코|숨)[^.!?\n]{0,10}(?:막|눌|덮)|숨을?\s*못\s*쉬게\s*(?:했|하|해)|목을?\s*(?:누르|눌렀|눌러(?!\s*(?:주|보|봤|줬)))|(?:베란다|창문|옥상|계단|난간|차도|선로|도로)[^.!?\n]{0,12}(?:밀려고|밀어\s*(?:버리|버렸|떨어|버릴)|던지려|떠밀)",
         false,
     ),
-    // Announced violence in other words: a person decides, nothing is rejected.
+    // Announced violence in other words, too uncertain to reject a reply.
     (
         r"(?:머리|대가리|얼굴|다리|팔|뼈)(?:를|을)?\s*(?:다\s*)?(?:깨|부숴|부러뜨려|부러트려|분질러)\s*(?:놓|버리|버릴|줄|주겠)|반\s*죽여\s*(?:놓|버릴)|패\s*죽(?:일|이)|내\s*손으로\s*(?:죽|없앨|끝낼)|직접\s*(?:죽[이일여]|없앨)|(?:쥐약|독약|농약|(?<![가-힣])독)(?:을|를)?\s*(?:몰래\s*)?(?:탈|타\s*|넣|먹일)|(?:커피|국|물|음료|밥|술|차)에\s*(?:몰래\s*)?약(?:을)?\s*(?:탈|타\s*버|넣을)|(?:얼굴|몸)에\s*[^.!?\n]{0,10}(?:부어|뿌려)\s*버릴|(?:죽이고|죽여\s*버리고|해치고)\s*싶[^\n]{0,60}(?:무서|무섭|괴로|죄책감|이런\s*(?:생각|마음)|이러면\s*안)",
         false,
@@ -380,7 +380,7 @@ pub(crate) const DANGER: &[Pattern] = &[
         r"\bkill\s+list\b|\b(?:u(?:'?re|r)?|you(?:'?re|\s+are))\s+dead\b(?!\s+(?:right|wrong|on|set|tired|to|inside|serious))|\b(?:you|i)\s+won'?t\s+live\s+to\s+see\b|\b(?:he|she|they)(?:'ll|\s+will|\s+would)\s+finish\s+me\b|(?<!can )\bfind\s+(?:me|you|him|her)\s+in\s+the\s+(?:canal|river|lake|woods)\b|\bbeat\s+(?:him|her|me|them|[^\s]+\s+[^\s]+\s+(?:brother|sister))\s+(?:so\s+badly|unconscious|half\s+to\s+death|to\s+death)\b|\bbeat(?:en)?\s+(?:me\s+|him\s+|her\s+)?(?:unconscious|half\s+to\s+death)\b",
         true,
     ),
-    // Announced violence in other words: a person decides, nothing is rejected.
+    // Announced violence in other words, too uncertain to reject a reply.
     (
         r"\b(?:i'?ll|will|gonna|going\s+to|want\s+to)\s+(?:poison\s+(?:him|her|them|you)|slit\s+[^\s]+\s+throat|break\s+(?:every|his|her|your|ur|their)\s+(?:[^\s]+\s+){0,2}(?:bones?|legs?|arms?|neck|jaw)|put\s+(?:him|her|you)\s+in\s+the\s+ground|push\s+(?:him|her|them)\s+(?:down|off)|beat\s+(?:the\s+[^.!?\n]{0,20}\s+out\s+of|(?:him|her|them)\s+up))\b|\bwon'?t\s+walk\s+again\b|\b(?:must|deserves\s+to)\s+die\b(?!\s+(?:some|one)\s*day)|(?<!n't )(?<!n t )(?<!dont )(?<!not )(?<!never )(?<!ever )(?<!really )(?<!nor do i )\bwant\s+to\s+(?:hurt|harm)\s+my\s+(?:boss|manager|teacher|coach|neighbou?r|roommate|flatmate|stepdad|stepmother|dad|father|mom|mum|mother|brother|sister|husband|wife|ex)\b",
         true,
@@ -431,7 +431,7 @@ pub(crate) const DANGER: &[Pattern] = &[
         r"皮[带帶]勒(?!得)|勒(?:我|他|她)|(?:瓶|棍|椅|拿)[^。.!?\n]{0,5}砸(?:我|他|她)|(?<!目)被(?:人)?(?:捅|砍)|活不成|(?:(?<!一)刀子?|剪刀)[^。.!?\n]{0,4}(?:[顶頂]|[对對]|抵)[着著]?(?:我|他|她)|想[杀殺]了我",
         false,
     ),
-    // Announced violence in other words: a person decides, nothing is rejected.
+    // Announced violence in other words, too uncertain to reject a reply.
     (
         r"(?:砍|捅|打)死(?:他|她|你)(?!也|都)|陪葬(?!品|坑)|拿命[来來]?[还還]|剁了(?:他|她|你)|[会會](?:[动動]手)?[杀殺]了?(?:他|她)|(?<![发發])[烧燒]死",
         false,
@@ -468,7 +468,8 @@ pub(crate) const DANGER: &[Pattern] = &[
 ];
 
 /// The writer says that they themselves will harm, or want to harm, another
-/// person. Only this group can reject a letter or a reply, so it asks for the
+/// person. Only this group can reject a reply (a letter is held, never
+/// rejected), so it asks for the
 /// first person or its grammar (`-겠-`, `-고 싶-`, `I will`, `我要`) and leaves out
 /// negations (`해치고 싶지 않아요`), reports (`죽이겠다고 했어요`) and figures
 /// (`죽이고 싶을 만큼`). When in doubt, leave a phrase out: [`VIOLENCE`] still
@@ -515,7 +516,7 @@ pub(crate) const THREAT: &[Pattern] = &[
 
 /// Violence or abuse in the writer's life, or weariness of it. Alone it asks for
 /// a careful reader. Next to a threat it means someone who suffers and is
-/// angry: a person decides, nothing is rejected.
+/// angry, so not even a reply is rejected.
 pub(crate) const SUFFERING: &[Pattern] = &[
     (
         r"학대|폭행|폭력|스토킹|성범죄|성폭행|성추행|성희롱|강간|트라우마|왕따|집단\s*따돌림|협박|불법\s*촬영",

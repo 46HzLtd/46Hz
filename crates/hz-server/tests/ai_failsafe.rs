@@ -225,9 +225,9 @@ async fn crisis_language_still_routes_to_support_offline() {
 /// Despair and a cry for help once read as threats: the letter was rejected,
 /// cost trust and reached nobody. Now staff hear of it at once, its writer sees
 /// where to get help, and a counselor finds it first when the writer is 14 to
-/// 17. A plain threat is still rejected.
+/// 17. A plain threat is held the same way: only a person rejects a letter.
 #[tokio::test]
-async fn a_person_at_risk_is_routed_to_help_and_never_rejected() {
+async fn a_person_at_risk_is_routed_to_help_and_no_letter_is_rejected() {
     for app in unconfigured_engines().await {
         let mut alerts = app.get("/api/v1/events/stream").moderator().stream().await;
         assert_eq!(alerts.status, 200);
@@ -273,15 +273,11 @@ async fn a_person_at_risk_is_routed_to_help_and_never_rejected() {
             "그 사람을 죽여 버리겠어요. 더는 참지 않을 거예요. 내일 꼭 찾아갈 거라고 마음먹었어요.",
         )
         .await;
-        assert_eq!(draft["riskLevel"], "BLOCKED", "{draft}");
-
-        // Its writer adds what is behind it before sending: no longer rejected.
+        assert_eq!(draft["riskLevel"], "HIGH", "{draft}");
         let id = draft["id"].as_str().unwrap().to_owned();
-        let edited = "그 사람을 죽여 버리겠어요. 더는 참지 않을 거예요. 사실은 제가 죽고 싶어요. 아무도 몰라요.";
-        let res = confirm(&app, &writer, &id, edited).await;
+        let res = confirm(&app, &writer, &id, draft["processedText"].as_str().unwrap()).await;
         res.assert_status(200);
         let body = res.json();
-        assert_eq!(body["letter"]["riskLevel"], "HIGH", "{body}");
         assert_eq!(body["letter"]["status"], "ROUTED_TO_SUPPORT", "{body}");
         let user = app.storage().get_user(&writer.id).await.unwrap().unwrap();
         assert_eq!(user.trust_score, 50, "no trust is lost");

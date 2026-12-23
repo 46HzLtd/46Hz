@@ -6,7 +6,7 @@
 //! | `POST /api/v1/letters/preview` | `write_letter:<userId>` limit, AI screening, persists a DRAFT |
 //! | `GET /api/v1/letters/{id}/draft` | the author's DRAFT, else `404 DRAFT_NOT_FOUND` |
 //! | `DELETE /api/v1/letters/{id}/draft` | idempotent `204` |
-//! | `POST /api/v1/letters` | `confirm_letter:<userId>` limit (writeLetter limits); confirm: edited text is re-anonymized + re-screened (risk only escalates), safety routing, `moderation.alert` for HIGH/BLOCKED; the pool from the author's age band (14 to 17: `COUNSELOR`, `counsel.letter` unless REJECTED); one sealed origin record ([`crate::origin`]) in the same transaction |
+//! | `POST /api/v1/letters` | `confirm_letter:<userId>` limit (writeLetter limits); confirm: edited text is re-anonymized + re-screened (risk only escalates), safety routing (HIGH at the most: only a person rejects a letter), `moderation.alert` for HIGH; the pool from the author's age band (14 to 17: `COUNSELOR`, `counsel.letter`); one sealed origin record ([`crate::origin`]) in the same transaction |
 //! | `GET /api/v1/letters/inbox` | own confirmed letters (no DRAFT, masked text `null`), sent and delivered replies |
 //! | `GET /api/v1/letters/{id}` | author or responder; masking, `isMine` / `canDelete`, resonance meter |
 //! | `POST /api/v1/letters/{id}/expand` | harmonic 7 → live `expandedMaxReplies`, `409 ALREADY_EXPANDED`, masked `409 LETTER_MASKED` |
@@ -286,7 +286,10 @@ pub async fn preview(
         hz_ai::offline_processed_letter(&ai_input, AiMode::OfflineFallback)
     };
 
-    let mut final_risk = masked.risk_hint.raise_letter(result.risk.level);
+    let mut final_risk = result
+        .risk
+        .level
+        .combine_for_letter(masked.risk_hint.minimum_risk_level());
     for level in [raw_screen, masked_screen].into_iter().flatten() {
         final_risk = final_risk.combine_for_letter(level);
     }
@@ -467,7 +470,7 @@ pub async fn cancel_draft(
     request_body = ConfirmRequest,
     security(("sessionCookie" = []), ("bearerAuth" = [])),
     responses(
-        (status = 200, description = "Submitted: PENDING, or ROUTED_TO_SUPPORT / REJECTED with `routedToSupport`; `pool` COUNSELOR for someone aged 14 to 17 (a counselor answers; `counsel.letter` to counselors unless REJECTED)", body = ConfirmResponse),
+        (status = 200, description = "Submitted: PENDING, or ROUTED_TO_SUPPORT with `routedToSupport` (nothing automatic rejects a letter; servers before 2026-12 also answered REJECTED); `pool` COUNSELOR for someone aged 14 to 17 (a counselor answers; `counsel.letter` to counselors)", body = ConfirmResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "SUSPENDED", body = ErrorBody),
         (status = 404, description = "DRAFT_NOT_FOUND", body = ErrorBody),
@@ -614,8 +617,10 @@ pub async fn confirm(
                     },
                 )
             };
-        let mut risk_level = raw_risk_hint
-            .raise_letter(masked_proc.risk_hint.raise_letter(draft.risk_level))
+        let mut risk_level = draft
+            .risk_level
+            .combine_for_letter(masked_proc.risk_hint.minimum_risk_level())
+            .combine_for_letter(raw_risk_hint.minimum_risk_level())
             .combine_for_letter(ai_risk);
         for level in [raw_screen, masked_screen].into_iter().flatten() {
             risk_level = risk_level.combine_for_letter(level);
@@ -694,15 +699,13 @@ pub async fn confirm(
             now,
         )
         .await?;
-    if letter.status != LetterStatus::Rejected {
+    state
+        .spam_guard
+        .record_confirmed(ctx.user_id(), &origin_text, now);
+    if !draft.raw_text.is_empty() && draft.raw_text != origin_text {
         state
             .spam_guard
-            .record_confirmed(ctx.user_id(), &origin_text, now);
-        if !draft.raw_text.is_empty() && draft.raw_text != origin_text {
-            state
-                .spam_guard
-                .record_confirmed(ctx.user_id(), &draft.raw_text, now);
-        }
+            .record_confirmed(ctx.user_id(), &draft.raw_text, now);
     }
     // If the author edited the draft (or local PII masking just completed),
     // refresh the cached Korean translation for non-Korean letters. Unchanged
@@ -734,8 +737,8 @@ pub async fn confirm(
             }));
         }
         // A letter of someone aged 14 to 17 waits for a counselor (a HIGH one
-        // too: it is listed first); a rejected one waits for nobody.
-        if letter.pool == LetterPool::Counselor && letter.status != LetterStatus::Rejected {
+        // too: it is listed first).
+        if letter.pool == LetterPool::Counselor {
             state.bus.publish(HzEvent::CounselLetter(CounselLetter {
                 letter_id: letter.id.clone(),
                 risk_level: letter.risk_level,

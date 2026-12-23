@@ -10,8 +10,10 @@ pub struct LetterRouting {
     pub show_support_resources: bool,
 }
 
-/// Every confirmed letter waits for a human moderator (`PENDING`) unless the
-/// risk screen routes it straight to crisis support or rejects it.
+/// Every confirmed letter waits for a human moderator: as `PENDING`, or as
+/// `ROUTED_TO_SUPPORT` when the risk screen shows its writer the support
+/// resources first. Only a person rejects a letter, so BLOCKED routes like HIGH
+/// ([`RiskLevel::for_letter`]).
 pub const fn letter_routing(risk: RiskLevel) -> LetterRouting {
     match risk {
         RiskLevel::Normal => LetterRouting {
@@ -24,13 +26,8 @@ pub const fn letter_routing(risk: RiskLevel) -> LetterRouting {
             can_enter_peer_pool: false,
             show_support_resources: false,
         },
-        RiskLevel::High => LetterRouting {
+        RiskLevel::High | RiskLevel::Blocked => LetterRouting {
             submit_status: LetterStatus::RoutedToSupport,
-            can_enter_peer_pool: false,
-            show_support_resources: true,
-        },
-        RiskLevel::Blocked => LetterRouting {
-            submit_status: LetterStatus::Rejected,
             can_enter_peer_pool: false,
             show_support_resources: true,
         },
@@ -111,7 +108,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn routing_matrix_matches_v0_2_2() {
+    fn no_letter_is_rejected_by_its_risk() {
         assert_eq!(
             letter_routing(RiskLevel::Normal).submit_status,
             LetterStatus::Pending
@@ -128,9 +125,12 @@ mod tests {
         );
         assert!(letter_routing(RiskLevel::High).show_support_resources);
         assert_eq!(
-            letter_routing(RiskLevel::Blocked).submit_status,
-            LetterStatus::Rejected
+            letter_routing(RiskLevel::Blocked),
+            letter_routing(RiskLevel::High)
         );
+        for risk in RiskLevel::ALL.iter().copied() {
+            assert_ne!(letter_routing(risk).submit_status, LetterStatus::Rejected);
+        }
     }
 
     #[test]

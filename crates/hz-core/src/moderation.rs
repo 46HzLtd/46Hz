@@ -51,7 +51,8 @@ pub const TRUST_MIN: i32 = 0;
 pub const TRUST_MAX: i32 = 100;
 pub const TRUST_DEFAULT: i32 = 50;
 
-/// Trust score penalty when a confirmed letter or submitted reply is `BLOCKED`.
+/// Trust score penalty when a submitted reply is `BLOCKED`. Servers before
+/// 2026-12 took it for a letter too.
 pub const TRUST_DELTA_BLOCKED_CONTENT: i32 = -15;
 /// Trust score penalty when a moderator rejects a letter or reply as spam.
 pub const TRUST_DELTA_SPAM_REJECTED: i32 = -8;
@@ -61,7 +62,9 @@ pub const TRUST_DELTA_MOD_REJECTED: i32 = -5;
 /// trust score is below the neutral baseline (`TRUST_DEFAULT`).
 pub const TRUST_DELTA_APPROVED_RECOVERY: i32 = 1;
 /// Trust restoration when a moderator restores a `REJECTED`/`BLOCKED` letter
-/// as a false positive (reversing `TRUST_DELTA_BLOCKED_CONTENT`).
+/// that a server before 2026-12 rejected on its own (reversing
+/// `TRUST_DELTA_BLOCKED_CONTENT`). One that a person rejected gets
+/// `TRUST_DELTA_MOD_REJECTED` back.
 pub const TRUST_DELTA_FALSE_POSITIVE_RESTORED: i32 = 15;
 
 /// `clamp(TRUST_MIN, TRUST_MAX, current + delta)`.

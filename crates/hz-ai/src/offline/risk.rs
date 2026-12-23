@@ -7,14 +7,12 @@
 //! split with spaces or punctuation ([`super::fold::compact_text`]). The word
 //! lists are in [`super::lexicon`].
 //!
-//! Someone's life comes before everything else. A BLOCKED letter is rejected
-//! before a person reads it, so only a writer who plainly says that they will
-//! harm someone gets it. A sign that the writer or another person may die,
-//! that the writer suffers, or that they fear their own thoughts always wins
-//! over a threat in the same text: HIGH is held back from peers just the same,
-//! but it alerts staff, shows where to get help and reaches the counselor of a
-//! writer aged 14 to 17. A threat next to laughter, a game or a pest is
-//! SENSITIVE: a person reads it.
+//! Only a person rejects a letter. Words alone cannot tell a threat from
+//! despair, a quoted threat or a joke, so a letter is HIGH at the most: held
+//! back from peers, staff alerted, its writer shown where to get help, and in
+//! front of the counselor of a writer aged 14 to 17. A threat next to laughter,
+//! a game or a pest is SENSITIVE. BLOCKED remains for replies and passage
+//! comments, where it protects the person who would read them.
 
 use std::sync::LazyLock;
 
@@ -190,6 +188,8 @@ fn level_of_screened(screened: &str, voice: Voice) -> Option<RiskLevel> {
             RiskLevel::High
         } else if views.any(&lexicon.figure) {
             RiskLevel::Sensitive
+        } else if voice == Voice::Letter {
+            RiskLevel::Blocked.for_letter()
         } else {
             RiskLevel::Blocked
         });
@@ -200,14 +200,6 @@ fn level_of_screened(screened: &str, voice: Voice) -> Option<RiskLevel> {
     (danger || suffering || violence).then_some(RiskLevel::Sensitive)
 }
 
-/// Whether a letter says that a life is at risk or that its writer suffers:
-/// such a letter is never rejected without a person reading it.
-fn speaks_of_need(text: &str) -> bool {
-    let screened = screen_text(text);
-    let views = Views::new(&screened);
-    let lexicon = &*LEXICON;
-    views.any(&lexicon.crisis) || views.any(&lexicon.danger) || views.any(&lexicon.suffering)
-}
 /// The lexicon level of a letter, if anything matched. Matches on the folded
 /// text and on its compacted form (see the module docs).
 pub fn screen_risk_level(text: &str) -> Option<RiskLevel> {
@@ -350,26 +342,20 @@ pub fn merge_with_screen(
     llm
 }
 
-/// [`merge_with_screen`] for a letter, given its text: when the letter says
-/// that a life is at risk or that its writer suffers, a BLOCKED from the model
-/// does not reject it. HIGH keeps it from peers all the same, and a person
-/// decides. Replies keep the higher level: there BLOCKED protects the person who
-/// wrote the letter.
+/// [`merge_with_screen`] for a letter: the model does not reject one either
+/// ([`RiskLevel::for_letter`]), and a letter it would have blocked still shows
+/// its writer where to get help.
 pub fn merge_letter_with_screen(
     mut llm: RiskClassificationResult,
-    text: &str,
+    screened: Option<RiskClassificationResult>,
     language: &str,
 ) -> RiskClassificationResult {
-    if llm.level == RiskLevel::Blocked && speaks_of_need(text) {
-        let high = offline_result(RiskLevel::High, language);
-        llm.level = RiskLevel::High;
-        llm.reasons.extend(high.reasons);
+    if llm.level == RiskLevel::Blocked {
+        llm.level = llm.level.for_letter();
         if llm.support_message.is_none() {
-            llm.support_message = high.support_message;
+            llm.support_message = Some(offline_text(language, "ai.offline.risk.support"));
         }
     }
-    let screened = screen_risk_offline(text, language)
-        .filter(|off| llm.level != RiskLevel::High || off.level != RiskLevel::Blocked);
     merge_with_screen(llm, screened)
 }
 pub(crate) fn warm_up() {
@@ -435,9 +421,10 @@ mod tests {
     }
 
     #[test]
-    fn a_life_at_risk_is_never_rejected() {
+    fn no_words_reject_a_letter() {
         const THREAT: &str = "그 사람을 죽이고 싶어요.";
-        assert_eq!(screen_risk_level(THREAT), Some(RiskLevel::Blocked));
+        assert_eq!(screen_risk_level(THREAT), Some(RiskLevel::High));
+        assert_eq!(screen_reply_risk_level(THREAT), Some(RiskLevel::Blocked));
         for sign in [
             "죽고 싶어요.",
             "제 자신을 해치고 싶어요.",

@@ -57,13 +57,14 @@ async fn letter_events(s: SqlStorage) {
         Some("ROUTED_TO_SUPPORT"),
         ActorRole::System,
     );
+    // Only a person rejects a letter: BLOCKED is held like HIGH.
     let blocked = testing::create_submitted_letter(&s, &author.id, RiskLevel::Blocked, t0()).await;
     assert_event(
         &last_event(&s, T::Letter, &blocked.id).await,
         "SAFETY_ROUTED",
         Some(reason::LETTER_SAFETY_ROUTED),
         Some("DRAFT"),
-        Some("REJECTED"),
+        Some("ROUTED_TO_SUPPORT"),
         ActorRole::System,
     );
 

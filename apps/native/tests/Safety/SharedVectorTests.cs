@@ -76,7 +76,7 @@ public sealed class SharedVectorTests
         foreach (var family in new[]
                  {
                      "phone.", "email.", "rrn.", "national-id.", "card.", "account.", "messenger.", "name.", "address.",
-                     "benign.", "risk.high.", "risk.blocked.", "risk.sensitive.", "risk.normal.",
+                     "benign.", "risk.high.", "risk.threat.", "risk.sensitive.", "risk.normal.",
                  })
         {
             Assert.Contains(vectors, v => v.Id.StartsWith(family, StringComparison.Ordinal));
@@ -86,7 +86,9 @@ public sealed class SharedVectorTests
             var wire = PiiCategories.WireName(category);
             Assert.Contains(vectors, v => v.ExpectPii.Contains(wire));
         }
-        foreach (var level in new[] { "NORMAL", "SENSITIVE", "HIGH", "BLOCKED" })
+        // Only a person rejects a letter: no vector is BLOCKED.
+        Assert.DoesNotContain(vectors, v => v.ExpectRisk == "BLOCKED");
+        foreach (var level in new[] { "NORMAL", "SENSITIVE", "HIGH" })
         {
             Assert.Contains(vectors, v => v.ExpectRisk == level);
         }

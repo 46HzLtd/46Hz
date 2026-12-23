@@ -228,18 +228,6 @@ impl LocalRiskHint {
             }
         }
     }
-
-    /// Raises the level of a letter by this hint. A hint of self-harm is a life
-    /// at risk and wins over BLOCKED; a hint of harm to others does not undo a
-    /// plain threat.
-    pub fn raise_letter(self, level: RiskLevel) -> RiskLevel {
-        match self {
-            LocalRiskHint::SelfHarm | LocalRiskHint::Both => {
-                level.combine_for_letter(self.minimum_risk_level())
-            }
-            LocalRiskHint::None | LocalRiskHint::HarmOthers => level.max(self.minimum_risk_level()),
-        }
-    }
 }
 
 /// Configuration for [`LocalPiiClient`] (defaults to disabled).

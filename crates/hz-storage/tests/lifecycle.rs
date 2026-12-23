@@ -784,17 +784,36 @@ async fn dispatch_takers_hand_out_rows_once(s: SqlStorage) {
 
 async fn drafts_route_by_risk(s: SqlStorage) {
     let author = user(&s).await;
-    for (risk, status) in [
-        (RiskLevel::Normal, LetterStatus::Pending),
-        (RiskLevel::Sensitive, LetterStatus::Pending),
-        (RiskLevel::High, LetterStatus::RoutedToSupport),
-        (RiskLevel::Blocked, LetterStatus::Rejected),
+    let trust = s.get_user(&author.id).await.unwrap().unwrap().trust_score;
+    for (risk, status, stored_risk) in [
+        (RiskLevel::Normal, LetterStatus::Pending, RiskLevel::Normal),
+        (
+            RiskLevel::Sensitive,
+            LetterStatus::Pending,
+            RiskLevel::Sensitive,
+        ),
+        (
+            RiskLevel::High,
+            LetterStatus::RoutedToSupport,
+            RiskLevel::High,
+        ),
+        // Only a person rejects a letter.
+        (
+            RiskLevel::Blocked,
+            LetterStatus::RoutedToSupport,
+            RiskLevel::High,
+        ),
     ] {
         let letter = testing::create_submitted_letter(&s, &author.id, risk, t0()).await;
-        assert_eq!((letter.status, letter.risk_level), (status, risk));
+        assert_eq!((letter.status, letter.risk_level), (status, stored_risk));
         let stored = s.get_letter(&letter.id).await.unwrap().unwrap();
         assert_eq!(stored, letter);
     }
+    assert_eq!(
+        s.get_user(&author.id).await.unwrap().unwrap().trust_score,
+        trust,
+        "no automatic reading of a letter costs trust"
+    );
 
     // Re-screening may escalate but never downgrade.
     let draft = s
@@ -846,7 +865,10 @@ async fn drafts_route_by_risk(s: SqlStorage) {
         )
         .await
         .unwrap();
-    assert_eq!(escalated.status, LetterStatus::Rejected);
+    assert_eq!(
+        (escalated.status, escalated.risk_level),
+        (LetterStatus::RoutedToSupport, RiskLevel::High)
+    );
 }
 
 async fn cancel_and_draft_visibility(s: SqlStorage) {

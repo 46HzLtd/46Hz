@@ -391,8 +391,8 @@ async fn complete_pending_letter_tx(
     let old_risk = letter.risk_level;
     let old_status = letter.status;
     let new_risk = old_risk.combine_for_letter(update.risk_level);
-    let escalated =
-        new_risk != old_risk && matches!(new_risk, RiskLevel::High | RiskLevel::Blocked);
+    // Never BLOCKED (`combine_for_letter`): only a person rejects a letter.
+    let escalated = new_risk != old_risk && new_risk == RiskLevel::High;
     let new_status = if old_status == LetterStatus::Draft {
         LetterStatus::Draft
     } else if escalated {
@@ -417,13 +417,14 @@ async fn complete_pending_letter_tx(
     .await?;
 
     if old_status != LetterStatus::Draft && escalated {
-        let troubling = match new_risk {
-            RiskLevel::High => troubling_reason::LETTER_CONFIRMED_HIGH_RISK,
-            RiskLevel::Blocked => troubling_reason::LETTER_CONFIRMED_BLOCKED,
-            RiskLevel::Normal | RiskLevel::Sensitive => unreachable!(),
-        };
-        escalate_origin_to_troubling_tx(conn, OriginTargetType::Letter, &letter.id, now, troubling)
-            .await?;
+        escalate_origin_to_troubling_tx(
+            conn,
+            OriginTargetType::Letter,
+            &letter.id,
+            now,
+            troubling_reason::LETTER_CONFIRMED_HIGH_RISK,
+        )
+        .await?;
         insert_event(
             conn,
             Audit {

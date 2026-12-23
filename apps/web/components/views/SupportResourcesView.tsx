@@ -15,7 +15,7 @@ import { CRISIS_HOTLINES } from "@/lib/resources/hotlines";
 import { useSession } from "@/lib/session/provider";
 
 /**
- * Why the person was sent here: `?routed=blocked` (blocked by safety policy), `?routed=reply` (the screen held back a
+ * Why the person was sent here: `?routed=blocked` (a reply rejected as a threat), `?routed=reply` (the screen held back a
  * reply), any other `?routed` or `?suspended` (a crisis letter, or a closed letterbox), else nothing. Read in Suspense
  * so the rest of the crisis page prerenders into the static HTML.
  */

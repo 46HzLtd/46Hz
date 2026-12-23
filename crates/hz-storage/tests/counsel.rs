@@ -322,8 +322,7 @@ async fn the_counselor_queue_lists_high_first_and_masked_text_only(s: SqlStorage
     let normal = testing::create_submitted_letter(&s, &young.id, RiskLevel::Normal, t0()).await;
     let high = testing::create_submitted_letter(&s, &other.id, RiskLevel::High, mins(1)).await;
     assert_eq!(high.status, LetterStatus::RoutedToSupport);
-    let blocked =
-        testing::create_submitted_letter(&s, &young.id, RiskLevel::Blocked, mins(2)).await;
+    let blocked = testing::create_automatically_rejected_letter(&s, &young.id, mins(2)).await;
     assert_eq!(blocked.status, LetterStatus::Rejected);
     let draft = s
         .create_draft(testing::draft_input(&young.id, RiskLevel::Normal), mins(3))

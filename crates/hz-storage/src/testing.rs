@@ -590,6 +590,35 @@ pub async fn create_submitted_letter(
         .expect("confirm draft")
 }
 
+/// A letter that a server before 2026-12 rejected on its own (BLOCKED,
+/// REJECTED, trust taken). Nothing writes such a row any more, but they stay
+/// and staff may restore them.
+pub async fn create_automatically_rejected_letter(
+    storage: &SqlStorage,
+    author_id: &str,
+    now: DateTime<Utc>,
+) -> Letter {
+    let letter = create_submitted_letter(storage, author_id, RiskLevel::High, now).await;
+    for sql in [
+        "UPDATE letters SET risk_level = 'BLOCKED', status = 'REJECTED' WHERE id = $1",
+        "UPDATE moderation_events SET new_status = 'REJECTED' \
+         WHERE target_type = 'LETTER' AND target_id = $1",
+        "UPDATE users SET trust_score = trust_score - 15 \
+         WHERE id = (SELECT author_id FROM letters WHERE id = $1)",
+    ] {
+        sqlx::query(sql)
+            .bind(letter.id.as_str())
+            .execute(storage.pool())
+            .await
+            .expect("rewrite the letter as an older server left it");
+    }
+    storage
+        .get_letter(&letter.id)
+        .await
+        .expect("read the letter")
+        .expect("the letter exists")
+}
+
 /// A NORMAL letter approved by an admin with the given Schumann delay.
 pub async fn create_approved_letter_with_delay(
     storage: &SqlStorage,

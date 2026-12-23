@@ -290,8 +290,10 @@ pub async fn drain_pending_once(state: &AppState) -> DrainReport {
             };
             payload.zeroize();
 
-            let mut risk_level =
-                proc_risk_hint.raise_letter(raw_res.risk_hint.raise_letter(row.risk_level));
+            let mut risk_level = row
+                .risk_level
+                .combine_for_letter(raw_res.risk_hint.minimum_risk_level())
+                .combine_for_letter(proc_risk_hint.minimum_risk_level());
             for text in [&raw_res.masked_text, &masked_processed] {
                 if let Some(level) = screen_risk_level(text) {
                     risk_level = risk_level.combine_for_letter(level);
