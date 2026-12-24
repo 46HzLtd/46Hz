@@ -93,6 +93,7 @@
   - `GET /api/v1/admin/counsel/letters/{id}`: 개인정보를 가린 본문과 운영진 답장만 보여 줘요. 원문, 쓴 사람의 별칭·신뢰 점수·출처 기록, 그 사람의 다른 편지는 보여 주지 않아요. 동료 풀 편지는 `404`예요.
   - `POST /api/v1/admin/counsel/replies` (`{letterId, text}`, 20~3000자): 운영진 한 사람은 편지 하나에 한 번만 답장해요(`409 ALREADY_REPLIED`).
     - 운영진이 쓴 글이라 코치·자동 검사·가리기 없이 `APPROVED`로 저장되고 `deliveryDelaySeconds`가 지나면 편지함에 전해지며, `PENDING`이던 편지는 `APPROVED`가 돼요.
+    - 편지와 언어가 다르면 번역해서 함께 보여 줘요. 이때 외부 AI에는 이름과 연락처를 가린 사본만 보내고, 로컬 가림 모델이 멈춰 있으면 아무것도 보내지 않아요.
     - 다른 답장처럼 봉인된 출처 기록 하나와 `COUNSELOR_REPLIED` 검토 기록이 같은 트랜잭션에 남아요.
 - **받는 쪽**
   - 14~17세 이용자는 편지함에서 운영진의 답장을 "운영진 답장"(`fromCounselor: true`)으로 받아요.

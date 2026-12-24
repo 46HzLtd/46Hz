@@ -418,7 +418,7 @@ public static class LocaleKeys
     /// <summary>상담 목록으로</summary>
     public const string AdminCounselBack = "admin.counselBack";
 
-    /// <summary>이 답장은 AI 코칭이나 가림 없이 쓴 그대로 전해지고, 누가 썼는지 기록돼요. 다른 답장처럼 접속 기록도 봉인되어 보관 기간 동안 남아요. 이름, 연락처, 외부 링크는 적지 말…</summary>
+    /// <summary>이 답장은 AI 코칭이나 가림 없이 쓴 그대로 전해지고, 누가 썼는지 기록돼요. 편지와 언어가 다르면 번역도 함께 보여 줘요. 외부 AI에는 이름과 연락처를 자동으로 가린 사본만…</summary>
     public const string AdminCounselComposeHint = "admin.counselComposeHint";
 
     /// <summary>답장 쓰기</summary>

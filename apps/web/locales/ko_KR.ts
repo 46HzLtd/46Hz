@@ -137,7 +137,7 @@ export const koKR: Translations = {
   "admin.counselAlreadyReplied": "이 편지에는 이미 답장했어요. 운영진마다 한 편지에 한 번만 답장할 수 있어요.",
   "admin.counselAnsweredByMe": "내가 답장함",
   "admin.counselBack": "상담 목록으로",
-  "admin.counselComposeHint": "이 답장은 AI 코칭이나 가림 없이 쓴 그대로 전해지고, 누가 썼는지 기록돼요. 다른 답장처럼 접속 기록도 봉인되어 보관 기간 동안 남아요. 이름, 연락처, 외부 링크는 적지 말아 주세요. 보낸 뒤 정해진 시간이 지나면 쓴 사람의 받은함에 도착해요. 한 편지에는 운영진마다 한 번만 답장할 수 있어서, 답장이 반려되면 같은 편지에 다시 보낼 수 없어요.",
+  "admin.counselComposeHint": "이 답장은 AI 코칭이나 가림 없이 쓴 그대로 전해지고, 누가 썼는지 기록돼요. 편지와 언어가 다르면 번역도 함께 보여 줘요. 외부 AI에는 이름과 연락처를 자동으로 가린 사본만 보내요. 다른 답장처럼 접속 기록도 봉인되어 보관 기간 동안 남아요. 이름, 연락처, 외부 링크는 적지 말아 주세요. 보낸 뒤 정해진 시간이 지나면 쓴 사람의 받은함에 도착해요. 한 편지에는 운영진마다 한 번만 답장할 수 있어서, 답장이 반려되면 같은 편지에 다시 보낼 수 없어요.",
   "admin.counselComposeTitle": "답장 쓰기",
   "admin.counselCounter": "{current} / {max}자 (최소 {min}자)",
   "admin.counselDeliveryTime": "전해지는 시각 {time}",

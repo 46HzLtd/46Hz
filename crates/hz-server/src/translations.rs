@@ -2,9 +2,13 @@
 //! on-demand translation routes.
 //!
 //! Privacy invariants:
-//! - Only Stage-1+Stage-2 masked text (`MaskState::Full`) is ever translated.
-//! - When `HZ_AI_PII_REQUIRED=true` while local PII is disabled, zero calls go
-//!   to external AI providers.
+//! - Only locally masked text is ever sent to a provider. `MaskState::Full` in
+//!   the database does not prove that by itself: a counselor's reply is stored
+//!   as written, and older rows were masked by rules alone. So whatever was not
+//!   masked in the same request is masked again here ([`SourceMasking`]). The
+//!   stored text, its hash and what people read stay as they are.
+//! - When the local PII model fails, or `HZ_AI_PII_REQUIRED=true` while it is
+//!   disabled, nothing goes to external AI providers.
 //! - Every LLM translation output is re-scrubbed through [`crate::pii::scrub_ai_output`]
 //!   using the target's `MaskKind` (preserving crisis hotlines on replies).
 //! - Translations are persisted in `content_translations` keyed by
@@ -25,11 +29,20 @@ use crate::error::{ApiError, ApiResult};
 use crate::pii;
 use crate::state::AppState;
 
-/// True when a stored row is eligible to be sent to an external AI translator:
-/// its Stage-1 local masking completed (`MaskState::Full`) and the process is
-/// not configured with `HZ_AI_PII_REQUIRED=true` while local PII is disabled.
-pub fn external_ai_allowed_for_stored(state: &AppState, mask_state: MaskState) -> bool {
-    mask_state == MaskState::Full && !(state.config.local_pii.required && state.local_pii.is_none())
+/// Where a text that is about to be translated was masked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceMasking {
+    /// By [`pii::mask_text`] in this very request.
+    InThisRequest,
+    /// Read from the database: masked once more before it is sent. Callers
+    /// still refuse a row that is not `MaskState::Full`.
+    Unknown,
+}
+
+/// `HZ_AI_PII_REQUIRED=true` while the local PII model is disabled: nothing may
+/// go to an external provider.
+fn external_ai_blocked(state: &AppState) -> bool {
+    state.config.local_pii.required && state.local_pii.is_none()
 }
 
 /// Converts a stored translation row into a wire view only when its `source_hash`
@@ -87,7 +100,7 @@ pub async fn translate_cached_or_live<F>(
     source_locale_hint: Option<&str>,
     target_locale: &str,
     mask_kind: MaskKind,
-    external_ai_allowed: bool,
+    masking: SourceMasking,
     on_cache_miss: F,
 ) -> ApiResult<TranslateContentResponse>
 where
@@ -137,18 +150,36 @@ where
     on_cache_miss()?;
 
     let settings = state.settings();
-    if !external_ai_allowed || !settings.enable_ai || !settings.enable_ai_translation {
+    if external_ai_blocked(state) || !settings.enable_ai || !settings.enable_ai_translation {
         return Err(ApiError::new(ErrorCode::AiUnavailable));
     }
+
+    // 4. Nothing but masked text leaves the server.
+    let detected = detect_text_locale(source_text);
+    let text = match masking {
+        SourceMasking::InThisRequest => source_text.to_owned(),
+        SourceMasking::Unknown => {
+            let masked = pii::mask_text(
+                state.local_pii.as_deref(),
+                state.config.local_pii.required,
+                source_text,
+                detected.or(source_locale_hint).unwrap_or("ko_KR"),
+                mask_kind,
+            )
+            .await;
+            if !masked.external_ai_allowed {
+                return Err(ApiError::new(ErrorCode::AiUnavailable));
+            }
+            masked.text
+        }
+    };
 
     let result = state
         .ai
         .translate_text(TranslateTextInput {
-            text: source_text.to_owned(),
+            text,
             target_locale: target_locale.to_owned(),
-            source_locale: source_locale_hint
-                .map(str::to_owned)
-                .or_else(|| detect_text_locale(source_text).map(str::to_owned)),
+            source_locale: source_locale_hint.or(detected).map(str::to_owned),
         })
         .await;
 
@@ -170,7 +201,7 @@ where
                 target_locale: target_locale.to_owned(),
                 source_locale: result
                     .detected_locale
-                    .or_else(|| detect_text_locale(source_text).map(str::to_owned)),
+                    .or_else(|| detected.map(str::to_owned)),
                 source_hash,
                 translated_text: scrubbed,
                 model: result.model.unwrap_or_else(|| settings.ai_model.clone()),
@@ -202,9 +233,9 @@ pub async fn auto_translate_best_effort(
     source_locale_hint: Option<&str>,
     target_locale: &str,
     mask_kind: MaskKind,
-    external_ai_allowed: bool,
+    masking: SourceMasking,
 ) -> Option<ContentTranslationView> {
-    if !external_ai_allowed || !needs_translation(source_text, target_locale) {
+    if external_ai_blocked(state) || !needs_translation(source_text, target_locale) {
         return None;
     }
     let settings = state.settings();
@@ -219,7 +250,7 @@ pub async fn auto_translate_best_effort(
         source_locale_hint,
         target_locale,
         mask_kind,
-        external_ai_allowed,
+        masking,
         || Ok(()),
     )
     .await

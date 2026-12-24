@@ -11,7 +11,9 @@
 //!
 //! A counselor never sees a letter's raw text, its author's handle or trust
 //! score, an origin, or another letter of the same person. Counselor replies
-//! are staff-authored and audited: no coaching, screening or masking. The
+//! are staff-authored and audited: no coaching, screening or masking of what is
+//! stored and delivered. Only a masked copy goes to the external translator
+//! when the letter is in another language ([`crate::translations`]). The
 //! staff access log names the letter's author as the data subject of a read
 //! or a reply (ADMIN-only; never in a counselor's response).
 
@@ -41,6 +43,7 @@ use crate::extract::{ApiPath, Fields, JsonBody, query_pairs};
 use crate::origin::{self, OriginTarget};
 use crate::routes::letters::ID_MAX;
 use crate::state::AppState;
+use crate::translations::SourceMasking;
 
 /// Letters one queue page lists at most.
 const QUEUE_LIMIT: u32 = 200;
@@ -267,7 +270,7 @@ pub async fn reply(
             None,
             &target_locale,
             MaskKind::Reply,
-            crate::translations::external_ai_allowed_for_stored(&state, reply.mask_state),
+            SourceMasking::Unknown,
         )
         .await;
     }

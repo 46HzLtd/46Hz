@@ -188,6 +188,26 @@ async fn protocol_parity_with_v022() {
         }
         assert_eq!(queue["recentModerationEvents"][0]["action"], "SUBMITTED");
 
+        // What a person wrote in a report is theirs, and never masked: the
+        // event is listed without it.
+        let reporter = app.onboard().await;
+        let responder = app.onboard().await;
+        let answered = approved_letter(&app, &reporter).await;
+        let reply = replied(&app, &responder, &answered).await;
+        approve_reply(&app, &reply).await;
+        app.advance(chrono::Duration::seconds(1));
+        app.post(&format!("/api/v1/replies/{reply}/feedback"))
+            .user(&reporter)
+            .json(&json!({"tooJudgmental": true, "reportReason": "저를 비웃었어요 010-5555-6666"}))
+            .send()
+            .await
+            .assert_status(201);
+        let result = call_tool(&app, "inspect_moderation_queue", json!({"limit": 5})).await;
+        let queue = tool_json(&result);
+        let reported = &queue["recentModerationEvents"][0];
+        assert_eq!(reported["action"], "REPORTED");
+        assert!(reported["reason"].is_null(), "{reported}");
+        assert!(!result.to_string().contains("비웃었어요"));
         // 8. diagnose_letter_pipeline (no persistence)
         let result = call_tool(
             &app,

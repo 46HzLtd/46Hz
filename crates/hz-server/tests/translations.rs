@@ -8,9 +8,14 @@
 //!   persistent DB cache across viewers.
 //! - Staff `POST /api/v1/admin/translations` caches and records `staff_access_log`.
 
+use std::sync::Arc;
+
+use hz_ai::pii_local::{LocalPiiClient, LocalPiiConfig};
 use hz_core::{StaffRole, TranslationTargetType};
-use hz_server::testing::TestApp;
+use hz_server::testing::{TestApp, TestResponse};
 use serde_json::json;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const EN_LETTER: &str = "Tonight feels unusually heavy after a long week at work and I just need a quiet place to breathe.";
 const EN_LETTER_SECOND: &str =
@@ -434,4 +439,178 @@ async fn counselor_flow_access_controls_and_fail_safe_translation() {
         .assert_error(503, "AI_UNAVAILABLE");
 
     app.close().await;
+}
+
+/// Words only the local model knows for a name, and a number the rules know.
+const NAME: &str = "김가명";
+const PHONE: &str = "010-5555-6666";
+
+/// The local PII model: finds the name, or answers 503.
+async fn mount_local_model(server: &MockServer, works: bool) {
+    server.reset().await;
+    let answer = if works {
+        let content = json!({
+            "spans": [{ "text": NAME, "type": "PERSON" }],
+            "riskHint": "NONE"
+        });
+        ResponseTemplate::new(200).set_body_json(json!({
+            "choices": [{
+                "finish_reason": "stop",
+                "message": { "content": content.to_string() }
+            }]
+        }))
+    } else {
+        ResponseTemplate::new(503)
+    };
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(answer)
+        .mount(server)
+        .await;
+}
+
+/// A counselor's reply is stored and delivered as written, but whatever is sent
+/// to the external translator is masked first, on every path; while the local
+/// model does not answer, nothing is sent at all.
+#[tokio::test]
+async fn a_counselors_reply_leaves_the_server_only_masked() {
+    let local = MockServer::start().await;
+    mount_local_model(&local, true).await;
+    let client = Arc::new(
+        LocalPiiClient::new(LocalPiiConfig::for_endpoint(local.uri(), "test-local-pii")).unwrap(),
+    );
+    for app in TestApp::engines_with(|b| b.local_pii(client.clone())).await {
+        mount_local_model(&local, true).await;
+        app.set_settings(|s| s.delivery_delay_seconds = 0);
+        let admin = app.staff_token(StaffRole::Admin);
+        let moderator = app.staff_token(StaffRole::Moderator);
+        let minor = app
+            .onboard_with(json!({"language": "en_US", "ageRange": "UNDER_18", "preferredReplyType": "COMFORT"}))
+            .await;
+        let written = format!(
+            "저는 {NAME} 선생님이에요. 힘들면 언제든 109에 전화해요. 제 번호는 {PHONE}이고, 오늘도 정말 고생 많았어요."
+        );
+        let sent = async |text: &str, by: &str| -> (String, String) {
+            let draft = app
+                .post("/api/v1/letters/preview")
+                .user(&minor)
+                .json(&json!({ "rawText": text, "language": "en_US" }))
+                .send()
+                .await
+                .assert_status(201)
+                .json();
+            let letter_id = draft["id"].as_str().unwrap().to_owned();
+            app.post("/api/v1/letters")
+                .user(&minor)
+                .json(&json!({ "letterId": letter_id, "processedText": draft["processedText"] }))
+                .send()
+                .await
+                .assert_status(200);
+            let reply = app
+                .post("/api/v1/admin/counsel/replies")
+                .staff(by)
+                .json(&json!({ "letterId": letter_id, "text": written }))
+                .send()
+                .await
+                .assert_status(201)
+                .json();
+            (letter_id, reply["reply"]["id"].as_str().unwrap().to_owned())
+        };
+        let assert_masked = |label: &str| {
+            let (_, text) = app.fake_ai.translation_requests().pop().unwrap();
+            assert!(
+                !text.contains(NAME) && !text.contains(PHONE),
+                "{label}: {text}"
+            );
+            assert!(text.contains("109"), "{label}: a crisis line stays: {text}");
+        };
+        let translate = async |reply_id: &str, locale: &str| -> TestResponse {
+            app.post("/api/v1/translations")
+                .user(&minor)
+                .json(
+                    &json!({ "targetType": "REPLY", "targetId": reply_id, "targetLocale": locale }),
+                )
+                .send()
+                .await
+        };
+
+        // 1. By itself, when the reply is sent.
+        let (letter_id, reply_id) = sent(EN_LETTER, &admin).await;
+        assert_masked("on submit");
+        let detail = app
+            .get(&format!("/api/v1/letters/{letter_id}"))
+            .user(&minor)
+            .send()
+            .await
+            .assert_status(200)
+            .json();
+        assert_eq!(
+            detail["replies"][0]["coachedText"], written,
+            "delivered as written"
+        );
+        let shown = detail["replies"][0]["autoTranslation"]["translatedText"]
+            .as_str()
+            .unwrap();
+        assert!(
+            shown.starts_with("[EN] ") && !shown.contains(NAME),
+            "{shown}"
+        );
+
+        // The cache is found by the stored text: no second call to anybody.
+        let external = app.fake_ai.translate_calls();
+        let internal = local.received_requests().await.unwrap().len();
+        let again = translate(&reply_id, "en_US")
+            .await
+            .assert_status(200)
+            .json();
+        assert_eq!(again["cached"], true);
+        assert_eq!(app.fake_ai.translate_calls(), external);
+        assert_eq!(local.received_requests().await.unwrap().len(), internal);
+
+        // 2. When its reader asks for another language, 3. when staff do.
+        translate(&reply_id, "zh_CN").await.assert_status(200);
+        assert_eq!(app.fake_ai.translate_calls(), external + 1);
+        assert_masked("on request");
+        let (_, second) = sent(EN_LETTER_SECOND, &admin).await;
+        app.post("/api/v1/admin/translations")
+            .staff(&admin)
+            .json(&json!({ "targetType": "REPLY", "targetId": second, "targetLocale": "zh_CN" }))
+            .send()
+            .await
+            .assert_status(200);
+        assert_masked("by staff");
+
+        // The model is down: the reply is delivered, nothing leaves the server.
+        mount_local_model(&local, false).await;
+        let calls = app.fake_ai.translate_calls();
+        let third = app
+            .post("/api/v1/admin/counsel/replies")
+            .staff(&moderator)
+            .json(&json!({ "letterId": letter_id, "text": written }))
+            .send()
+            .await
+            .assert_status(201)
+            .json();
+        let third = third["reply"]["id"].as_str().unwrap();
+        translate(third, "en_US")
+            .await
+            .assert_error(503, "AI_UNAVAILABLE");
+        // 4. A staff decision that keeps it approved translates it too.
+        let keep = async || {
+            app.post("/api/v1/admin/moderate")
+                .staff(&admin)
+                .json(&json!({ "targetType": "REPLY", "targetId": third, "status": "APPROVED" }))
+                .send()
+                .await
+                .assert_status(200);
+        };
+        keep().await;
+        assert_eq!(app.fake_ai.translate_calls(), calls, "nothing was sent");
+
+        mount_local_model(&local, true).await;
+        keep().await;
+        assert_eq!(app.fake_ai.translate_calls(), calls + 1);
+        assert_masked("on a staff decision");
+        app.close().await;
+    }
 }

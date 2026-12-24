@@ -45,6 +45,7 @@ use crate::extract::{ApiPath, Fields, JsonBody};
 use crate::routes::admin::{latest_event, letter_for_staff, opt_reason};
 use crate::routes::letters::ID_MAX;
 use crate::state::AppState;
+use crate::translations::SourceMasking;
 
 pub const ACTION_MODERATE: &str = "MODERATE";
 pub const ACTION_RISK_OVERRIDE: &str = "RISK_OVERRIDE";
@@ -238,8 +239,8 @@ async fn moderate_reply(
         .await
         .map_err(moderation_error)?;
     tracked.set_target("REPLY", Some(&reply.id), Some(&reply.responder_id));
-    // Auto-translate an approved peer reply into the letter author's language
-    // when the reply is in another language (cached in DB; fail-safe).
+    // Auto-translate an approved reply into the letter author's language when
+    // the reply is in another language (cached in DB; fail-safe).
     if reply.status == ReplyStatus::Approved
         && reply.mask_state == MaskState::Full
         && let Ok(Some(parent)) = state.storage.get_letter(&reply.letter_id).await
@@ -254,7 +255,7 @@ async fn moderate_reply(
             None,
             &target_locale,
             MaskKind::Reply,
-            crate::translations::external_ai_allowed_for_stored(state, reply.mask_state),
+            SourceMasking::Unknown,
         )
         .await;
     }

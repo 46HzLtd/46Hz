@@ -133,7 +133,7 @@
   "admin.counselAlreadyReplied": "You have already replied to this letter. Each staff member replies to a letter once.",
   "admin.counselAnsweredByMe": "You replied",
   "admin.counselBack": "Back to the queue",
-  "admin.counselComposeHint": "This reply is passed on exactly as written, with no AI coaching or masking, and who wrote it is recorded. Like any reply, its connection record is sealed and kept for the retention period. Please leave out names, contact details and outside links. It reaches the writer's inbox after the usual delivery delay. Each staff member answers a letter once: if your reply is rejected, you cannot send that letter another one.",
+  "admin.counselComposeHint": "This reply is passed on exactly as written, with no AI coaching or masking, and who wrote it is recorded. If the letter is in another language, a translation is shown with it; the external AI only gets a copy in which names and contact details were masked automatically. Like any reply, its connection record is sealed and kept for the retention period. Please leave out names, contact details and outside links. It reaches the writer's inbox after the usual delivery delay. Each staff member answers a letter once: if your reply is rejected, you cannot send that letter another one.",
   "admin.counselComposeTitle": "Write a reply",
   "admin.counselCounter": "{current} / {max} characters (at least {min})",
   "admin.counselDeliveryTime": "Delivery: {time}",

@@ -137,7 +137,7 @@ export const zhCN: Translations = {
   "admin.counselAlreadyReplied": "您已经回复过这封信了。每位工作人员对同一封信只能回复一次。",
   "admin.counselAnsweredByMe": "您已回信",
   "admin.counselBack": "返回咨询列表",
-  "admin.counselComposeHint": "此回信将不经 AI 辅导或遮盖直接按原文送达，并会记录撰写人。与其他回信一样，连接记录会被封存并在保存期限内保留。请勿填写姓名、联系方式或外部链接。发送后经过设定时间即可送达写信人的收件箱。每位工作人员对同一封信只能回复一次，若回信被退回，将无法再次向同一封信回复。",
+  "admin.counselComposeHint": "此回信将不经 AI 辅导或遮盖直接按原文送达，并会记录撰写人。如果与来信的语言不同，会同时显示译文；发送给外部 AI 的只是自动遮盖了姓名和联系方式的副本。与其他回信一样，连接记录会被封存并在保存期限内保留。请勿填写姓名、联系方式或外部链接。发送后经过设定时间即可送达写信人的收件箱。每位工作人员对同一封信只能回复一次，若回信被退回，将无法再次向同一封信回复。",
   "admin.counselComposeTitle": "写回信",
   "admin.counselCounter": "{current} / {max} 字（至少 {min} 字）",
   "admin.counselDeliveryTime": "送达时间：{time}",

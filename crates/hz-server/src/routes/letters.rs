@@ -57,6 +57,7 @@ use crate::extract::{ApiPath, Fields, JsonBody, query_pairs};
 use crate::locale::resolve_request_locale;
 use crate::rate_limit::{RateRule, keys};
 use crate::state::AppState;
+use crate::translations::SourceMasking;
 
 /// Upper bound for client-supplied entity ids (cuid2 ids are 24 characters).
 pub(crate) const ID_MAX: usize = 128;
@@ -383,7 +384,7 @@ pub async fn preview(
             Some(&letter.language),
             "ko_KR",
             MaskKind::Letter,
-            true,
+            SourceMasking::InThisRequest,
         )
         .await;
     }
@@ -729,7 +730,7 @@ pub async fn confirm(
             Some(&letter.language),
             "ko_KR",
             MaskKind::Letter,
-            crate::translations::external_ai_allowed_for_stored(&state, letter.mask_state),
+            SourceMasking::InThisRequest,
         )
         .await;
     }
