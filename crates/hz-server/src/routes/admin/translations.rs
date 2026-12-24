@@ -22,7 +22,7 @@ use crate::extract::{Fields, JsonBody};
 use crate::routes::admin::letter_for_staff;
 use crate::routes::letters::ID_MAX;
 use crate::state::AppState;
-use crate::translations::{external_ai_allowed_for_stored, translate_cached_or_live};
+use crate::translations::{SourceMasking, translate_cached_or_live};
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/v1/admin/translations", post(translate_admin_content))
@@ -65,7 +65,7 @@ pub async fn translate_admin_content(
         return Err(ApiError::field("*", "type"));
     };
 
-    let (source_text, source_hint, mask_kind, mask_state) = match target_type {
+    let (source_text, source_hint, mask_kind) = match target_type {
         TranslationTargetType::Letter => {
             let letter = letter_for_staff(&state, &target_id).await?;
             tracked.set_target("LETTER", Some(&letter.id), Some(&letter.author_id));
@@ -76,7 +76,6 @@ pub async fn translate_admin_content(
                 letter.processed_text,
                 Some(letter.language),
                 MaskKind::Letter,
-                letter.mask_state,
             )
         }
         TranslationTargetType::Reply => {
@@ -89,7 +88,7 @@ pub async fn translate_admin_content(
             if reply.mask_state != MaskState::Full {
                 return Err(ApiError::not_found());
             }
-            (reply.coached_text, None, MaskKind::Reply, reply.mask_state)
+            (reply.coached_text, None, MaskKind::Reply)
         }
     };
 
@@ -101,7 +100,7 @@ pub async fn translate_admin_content(
         source_hint.as_deref(),
         &target_locale,
         mask_kind,
-        external_ai_allowed_for_stored(&state, mask_state),
+        SourceMasking::Unknown,
         || Ok(()),
     )
     .await?;

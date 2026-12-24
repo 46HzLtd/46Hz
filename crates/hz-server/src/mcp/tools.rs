@@ -3,11 +3,13 @@
 //! Every tool result is `{content:[{type:"text", text:<pretty JSON>}]}`;
 //! `verify_data_contract` adds `isError: !ok`, and a failing tool returns its
 //! message with `isError: true`. Tools never expose letter raw / processed
-//! text from the database, author ids, credential digests, IPs or the AI key.
+//! text from the database, the words of a report, author ids, credential
+//! digests, IPs or the AI key.
 
 use std::time::Instant;
 
 use hz_core::ai::{AiMode, AnonymizationResult, ProcessLetterInput, RiskClassificationResult};
+use hz_core::moderation::action;
 use hz_core::{LetterPool as Pool, LetterStatus, ReplyType, RiskLevel};
 use hz_storage::{AdminLetterQuery, AdminListOrder, ModerationLogQuery, StorageError};
 use serde::Serialize;
@@ -439,10 +441,22 @@ async fn moderation_queue(state: &AppState, limit: u32) -> Result<ModerationQueu
         })
         .await
         .map_err(|e| storage_message(&e))?;
+    let recent_moderation_events = events
+        .iter()
+        .map(|event| {
+            let mut dto = ModerationEventDto::from_event(event);
+            if event.action == action::REPORTED {
+                // The words of the person who reported, stored unmasked: staff
+                // read them on the console, an AI agent on this endpoint not.
+                dto.reason = None;
+            }
+            dto
+        })
+        .collect();
     Ok(ModerationQueue {
         pending_queue_count: pending_letters.len(),
         pending_letters,
-        recent_moderation_events: events.iter().map(ModerationEventDto::from_event).collect(),
+        recent_moderation_events,
     })
 }
 

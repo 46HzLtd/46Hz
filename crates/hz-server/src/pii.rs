@@ -83,7 +83,7 @@ pub async fn mask_text(
                 tracing::warn!(
                     target: "hz_server::pii",
                     code = %err.code(),
-                    "local PII masking failed; blocking external AI and marking submission pending local masking"
+                    "local PII masking failed; nothing of this text goes to external AI"
                 );
                 let det = deterministic_after_rules(&offline.text, lang, kind, &mut flagged);
                 return MaskOutcome {
