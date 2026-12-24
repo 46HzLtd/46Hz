@@ -220,7 +220,9 @@ fn infer_target(
             None,
         ),
         "/api/v1/admin/account/passphrase" => (Some("STAFF_ACCOUNT".to_owned()), None, None),
-        "/api/v1/admin/users/{id}/suspend" | "/api/v1/admin/users/{id}/unsuspend" => {
+        "/api/v1/admin/users/{id}/suspend"
+        | "/api/v1/admin/users/{id}/unsuspend"
+        | "/api/v1/admin/users/{id}/delete" => {
             let id = segment_after(uri_path, "/api/v1/admin/users/");
             (Some("USER".to_owned()), id.clone(), id)
         }

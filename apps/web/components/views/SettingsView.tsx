@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Award, FileText, KeyRound, Loader2, ShieldCheck, UserRound, Wifi } from "lucide-react";
+import { ArrowRight, Award, FileText, KeyRound, Loader2, ShieldCheck, Trash2, UserRound, Wifi } from "lucide-react";
 import { MigrationCodeReveal } from "@/components/migration-code-reveal";
 import { PreferenceForm } from "@/components/preference-form";
 import { RegenerateMigrationCodeButton } from "@/components/regenerate-migration-code-button";
@@ -25,8 +25,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * `/settings` — profile, reply preference, masked migration code (+ one-time reveal after rotation), language/theme,
- * the way to "My records" (`/settings/records`) and to the privacy policy (`/privacy`), leave. The plaintext code is
- * never readable after creation (hash at rest).
+ * the way to "My records" (`/settings/records`), to the privacy policy (`/privacy`) and to the deletion of the whole
+ * letterbox (`/settings/delete`), leave. The plaintext code is never readable after creation (hash at rest).
  */
 export function SettingsView() {
   const guard = useRequireUser();
@@ -182,6 +182,20 @@ export function SettingsView() {
         <div className="mt-4">
           <Link href="/diagnosis" className={buttonVariants("secondary")}>
             <span>{t("diagnosis.settingsCardAction")}</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+
+      <div className="mt-6 rounded-2xl border border-border/85 bg-surface p-6 shadow-soft">
+        <div className="flex items-center gap-2 border-b border-border/60 pb-3 mb-4">
+          <Trash2 className="h-4.5 w-4.5 text-accent" aria-hidden="true" />
+          <h2 className="text-base font-semibold tracking-tight text-foreground">{t("mailbox.delete")}</h2>
+        </div>
+        <p className="text-sm leading-relaxed text-muted-foreground">{t("mailbox.settingsDesc")}</p>
+        <div className="mt-4">
+          <Link href="/settings/delete" className={buttonVariants("secondary")}>
+            <span>{t("mailbox.settingsLink")}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>

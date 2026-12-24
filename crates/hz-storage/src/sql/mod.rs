@@ -27,6 +27,7 @@ mod dispatch;
 mod feedback;
 mod lease;
 mod letters;
+mod mailbox;
 mod moderation;
 mod origins;
 mod raw_seal;
@@ -931,7 +932,35 @@ impl StorageEngine for SqlStorage {
     }
 
     async fn list_users(&self, limit: u32) -> StorageResult<Vec<AdminUserRow>> {
-        self.list_users_impl(limit).await
+        self.list_users_impl(None, limit).await
+    }
+
+    async fn find_users_by_handle(
+        &self,
+        handle: &str,
+        limit: u32,
+    ) -> StorageResult<Vec<AdminUserRow>> {
+        self.list_users_impl(Some(handle), limit).await
+    }
+
+    async fn mailbox_contents(
+        &self,
+        user_id: &str,
+        troubling_retention_months: u32,
+    ) -> StorageResult<MailboxContents> {
+        self.mailbox_contents_impl(user_id, troubling_retention_months)
+            .await
+    }
+
+    async fn delete_mailbox(
+        &self,
+        user_id: &str,
+        by: MailboxDeletion<'_>,
+        now: DateTime<Utc>,
+        seal_copy: Option<SealCopyFactory>,
+    ) -> StorageResult<DeletedMailbox> {
+        self.delete_mailbox_impl(user_id, by, trunc(now), seal_copy)
+            .await
     }
 
     async fn purge_origin_records(&self, collected_before: DateTime<Utc>) -> StorageResult<u64> {

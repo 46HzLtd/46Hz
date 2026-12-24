@@ -13,7 +13,7 @@ namespace Hz46.Core.ViewModels;
 /// Settings (spec §4.8): locale (instant switch; synced to the server by the shell), theme, preferred reply type,
 /// migration code rotation (revealed once, optional secure-storage copy per server), change server (sessions stay
 /// with their origin), logout / logout everywhere (the latter also removes this server's vault entries), vault
-/// export and erase, "my records", this server's privacy policy, and this server's staff console (both in the system
+/// export and erase, "my records", the way to deleting the letterbox, this server's privacy policy, and this server's staff console (both in the system
 /// browser: staff sign in there with their three words, never in the app).
 /// </summary>
 public sealed partial class SettingsViewModel : ViewModelBase
@@ -379,6 +379,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>"My records": what the server keeps about this letterbox.</summary>
     [RelayCommand]
     private Task OpenRecordsAsync() => _navigator.GoToAsync(AppRoutes.Records);
+
+    /// <summary>The screen that deletes the whole letterbox (nothing is deleted from here).</summary>
+    [RelayCommand]
+    private Task OpenDeleteMailboxAsync() => _navigator.GoToAsync(AppRoutes.DeleteMailbox);
 
     /// <summary>
     /// This server's privacy policy (<c>{origin}/privacy</c>) in the system browser: what is kept, why and for how long,

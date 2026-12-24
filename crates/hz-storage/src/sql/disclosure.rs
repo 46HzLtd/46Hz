@@ -1809,6 +1809,37 @@ pub(crate) async fn letter_hold_cover(
     .bind(author_id)
     .fetch_all(&mut *conn)
     .await?;
+    cover_from_rows(&rows, author_id)
+}
+
+/// The same for the replies and comments `writer_id` wrote on somebody else's
+/// letter, when only those are deleted: nothing of the letter itself or of
+/// anyone else is ever covered here.
+pub(crate) async fn writer_hold_cover(
+    conn: &mut Conn,
+    letter_id: &str,
+    writer_id: &str,
+) -> StorageResult<Option<LetterHoldCover>> {
+    let rows = sqlx::query(
+        "SELECT hi.hold_id, hi.target_type, hi.target_id FROM hold_items hi \
+         JOIN preservation_holds ph ON ph.id = hi.hold_id WHERE ph.released_at IS NULL AND ( \
+             (hi.target_type = 'REPLY' AND hi.target_id IN \
+                 (SELECT id FROM replies WHERE letter_id = $1 AND responder_id = $2)) \
+             OR (hi.target_type = 'COMMENT' AND hi.target_id IN \
+                 (SELECT id FROM letter_comments WHERE letter_id = $1 AND author_id = $2)) \
+             OR (hi.target_type = 'USER' AND hi.target_id = $2) \
+         ) ORDER BY hi.hold_id",
+    )
+    .bind(letter_id)
+    .bind(writer_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    // No letter author here: a request that names the writer covers what they
+    // wrote, not the letter it stands under.
+    cover_from_rows(&rows, "")
+}
+
+fn cover_from_rows(rows: &[AnyRow], author_id: &str) -> StorageResult<Option<LetterHoldCover>> {
     if rows.is_empty() {
         return Ok(None);
     }
@@ -1819,7 +1850,7 @@ pub(crate) async fn letter_hold_cover(
         comment_ids: HashSet::new(),
         user_ids: HashSet::new(),
     };
-    for row in &rows {
+    for row in rows {
         let hold_id = row.text("hold_id")?;
         if !cover.hold_ids.contains(&hold_id) {
             cover.hold_ids.push(hold_id);

@@ -34,7 +34,7 @@ const DEFAULT_SENT_REPLIES: u32 = 10;
 const MAX_SENT_REPLIES: u32 = 200;
 const DEFAULT_RECEIVED_REPLIES: u32 = 50;
 const MAX_RECEIVED_REPLIES: u32 = 500;
-const DELETED: &str = "DELETED";
+pub(super) const DELETED: &str = "DELETED";
 
 /// Preview projection (never `raw_text` / `author_id`).
 pub(super) const PREVIEW_COLS: &str = "l.id, l.processed_text, l.emotion_tags, l.situation_tags, l.desired_reply_type, \
@@ -840,9 +840,9 @@ async fn own_letter(
     Ok(letter)
 }
 
-struct LetterTroublingOrigin {
-    collected_at: DateTime<Utc>,
-    troubling_since: DateTime<Utc>,
+pub(super) struct LetterTroublingOrigin {
+    pub collected_at: DateTime<Utc>,
+    pub troubling_since: DateTime<Utc>,
     troubling_reason: String,
 }
 
@@ -853,7 +853,7 @@ struct LetterTroublingOrigin {
 /// submission ([`troubling_reason::AUTOMATIC_REPLY_REASONS`]) is a third
 /// party's text screened by a machine, and never lengthens the letter
 /// author's retention.
-async fn earliest_troubling_origin_for_letter(
+pub(super) async fn earliest_troubling_origin_for_letter(
     conn: &mut Conn,
     letter_id: &str,
 ) -> StorageResult<Option<LetterTroublingOrigin>> {
@@ -1069,9 +1069,12 @@ fn finish_expired_run(
 
 /// Who deletes a letter in [`delete_letter_tx`].
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum DeleteBy {
+pub(super) enum DeleteBy {
     /// Its author: a copy that cannot be sealed is logged and skipped.
     Author,
+    /// Its author's whole mailbox is being deleted (`mailbox.rs`): the same
+    /// rules as [`Self::Author`].
+    Mailbox,
     /// The purge daemon, for a mailbox without a session: a copy that is
     /// needed but cannot be sealed rolls the deletion back
     /// ([`SEALED_COPY_REQUIRED`]), so the letter stays for a later run.
@@ -1082,7 +1085,7 @@ enum DeleteBy {
 /// copy it could not store.
 const SEALED_COPY_REQUIRED: &str = "a sealed copy is required and could not be stored";
 
-async fn delete_letter_tx(
+pub(super) async fn delete_letter_tx(
     conn: &mut Conn,
     d: Dialect,
     author_id: &str,
@@ -1228,6 +1231,7 @@ async fn delete_letter_tx(
         .await?;
     let (audit_action, audit_reason) = match by {
         DeleteBy::Author => (action::DELETED_BY_AUTHOR, reason::LETTER_DELETED_BY_AUTHOR),
+        DeleteBy::Mailbox => (action::DELETED_WITH_MAILBOX, reason::DELETED_WITH_MAILBOX),
         DeleteBy::MailboxExpired => (
             action::DELETED_MAILBOX_EXPIRED,
             reason::LETTER_DELETED_MAILBOX_EXPIRED,

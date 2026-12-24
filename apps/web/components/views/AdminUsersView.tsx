@@ -1,19 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import { Calendar, UserCheck, Users, UserX } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Calendar, Search, Trash2, UserCheck, Users, UserX } from "lucide-react";
 import { AdminRequiredPanel } from "@/components/admin-list";
 import { AdminNav } from "@/components/admin-nav";
 import { OriginSummaryText } from "@/components/origin-summary";
+import { FieldMessage, STAFF_INPUT, STAFF_LABEL, fieldErrorCode, useFieldIds } from "@/components/staff-form-fields";
+import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { errorKey } from "@/lib/api/client";
-import { listAdminUsers, suspendUser } from "@/lib/api/endpoints";
+import { deleteUserMailbox, listAdminUsers, suspendUser } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
 import type { AdminUserItem } from "@/lib/api/types.gen";
+import { useConfig } from "@/lib/config/provider";
 import { useAuthErrorHandler, useRequireStaff } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
 import { usePageTitle } from "@/lib/use-page-title";
@@ -21,11 +24,126 @@ import { formatDate } from "@/lib/utils";
 
 /** v0.2.2 showed the 80 newest users. */
 const USER_LIMIT = 80;
+/** Longest handle filter hz-server takes. */
+const HANDLE_FILTER_MAX = 64;
 
-function UserRow({ user, onChanged }: { user: AdminUserItem; onChanged: () => void }) {
+/**
+ * Deletes a person's whole letterbox on their request. It cannot be undone, so the admin types the handle again
+ * (hz-server refuses another one) and says why, for the audit log.
+ */
+function DeleteMailboxForm({
+  user,
+  onCancel,
+  onDeleted
+}: {
+  user: AdminUserItem;
+  onCancel: () => void;
+  onDeleted: () => void;
+}) {
+  const { t } = useI18n();
+  const { config } = useConfig();
+  const handleAuthError = useAuthErrorHandler();
+  const ids = useFieldIds(["title", "handle", "handle-error", "reason", "reason-hint"]);
+  const handleRef = useRef<HTMLInputElement>(null);
+  const [handle, setHandle] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const mismatch = fieldErrorCode(error, "anonymousHandle") !== null;
+
+  async function handleDelete() {
+    setError(null);
+    try {
+      await deleteUserMailbox(user.id, { anonymousHandle: handle, reason });
+      onDeleted();
+    } catch (failure) {
+      if (handleAuthError(failure, "staff")) return;
+      setError(failure);
+      if (fieldErrorCode(failure, "anonymousHandle") !== null) handleRef.current?.focus();
+    }
+  }
+
+  return (
+    <form
+      action={handleDelete}
+      aria-labelledby={ids.title}
+      className="basis-full rounded-xl border border-danger/30 bg-danger/5 p-4"
+    >
+      <h2 id={ids.title} className="text-sm font-bold text-foreground">
+        {t("admin.userDeleteTitle", { handle: user.anonymousHandle })}
+      </h2>
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("admin.userDeleteDesc")}</p>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor={ids.handle} className={STAFF_LABEL}>
+            {t("admin.userDeleteHandleLabel", { handle: user.anonymousHandle })}
+          </label>
+          <input
+            ref={handleRef}
+            id={ids.handle}
+            name="anonymousHandle"
+            type="text"
+            required
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            value={handle}
+            onChange={(event) => setHandle(event.target.value)}
+            aria-invalid={mismatch ? true : undefined}
+            aria-describedby={mismatch ? ids["handle-error"] : undefined}
+            className={STAFF_INPUT}
+          />
+          <FieldMessage id={ids["handle-error"]} message={mismatch ? t("admin.userDeleteHandleMismatch") : null} />
+        </div>
+        <div>
+          <label htmlFor={ids.reason} className={STAFF_LABEL}>
+            {t("admin.userDeleteReasonLabel")}
+          </label>
+          <input
+            id={ids.reason}
+            name="reason"
+            type="text"
+            required
+            autoComplete="off"
+            maxLength={config.validation.staffReasonMax}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            aria-describedby={ids["reason-hint"]}
+            className={STAFF_INPUT}
+          />
+          <p id={ids["reason-hint"]} className="mt-1.5 text-xs text-muted-foreground">
+            {t("admin.userDeleteReasonHint")}
+          </p>
+        </div>
+      </div>
+      {error && !mismatch ? (
+        <p role="alert" className="mt-3 text-xs font-semibold text-danger">
+          {t(errorKey(error))}
+        </p>
+      ) : null}
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+        <button type="button" onClick={onCancel} className={buttonVariants("secondary")}>
+          {t("common.cancel")}
+        </button>
+        <SubmitButton variant="danger">{t("admin.userDeleteButton")}</SubmitButton>
+      </div>
+    </form>
+  );
+}
+
+function UserRow({
+  user,
+  onChanged,
+  onDeleted
+}: {
+  user: AdminUserItem;
+  onChanged: () => void;
+  onDeleted: (handle: string) => void;
+}) {
   const { t, locale } = useI18n();
   const handleAuthError = useAuthErrorHandler();
   const [error, setError] = useState<unknown>(null);
+  const [deleting, setDeleting] = useState(false);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const suspended = user.suspended || Boolean(user.suspendedAt);
 
   async function handleSuspend() {
@@ -85,14 +203,36 @@ function UserRow({ user, onChanged }: { user: AdminUserItem; onChanged: () => vo
         ) : null}
       </div>
 
-      {!suspended ? (
-        <form action={handleSuspend}>
-          <input type="hidden" name="userId" value={user.id} />
-          <SubmitButton variant="danger">{t("admin.suspendUserButton")}</SubmitButton>
-        </form>
-      ) : (
-        <span className="text-xs text-danger font-medium">{t("admin.userSuspendedStatus")}</span>
-      )}
+      <div className="flex flex-wrap items-center gap-3">
+        {!suspended ? (
+          <form action={handleSuspend}>
+            <input type="hidden" name="userId" value={user.id} />
+            <SubmitButton variant="danger">{t("admin.suspendUserButton")}</SubmitButton>
+          </form>
+        ) : (
+          <span className="text-xs text-danger font-medium">{t("admin.userSuspendedStatus")}</span>
+        )}
+        <button
+          ref={deleteButtonRef}
+          type="button"
+          onClick={() => setDeleting((open) => !open)}
+          aria-expanded={deleting}
+          className={buttonVariants("ghost")}
+        >
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+          <span>{t("admin.userDeleteButton")}</span>
+        </button>
+      </div>
+      {deleting ? (
+        <DeleteMailboxForm
+          user={user}
+          onCancel={() => {
+            setDeleting(false);
+            deleteButtonRef.current?.focus();
+          }}
+          onDeleted={() => onDeleted(user.anonymousHandle)}
+        />
+      ) : null}
     </article>
   );
 }
@@ -103,9 +243,26 @@ export function AdminUsersView() {
   const { t } = useI18n();
   const headingRef = usePageTitle(t("admin.usersTitle"));
   const canLoad = guard.status === "ready" && guard.isAdmin;
-  const list = useApiQuery(canLoad ? "admin-users" : null, (signal) => listAdminUsers({ limit: USER_LIMIT }, { signal }), {
-    auth: "staff"
-  });
+  const searchId = useId();
+  const [search, setSearch] = useState("");
+  const [handle, setHandle] = useState("");
+  const [deletedHandle, setDeletedHandle] = useState<string | null>(null);
+  // The row and its form are gone: the focus goes to the line that says so.
+  const deletedRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (deletedHandle) deletedRef.current?.focus();
+  }, [deletedHandle]);
+  const list = useApiQuery(
+    canLoad ? `admin-users:${handle}` : null,
+    (signal) => listAdminUsers({ limit: USER_LIMIT, handle: handle || undefined }, { signal }),
+    { auth: "staff" }
+  );
+
+  function showOnly(next: string) {
+    setDeletedHandle(null);
+    setSearch(next);
+    setHandle(next.trim());
+  }
 
   if (guard.status !== "ready") return <GuardFallback guard={guard} />;
   const users = list.data?.items ?? [];
@@ -141,10 +298,60 @@ export function AdminUsersView() {
         <PageSkeleton />
       ) : (
         <div className="space-y-3">
+          <form
+            role="search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              showOnly(search);
+            }}
+            className="flex flex-wrap items-end gap-3"
+          >
+            <div className="min-w-0 grow sm:max-w-xs">
+              <label htmlFor={searchId} className={STAFF_LABEL}>
+                {t("admin.userSearchLabel")}
+              </label>
+              <input
+                id={searchId}
+                name="handle"
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={HANDLE_FILTER_MAX}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className={STAFF_INPUT}
+              />
+            </div>
+            <button type="submit" className={buttonVariants("secondary")}>
+              <Search className="h-4 w-4" aria-hidden="true" />
+              <span>{t("admin.userSearchSubmit")}</span>
+            </button>
+            {handle ? (
+              <button type="button" onClick={() => showOnly("")} className={buttonVariants("ghost")}>
+                {t("admin.userSearchClear")}
+              </button>
+            ) : null}
+          </form>
+          <p ref={deletedRef} tabIndex={-1} role="status" className={deletedHandle ? "text-sm font-semibold text-foreground" : "sr-only"}>
+            {deletedHandle ? t("admin.userDeleteDone", { handle: deletedHandle }) : ""}
+          </p>
           {/* Visible once per list: the OS family in each origin is self-reported. */}
           <p className="text-2xs text-muted-foreground">{t("admin.originDeviceHint")}</p>
+          {users.length === 0 && handle ? (
+            <p className="rounded-xl border border-dashed border-border/80 p-4 text-center text-sm text-muted-foreground">
+              {t("admin.userSearchEmpty")}
+            </p>
+          ) : null}
           {users.map((user) => (
-            <UserRow key={user.id} user={user} onChanged={() => void list.refetch()} />
+            <UserRow
+              key={user.id}
+              user={user}
+              onChanged={() => void list.refetch()}
+              onDeleted={(gone) => {
+                setDeletedHandle(gone);
+                void list.refetch();
+              }}
+            />
           ))}
         </div>
       )}

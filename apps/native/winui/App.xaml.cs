@@ -109,6 +109,7 @@ public partial class App : Application
         services.AddTransient<ExitSupportViewModel>();
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<MyRecordsViewModel>();
+        services.AddTransient<DeleteMailboxViewModel>();
 
         return services.BuildServiceProvider();
     }

@@ -115,6 +115,12 @@ fn admin_routes() -> Vec<Route> {
             Some(json!({})),
             Admin,
         ),
+        route(
+            Method::POST,
+            &format!("/api/v1/admin/users/{MISSING}/delete"),
+            Some(json!({"anonymousHandle": "Letter AAAAA", "reason": "on request"})),
+            Admin,
+        ),
         route(Method::GET, "/api/v1/admin/support-resources", None, Admin),
         route(
             Method::POST,

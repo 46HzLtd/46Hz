@@ -9,6 +9,8 @@
 //! | `GET /api/v1/session/me` | optional user + optional staff, never 401; renews the session cookie it came with |
 //! | `POST /api/v1/session/logout` | optional user; `?all=true` / `{"all":true}` revokes every device |
 //! | `GET /api/v1/session/records` | user session (suspended users too), `my_records:<userId>` (writeLetter limits) |
+//! | `GET /api/v1/session/mailbox` | user session (suspended users too), `mailbox:<userId>` (writeLetter limits) |
+//! | `DELETE /api/v1/session/mailbox` | user session (suspended users too), never rate limited |
 //!
 //! Onboarding with `ageRange: UNDER_14` creates nothing: it is refused with
 //! `403 UNDER_14` before any other field is looked at and before storage is
@@ -29,6 +31,14 @@
 //! request, and a provision that is not visible leaves no trace: the answer
 //! is the same with and without one.
 //!
+//! Deleting the mailbox (`DELETE /session/mailbox`) is final: every letter,
+//! reply and passage comment of the person, their sessions and the `users` row
+//! go in one transaction ([`hz_storage::StorageEngine::delete_mailbox`]). A
+//! suspended person may do it too: it takes nothing away from staff that a
+//! suspension protects (sealed copies of their letters and the origin records
+//! stay for their periods). `GET /session/mailbox` says beforehand what goes
+//! and what stays.
+//!
 //! `sessionToken` is in the JSON only for non-web clients (`X-Hz-Client:
 //! maui|winui|other`, see [`crate::auth::tokens_in_body`]); browsers get the
 //! HttpOnly session cookie only (`__Host-46hz_session` over https,
@@ -47,17 +57,18 @@ use hz_core::crypto::{
 use hz_core::domain::{
     DEBUG_LOCALE, is_supported_locale, is_supported_theme, is_valid_consent_version,
 };
-use hz_core::{ErrorCode, OnboardAgeRange, ReplyType, User};
-use hz_storage::{NewUser, PreferencesPatch, StorageError};
+use hz_core::{ErrorCode, MatchStatus, OnboardAgeRange, ReplyType, User};
+use hz_storage::{MailboxDeletion, NewUser, PreferencesPatch, StorageError};
 use serde_json::Value;
 use utoipa::OpenApi;
 
 use crate::api::common::ErrorBody;
 use crate::api::rfc3339;
 use crate::api::session::{
-    LocaleOption, LogoutQuery, LogoutRequest, MeResponse, MyOriginRecord, MyProvision,
-    MyRecordsResponse, MySealedCopy, OnboardRequest, OnboardResponse, PreferencesRequest,
-    PreferencesResponse, RecoverRequest, RecoverResponse, RotateCodeResponse, UserProfile,
+    LocaleOption, LogoutQuery, LogoutRequest, MailboxResponse, MeResponse, MyOriginRecord,
+    MyProvision, MyRecordsResponse, MySealedCopy, OnboardRequest, OnboardResponse,
+    PreferencesRequest, PreferencesResponse, RecoverRequest, RecoverResponse, RotateCodeResponse,
+    UserProfile,
 };
 use crate::auth::{
     AuthUser, MaybeStaff, MaybeUser, SessionUser, StaffSession, renewed_session_cookie,
@@ -72,6 +83,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{Fields, JsonBody, parse_bool_param, query_pairs};
 use crate::locale::{locale_options, resolve_request_locale};
 use crate::rate_limit::{RateRule, keys};
+use crate::routes::pool::publish_lease;
 use crate::sse::Revocation;
 use crate::state::AppState;
 
@@ -89,6 +101,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/session/me", get(me))
         .route("/api/v1/session/logout", post(logout))
         .route("/api/v1/session/records", get(records))
+        .route(
+            "/api/v1/session/mailbox",
+            get(mailbox).delete(delete_mailbox),
+        )
 }
 
 fn secure(state: &AppState, headers: &HeaderMap, uri: &Uri) -> bool {
@@ -665,12 +681,109 @@ pub async fn records(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/session/mailbox",
+    tag = "session",
+    operation_id = "getMailbox",
+    security(("sessionCookie" = []), ("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "How much the caller's mailbox holds, and how many of its letters leave a sealed copy when it is deleted. Suspended users are served too", body = MailboxResponse),
+        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
+        (status = 429, description = "RATE_LIMITED (mailbox, writeLetter limits)", body = ErrorBody)
+    )
+)]
+pub async fn mailbox(
+    State(state): State<AppState>,
+    SessionUser(ctx): SessionUser,
+) -> ApiResult<Json<MailboxResponse>> {
+    let settings = state.settings();
+    state.rate_limiter.enforce(
+        &keys::mailbox(ctx.user_id()),
+        RateRule::WriteLetter,
+        &settings,
+    )?;
+    let contents = state
+        .storage
+        .mailbox_contents(ctx.user_id(), settings.troubling_retention_months)
+        .await?;
+    Ok(Json(MailboxResponse::new(
+        &contents,
+        &settings.retention_appeal_contact,
+    )))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/session/mailbox",
+    tag = "session",
+    operation_id = "deleteMailbox",
+    security(("sessionCookie" = []), ("bearerAuth" = [])),
+    responses(
+        (status = 204, description = "The mailbox is gone for good: every letter, reply and passage comment of the caller, their transfer code and every device session; the session cookie is cleared. Origin records and sealed copies stay until their periods end. Suspended users may do it too"),
+        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody)
+    )
+)]
+pub async fn delete_mailbox(
+    State(state): State<AppState>,
+    SessionUser(ctx): SessionUser,
+    headers: HeaderMap,
+    uri: Uri,
+    cookies: PendingCookies,
+) -> ApiResult<Response> {
+    erase_mailbox(&state, ctx.user_id(), MailboxDeletion::Owner).await?;
+    for cleared in clear_credential(Credential::Session, secure(&state, &headers, &uri)) {
+        cookies.push(cleared);
+    }
+    Ok(crate::security::logout_response())
+}
+
+/// Deletes the mailbox of `user_id` and tells everyone it concerns: the open
+/// streams of the person end, peers' views drop their letters, and a letter
+/// they were answering is free again.
+pub(crate) async fn erase_mailbox(
+    state: &AppState,
+    user_id: &str,
+    by: MailboxDeletion<'_>,
+) -> ApiResult<()> {
+    let done = state
+        .storage
+        .delete_mailbox(
+            user_id,
+            by,
+            state.now(),
+            crate::origin::seal_copy_factory(state.seal.clone()),
+        )
+        .await?;
+    state
+        .revocations
+        .publish(Revocation::User(user_id.to_owned()));
+    for letter_id in &done.pool_letters {
+        publish_lease(state, letter_id, "", MatchStatus::Expired, None);
+    }
+    for letter_id in &done.released_letters {
+        publish_lease(state, letter_id, user_id, MatchStatus::Skipped, None);
+    }
+    Ok(())
+}
+
 #[derive(OpenApi)]
 #[openapi(
-    paths(onboard, recover, rotate_code, preferences, me, logout, records),
+    paths(
+        onboard,
+        recover,
+        rotate_code,
+        preferences,
+        me,
+        logout,
+        records,
+        mailbox,
+        delete_mailbox
+    ),
     components(schemas(
         UserProfile,
         LocaleOption,
+        MailboxResponse,
         MyOriginRecord,
         MyProvision,
         MyRecordsResponse,

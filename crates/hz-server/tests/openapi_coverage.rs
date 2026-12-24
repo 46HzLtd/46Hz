@@ -148,6 +148,8 @@ fn spec_route_list() -> Vec<Operation> {
         op("PATCH", "/session/preferences"),
         // "My records" (compliance P11).
         op("GET", "/session/records"),
+        op("GET", "/session/mailbox"),
+        op("DELETE", "/session/mailbox"),
         op("POST", "/letters/preview"),
         op("GET", "/letters/{id}/draft"),
         op("DELETE", "/letters/{id}/draft"),
@@ -197,6 +199,7 @@ fn spec_route_list() -> Vec<Operation> {
         op("GET", "/admin/users"),
         op("POST", "/admin/users/{id}/suspend"),
         op("POST", "/admin/users/{id}/unsuspend"),
+        op("POST", "/admin/users/{id}/delete"),
         op("GET", "/admin/support-resources"),
         op("POST", "/admin/support-resources"),
         op("PUT", "/admin/support-resources/{id}"),
@@ -288,6 +291,9 @@ fn admin_request_body(method: &str, path: &str) -> Option<Value> {
         ("POST", "/api/v1/admin/letters/{id}/risk") => Some(json!({"riskLevel": "HIGH"})),
         ("POST", "/api/v1/admin/users/{id}/suspend")
         | ("POST", "/api/v1/admin/users/{id}/unsuspend") => Some(json!({})),
+        ("POST", "/api/v1/admin/users/{id}/delete") => {
+            Some(json!({"anonymousHandle": "Letter AAAAA", "reason": "on request"}))
+        }
         ("POST", "/api/v1/admin/support-resources")
         | ("PUT", "/api/v1/admin/support-resources/{id}") => Some(json!({
             "title": "청소년 상담전화 (1388)",

@@ -459,6 +459,7 @@ function pageRoutes(ko: Record<string, string>, trailingSlash = false): Array<[s
     [`/letters/${id}`, loading],
     ["/settings", loading],
     ["/settings/records", loading],
+    ["/settings/delete", loading],
     ["/support-resources",[ko["resources.title"], 'href="tel:109"', 'href="tel:15889191"']],
     ["/licenses", [ko["license.title"], "GNU AFFERO GENERAL PUBLIC LICENSE"]],
     // The policy prerenders its static text; the live facts load in the browser (until then it says so).

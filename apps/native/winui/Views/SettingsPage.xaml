@@ -10,7 +10,7 @@
 
     <!-- Settings in the Windows Settings style (design spec 8.3.7 (12)): anonymous profile, preferences (language,
          theme, preferred reply type), transfer code (masked; rotation reveals the new code once), this server (change,
-         log out, log out everywhere), the keepsake vault, "my records", this server's privacy policy (in the browser), the
+         log out, log out everywhere, delete the letterbox), the keepsake vault, "my records", this server's privacy policy (in the browser), the
          staff entry and About (version, font and software licences, open-source notices). -->
     <ScrollViewer>
         <StackPanel MaxWidth="1000" Style="{StaticResource HzPageColumnStyle}">
@@ -199,6 +199,16 @@
                     IsClickEnabled="True">
                     <toolkit:SettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xE772;" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                </controls:HzSettingsCard>
+                <!-- Opens a page of its own, which says first what goes and what stays. -->
+                <controls:HzSettingsCard
+                    Command="{x:Bind Vm.OpenDeleteMailboxCommand}"
+                    Description="{x:Bind Strings.MailboxSettingsDesc, Mode=OneWay}"
+                    Header="{x:Bind Strings.MailboxDelete, Mode=OneWay}"
+                    IsClickEnabled="True">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE74D;" />
                     </toolkit:SettingsCard.HeaderIcon>
                 </controls:HzSettingsCard>
             </StackPanel>

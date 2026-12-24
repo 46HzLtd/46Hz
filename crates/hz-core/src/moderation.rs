@@ -123,6 +123,11 @@ pub mod action {
     /// The purge daemon deleted the letter because its mailbox had no device
     /// session for `expiredMailboxLetterDays` after the last one ended.
     pub const DELETED_MAILBOX_EXPIRED: &str = "DELETED_MAILBOX_EXPIRED";
+    /// A letter or reply went because its writer's whole mailbox was deleted.
+    pub const DELETED_WITH_MAILBOX: &str = "DELETED_WITH_MAILBOX";
+    /// The mailbox itself (target `USER`): deleted by the person (`SYSTEM`) or
+    /// by an admin on their request.
+    pub const MAILBOX_DELETED: &str = "MAILBOX_DELETED";
     pub const DESIRED_REPLY_TYPE_UPDATED: &str = "DESIRED_REPLY_TYPE_UPDATED";
     pub const MIGRATION_CODE_REGENERATED: &str = "MIGRATION_CODE_REGENERATED";
     pub const REPORTED: &str = "REPORTED";
@@ -148,6 +153,10 @@ pub mod reason {
     pub const LETTER_SAFETY_ROUTED: &str = "Risk routing kept the letter out of peer matching.";
     pub const LETTER_DELETED_BY_AUTHOR: &str = "Author chose to permanently delete their letter.";
     pub const LETTER_DELETED_MAILBOX_EXPIRED: &str = "The mailbox stayed without a device session past the retention period; its letters were deleted.";
+    pub const DELETED_WITH_MAILBOX: &str =
+        "Deleted together with the mailbox of the person who wrote it.";
+    pub const MAILBOX_DELETED_BY_OWNER: &str =
+        "The person deleted their mailbox and everything they wrote.";
     pub const REPLY_SUBMITTED: &str = "Responder confirmed AI-coached reply.";
     pub const REPLY_SAFETY_ROUTED: &str =
         "Risk screening held the reply from delivery and showed its writer support resources.";

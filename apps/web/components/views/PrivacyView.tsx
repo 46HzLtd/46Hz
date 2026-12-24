@@ -585,9 +585,13 @@ export function PrivacyView() {
         <>
           <p>{t("privacy.rightsList")}</p>
           <p>{t("privacy.rightsRecords")}</p>
-          <div>
+          <div className="flex flex-wrap gap-3">
             <Link href="/settings/records" className={buttonVariants("secondary")}>
               <span>{t("records.settingsLink")}</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+            <Link href="/settings/delete" className={buttonVariants("secondary")}>
+              <span>{t("mailbox.delete")}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>

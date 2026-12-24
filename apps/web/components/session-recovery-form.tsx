@@ -53,13 +53,15 @@ export function formatMigrationCodePart(raw: string, prefix: string = LEGACY_PRE
 /**
  * The migration-code form. `labelledBy` names the code field with the visible heading above it (the fixed prefix is
  * added to its name), `describedBy` links the help text; a refused or malformed code marks the field invalid, links the
- * error to it and puts the focus back in it.
+ * error to it and puts the focus back in it. `destination` is where the reopened letterbox leads (the inbox); null stays
+ * on the page, which then shows what it has for a signed-in person.
  */
 export function SessionRecoveryForm({
   onRestored,
   labelledBy,
-  describedBy
-}: { onRestored?: () => void; labelledBy?: string; describedBy?: string } = {}) {
+  describedBy,
+  destination = "/inbox?restored=1"
+}: { onRestored?: () => void; labelledBy?: string; describedBy?: string; destination?: string | null } = {}) {
   const { t, setLocale } = useI18n();
   const id = useId();
   const prefixId = `${id}-prefix`;
@@ -111,7 +113,7 @@ export function SessionRecoveryForm({
       onRestored?.();
       setUser(result.user);
       void refresh();
-      router.replace("/inbox?restored=1");
+      if (destination) router.replace(destination);
     } catch (failure) {
       showCodeError(
         failure instanceof ApiError && failure.code === "RATE_LIMITED" ? t("error.RATE_LIMITED") : invalidCodeMessage

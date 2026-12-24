@@ -303,9 +303,13 @@ internal sealed class RecordingRouter : ISessionRouter
         return Task.CompletedTask;
     }
 
+    /// <summary>The notice the last sign-out was sent with.</summary>
+    public string? SignedOutNotice { get; private set; }
+
     public Task SignedOutAsync(string? notice = null)
     {
         Calls.Add("signout");
+        SignedOutNotice = notice;
         return Task.CompletedTask;
     }
 

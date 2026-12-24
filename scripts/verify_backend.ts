@@ -3832,6 +3832,10 @@ async function verify(ctx: Context): Promise<void> {
     await verifyPrivacyPolicy(ctx);
   });
 
+  await step("7f", "Deleting a whole mailbox: by the person, and by an admin on request", async () => {
+    await verifyMailboxDeletion(ctx);
+  });
+
   await step("8", "Cleanup", async () => {
     // P11: what staff and other people did since step 6c (moderation, risk overrides, suspensions, settings
     // changed and restored, staff reads of the compliance view and the access log) left no trace in an
@@ -3845,13 +3849,104 @@ async function verify(ctx: Context): Promise<void> {
       check(res.status === 204, `writer deletes letter ${id} (204)`, res.status);
       expectError(await get(`/api/v1/letters/${id}`, { user: writer }), 404, "NOT_FOUND", "the deleted letter is gone");
     }
-    info(`${created.users.length} anonymous test users remain (no PII; there is no user-delete API)`);
+    // Every person the run onboarded goes again, with whatever they wrote. Newest first: a page holds 200.
+    const people = expectStatus(await get("/api/v1/admin/users?limit=200", { staff: ctx.admin }), 200, "ADMIN lists the run's people");
+    const mine = (people.items as Json[]).filter((person) => created.users.includes(person.id));
+    for (const person of mine) {
+      const res = await post(`/api/v1/admin/users/${person.id}/delete`, {
+        staff: ctx.admin,
+        body: { anonymousHandle: person.anonymousHandle, reason: "verify_backend: cleanup" }
+      });
+      check(res.status === 204, `ADMIN deletes the mailbox of ${person.anonymousHandle} (204)`, `${res.status} ${short(res.text)}`);
+    }
+    const left = expectStatus(await get("/api/v1/admin/users?limit=200", { staff: ctx.admin }), 200, "ADMIN lists people after the cleanup");
+    equal((left.items as Json[]).filter((person) => created.users.includes(person.id)).length, 0, "nobody of the run is left");
     for (const id of await disableCreatedStaff(ctx)) check(false, `staff account ${id} could not be disabled`);
     info(`${created.staff.length} throwaway staff accounts remain DISABLED (accounts are never deleted)`);
   });
 
   const missing = [...usedCodes].filter((code) => !ASSERTED_CODES.includes(code));
   if (missing.length > 0) throw new StepFailure("[final]", `asserted codes missing from ASSERTED_CODES: ${missing.join(", ")}`);
+}
+
+/**
+ * Step 7f: a mailbox is deleted for good, by its owner (`DELETE /session/mailbox`, after `GET` said what goes) and by an
+ * admin on the owner's request (`POST /admin/users/{id}/delete`, only with the handle typed again and a reason).
+ */
+async function verifyMailboxDeletion(ctx: Context): Promise<void> {
+  const MAILBOX_PATH = "/api/v1/session/mailbox";
+  const body = { ageRange: "ADULT", preferredReplyType: "COMFORT", language: "en_US" };
+  const leaving = await onboard("leavingUser", body);
+  const other = await onboard("stayingUser", body);
+
+  /** Writes a letter; `send` also confirms it and lets a moderator pass it on. */
+  const letterOf = async (user: User, text: string, send: boolean): Promise<string> => {
+    const draft = needStatus(await post("/api/v1/letters/preview", { user, body: { rawText: text } }), 201, `${user.label}: preview`);
+    if (!send) return draft.id;
+    needStatus(await post("/api/v1/letters", { user, body: { letterId: draft.id, processedText: draft.processedText } }), 200, `${user.label}: confirm`);
+    needStatus(
+      await post("/api/v1/admin/moderate", {
+        staff: ctx.moderator,
+        body: { targetType: "LETTER", targetId: draft.id, newStatus: "APPROVED", riskLevel: "NORMAL" }
+      }),
+      200,
+      `${user.label}: approve`
+    );
+    return draft.id;
+  };
+  const own = await letterOf(leaving, "Tonight I packed the last box of my old room, and leaving it felt heavier than the boxes themselves.", true);
+  await letterOf(leaving, "The kitchen clock is still on the wall there, and I keep wondering who will hear it now that I am gone.", false);
+  const answered = await letterOf(other, "My sister called for the first time in a year, and I did not know how to end the silence between us.", true);
+  needStatus(await claim(leaving, answered), 200, "leavingUser claims a letter");
+  const reply = needStatus(
+    await post("/api/v1/replies", { user: leaving, body: { letterId: answered, rawText: KIND_REPLY, coachedText: KIND_REPLY } }),
+    201,
+    "leavingUser replies"
+  );
+
+  expectError(await get(MAILBOX_PATH), 401, "UNAUTHENTICATED", "the mailbox summary needs a session");
+  expectError(await http("DELETE", MAILBOX_PATH), 401, "UNAUTHENTICATED", "deleting a mailbox needs its session");
+  expectError(await http("DELETE", MAILBOX_PATH, { staff: ctx.admin }), 401, "UNAUTHENTICATED", "a staff token is not a mailbox");
+  const contents = expectStatus(await get(MAILBOX_PATH, { user: leaving }), 200, "what deleting the mailbox would take");
+  equal(
+    [contents.letters, contents.replies, contents.comments, contents.retainedLetters, contents.retainedUntil],
+    [2, 1, 0, 0, null],
+    "a sent letter, an unsent one and a reply; no copy stays"
+  );
+
+  const gone = await http("DELETE", MAILBOX_PATH, { cookieUser: leaving });
+  equal(gone.status, 204, "the person deletes their mailbox (204)");
+  check((gone.headers.get("clear-site-data") ?? "").includes('"cookies"'), "the browser is told to forget the site");
+  expectError(await get("/api/v1/letters/inbox", { user: leaving }), 401, "UNAUTHENTICATED", "every session of the mailbox ended");
+  const again = await post("/api/v1/session/recover", { body: { migrationCode: leaving.code }, ip: leaving.ip, headers: { "x-hz-client": "maui" } });
+  expectError(again, 401, "INVALID_CODE", "the migration code opens nothing any more");
+  for (const [path, label] of [
+    [`/api/v1/admin/letters/${own}`, "their letter"],
+    [`/api/v1/admin/replies/${reply.id ?? reply.reply?.id}`, "their reply"]
+  ]) {
+    expectError(await get(path, { staff: ctx.moderator }), 404, "NOT_FOUND", `${label} is gone for staff too`);
+  }
+  const kept = expectStatus(await get(`/api/v1/letters/${answered}`, { user: other }), 200, "the letter they had answered is still there");
+  equal(kept.replies, [], "without their reply");
+
+  const path = `/api/v1/admin/users/${other.id}/delete`;
+  const search = encodeURIComponent(other.handle.split(" ").at(-1)!.toLowerCase());
+  const found = expectStatus(await get(`/api/v1/admin/users?handle=${search}`, { staff: ctx.admin }), 200, "ADMIN finds a mailbox by its handle");
+  check((found.items as Json[]).some((person) => person.id === other.id), "the handle leads to the mailbox");
+  const request = { anonymousHandle: other.handle, reason: "verify_backend: on request" };
+  expectError(await post(path, { staff: ctx.moderator, body: request }), 403, "FORBIDDEN", "MODERATOR: deleting a mailbox");
+  const mistyped = await post(path, { staff: ctx.admin, body: { ...request, anonymousHandle: leaving.handle } });
+  expectError(mistyped, 422, "VALIDATION_FAILED", "ADMIN: another handle than the mailbox's");
+  equal(fieldCodes(mistyped), ["anonymousHandle/mismatch"], "the refusal names the handle");
+  equal((await post(path, { staff: ctx.admin, body: request })).status, 204, "ADMIN deletes the mailbox (204)");
+  expectError(await get(MAILBOX_PATH, { user: other }), 401, "UNAUTHENTICATED", "that person's session ended");
+  expectError(await post(path, { staff: ctx.admin, body: request }), 404, "NOT_FOUND", "nothing is left to delete");
+  const log = expectStatus(
+    await get(`/api/v1/admin/moderation-log?targetType=USER&targetId=${other.id}`, { staff: ctx.moderator }),
+    200,
+    "the audit log of the deleted mailbox"
+  );
+  equal([log.items[0]?.action, log.items[0]?.reason, log.items[0]?.actorRole], ["MAILBOX_DELETED", request.reason, "ADMIN"], "who, what and why");
 }
 
 /** Disables every staff account the run created (already disabled ones stay as they are); returns the failures. */

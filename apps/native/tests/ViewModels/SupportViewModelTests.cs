@@ -289,6 +289,18 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Deleting_the_letterbox_opens_a_screen_of_its_own_and_deletes_nothing_here()
+    {
+        var vm = Create();
+
+        await vm.OpenDeleteMailboxCommand.ExecuteAsync(null);
+
+        Assert.Equal((AppRoutes.DeleteMailbox, false), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Root));
+        Assert.Empty(_vm.Dialogs.Shown);
+        Assert.Empty(_vm.Handler.Requests);
+    }
+
+    [Fact]
     public async Task The_privacy_policy_opens_this_servers_own_page_in_the_browser_without_asking_the_api()
     {
         var vm = Create();

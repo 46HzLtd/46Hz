@@ -165,7 +165,7 @@ public sealed class MyProvisionItemViewModel : LocalizedObject
 /// else. The date the user consented to the processing of sensitive information, one record per letter, reply and
 /// passage comment they sent (newest first), the sealed copies of deleted troubling letters, the provisions to
 /// authorities that may be shown, where to ask to see the sealed items (with the way to the server's privacy policy),
-/// and the way to the letterbox, where a letter is deleted. Read-only: nothing here changes anything, and no sealed
+/// and the ways to the letterbox, where a letter is deleted, and to deleting the whole letterbox. Read-only: nothing here changes anything, and no sealed
 /// value ever reaches the app.
 /// </summary>
 public sealed partial class MyRecordsViewModel : ViewModelBase
@@ -337,6 +337,10 @@ public sealed partial class MyRecordsViewModel : ViewModelBase
     /// <summary>To the letterbox, where a letter (and its replies with it) is deleted on its own page.</summary>
     [RelayCommand]
     private Task OpenLetterboxAsync() => _navigator.GoToRootAsync(AppRoutes.Inbox);
+
+    /// <summary>The screen that deletes the whole letterbox (nothing is deleted from here).</summary>
+    [RelayCommand]
+    private Task OpenDeleteMailboxAsync() => _navigator.GoToAsync(AppRoutes.DeleteMailbox);
 
     /// <summary>The server's privacy policy in the system browser (its contact, the protection officer, the retention
     /// months and how to ask for the sealed items). Asks the API nothing.</summary>

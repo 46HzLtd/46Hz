@@ -25,23 +25,23 @@ use hz_storage::{
     AdminReplyQuery, AdminUserRow, ApplySealedRawComment, ApplySealedRawLetter,
     ApplySealedRawReply, BuildBundleFn, CompletePendingComment, CompletePendingLetter,
     CompletePendingReply, ComplianceCandidate, ConfirmDraft, CounselLetterDetail, CounselLetterRow,
-    CounselQuery, DashboardMetrics, DataContractReport, DeleteLetterOutcome, DisclosureCase,
-    DisclosureCaseDetail, DisclosureExport, DisclosureReport, DynStorage, EngineKind,
-    ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome, LetterDetail,
-    LetterDispatch, LetterPreview, ModerateLetter, ModerateReply, ModerationLogQuery, NewComment,
-    NewContentTranslation, NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog,
-    NewStaffAccessLogReview, NewStaffAccount, NewUser, OperationsReportCounts, OriginRecord,
-    OriginStats, OverrideLetterRisk, PendingMaskingComment, PendingMaskingCounts,
-    PendingMaskingItem, PendingMaskingLetter, PendingMaskingReply, PoolLetter, PreferencesPatch,
-    PreservationHold, RawSealData, ReceivedReply, RegisterActor, RegisterEntry,
-    RegisterVerification, ReplyContext, ReplyDispatch, ReportRow, SealCopyFactory, SealCopyFn,
-    SealedItemRecord, SentReply, SessionClient, SettingsAudit, SqlStorage, StaffAccessLogEntry,
-    StaffAccessLogPage, StaffAccessLogQuery, StaffAccessLogReview, StaffAccount, StaffAccountEvent,
-    StaffAccountUpdate, StaffLoginSuccess, StaffPassphrase, StaffTokenRevocation, StorageEngine,
-    StorageError, StorageResult, SubmitCounselorReply, SubmitFeedback, SubmitReply,
-    SubmittedCounselorReply, SupportResourceInput, SupportResourceOrder, UnsealedRawComment,
-    UnsealedRawCounts, UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure,
-    UserRecords, UserSession,
+    CounselQuery, DashboardMetrics, DataContractReport, DeleteLetterOutcome, DeletedMailbox,
+    DisclosureCase, DisclosureCaseDetail, DisclosureExport, DisclosureReport, DynStorage,
+    EngineKind, ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome, LetterDetail,
+    LetterDispatch, LetterPreview, MailboxContents, MailboxDeletion, ModerateLetter, ModerateReply,
+    ModerationLogQuery, NewComment, NewContentTranslation, NewDisclosure, NewDraft,
+    NewPreservationHold, NewStaffAccessLog, NewStaffAccessLogReview, NewStaffAccount, NewUser,
+    OperationsReportCounts, OriginRecord, OriginStats, OverrideLetterRisk, PendingMaskingComment,
+    PendingMaskingCounts, PendingMaskingItem, PendingMaskingLetter, PendingMaskingReply,
+    PoolLetter, PreferencesPatch, PreservationHold, RawSealData, ReceivedReply, RegisterActor,
+    RegisterEntry, RegisterVerification, ReplyContext, ReplyDispatch, ReportRow, SealCopyFactory,
+    SealCopyFn, SealedItemRecord, SentReply, SessionClient, SettingsAudit, SqlStorage,
+    StaffAccessLogEntry, StaffAccessLogPage, StaffAccessLogQuery, StaffAccessLogReview,
+    StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffLoginSuccess, StaffPassphrase,
+    StaffTokenRevocation, StorageEngine, StorageError, StorageResult, SubmitCounselorReply,
+    SubmitFeedback, SubmitReply, SubmittedCounselorReply, SupportResourceInput,
+    SupportResourceOrder, UnsealedRawComment, UnsealedRawCounts, UnsealedRawLetter,
+    UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords, UserSession,
 };
 use tokio::sync::broadcast;
 
@@ -594,6 +594,33 @@ impl StorageEngine for TestStorage {
     }
     async fn list_users(&self, limit: u32) -> StorageResult<Vec<AdminUserRow>> {
         self.inner().list_users(limit).await
+    }
+    async fn find_users_by_handle(
+        &self,
+        handle: &str,
+        limit: u32,
+    ) -> StorageResult<Vec<AdminUserRow>> {
+        self.inner().find_users_by_handle(handle, limit).await
+    }
+    async fn mailbox_contents(
+        &self,
+        user_id: &str,
+        troubling_retention_months: u32,
+    ) -> StorageResult<MailboxContents> {
+        self.inner()
+            .mailbox_contents(user_id, troubling_retention_months)
+            .await
+    }
+    async fn delete_mailbox(
+        &self,
+        user_id: &str,
+        by: MailboxDeletion<'_>,
+        now: DateTime<Utc>,
+        seal_copy: Option<SealCopyFactory>,
+    ) -> StorageResult<DeletedMailbox> {
+        self.inner()
+            .delete_mailbox(user_id, by, now, seal_copy)
+            .await
     }
     async fn purge_origin_records(&self, collected_before: DateTime<Utc>) -> StorageResult<u64> {
         intercept!(

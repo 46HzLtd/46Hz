@@ -3663,12 +3663,21 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Maximum rows (see each route for the default and range).",
+            "description": "1..200 (default 80).",
             "required": false,
             "schema": {
               "type": "integer",
               "format": "int32",
               "minimum": 0
+            }
+          },
+          {
+            "name": "handle",
+            "in": "query",
+            "description": "Only people whose display handle contains this text (case-insensitive,\nat most 64 characters; blank means everyone).",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -3704,7 +3713,92 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`limit` range_1_200)",
+            "description": "VALIDATION_FAILED (`limit` range_1_200, `handle` length_0_64)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/delete": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "deleteUserMailbox",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteUserMailboxRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The person's mailbox is gone for good, exactly as if they had deleted it themselves (`DELETE /session/mailbox`); audit `MAILBOX_DELETED`"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (MODERATOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`anonymousHandle` required/mismatch, `reason` length_1_800)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6151,6 +6245,83 @@
         },
         "security": [
           {},
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/session/mailbox": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "operationId": "getMailbox",
+        "responses": {
+          "200": {
+            "description": "How much the caller's mailbox holds, and how many of its letters leave a sealed copy when it is deleted. Suspended users are served too",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailboxResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED (mailbox, writeLetter limits)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "session"
+        ],
+        "operationId": "deleteMailbox",
+        "responses": {
+          "204": {
+            "description": "The mailbox is gone for good: every letter, reply and passage comment of the caller, their transfer code and every device session; the session cookie is cleared. Origin records and sealed copies stay until their periods end. Suspended users may do it too"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
           {
             "sessionCookie": []
           },
@@ -9481,6 +9652,24 @@
           }
         }
       },
+      "DeleteUserMailboxRequest": {
+        "type": "object",
+        "description": "`POST /admin/users/{id}/delete`: deletes a person's whole mailbox on their\nrequest.",
+        "required": [
+          "anonymousHandle",
+          "reason"
+        ],
+        "properties": {
+          "anonymousHandle": {
+            "type": "string",
+            "description": "The display handle of the mailbox, typed again by the admin: it must\nmatch, so a wrong row is never deleted."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, for the audit log (never personal details). Trimmed, 1 to\n`validation.staffReasonMax` (`GET /config/public`) UTF-16 units."
+          }
+        }
+      },
       "DiagnosisConnection": {
         "type": "object",
         "description": "Display-only connection protocol/TLS/ECH properties reported by a trusted\nproxy (or `axum::http::Version` when direct).",
@@ -11533,6 +11722,55 @@
               "null"
             ],
             "description": "v0.2.2-era alias of `all`."
+          }
+        }
+      },
+      "MailboxResponse": {
+        "type": "object",
+        "description": "`GET /session/mailbox`: what deleting the caller's mailbox would take, and\nwhat of it stays. It never says that a preservation request covers\nsomething.",
+        "required": [
+          "letters",
+          "replies",
+          "comments",
+          "retainedLetters",
+          "retainedUntil",
+          "contact"
+        ],
+        "properties": {
+          "comments": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Passage comments the caller wrote."
+          },
+          "contact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Live `retentionAppealContact`: where to object to a kept copy; `null`\nwhen the operator set none (clients point to the privacy policy)."
+          },
+          "letters": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The caller's letters, unsent drafts included."
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Replies the caller wrote to other people's letters: they disappear for\nthe people who received them too."
+          },
+          "retainedLetters": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Letters held for a safety review: a sealed copy of each stays after the\ndeletion (what `retainedOnDelete` says on the letter's own page)."
+          },
+          "retainedUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last of those copies is deleted; `null` when none stays."
           }
         }
       },

@@ -1602,6 +1602,45 @@ pub struct ExpiredMailboxDeletion {
     pub kept_for_seal: u64,
 }
 
+/// What deleting a mailbox would take, and what of it stays as a sealed copy
+/// ([`StorageEngine::mailbox_contents`]). Never says that a preservation
+/// request covers something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MailboxContents {
+    /// Letters of the person, unsent drafts included.
+    pub letters: i64,
+    /// Replies they wrote to other people's letters.
+    pub replies: i64,
+    /// Passage comments they wrote.
+    pub comments: i64,
+    /// Letters whose sealed copy stays after the deletion: the ones
+    /// [`StorageEngine::letter_retention_info`] calls retained.
+    pub retained_letters: i64,
+    /// When the last of those copies is deleted.
+    pub retained_until: Option<DateTime<Utc>>,
+}
+
+/// Who deletes a mailbox ([`StorageEngine::delete_mailbox`]).
+#[derive(Debug, Clone, Copy)]
+pub enum MailboxDeletion<'a> {
+    /// The person themselves.
+    Owner,
+    /// An admin, on the person's request; `reason` goes into the audit log.
+    Staff {
+        actor: &'a StaffActor,
+        reason: &'a str,
+    },
+}
+
+/// What [`StorageEngine::delete_mailbox`] did, for the event bus.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeletedMailbox {
+    /// Deleted letters that were in a peer's pool (`APPROVED`, `pool = PEER`).
+    pub pool_letters: Vec<String>,
+    /// Other people's letters the person held a lease on: free again.
+    pub released_letters: Vec<String>,
+}
+
 /// Staff-safe metadata view of a `sealed_items` row (no ciphertext payload).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2808,6 +2847,40 @@ pub trait StorageEngine: Send + Sync + 'static {
     ) -> StorageResult<User>;
     /// Newest first.
     async fn list_users(&self, limit: u32) -> StorageResult<Vec<AdminUserRow>>;
+    /// [`Self::list_users`] with only the people whose display handle contains
+    /// `handle` (case-insensitive; blank finds nobody).
+    async fn find_users_by_handle(
+        &self,
+        handle: &str,
+        limit: u32,
+    ) -> StorageResult<Vec<AdminUserRow>>;
+    /// What [`Self::delete_mailbox`] would delete and what would stay as a
+    /// sealed copy. `NotFound` for an unknown user or a counselor's row.
+    async fn mailbox_contents(
+        &self,
+        user_id: &str,
+        troubling_retention_months: u32,
+    ) -> StorageResult<MailboxContents>;
+    /// Deletes a mailbox for good, in one transaction: every letter of the
+    /// person (each the way its author deletes it, so a troubling or held one
+    /// keeps its sealed copy; unsent drafts without a trace), the replies and
+    /// passage comments they wrote on other people's letters (a sealed copy
+    /// stays only of what an active preservation request covers), their leases,
+    /// feedback and sessions, and the `users` row with its handle, transfer-code
+    /// digest, trust score and consent. Origin records, sealed copies, the
+    /// moderation log and the staff access log keep their own periods.
+    ///
+    /// Audited `MAILBOX_DELETED` on the user and `DELETED_WITH_MAILBOX` on each
+    /// sent letter and each reply. `NotFound` for an unknown user or a
+    /// counselor's row. A copy that cannot be sealed is logged and skipped, as
+    /// for [`Self::delete_letter_with_seal`].
+    async fn delete_mailbox(
+        &self,
+        user_id: &str,
+        by: MailboxDeletion<'_>,
+        now: DateTime<Utc>,
+        seal_copy: Option<SealCopyFactory>,
+    ) -> StorageResult<DeletedMailbox>;
     /// Daemon 3: deletes the `ORDINARY` origin records collected before
     /// `collected_before`, in short batches (each its own write transaction).
     /// `TROUBLING` records are never touched here, and neither is a record an

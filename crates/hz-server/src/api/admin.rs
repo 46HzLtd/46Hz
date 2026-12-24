@@ -1197,6 +1197,19 @@ pub struct SuspensionRequest {
     pub reason: Option<String>,
 }
 
+/// `POST /admin/users/{id}/delete`: deletes a person's whole mailbox on their
+/// request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteUserMailboxRequest {
+    /// The display handle of the mailbox, typed again by the admin: it must
+    /// match, so a wrong row is never deleted.
+    pub anonymous_handle: String,
+    /// Why, for the audit log (never personal details). Trimmed, 1 to
+    /// `validation.staffReasonMax` (`GET /config/public`) UTF-16 units.
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SuspensionResponse {
@@ -1204,6 +1217,16 @@ pub struct SuspensionResponse {
     pub suspended: bool,
     #[schema(required = true, format = DateTime)]
     pub suspended_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct UserListQuery {
+    /// 1..200 (default 80).
+    pub limit: Option<u32>,
+    /// Only people whose display handle contains this text (case-insensitive,
+    /// at most 64 characters; blank means everyone).
+    pub handle: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, IntoParams)]

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:HzPage
+    x:Class="Hz46.WinUI.Views.DeleteMailboxPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Hz46.WinUI.Views">
+
+    <!-- Deleting the whole letterbox (pushed from Settings), as a reading column (at most 760 DIP): what goes, what stays,
+         then a tick and one more question. -->
+    <ScrollViewer>
+        <StackPanel MaxWidth="760" Style="{StaticResource HzPageColumnStyle}">
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource HzPageTitleTextStyle}" Text="{x:Bind Strings.MailboxDelete, Mode=OneWay}" />
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.MailboxSubtitle, Mode=OneWay}" />
+            </StackPanel>
+
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind Vm.HasError, Mode=OneWay}"
+                Message="{x:Bind Vm.ErrorText, Mode=OneWay}"
+                Severity="Error"
+                Visibility="{x:Bind Vm.HasError, Mode=OneWay}">
+                <InfoBar.ActionButton>
+                    <Button
+                        Click="Retry_Click"
+                        Command="{x:Bind Vm.RefreshCommand}"
+                        Content="{x:Bind Strings.RecordsRetry, Mode=OneWay}"
+                        Visibility="{x:Bind Vm.CanRetryLoad, Mode=OneWay}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <ProgressBar
+                AutomationProperties.Name="{x:Bind Strings.CommonLoadingAria, Mode=OneWay}"
+                IsIndeterminate="True"
+                Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+
+            <!-- Shown once the server answered: nothing can be deleted before the user could read what goes. -->
+            <StackPanel Spacing="16" Visibility="{x:Bind Vm.HasLoaded, Mode=OneWay}">
+                <Border Style="{StaticResource HzCardStyle}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.MailboxGoesTitle, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Vm.GoesText, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.MailboxVaultNote, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource HzCardStyle}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.MailboxStaysTitle, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Vm.StaysText, Mode=OneWay}" />
+                        <TextBlock
+                            Style="{StaticResource HzSecondaryTextStyle}"
+                            Text="{x:Bind Vm.AppealText, Mode=OneWay}"
+                            Visibility="{x:Bind Vm.HasAppeal, Mode=OneWay}" />
+                        <!-- This server's own page ({origin}/privacy), in the default browser. -->
+                        <Button
+                            Margin="0,2,0,0"
+                            Command="{x:Bind Vm.OpenPrivacyPolicyCommand}"
+                            Content="{x:Bind Strings.PrivacyLink, Mode=OneWay}"
+                            Visibility="{x:Bind Vm.HasPrivacyPolicy}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource HzCardStyle}">
+                    <StackPanel Spacing="8">
+                        <!-- The sentence is the box's content, so it wraps and a click on it ticks the box. -->
+                        <CheckBox
+                            x:Name="AcceptBox"
+                            AutomationProperties.Name="{x:Bind Strings.MailboxAccept, Mode=OneWay}"
+                            IsChecked="{x:Bind Vm.HasAccepted, Mode=TwoWay}">
+                            <TextBlock Text="{x:Bind Strings.MailboxAccept, Mode=OneWay}" TextWrapping="Wrap" />
+                        </CheckBox>
+                        <!-- Marked by the danger-coloured icon, as erasing the vault in Settings; the text keeps the default
+                             colour, which the dark danger tone would drop below 4.5:1. -->
+                        <Button AutomationProperties.Name="{x:Bind Strings.MailboxDelete, Mode=OneWay}" Command="{x:Bind Vm.DeleteCommand}">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    FontSize="16"
+                                    Foreground="{ThemeResource HzDangerBrush}"
+                                    Glyph="&#xE74D;" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Strings.MailboxDelete, Mode=OneWay}" TextWrapping="Wrap" />
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Helplines need no letterbox. -->
+            <StackPanel Spacing="6">
+                <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.MailboxSupportHint, Mode=OneWay}" />
+                <Button Command="{x:Bind Vm.OpenExitCommand}" Content="{x:Bind Strings.ResourcesTitle, Mode=OneWay}" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</local:HzPage>

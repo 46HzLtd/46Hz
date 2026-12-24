@@ -298,14 +298,19 @@ export function MyRecordsView() {
           {t("records.eraseTitle")}
         </CardHeading>
         <p className="text-sm leading-relaxed text-muted-foreground">{t("records.eraseDesc")}</p>
-        {suspended ? null : (
-          <div className="mt-4">
+        <div className="mt-4 flex flex-wrap gap-3">
+          {suspended ? null : (
             <Link href="/inbox" className={buttonVariants("secondary")}>
               <span>{t("records.eraseLink")}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-          </div>
-        )}
+          )}
+          {/* Open to a suspended user too: hz-server deletes their letterbox as well. */}
+          <Link href="/settings/delete" className={buttonVariants("secondary")}>
+            <span>{t("mailbox.delete")}</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
       </div>
     </section>
   );
