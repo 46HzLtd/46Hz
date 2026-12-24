@@ -46,6 +46,7 @@ export function TrustScoreForm({
   const { config } = useConfig();
   const handleAuthError = useAuthErrorHandler();
   const ids = useFieldIds(["title", "score", "score-now", "score-error", "reason", "reason-hint", "reason-error"]);
+  const formRef = useRef<HTMLFormElement>(null);
   const scoreRef = useRef<HTMLInputElement>(null);
   const reasonRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
@@ -74,6 +75,8 @@ export function TrustScoreForm({
       setDone(result);
       setValue("");
       setReason("");
+      // Emptied, not refused: without this the two required fields would turn red (:user-invalid).
+      formRef.current?.reset();
       await onCorrected();
     } catch (failure) {
       if (handleAuthError(failure, "staff")) return;
@@ -87,6 +90,7 @@ export function TrustScoreForm({
 
   return (
     <form
+      ref={formRef}
       data-testid="trust-score-form"
       aria-labelledby={ids.title}
       noValidate

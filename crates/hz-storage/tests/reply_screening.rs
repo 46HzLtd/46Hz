@@ -10,6 +10,7 @@ mod common;
 
 use chrono::{DateTime, Utc};
 use common::*;
+use hz_core::lease::ClaimError;
 use hz_core::moderation::{action, reason, troubling_reason};
 use hz_core::{
     ActorRole, ModerationTargetType, OriginTargetType, OriginTier, Reply, ReplyStatus, RiskLevel,
@@ -29,6 +30,7 @@ dual!(
     a_human_decision_on_a_screened_reply_still_keeps_the_letter,
     a_wrongly_blocked_reply_is_restored_with_the_trust_it_took,
     only_an_automatic_block_is_restored,
+    a_restore_takes_no_place_from_someone_who_is_writing,
     staff_set_a_trust_score_and_the_audit_log_keeps_both,
     admin_reply_list_and_compliance_show_the_risk,
 );
@@ -694,6 +696,44 @@ async fn only_an_automatic_block_is_restored(s: SqlStorage) {
     let restored = s.restore_blocked_reply(input, mins(6), 0).await.unwrap();
     assert_eq!(restored.risk_level, Some(RiskLevel::Sensitive));
     assert_eq!(trust(&s, &writer.id).await, 50, "nothing was taken");
+}
+
+/// A blocked reply frees its place. When it comes back while somebody else
+/// holds the last one, they still finish; nobody new gets in.
+async fn a_restore_takes_no_place_from_someone_who_is_writing(s: SqlStorage) {
+    let author = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    sqlx::query("UPDATE letters SET max_replies = 1 WHERE id = $1")
+        .bind(letter.id.as_str())
+        .execute(s.pool())
+        .await
+        .unwrap();
+    let blocked = user(&s).await;
+    let blocked = submit_with(&s, &letter.id, &blocked.id, RiskLevel::Blocked, mins(1)).await;
+    let writing = user(&s).await;
+    s.claim_letter_for_reply(&letter.id, &writing.id, mins(2), LEASE)
+        .await
+        .unwrap();
+    let input = restore(&blocked.id, RiskLevel::Normal, "a joke");
+    s.restore_blocked_reply(input, mins(3), 0).await.unwrap();
+
+    let late = user(&s).await;
+    assert!(matches!(
+        s.claim_letter_for_reply(&letter.id, &late.id, mins(4), LEASE)
+            .await,
+        Err(StorageError::Claim(ClaimError::ResonanceLimitReached))
+    ));
+    let written = s
+        .submit_reply(reply_input(&letter.id, &writing.id), mins(5), LEASE)
+        .await
+        .unwrap();
+    assert_eq!(written.status, ReplyStatus::Pending);
+    // Without a lease, or with one that ran out, the cap holds as before.
+    assert!(matches!(
+        s.submit_reply(reply_input(&letter.id, &late.id), mins(6), LEASE)
+            .await,
+        Err(StorageError::Claim(ClaimError::ResonanceLimitReached))
+    ));
 }
 
 async fn staff_set_a_trust_score_and_the_audit_log_keeps_both(s: SqlStorage) {

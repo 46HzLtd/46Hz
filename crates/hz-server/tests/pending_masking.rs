@@ -385,6 +385,25 @@ async fn outage_parks_encrypted_pending_rows_isolates_them_and_drains_on_recover
             .await
             .assert_status(404);
 
+        // Staff cannot reach the writers through these texts either.
+        for (target_type, id) in [("LETTER", &pending_letter_id), ("REPLY", &pending_reply_id)] {
+            app.post("/api/v1/admin/trust-score")
+                .admin()
+                .json(&json!({
+                    "targetType": target_type,
+                    "targetId": id,
+                    "trustScore": 1,
+                    "reason": "checked"
+                }))
+                .send()
+                .await
+                .assert_error(404, "NOT_FOUND");
+        }
+        for user in [&writer, &responder] {
+            let user = app.storage().get_user(&user.id).await.unwrap().unwrap();
+            assert_eq!(user.trust_score, 50);
+        }
+
         let dash = app.get("/api/v1/admin/dashboard").admin().send().await;
         dash.assert_status(200);
         assert_eq!(dash.json()["pendingMaskingCount"], 3);

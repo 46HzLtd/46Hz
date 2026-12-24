@@ -84,6 +84,8 @@ pub(super) async fn may_answer_peers(conn: &mut Conn, responder_id: &str) -> Sto
 /// APPROVED + NORMAL and delivered (`available_at <= now`) → a responder who
 /// may answer peers → not already replied (any status), nor replied and
 /// deleted that reply → below the harmonic cap → no foreign active lease.
+/// Someone who already holds the lease keeps their place at the cap: only a
+/// blocked reply that a moderator restored meanwhile can have filled it.
 pub(super) async fn evaluate(
     conn: &mut Conn,
     d: Dialect,
@@ -121,9 +123,6 @@ pub(super) async fn evaluate(
         return Err(ClaimError::AlreadyReplied.into());
     }
     let active_reply_count = counts.int("active")?;
-    if is_resonance_full(active_reply_count, letter.max_replies) {
-        return Err(ClaimError::ResonanceLimitReached.into());
-    }
 
     let rows =
         sqlx::query("SELECT responder_id, status, created_at FROM matches WHERE letter_id = $1")
@@ -142,6 +141,11 @@ pub(super) async fn evaluate(
             // OFFERED until the expiry daemon reports and expires it.
             locked = true;
         }
+    }
+    let holds_lease = matches!(own_match, Some((MatchStatus::Offered, created))
+        if !is_claim_expired(created, now, lease_minutes));
+    if !holds_lease && is_resonance_full(active_reply_count, letter.max_replies) {
+        return Err(ClaimError::ResonanceLimitReached.into());
     }
     // Answered before, and that reply is gone: its writer deleted it. One
     // person answers a letter once.
