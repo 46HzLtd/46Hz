@@ -272,7 +272,6 @@ export function AdminRequestsView() {
           <SubTabPanel {...panel("provisions")}>
             <ProvisionsSection
               provisions={data.provisions}
-              settings={data.settings}
               limits={data.limits}
               seal={data.seal}
               onChanged={changed}

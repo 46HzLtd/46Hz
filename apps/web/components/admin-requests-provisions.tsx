@@ -30,8 +30,7 @@ import type {
   DisclosureItemDto,
   ProvisionResponse,
   RequestsLimits,
-  RequestsSealKeys,
-  RequestsSettings
+  RequestsSealKeys
 } from "@/lib/api/types.gen";
 import { useAuthErrorHandler } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
@@ -47,12 +46,12 @@ import {
 import {
   PROVISION_GROUNDS,
   PROVISION_TARGET_TYPES,
+  buildNotice,
   buildProvisionRequest,
   errorFor,
   formLevelErrors,
   groundKey,
   itemKindKey,
-  localInputToRfc3339,
   newTargetRow,
   noticeState,
   normalizeSha256,
@@ -73,6 +72,7 @@ const PROVISION_INPUTS = [
   "periodTo",
   "note",
   "noticeFrom",
+  "noticeReason",
   "targets"
 ] as const;
 
@@ -87,8 +87,68 @@ function emptyProvisionForm(): ProvisionFormState {
     note: "",
     noticeFrom: "",
     secrecy: false,
+    putOff: false,
+    noticeReason: "",
     targets: [newTargetRow("LETTER")]
   };
+}
+
+/**
+ * When the person learns of an emergency provision: at once, or, only while telling them would put a life or body in
+ * clear danger, later. The reason goes into the register, which nobody can change.
+ */
+function EmergencyNotice({
+  idPrefix,
+  value,
+  onChange,
+  errorOf,
+  limits
+}: {
+  idPrefix: string;
+  value: { putOff: boolean; noticeFrom: string; noticeReason: string };
+  onChange: (change: Partial<{ putOff: boolean; noticeFrom: string; noticeReason: string }>) => void;
+  errorOf: (field: "noticeFrom" | "noticeReason") => string | null;
+  limits: RequestsLimits;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-3">
+      <p className="text-xs leading-relaxed text-foreground">{t("admin.requestsNoticeAtOnce")}</p>
+      <RequestsCheckbox
+        id={`${idPrefix}-put-off`}
+        name="putOff"
+        label={t("admin.requestsNoticePutOffLabel")}
+        hint={t("admin.requestsNoticePutOffHint")}
+        checked={value.putOff}
+        onChange={(putOff) => onChange({ putOff })}
+      />
+      {value.putOff ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <RequestsField
+            id={`${idPrefix}-notice-reason`}
+            name="noticeReason"
+            label={t("admin.requestsNoticeReasonLabel")}
+            hint={t("admin.requestsNoticeReasonHint", { max: String(limits.noteMax) })}
+            value={value.noticeReason}
+            onChange={(noticeReason) => onChange({ noticeReason })}
+            error={errorOf("noticeReason")}
+            required
+            rows={2}
+          />
+          <RequestsField
+            id={`${idPrefix}-notice-from`}
+            name="noticeFrom"
+            type="datetime-local"
+            label={t("admin.requestsNoticeUntilLabel")}
+            hint={t("admin.requestsNoticeUntilHint")}
+            value={value.noticeFrom}
+            onChange={(noticeFrom) => onChange({ noticeFrom })}
+            error={errorOf("noticeFrom")}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -99,13 +159,11 @@ function emptyProvisionForm(): ProvisionFormState {
  */
 export function ProvisionForm({
   limits,
-  settings,
   onMade,
   unsavedBundle = false,
   onDropBundle
 }: {
   limits: RequestsLimits;
-  settings: RequestsSettings;
   onMade: (response: ProvisionResponse) => void;
   unsavedBundle?: boolean;
   onDropBundle?: () => void;
@@ -289,26 +347,39 @@ export function ProvisionForm({
         limits={limits}
         provision
       />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <RequestsField
-          id="requests-provision-notice-from"
-          name="noticeFrom"
-          type="datetime-local"
-          label={t("admin.requestsNoticeFromLabel")}
-          hint={t("admin.requestsNoticeFromHint", { days: String(settings.disclosureNoticeDelayDays) })}
-          value={form.noticeFrom}
-          onChange={(value) => set("noticeFrom", value)}
-          error={fieldError("noticeFrom")}
+      {emergency ? (
+        <EmergencyNotice
+          idPrefix="requests-provision"
+          value={form}
+          onChange={(change) => {
+            setForm((previous) => ({ ...previous, ...change }));
+            setConfirming(false);
+          }}
+          errorOf={fieldError}
+          limits={limits}
         />
-        <RequestsCheckbox
-          id="requests-provision-secrecy"
-          name="secrecy"
-          label={t("admin.requestsSecrecyLabel")}
-          hint={t("admin.requestsSecrecyHint")}
-          checked={form.secrecy}
-          onChange={(checked) => set("secrecy", checked)}
-        />
-      </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <RequestsField
+            id="requests-provision-notice-from"
+            name="noticeFrom"
+            type="datetime-local"
+            label={t("admin.requestsNoticeFromLabel")}
+            hint={t("admin.requestsNoticeFromHint")}
+            value={form.noticeFrom}
+            onChange={(value) => set("noticeFrom", value)}
+            error={fieldError("noticeFrom")}
+          />
+          <RequestsCheckbox
+            id="requests-provision-secrecy"
+            name="secrecy"
+            label={t("admin.requestsSecrecyLabel")}
+            hint={t("admin.requestsSecrecyHint")}
+            checked={form.secrecy}
+            onChange={(checked) => set("secrecy", checked)}
+          />
+        </div>
+      )}
       <RequestsField
         id="requests-provision-note"
         name="note"
@@ -434,17 +505,24 @@ export function BundlePanel({ bundle, onClose }: { bundle: PendingBundle; onClos
   );
 }
 
-/** The items of a provision, read on demand (`GET /admin/requests/provisions/{id}`): which sealed values left. */
+/**
+ * The items of a provision, read on demand (`GET /admin/requests/provisions/{id}`): which sealed values left, and the
+ * reason the present notice state was given with.
+ */
 function ProvisionItems({ id }: { id: string }) {
   const { t } = useI18n();
   const handleAuthError = useAuthErrorHandler();
   const [items, setItems] = useState<DisclosureItemDto[] | null>(null);
+  const [reason, setReason] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     getProvision(id, { signal: controller.signal })
-      .then((detail) => setItems(detail.items))
+      .then((detail) => {
+        setItems(detail.items);
+        setReason(detail.noticeReason ?? null);
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (handleAuthError(error, "staff")) return;
@@ -467,7 +545,7 @@ function ProvisionItems({ id }: { id: string }) {
       </p>
     );
   }
-  return (
+  const list = (
     <ol className="mt-2 space-y-2">
       {items.map((item) => (
         <li key={item.id} className="rounded-xl border border-border/70 bg-background/60 p-3 text-xs">
@@ -485,6 +563,26 @@ function ProvisionItems({ id }: { id: string }) {
       ))}
     </ol>
   );
+  return (
+    <>
+      {reason ? (
+        <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+          {t("admin.requestsNoticeReasonLine", { reason })}
+        </p>
+      ) : null}
+      {list}
+    </>
+  );
+}
+
+/** What the notice form of a provision starts from. The reason of an earlier put-off is never carried over. */
+function noticeForm(provision: DisclosureCaseDto) {
+  return {
+    noticeFrom: provision.visibleToPerson && provision.ground === "EMERGENCY" ? "" : rfc3339ToLocalInput(provision.noticeFrom),
+    secrecy: provision.secrecy,
+    putOff: provision.ground === "EMERGENCY" && !provision.visibleToPerson,
+    noticeReason: ""
+  };
 }
 
 /** One provision: its paper, its bundle's SHA-256, the receipt, the notice state and the items. */
@@ -502,9 +600,10 @@ export function ProvisionCard({
   const [showItems, setShowItems] = useState(false);
   const [receipt, setReceipt] = useState("");
   const [receiptError, setReceiptError] = useState<string | null>(null);
-  const [noticeFrom, setNoticeFrom] = useState(() => rfc3339ToLocalInput(provision.noticeFrom));
-  const [secrecy, setSecrecy] = useState(provision.secrecy);
-  const [noticeError, setNoticeError] = useState<string | null>(null);
+  const emergency = provision.ground === "EMERGENCY";
+  const [notice, setNotice] = useState(() => noticeForm(provision));
+  const [noticeErrors, setNoticeErrors] = useState<RequestFieldError[]>([]);
+  const [noticeFailure, setNoticeFailure] = useState<string | null>(null);
   const [pending, setPending] = useState<"receipt" | "notice" | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const date = (value: string) => formatDateWithYear(value, locale);
@@ -513,9 +612,8 @@ export function ProvisionCard({
 
   useEffect(() => {
     // A newer answer (after a save here or elsewhere) is what the form edits from now on.
-    setNoticeFrom(rfc3339ToLocalInput(provision.noticeFrom));
-    setSecrecy(provision.secrecy);
-  }, [provision.noticeFrom, provision.secrecy]);
+    setNotice(noticeForm(provision));
+  }, [provision]);
 
   function refusal(error: unknown): string {
     const field: RequestFieldError | undefined = requestFieldErrors(error)[0];
@@ -550,24 +648,42 @@ export function ProvisionCard({
     event.preventDefault();
     if (pending) return;
     setDone(null);
-    const parsed = localInputToRfc3339(noticeFrom);
-    if (parsed === null) {
-      setNoticeError(requestErrorText(t, { field: "noticeFrom", code: "datetime" }, limits));
+    setNoticeFailure(null);
+    const errors: RequestFieldError[] = [];
+    const body = buildNotice(errors, provision.ground, notice, limits.noteMax);
+    setNoticeErrors(errors);
+    if (errors.length > 0) {
+      focusFirstInvalid(event.currentTarget);
       return;
     }
-    setNoticeError(null);
     setPending("notice");
     try {
-      await updateProvisionNotice(provision.id, { noticeFrom: parsed || null, secrecy });
+      await updateProvisionNotice(provision.id, body);
       setDone(t("admin.requestsNoticeSaved"));
       onChanged();
     } catch (error) {
       if (handleAuthError(error, "staff")) return;
-      setNoticeError(refusal(error));
+      const fields = requestFieldErrors(error);
+      if (fields.length > 0) setNoticeErrors(fields);
+      else setNoticeFailure(t(errorKey(error)));
     } finally {
       setPending(null);
     }
   }
+
+  const changeNotice = (change: Partial<ReturnType<typeof noticeForm>>) => {
+    setNotice((previous) => ({ ...previous, ...change }));
+    setNoticeErrors([]);
+    setNoticeFailure(null);
+  };
+  const noticeError = (field: string) => {
+    const error = errorFor(noticeErrors, field);
+    return error ? requestErrorText(t, error, limits) : null;
+  };
+  const noticeAlerts = [
+    ...formLevelErrors(noticeErrors, ["noticeFrom", "noticeReason"]).map((error) => requestErrorText(t, error, limits)),
+    ...(noticeFailure ? [noticeFailure] : [])
+  ];
 
   const noticeLine =
     state === "secret"
@@ -644,26 +760,30 @@ export function ProvisionCard({
           )}
         </div>
         <form onSubmit={saveNotice} noValidate className="space-y-3 rounded-xl border border-border/70 bg-background/50 p-3.5">
-          <RequestsField
-            id={`${headingId}-notice-from`}
-            name="noticeFrom"
-            type="datetime-local"
-            label={t("admin.requestsNoticeFromLabel")}
-            value={noticeFrom}
-            onChange={(value) => {
-              setNoticeFrom(value);
-              setNoticeError(null);
-            }}
-            error={noticeError}
-          />
-          <RequestsCheckbox
-            id={`${headingId}-secrecy`}
-            name="secrecy"
-            label={t("admin.requestsSecrecyLabel")}
-            hint={t("admin.requestsSecrecyHint")}
-            checked={secrecy}
-            onChange={setSecrecy}
-          />
+          {emergency ? (
+            <EmergencyNotice idPrefix={headingId} value={notice} onChange={changeNotice} errorOf={noticeError} limits={limits} />
+          ) : (
+            <>
+              <RequestsField
+                id={`${headingId}-notice-from`}
+                name="noticeFrom"
+                type="datetime-local"
+                label={t("admin.requestsNoticeFromLabel")}
+                value={notice.noticeFrom}
+                onChange={(noticeFrom) => changeNotice({ noticeFrom })}
+                error={noticeError("noticeFrom")}
+              />
+              <RequestsCheckbox
+                id={`${headingId}-secrecy`}
+                name="secrecy"
+                label={t("admin.requestsSecrecyLabel")}
+                hint={t("admin.requestsSecrecyHint")}
+                checked={notice.secrecy}
+                onChange={(secrecy) => changeNotice({ secrecy })}
+              />
+            </>
+          )}
+          <RequestsFormAlert id={`${headingId}-notice-alert`} messages={noticeAlerts} />
           <SubmitButton pending={pending === "notice"} disabled={pending !== null} variant="secondary">
             {t("admin.requestsNoticeSave")}
           </SubmitButton>
@@ -691,13 +811,11 @@ export function ProvisionCard({
 /** The provisions section: the rule (only what the paper names), the form or why none can be made, every provision. */
 export function ProvisionsSection({
   provisions,
-  settings,
   limits,
   seal,
   onChanged
 }: {
   provisions: readonly DisclosureCaseDto[];
-  settings: RequestsSettings;
   limits: RequestsLimits;
   seal: RequestsSealKeys | null;
   onChanged: () => void;
@@ -724,7 +842,6 @@ export function ProvisionsSection({
         {seal ? (
           <ProvisionForm
             limits={limits}
-            settings={settings}
             unsavedBundle={pending !== null && !pending.confirmed}
             onDropBundle={dropPendingBundle}
             onMade={(response) => {

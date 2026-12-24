@@ -26,10 +26,10 @@ use hz_storage::{
     ApplySealedRawReply, BuildBundleFn, CompletePendingComment, CompletePendingLetter,
     CompletePendingReply, ComplianceCandidate, ConfirmDraft, CounselLetterDetail, CounselLetterRow,
     CounselQuery, DashboardMetrics, DataContractReport, DeleteLetterOutcome, DeletedMailbox,
-    DisclosureCase, DisclosureCaseDetail, DisclosureExport, DisclosureReport, DynStorage,
-    EngineKind, ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome, LetterDetail,
-    LetterDispatch, LetterPreview, MailboxContents, MailboxDeletion, ModerateLetter, ModerateReply,
-    ModerationLogQuery, NewComment, NewContentTranslation, NewDisclosure, NewDraft,
+    DisclosureCase, DisclosureCaseDetail, DisclosureExport, DisclosureNotice, DisclosureReport,
+    DynStorage, EngineKind, ExpandOutcome, ExpiredClaim, ExpiredMailboxDeletion, FeedbackOutcome,
+    LetterDetail, LetterDispatch, LetterPreview, MailboxContents, MailboxDeletion, ModerateLetter,
+    ModerateReply, ModerationLogQuery, NewComment, NewContentTranslation, NewDisclosure, NewDraft,
     NewPreservationHold, NewStaffAccessLog, NewStaffAccessLogReview, NewStaffAccount, NewUser,
     OperationsReportCounts, OriginRecord, OriginStats, OverrideLetterRisk, PendingMaskingComment,
     PendingMaskingCounts, PendingMaskingItem, PendingMaskingLetter, PendingMaskingReply,
@@ -1349,13 +1349,12 @@ impl StorageEngine for TestStorage {
     async fn update_disclosure_notice(
         &self,
         case_id: &str,
-        notice_from: Option<DateTime<Utc>>,
-        secrecy: bool,
+        notice: DisclosureNotice,
         actor: &RegisterActor,
         now: DateTime<Utc>,
     ) -> StorageResult<DisclosureCase> {
         self.inner()
-            .update_disclosure_notice(case_id, notice_from, secrecy, actor, now)
+            .update_disclosure_notice(case_id, notice, actor, now)
             .await
     }
     async fn get_disclosure_case(

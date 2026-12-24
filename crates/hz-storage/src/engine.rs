@@ -2247,6 +2247,21 @@ pub struct DisclosureTarget {
     pub text: bool,
 }
 
+/// From when the person may see a provision in "my records".
+///
+/// The person learns of an emergency provision at once, because the law asks
+/// for it: without a date, a secrecy duty and a reason it shows from now on.
+/// It may be hidden (by any of them) only with a `reason`, which the register
+/// keeps. A provision on any other ground stays hidden until a date is set.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DisclosureNotice {
+    pub from: Option<DateTime<Utc>>,
+    /// A secrecy duty hides the provision whatever `from` says.
+    pub secrecy: bool,
+    /// Why telling the person is put off.
+    pub reason: Option<String>,
+}
+
 /// A provision as the representative enters it from the paper.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewDisclosure {
@@ -2260,12 +2275,7 @@ pub struct NewDisclosure {
     pub period_to: Option<DateTime<Utc>>,
     pub note: Option<String>,
     pub targets: Vec<DisclosureTarget>,
-    /// From when the person may see the provision in "my records" (`None`:
-    /// not until the representative sets a date).
-    pub notice_from: Option<DateTime<Utc>>,
-    /// A secrecy duty hides the provision from the person whatever
-    /// `notice_from` says.
-    pub secrecy: bool,
+    pub notice: DisclosureNotice,
     pub actor: RegisterActor,
 }
 
@@ -2575,6 +2585,9 @@ pub struct DisclosureItem {
 pub struct DisclosureCaseDetail {
     pub case: DisclosureCase,
     pub items: Vec<DisclosureItem>,
+    /// The reason the present notice state was given with, if any (read from
+    /// the register).
+    pub notice_reason: Option<String>,
 }
 
 /// One entry of the disclosure register, as stored.
@@ -3674,13 +3687,12 @@ pub trait StorageEngine: Send + Sync + 'static {
         actor: &RegisterActor,
         now: DateTime<Utc>,
     ) -> StorageResult<DisclosureCase>;
-    /// Changes from when the person may see a provision, or its secrecy
-    /// flag (`NOTICE_UPDATED`).
+    /// Changes from when the person may see a provision (`NOTICE_UPDATED`),
+    /// by the rule of [`DisclosureNotice`].
     async fn update_disclosure_notice(
         &self,
         case_id: &str,
-        notice_from: Option<DateTime<Utc>>,
-        secrecy: bool,
+        notice: DisclosureNotice,
         actor: &RegisterActor,
         now: DateTime<Utc>,
     ) -> StorageResult<DisclosureCase>;

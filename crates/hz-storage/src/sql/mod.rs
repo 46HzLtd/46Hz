@@ -1772,12 +1772,11 @@ impl StorageEngine for SqlStorage {
     async fn update_disclosure_notice(
         &self,
         case_id: &str,
-        notice_from: Option<DateTime<Utc>>,
-        secrecy: bool,
+        notice: DisclosureNotice,
         actor: &RegisterActor,
         now: DateTime<Utc>,
     ) -> StorageResult<DisclosureCase> {
-        self.update_disclosure_notice_impl(case_id, notice_from, secrecy, actor, trunc(now))
+        self.update_disclosure_notice_impl(case_id, notice, actor, trunc(now))
             .await
     }
 

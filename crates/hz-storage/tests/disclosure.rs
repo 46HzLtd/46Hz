@@ -20,8 +20,8 @@ use hz_core::{
     RegisterEntryKind, RiskLevel, StaffAccountStatus, StaffEventAction, StaffRole,
 };
 use hz_storage::{
-    BuildBundleFn, BundleDraft, DeleteLetterOutcome, Dialect, DisclosureTarget, HoldItem,
-    MailboxDeletion, NewComment, NewDisclosure, NewPreservationHold, NewStaffAccount,
+    BuildBundleFn, BundleDraft, DeleteLetterOutcome, Dialect, DisclosureNotice, DisclosureTarget,
+    HoldItem, MailboxDeletion, NewComment, NewDisclosure, NewPreservationHold, NewStaffAccount,
     PreservationHold, RegisterActor, SealCopyFactory, SealCopyFn, SealedCopyInput,
     SealedCopyPayload, SealedTextValue, SqlStorage, StaffAccount, StaffAccountUpdate,
     StaffPassphrase, StorageEngine, StorageError, testing,
@@ -150,9 +150,16 @@ fn disclosure(
         period_to: None,
         note: None,
         targets,
-        notice_from: None,
-        secrecy: false,
+        notice: DisclosureNotice::default(),
         actor: actor.clone(),
+    }
+}
+
+/// Visible from `from`, without secrecy or a reason.
+fn notice(from: Option<DateTime<Utc>>) -> DisclosureNotice {
+    DisclosureNotice {
+        from,
+        ..DisclosureNotice::default()
     }
 }
 
@@ -414,7 +421,7 @@ async fn only_the_representative_may_use_requests(s: SqlStorage) {
                 .map(|_| ()),
         );
         forbidden(
-            s.update_disclosure_notice(&export.case.id, Some(mins(3)), false, &other, mins(3))
+            s.update_disclosure_notice(&export.case.id, notice(Some(mins(3))), &other, mins(3))
                 .await
                 .map(|_| ()),
         );
@@ -1744,7 +1751,31 @@ async fn an_emergency_provision_may_carry_the_text(s: SqlStorage) {
         DisclosureGround::Emergency,
         vec![target(OriginTargetType::Letter, &letter.id, true, true)],
     );
-    new.notice_from = hz_core::compliance::default_notice_from(new.ground, mins(2), 30);
+    // Hiding it from the person needs a reason: nothing leaves without one.
+    let hidden = [
+        notice(Some(mins(2) + Duration::days(3))),
+        DisclosureNotice {
+            secrecy: true,
+            ..DisclosureNotice::default()
+        },
+    ];
+    for wanted in hidden {
+        new.notice = wanted;
+        let error = s
+            .export_disclosure(new.clone(), builder(), mins(2))
+            .await
+            .unwrap_err();
+        assert!(
+            is_validation(&error, "noticeReason", "required"),
+            "{error:?}"
+        );
+    }
+    assert_eq!(register_len(&s).await, 0);
+    new.notice = DisclosureNotice {
+        from: Some(mins(2) + Duration::days(3)),
+        secrecy: false,
+        reason: Some(" the person lives with the one who threatens them ".into()),
+    };
     let export = s.export_disclosure(new, builder(), mins(2)).await.unwrap();
     assert_eq!(
         kinds(&export.bundle),
@@ -1755,9 +1786,34 @@ async fn an_emergency_provision_may_carry_the_text(s: SqlStorage) {
             .unwrap()
             .contains(&letter.raw_text)
     );
-    assert_eq!(export.case.notice_from, Some(mins(2) + Duration::days(30)));
     assert!(!export.case.visible_to_person(mins(3)));
-    assert!(export.case.visible_to_person(mins(2) + Duration::days(30)));
+    assert!(export.case.visible_to_person(mins(2) + Duration::days(3)));
+    let reason = async || {
+        s.get_disclosure_case(&export.case.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .notice_reason
+    };
+    assert_eq!(
+        reason().await.as_deref(),
+        Some("the person lives with the one who threatens them")
+    );
+    // Lifted without a reason, from that moment on; hidden again only with one.
+    let lifted = s
+        .update_disclosure_notice(&export.case.id, notice(None), &rep, mins(3))
+        .await
+        .unwrap();
+    assert!(lifted.visible_to_person(mins(3)) && !lifted.visible_to_person(mins(2)));
+    assert_eq!(reason().await, None);
+    let error = s
+        .update_disclosure_notice(&export.case.id, notice(Some(mins(9))), &rep, mins(3))
+        .await
+        .unwrap_err();
+    assert!(
+        is_validation(&error, "noticeReason", "required"),
+        "{error:?}"
+    );
 
     // The origin items alone, and the text alone, remain possible.
     for (origin, text, expected) in [
@@ -1777,8 +1833,14 @@ async fn an_emergency_provision_may_carry_the_text(s: SqlStorage) {
             .await
             .unwrap();
         assert_eq!(kinds(&export.bundle), expected);
+        assert_eq!(export.case.notice_from, Some(mins(3)));
+        assert!(
+            export.case.visible_to_person(mins(3)),
+            "the person learns of it at once"
+        );
     }
-    assert_eq!(register_len(&s).await, 3);
+    assert_eq!(register_len(&s).await, 4);
+    assert!(s.verify_disclosure_register().await.unwrap().ok());
 }
 
 async fn provisions_show_in_my_records_only_when_marked_visible(s: SqlStorage) {
@@ -1820,8 +1882,10 @@ async fn provisions_show_in_my_records_only_when_marked_visible(s: SqlStorage) {
             target(OriginTargetType::Reply, &reply.id, true, false),
         ],
     );
-    secret.secrecy = true;
-    secret.notice_from = Some(mins(3));
+    secret.notice = DisclosureNotice {
+        secrecy: true,
+        ..notice(Some(mins(3)))
+    };
     let case = s
         .export_disclosure(secret, builder(), mins(2))
         .await
@@ -1832,7 +1896,7 @@ async fn provisions_show_in_my_records_only_when_marked_visible(s: SqlStorage) {
 
     // No notice date: still nothing, with or without the secrecy flag.
     let hidden = s
-        .update_disclosure_notice(&case.id, None, false, &rep, mins(4))
+        .update_disclosure_notice(&case.id, notice(None), &rep, mins(4))
         .await
         .unwrap();
     assert_eq!((hidden.notice_from, hidden.secrecy), (None, false));
@@ -1840,8 +1904,7 @@ async fn provisions_show_in_my_records_only_when_marked_visible(s: SqlStorage) {
     // A date that has not come yet.
     s.update_disclosure_notice(
         &case.id,
-        Some(now + Duration::seconds(1)),
-        false,
+        notice(Some(now + Duration::seconds(1))),
         &rep,
         mins(5),
     )
@@ -1851,7 +1914,7 @@ async fn provisions_show_in_my_records_only_when_marked_visible(s: SqlStorage) {
 
     // Visible: each person sees their own items of it, nobody else's.
     let visible = s
-        .update_disclosure_notice(&case.id, Some(now), false, &rep, mins(6))
+        .update_disclosure_notice(&case.id, notice(Some(now)), &rep, mins(6))
         .await
         .unwrap();
     assert!(visible.visible_to_person(now));
@@ -1903,9 +1966,17 @@ async fn provisions_show_in_my_records_only_when_marked_visible(s: SqlStorage) {
     assert_eq!(snapshot(s.clone(), author.id.clone()).await.0, before.0);
 
     // Secrecy set again hides it at once; every change is in the register.
-    s.update_disclosure_notice(&case.id, Some(now), true, &rep, mins(7))
-        .await
-        .unwrap();
+    s.update_disclosure_notice(
+        &case.id,
+        DisclosureNotice {
+            secrecy: true,
+            ..notice(Some(now))
+        },
+        &rep,
+        mins(7),
+    )
+    .await
+    .unwrap();
     assert_eq!(snapshot(s.clone(), author.id.clone()).await, before);
     let notices = s
         .list_register_entries(0, 0)

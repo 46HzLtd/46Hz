@@ -691,12 +691,6 @@ export interface ConfigPrivacy {
   /** Live `privacyContact`: where privacy questions and requests go. */
   contact?: string | null;
   /**
-   * Live `disclosureNoticeDelayDays`: by default, the days after an
-   * emergency provision from which the person sees it in "my records".
-   * @format int32
-   */
-  disclosureNoticeDelayDays?: number | null;
-  /**
    * Live `draftRetentionDays` (1..=30): how long a letter written up to the
    * review screen and never sent is kept. Only its writer can open it.
    * @format int32
@@ -989,12 +983,18 @@ export interface CreateProvisionRequest {
   ground: DisclosureGround;
   note?: string | null;
   /**
-   * From when the person may see the provision in "my records". Absent:
-   * `disclosureNoticeDelayDays` after an emergency provision, and no date
-   * for the other grounds (hidden until the representative sets one).
+   * From when the person may see the provision in "my records". Absent: at
+   * once for an emergency provision (unless `noticeReason` puts it off),
+   * and no date for the other grounds (hidden until the representative sets
+   * one).
    * @format date-time
    */
   noticeFrom?: string | null;
+  /**
+   * Why telling the person is put off: required for an `EMERGENCY`
+   * provision that is not to be visible at once. The register keeps it.
+   */
+  noticeReason?: string | null;
   /**
    * The period the paper names: a record made outside it is refused.
    * @format date-time
@@ -1520,13 +1520,6 @@ export interface EditableSystemSettings {
    * @format int32
    */
   deliveryDelaySeconds?: number;
-  /**
-   * Days after an emergency provision from which the person may see it in
-   * "my records" (the default the requests screen offers; the
-   * representative sets the date on each provision).
-   * @format int32
-   */
-  disclosureNoticeDelayDays?: number;
   /**
    * Days a letter written up to the review screen and never sent (a `DRAFT`)
    * is kept before the scheduler deletes it. Only its writer can open it.
@@ -2831,6 +2824,8 @@ export interface PreviewRequest {
 /** `GET /admin/requests/provisions/{id}`. */
 export interface ProvisionDetailResponse {
   items: DisclosureItemDto[];
+  /** The reason the present notice state was given with, if any. */
+  noticeReason?: string | null;
   provision: DisclosureCaseDto;
 }
 
@@ -3020,6 +3015,8 @@ export interface RegisterPayloadDto {
   note?: string | null;
   /** @format date-time */
   noticeFrom?: string | null;
+  /** Why telling the person of an emergency provision was put off. */
+  noticeReason?: string | null;
   /** @format date-time */
   periodFrom?: string | null;
   /** @format date-time */
@@ -3230,12 +3227,6 @@ export interface RequestsSealKeys {
 
 /** The live settings the requests screen works with. */
 export interface RequestsSettings {
-  /**
-   * Live `disclosureNoticeDelayDays`: the default notice date of an
-   * emergency provision.
-   * @format int32
-   */
-  disclosureNoticeDelayDays: number;
   /**
    * Live `preservationExtensionDays`: what its one extension adds.
    * @format int32
@@ -3783,13 +3774,6 @@ export interface SystemSettings {
    */
   deliveryDelaySeconds: number;
   /**
-   * Days after an emergency provision from which the person may see it in
-   * "my records" (the default the requests screen offers; the
-   * representative sets the date on each provision).
-   * @format int32
-   */
-  disclosureNoticeDelayDays: number;
-  /**
    * Days a letter written up to the review screen and never sent (a `DRAFT`)
    * is kept before the scheduler deletes it. Only its writer can open it.
    * @format int32
@@ -3964,10 +3948,13 @@ export interface TroublingOriginItem {
 export interface UpdateNoticeRequest {
   /**
    * From when the person may see the provision; `null` or absent: no date
-   * (hidden).
+   * (hidden), and for an `EMERGENCY` provision without `noticeReason` and
+   * secrecy: from now on.
    * @format date-time
    */
   noticeFrom?: string | null;
+  /** Why telling the person is put off (see `CreateProvisionRequest`). */
+  noticeReason?: string | null;
   /** A secrecy duty hides the provision whatever `noticeFrom` says. */
   secrecy: boolean;
 }

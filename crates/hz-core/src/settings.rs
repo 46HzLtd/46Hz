@@ -142,7 +142,6 @@ pub const NUMBER_BOUNDS: &[(&str, Bounds)] = &[
     ("backupRetentionDays", Bounds::new(7, 90)),
     ("preservationHoldDays", Bounds::new(1, 90)),
     ("preservationExtensionDays", Bounds::new(1, 90)),
-    ("disclosureNoticeDelayDays", Bounds::new(0, 365)),
     ("aiTimeoutMs", Bounds::new(1000, 120_000)),
     ("aiMaxTokens", Bounds::new(50, 65_536)),
     ("aiTemperature", Bounds::new(0, 2)),
@@ -258,10 +257,6 @@ pub struct EditableSystemSettings {
     pub preservation_hold_days: u32,
     /// Days the one extension of a preservation request adds.
     pub preservation_extension_days: u32,
-    /// Days after an emergency provision from which the person may see it in
-    /// "my records" (the default the requests screen offers; the
-    /// representative sets the date on each provision).
-    pub disclosure_notice_delay_days: u32,
     pub legal_basis: String,
     pub data_minimization_notice: String,
     /// Appeal/inquiry contact shown when deleting a troubling letter (empty points to the privacy policy).
@@ -373,7 +368,6 @@ impl EditableSystemSettings {
             backup_retention_days: 30,
             preservation_hold_days: 60,
             preservation_extension_days: 30,
-            disclosure_notice_delay_days: 30,
             legal_basis: DEFAULT_LEGAL_BASIS.into(),
             data_minimization_notice: DEFAULT_DATA_MINIMIZATION_NOTICE.into(),
             retention_appeal_contact: String::new(),
@@ -793,7 +787,12 @@ pub struct ComplianceSection {
     pub backup_retention_days: Option<u32>,
     pub preservation_hold_days: Option<u32>,
     pub preservation_extension_days: Option<u32>,
-    pub disclosure_notice_delay_days: Option<u32>,
+    /// Retired: an emergency provision shows to the person at once, unless the
+    /// representative puts it off with a reason. Still accepted so an
+    /// operator's older `settings.toml` keeps loading, and never applied (see
+    /// [`SettingsFile::retired_keys`]).
+    #[serde(skip_serializing)]
+    pub disclosure_notice_delay_days: Option<serde::de::IgnoredAny>,
     pub legal_basis: Option<String>,
     pub data_minimization_notice: Option<String>,
     pub retention_appeal_contact: Option<String>,
@@ -871,6 +870,9 @@ impl SettingsFile {
         }
         if self.compliance.max_recent_ips.is_some() {
             keys.push("compliance.max_recent_ips");
+        }
+        if self.compliance.disclosure_notice_delay_days.is_some() {
+            keys.push("compliance.disclosure_notice_delay_days");
         }
         if self.staff.passkeys_max.is_some() {
             keys.push("staff.passkeys_max");
@@ -981,10 +983,6 @@ impl SettingsFile {
         set!(
             s.preservation_extension_days,
             self.compliance.preservation_extension_days
-        );
-        set!(
-            s.disclosure_notice_delay_days,
-            self.compliance.disclosure_notice_delay_days
         );
         set!(s.legal_basis, self.compliance.legal_basis);
         set!(
@@ -1509,7 +1507,6 @@ mod tests {
         assert_eq!(s.staff_access_log_retention_months, 24);
         assert_eq!(s.preservation_hold_days, 60);
         assert_eq!(s.preservation_extension_days, 30);
-        assert_eq!(s.disclosure_notice_delay_days, 30);
         assert_eq!(s.retention_appeal_contact, "");
         assert_eq!(s.claim_max_active_per_responder, 2);
         assert_eq!(s.claim_max_requests, 20);
@@ -1776,20 +1773,15 @@ mod tests {
     }
 
     #[test]
-    fn preservation_and_notice_days_are_bounded_live_settings() {
+    fn preservation_days_are_bounded_live_settings() {
         let s = EditableSystemSettings::factory();
         assert_eq!(
-            (
-                s.preservation_hold_days,
-                s.preservation_extension_days,
-                s.disclosure_notice_delay_days
-            ),
-            (60, 30, 30)
+            (s.preservation_hold_days, s.preservation_extension_days),
+            (60, 30)
         );
         let mut bad = s.clone();
         bad.preservation_hold_days = 0;
         bad.preservation_extension_days = 91;
-        bad.disclosure_notice_delay_days = 366;
         let Err(SettingsError::Invalid(errors)) = bad.validate() else {
             panic!("expected errors")
         };
@@ -1798,14 +1790,8 @@ mod tests {
             vec![
                 FieldError::new("preservationHoldDays", "range_1_90"),
                 FieldError::new("preservationExtensionDays", "range_1_90"),
-                FieldError::new("disclosureNoticeDelayDays", "range_0_365"),
             ]
         );
-        let patched = s
-            .merged_with(&serde_json::json!({"disclosureNoticeDelayDays": 0}))
-            .unwrap();
-        assert_eq!(patched.disclosure_notice_delay_days, 0);
-        patched.validate().unwrap();
         // An override written before the settings existed keeps the factory values.
         let older = s
             .merged_with(&serde_json::json!({"leaseDurationMinutes": 20}))
@@ -1815,14 +1801,18 @@ mod tests {
             "[compliance]\npreservation_hold_days = 45\npreservation_extension_days = 15\ndisclosure_notice_delay_days = 90\n",
         )
         .unwrap();
+        // Retired with the delay itself: still loads, and changes nothing.
+        assert_eq!(
+            file.retired_keys(),
+            ["compliance.disclosure_notice_delay_days"]
+        );
         let applied = file.apply_to(&s);
         assert_eq!(
             (
                 applied.preservation_hold_days,
-                applied.preservation_extension_days,
-                applied.disclosure_notice_delay_days
+                applied.preservation_extension_days
             ),
-            (45, 15, 90)
+            (45, 15)
         );
         applied.validate().unwrap();
     }

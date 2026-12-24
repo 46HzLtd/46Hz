@@ -40,7 +40,6 @@ export const SETTINGS: SystemSettings = {
   defaultMaxReplies: 7,
   defaultTheme: "system",
   deliveryDelaySeconds: 2760,
-  disclosureNoticeDelayDays: 30,
   enableAi: true,
   enableAiAnonymization: true,
   enableAiReplyCoach: true,

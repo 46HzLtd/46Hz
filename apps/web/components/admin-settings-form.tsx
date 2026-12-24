@@ -151,8 +151,7 @@ const SECURITY_RETENTION_FIELDS: NumberField[] = [
 ];
 
 const SECURITY_COMPLIANCE_FIELDS: NumberField[] = [
-  // Requests from authorities (P9): how long a preservation request holds, its one extension, and the default notice
-  // date of an emergency provision (the representative sets the date on each provision).
+  // Requests from authorities (P9): how long a preservation request holds, and its one extension.
   {
     name: "preservationHoldDays",
     labelKey: "admin.settingsPreservationHoldDaysLabel",
@@ -162,11 +161,6 @@ const SECURITY_COMPLIANCE_FIELDS: NumberField[] = [
     name: "preservationExtensionDays",
     labelKey: "admin.settingsPreservationExtensionDaysLabel",
     descKey: "admin.settingsPreservationExtensionDaysDesc"
-  },
-  {
-    name: "disclosureNoticeDelayDays",
-    labelKey: "admin.settingsDisclosureNoticeDelayDaysLabel",
-    descKey: "admin.settingsDisclosureNoticeDelayDaysDesc"
   }
 ];
 
@@ -249,7 +243,6 @@ const FIELD_TABS: Record<keyof SystemSettings, SettingsTab> = {
   backupRetentionDays: "security",
   preservationHoldDays: "security",
   preservationExtensionDays: "security",
-  disclosureNoticeDelayDays: "security",
   retentionAppealContact: "security",
   legalBasis: "security",
   dataMinimizationNotice: "security",
@@ -452,7 +445,6 @@ export function settingsPreview(draft: SystemSettings): string {
         "backupRetentionDays",
         "preservationHoldDays",
         "preservationExtensionDays",
-        "disclosureNoticeDelayDays",
         "retentionAppealContact",
         "legalBasis",
         "dataMinimizationNotice"

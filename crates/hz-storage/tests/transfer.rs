@@ -32,12 +32,13 @@ use hz_core::{
 use hz_storage::seed::seed_support_resources_if_empty;
 use hz_storage::transfer::{self, ColumnKind, TABLES, TransferError, TransferReport, check_code};
 use hz_storage::{
-    BuildBundleFn, BundleDraft, DisclosureTarget, HoldItem, ModerationLogQuery, NewComment,
-    NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog, NewStaffAccessLogReview,
-    NewStaffAccount, NewUser, RegisterActor, SealCopyFn, SealedCopyInput, SealedCopyPayload,
-    SealedTextValue, SessionClient, SettingsAudit, SqlStorage, StaffAccessLogQuery, StaffAccount,
-    StaffLoginSuccess, StaffPassphrase, StorageConfig, StorageEngine, SubmitCounselorReply,
-    SubmitFeedback, SupportResourceInput, SupportResourceOrder, testing,
+    BuildBundleFn, BundleDraft, DisclosureNotice, DisclosureTarget, HoldItem, ModerationLogQuery,
+    NewComment, NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog,
+    NewStaffAccessLogReview, NewStaffAccount, NewUser, RegisterActor, SealCopyFn, SealedCopyInput,
+    SealedCopyPayload, SealedTextValue, SessionClient, SettingsAudit, SqlStorage,
+    StaffAccessLogQuery, StaffAccount, StaffLoginSuccess, StaffPassphrase, StorageConfig,
+    StorageEngine, SubmitCounselorReply, SubmitFeedback, SupportResourceInput,
+    SupportResourceOrder, testing,
 };
 use sqlx::{Connection, Row};
 
@@ -386,8 +387,11 @@ async fn fill(s: &SqlStorage) -> Filled {
                     origin: true,
                     text: true,
                 }],
-                notice_from: Some(mins(600)),
-                secrecy: true,
+                notice: DisclosureNotice {
+                    from: Some(mins(600)),
+                    secrecy: true,
+                    reason: None,
+                },
                 actor: rep.clone(),
             },
             builder(),

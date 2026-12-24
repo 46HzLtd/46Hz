@@ -1445,14 +1445,6 @@ public sealed record ConfigPrivacy
     public string? Contact { get; init; }
 
     /// <summary>
-    /// Live `disclosureNoticeDelayDays`: by default, the days after an
-    /// emergency provision from which the person sees it in &quot;my records&quot;.
-    /// </summary>
-    [JsonPropertyName("disclosureNoticeDelayDays")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? DisclosureNoticeDelayDays { get; init; }
-
-    /// <summary>
     /// Live `draftRetentionDays` (1..=30): how long a letter written up to the
     /// review screen and never sent is kept. Only its writer can open it.
     /// </summary>
@@ -2051,13 +2043,22 @@ public sealed record CreateProvisionRequest
     public string? Note { get; init; }
 
     /// <summary>
-    /// From when the person may see the provision in &quot;my records&quot;. Absent:
-    /// `disclosureNoticeDelayDays` after an emergency provision, and no date
-    /// for the other grounds (hidden until the representative sets one).
+    /// From when the person may see the provision in &quot;my records&quot;. Absent: at
+    /// once for an emergency provision (unless `noticeReason` puts it off),
+    /// and no date for the other grounds (hidden until the representative sets
+    /// one).
     /// </summary>
     [JsonPropertyName("noticeFrom")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? NoticeFrom { get; init; }
+
+    /// <summary>
+    /// Why telling the person is put off: required for an `EMERGENCY`
+    /// provision that is not to be visible at once. The register keeps it.
+    /// </summary>
+    [JsonPropertyName("noticeReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NoticeReason { get; init; }
 
     /// <summary>
     /// The period the paper names: a record made outside it is refused.
@@ -3135,15 +3136,6 @@ public sealed record EditableSystemSettings
     [JsonPropertyName("deliveryDelaySeconds")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DeliveryDelaySeconds { get; init; }
-
-    /// <summary>
-    /// Days after an emergency provision from which the person may see it in
-    /// &quot;my records&quot; (the default the requests screen offers; the
-    /// representative sets the date on each provision).
-    /// </summary>
-    [JsonPropertyName("disclosureNoticeDelayDays")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? DisclosureNoticeDelayDays { get; init; }
 
     /// <summary>
     /// Days a letter written up to the review screen and never sent (a `DRAFT`)
@@ -5817,6 +5809,13 @@ public sealed record ProvisionDetailResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DisclosureItemDto>? Items { get; init; }
 
+    /// <summary>
+    /// The reason the present notice state was given with, if any.
+    /// </summary>
+    [JsonPropertyName("noticeReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NoticeReason { get; init; }
+
     /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
     [JsonPropertyName("provision")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -6240,6 +6239,13 @@ public sealed record RegisterPayloadDto
     [JsonPropertyName("noticeFrom")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? NoticeFrom { get; init; }
+
+    /// <summary>
+    /// Why telling the person of an emergency provision was put off.
+    /// </summary>
+    [JsonPropertyName("noticeReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NoticeReason { get; init; }
 
     [JsonPropertyName("periodFrom")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -6710,15 +6716,6 @@ public sealed record RequestsSealKeys
 /// </summary>
 public sealed record RequestsSettings
 {
-    /// <summary>
-    /// Live `disclosureNoticeDelayDays`: the default notice date of an
-    /// emergency provision.
-    /// </summary>
-    /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
-    [JsonPropertyName("disclosureNoticeDelayDays")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? DisclosureNoticeDelayDays { get; init; }
-
     /// <summary>
     /// Live `preservationExtensionDays`: what its one extension adds.
     /// </summary>
@@ -7837,16 +7834,6 @@ public sealed record SystemSettings
     public required int DeliveryDelaySeconds { get; init; }
 
     /// <summary>
-    /// Days after an emergency provision from which the person may see it in
-    /// &quot;my records&quot; (the default the requests screen offers; the
-    /// representative sets the date on each provision).
-    /// </summary>
-    /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
-    [JsonPropertyName("disclosureNoticeDelayDays")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? DisclosureNoticeDelayDays { get; init; }
-
-    /// <summary>
     /// Days a letter written up to the review screen and never sent (a `DRAFT`)
     /// is kept before the scheduler deletes it. Only its writer can open it.
     /// </summary>
@@ -8190,11 +8177,19 @@ public sealed record UpdateNoticeRequest
 {
     /// <summary>
     /// From when the person may see the provision; `null` or absent: no date
-    /// (hidden).
+    /// (hidden), and for an `EMERGENCY` provision without `noticeReason` and
+    /// secrecy: from now on.
     /// </summary>
     [JsonPropertyName("noticeFrom")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? NoticeFrom { get; init; }
+
+    /// <summary>
+    /// Why telling the person is put off (see `CreateProvisionRequest`).
+    /// </summary>
+    [JsonPropertyName("noticeReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NoticeReason { get; init; }
 
     /// <summary>
     /// A secrecy duty hides the provision whatever `noticeFrom` says.

@@ -116,9 +116,6 @@ backup_retention_days = 30
 # counted from the day it was received (1-90), and the days its one extension adds (1-90).
 preservation_hold_days = 60
 preservation_extension_days = 30
-# Days after an emergency provision from which the person may see it in "my records": the default
-# offered on the requests screen; the representative sets the date on each provision (0-365).
-disclosure_notice_delay_days = 30
 # Contact channel shown when a troubling letter is deleted and the author asks to object or inspect
 # sealed records (0-200 chars; empty tells users to see the contact in the privacy policy).
 retention_appeal_contact = ""

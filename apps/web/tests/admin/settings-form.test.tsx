@@ -151,8 +151,7 @@ describe("AdminSettingsForm", () => {
       "troublingRetentionMonths",
       "staffAccessLogRetentionMonths",
       "preservationHoldDays",
-      "preservationExtensionDays",
-      "disclosureNoticeDelayDays"
+      "preservationExtensionDays"
     ]) {
       expect(numbers.some((input) => input.name === name), name).toBe(true);
     }
@@ -199,8 +198,7 @@ describe("AdminSettingsForm", () => {
       troublingRetentionMonths: 24,
       staffAccessLogRetentionMonths: 36,
       preservationHoldDays: 61,
-      preservationExtensionDays: 29,
-      disclosureNoticeDelayDays: 33
+      preservationExtensionDays: 29
     };
     const values = factoryReplacements(factoryDefaults);
     for (const locale of locales) {
@@ -222,8 +220,7 @@ describe("AdminSettingsForm", () => {
         "troublingRetentionMonths",
         "staffAccessLogRetentionMonths",
         "preservationHoldDays",
-        "preservationExtensionDays",
-        "disclosureNoticeDelayDays"
+        "preservationExtensionDays"
       ] as const) {
         const desc = container.querySelector(`#${name}-desc`)?.textContent ?? "";
         const key = `admin.settings${name[0].toUpperCase()}${name.slice(1)}Desc`;
@@ -306,7 +303,6 @@ describe("AdminSettingsForm", () => {
     expect(preview).toContain('retention_appeal_contact = ""');
     expect(preview).toContain("preservation_hold_days = 60");
     expect(preview).toContain("preservation_extension_days = 30");
-    expect(preview).toContain("disclosure_notice_delay_days = 30");
     // The retention numbers sit in [compliance] and the policy facts in [privacy], as in settings.toml.
     expect(preview).toMatch(/\[compliance\]\norigin_retention_months = 3\n/);
     expect(preview).toContain('[privacy]\noperator_name = ""\nofficer_name = ""\ncontact = ""\nai_processor_name = ""');
@@ -438,7 +434,7 @@ describe("AdminSettingsForm", () => {
 
   it("sends the requests settings (P9) with the draft", async () => {
     vi.mocked(updateAdminSettings).mockResolvedValueOnce({ aiApiKeyConfigured: true, encryptsAtRest: false, settings: SETTINGS });
-    await renderForm(true, {}, { ...RESPONSE, settings: { ...SETTINGS, preservationHoldDays: 75, disclosureNoticeDelayDays: 0 } });
+    await renderForm(true, {}, { ...RESPONSE, settings: { ...SETTINGS, preservationHoldDays: 75 } });
     const hold = container.querySelector('input[name="preservationHoldDays"]') as HTMLInputElement;
     expect(hold.value).toBe("75");
     expect(hold.labels?.[0]?.textContent).toContain(translate("en_US", "admin.settingsPreservationHoldDaysLabel"));
@@ -446,8 +442,6 @@ describe("AdminSettingsForm", () => {
     const body = vi.mocked(updateAdminSettings).mock.calls[0][0];
     expect(body.preservationHoldDays).toBe(75);
     expect(body.preservationExtensionDays).toBe(30);
-    // Zero is a valid notice delay (the person may see an emergency provision at once), not "empty".
-    expect(body.disclosureNoticeDelayDays).toBe(0);
   });
 
   it("offers Amazon Bedrock and OpenAI with branded selects, provider-specific fields, and hidden Gemini-only options", async () => {

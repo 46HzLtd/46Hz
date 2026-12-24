@@ -106,6 +106,8 @@ fn read_toml_layer(path: Option<&PathBuf>) -> Result<EditableSystemSettings, Set
             "WebAuthn passkeys were retired in favor of three-word sign-in"
         } else if key.starts_with("staff.") {
             "staff sign in with three generated words without account lockouts"
+        } else if key == "compliance.disclosure_notice_delay_days" {
+            "an emergency provision now shows to the person at once"
         } else {
             "the per-user IP trace was replaced by sealed origin records"
         };

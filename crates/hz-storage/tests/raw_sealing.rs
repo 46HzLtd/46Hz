@@ -13,9 +13,9 @@ use hz_core::{
 };
 use hz_storage::{
     ApplySealedRawComment, ApplySealedRawLetter, ApplySealedRawReply, BuildBundleFn, ConfirmDraft,
-    DisclosureTarget, NewComment, NewDisclosure, NewDraft, NewStaffAccount, NewUser, RawSealData,
-    SealedCopyInput, SealedCopyPayload, SealedTextValue, SqlStorage, StaffPassphrase,
-    StorageEngine, SubmitCounselorReply, UnsealedRawCounts, testing,
+    DisclosureNotice, DisclosureTarget, NewComment, NewDisclosure, NewDraft, NewStaffAccount,
+    NewUser, RawSealData, SealedCopyInput, SealedCopyPayload, SealedTextValue, SqlStorage,
+    StaffPassphrase, StorageEngine, SubmitCounselorReply, UnsealedRawCounts, testing,
 };
 
 dual!(
@@ -213,8 +213,7 @@ async fn raw_seals_persist_propagate_to_copies_and_bundles(s: SqlStorage) {
                         text: true,
                     },
                 ],
-                notice_from: None,
-                secrecy: false,
+                notice: DisclosureNotice::default(),
                 actor: rep.clone(),
             },
             bundle_builder(),
@@ -261,8 +260,7 @@ async fn raw_seals_persist_propagate_to_copies_and_bundles(s: SqlStorage) {
                     origin: false,
                     text: true,
                 }],
-                notice_from: None,
-                secrecy: false,
+                notice: DisclosureNotice::default(),
                 actor: rep.clone(),
             },
             Box::new(|mut draft| {
@@ -332,8 +330,7 @@ async fn raw_seals_persist_propagate_to_copies_and_bundles(s: SqlStorage) {
                     origin: false,
                     text: true,
                 }],
-                notice_from: None,
-                secrecy: false,
+                notice: DisclosureNotice::default(),
                 actor: rep,
             },
             bundle_builder(),

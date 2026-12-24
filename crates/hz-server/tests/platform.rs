@@ -158,7 +158,6 @@ async fn public_config_publishes_the_privacy_policy_facts() {
     assert_eq!(privacy["staffAccessLogRetentionMonths"], 24);
     assert_eq!(privacy["preservationHoldDays"], 60);
     assert_eq!(privacy["preservationExtensionDays"], 30);
-    assert_eq!(privacy["disclosureNoticeDelayDays"], 30);
     assert!(privacy.get("udpProbeEnabled").is_none());
 
     app.set_settings(|s| {

@@ -95,6 +95,9 @@ function RegisterEntryItem({ entry }: { entry: RegisterEntryDto }) {
           <p className="break-words">{t("admin.requestsDocumentLine", { agency: payload.agency, documentNumber: payload.documentNumber })}</p>
         ) : null}
         {payload.ground ? <p>{t(groundKey(payload.ground))}</p> : null}
+        {payload.noticeReason ? (
+          <p className="whitespace-pre-wrap break-words">{t("admin.requestsNoticeReasonLine", { reason: payload.noticeReason })}</p>
+        ) : null}
         {items.length > 0 ? <p>{t("admin.requestsProvisionItemCount", { count: String(items.length) })}</p> : null}
         {payload.bundleSha256 ? (
           <p>

@@ -33,7 +33,6 @@ const PRIVACY = {
   backupRetentionDays: 21,
   preservationHoldDays: 45,
   preservationExtensionDays: 25,
-  disclosureNoticeDelayDays: 14,
   retentionAppealContact: "appeal@46hz.example",
   operatorName: "46Hz LLC",
   officerName: "The representative",
@@ -61,8 +60,7 @@ const NUMBERS = {
   expiredMailboxDays: "222",
   backupDays: "21",
   holdDays: "45",
-  extensionDays: "25",
-  noticeDays: "14"
+  extensionDays: "25"
 };
 const UNFILLED = /\{[A-Za-z0-9_]+\}/;
 
@@ -150,6 +148,7 @@ describe("privacy policy before /config/public answered", () => {
       "privacy.aiSupervision",
       "privacy.overseasLoadingNote",
       "privacy.securitySeal",
+      "privacy.provideNotice",
       "privacy.securityBreach",
       "privacy.sensitiveBody",
       "privacy.sensitiveVisibility",
@@ -175,7 +174,7 @@ describe("privacy policy before /config/public answered", () => {
       expect(page, key).toContain(en(key));
     }
     // Nothing that needs the server's settings: no retention numbers, no company facts, no AI region, no date.
-    for (const key of ["privacy.retentionOrigin", "privacy.retentionTroubling", "privacy.provideNotice", "privacy.collectDevice"]) {
+    for (const key of ["privacy.retentionOrigin", "privacy.retentionTroubling", "privacy.collectDevice"]) {
       expect(page, key).not.toContain(en(key).split("{")[0]);
     }
     expect(page).not.toContain(en("privacy.notPublished"));
@@ -226,7 +225,7 @@ describe("privacy policy", () => {
         ["privacy.retentionExpiredMailbox", { expiredMailboxDays: NUMBERS.expiredMailboxDays }],
         ["privacy.retentionBackup", { backupDays: NUMBERS.backupDays }],
         ["privacy.retentionHold", { holdDays: NUMBERS.holdDays, extensionDays: NUMBERS.extensionDays }],
-        ["privacy.provideNotice", { noticeDays: NUMBERS.noticeDays }],
+        ["privacy.provideNotice", {}],
         ["privacy.rightsObjection", { contact: "appeal@46hz.example" }],
         ["privacy.effectiveDate", { date: formatPolicyDate("2026-12-01", locale) }]
       ] as Array<[string, Record<string, string>]>) {
@@ -304,8 +303,7 @@ describe("privacy policy", () => {
       expiredMailboxLetterDays: 180,
       backupRetentionDays: 30,
       preservationHoldDays: 45,
-      preservationExtensionDays: 25,
-      disclosureNoticeDelayDays: 0
+      preservationExtensionDays: 25
     };
     await render({ live: config(blank, { enabled: false }) });
     const page = text();
@@ -322,8 +320,6 @@ describe("privacy policy", () => {
     expect(page).not.toContain(en("privacy.aiWhat"));
     expect(page).not.toContain(en("privacy.overseasItems"));
     expect(page).toContain(en("privacy.rightsObjectionFallback"));
-    // Zero is a valid notice delay, not a missing number.
-    expect(page).toContain(en("privacy.provideNotice", { noticeDays: "0" }));
     expect(alerts()).toEqual([]);
     expect(page).not.toMatch(UNFILLED);
   });
@@ -354,7 +350,6 @@ describe("privacy policy", () => {
     expect(page).toContain(en("privacy.retentionOrigin", { originMonths: "5" }));
     expect(page).toContain(en("privacy.retentionTroubling", { troublingMonths: "18" }));
     expect(page).not.toContain(en("privacy.retentionStaffLog").split("{")[0]);
-    expect(page).not.toContain(en("privacy.provideNotice").split("{")[0]);
     expect(alerts().join(" ")).toContain(en("privacy.loadError"));
     expect(page).not.toMatch(UNFILLED);
   });
@@ -408,7 +403,6 @@ describe("privacy facts", () => {
       backupDays: "21",
       holdDays: "45",
       extensionDays: "25",
-      noticeDays: "14",
       operatorName: "46Hz LLC",
       officerName: null,
       contact: "privacy@46hz.example",

@@ -806,17 +806,31 @@ async fn an_emergency_provision_may_carry_the_text() {
 
         // The origin items and the text, because a rescue may need what the
         // letter says: made without a scan (the request may come by telephone
-        // first), visible to the person after the live delay.
-        let res = post(&app, &token, path, emergency(&first, true)).await;
+        // first). Telling the person may be put off, but only with a reason.
+        let later = rfc3339(now + Duration::days(3));
+        for hidden in [json!({"noticeFrom": later}), json!({"secrecy": true})] {
+            let mut body = emergency(&first, true);
+            body.as_object_mut()
+                .unwrap()
+                .extend(hidden.as_object().unwrap().clone());
+            let res = post(&app, &token, path, body).await;
+            res.assert_error(422, "VALIDATION_FAILED");
+            assert_eq!(fields(&res), vec![field("noticeReason", "required")]);
+        }
+        assert!(register_kinds(&app, &token).await.is_empty());
+        let mut body = emergency(&first, true);
+        body["noticeReason"] = json!("알리면 함께 사는 사람이 알게 되어 위험해요");
+        let res = post(&app, &token, path, body).await;
         res.assert_status(201);
         let answer = res.json();
-        let delay = i64::from(app.state.settings().disclosure_notice_delay_days);
         assert!(answer["provision"]["requestSha256"].is_null());
-        assert_eq!(
-            answer["provision"]["noticeFrom"],
-            rfc3339(now + Duration::days(delay))
-        );
+        assert!(answer["provision"]["noticeFrom"].is_null());
         assert_eq!(answer["provision"]["visibleToPerson"], false);
+        let put_off = answer["provision"]["id"].as_str().unwrap().to_owned();
+        assert_eq!(
+            answer["entry"]["payload"]["noticeReason"],
+            "알리면 함께 사는 사람이 알게 되어 위험해요"
+        );
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(answer["bundleBase64"].as_str().unwrap())
             .unwrap();
@@ -843,9 +857,34 @@ async fn an_emergency_provision_may_carry_the_text() {
         assert_eq!(opened.binding.target_id, first);
         assert_eq!(my_provisions(&app, &writer).await, json!([]));
 
-        // The origin items alone remain possible; with no delay the person
-        // sees the provision at once.
-        app.set_settings(|s| s.disclosure_notice_delay_days = 0);
+        // The danger is over: the person sees it from now on, no reason needed.
+        let detail = get(&app, &token, &format!("{path}/{put_off}")).await.json();
+        assert_eq!(
+            detail["noticeReason"],
+            "알리면 함께 사는 사람이 알게 되어 위험해요"
+        );
+        let notice = format!("{path}/{put_off}/notice");
+        let res = put(&app, &token, &notice, json!({"secrecy": true})).await;
+        assert_eq!(fields(&res), vec![field("noticeReason", "required")]);
+        let lifted = put(&app, &token, &notice, json!({"secrecy": false})).await;
+        lifted.assert_status(200);
+        assert_eq!(lifted.json()["visibleToPerson"], true);
+        assert_eq!(
+            my_provisions(&app, &writer).await.as_array().unwrap().len(),
+            1
+        );
+        put(
+            &app,
+            &token,
+            &notice,
+            json!({"secrecy": false, "noticeReason": "다시 위험해졌어요"}),
+        )
+        .await
+        .assert_status(200);
+        assert_eq!(my_provisions(&app, &writer).await, json!([]));
+
+        // The origin items alone remain possible, and the person sees an
+        // emergency provision at once.
         post(&app, &token, path, emergency(&second, false))
             .await
             .assert_status(201);
