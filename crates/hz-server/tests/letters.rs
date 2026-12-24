@@ -400,7 +400,7 @@ async fn inbox_masks_routed_letters_and_validates_limits() {
         assert_eq!(inbox["receivedReplies"], json!([]));
 
         let bad = app
-            .get("/api/v1/letters/inbox?sentLimit=0&receivedLimit=abc")
+            .get("/api/v1/letters/inbox?sentLimit=501&receivedLimit=abc")
             .user(&user)
             .send()
             .await;
@@ -408,11 +408,11 @@ async fn inbox_masks_routed_letters_and_validates_limits() {
         assert_eq!(
             fields(&bad),
             vec![
-                field("sentLimit", "range_1_50"),
+                field("sentLimit", "range_1_500"),
                 field("receivedLimit", "type")
             ]
         );
-        app.get("/api/v1/letters/inbox?sentLimit=50&receivedLimit=1")
+        app.get("/api/v1/letters/inbox?sentLimit=500&receivedLimit=50")
             .user(&user)
             .send()
             .await
@@ -1050,6 +1050,7 @@ fn openapi_documents_the_letter_api() {
         ("/api/v1/letters/{id}/reply-context", "get"),
         ("/api/v1/replies/coach", "post"),
         ("/api/v1/replies", "post"),
+        ("/api/v1/replies/{id}", "delete"),
         ("/api/v1/replies/{id}/feedback", "post"),
         ("/api/v1/letters/{id}/comments", "post"),
         ("/api/v1/comments/{id}", "delete"),

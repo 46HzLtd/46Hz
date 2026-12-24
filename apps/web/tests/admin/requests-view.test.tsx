@@ -845,9 +845,37 @@ describe("telling the person of an emergency provision", () => {
     await save();
     expect(updateProvisionNotice).not.toHaveBeenCalled();
     expect(card().querySelector('textarea[name="noticeReason"]')?.getAttribute("aria-invalid")).toBe("true");
+    vi.mocked(getProvision).mockResolvedValueOnce({ provision: EMERGENCY, items: MADE.items, noticeReason: null });
     await click(card().querySelector('input[name="putOff"]'));
     await save();
     expect(updateProvisionNotice).toHaveBeenCalledWith("case-1", { noticeFrom: null, secrecy: false, noticeReason: null });
+    // The open list reads the reason again: the old one is no longer true.
+    expect(getProvision).toHaveBeenCalledTimes(2);
+    expect(card().textContent).not.toContain("In danger at home");
+  });
+
+  it("keeps a put-off that is being written while something else on the page is saved", async () => {
+    const shown = { ...EMERGENCY, visibleToPerson: true };
+    // Every read of the overview is a new object, as from the server.
+    vi.mocked(getRequestsOverview).mockImplementation(async () => ({ ...OVERVIEW, provisions: [{ ...shown }] }));
+    vi.mocked(recordProvisionReceipt).mockResolvedValueOnce({ ...shown, receiptSha256: DIGEST, receiptAt: "2026-11-12T00:00:00.000Z" });
+    await render();
+    await click(card().querySelector('input[name="putOff"]'));
+    await type(card().querySelector('textarea[name="noticeReason"]') as HTMLTextAreaElement, "In danger at home");
+    const reads = vi.mocked(getRequestsOverview).mock.calls.length;
+    const receipt = card().querySelector('input[name="receiptSha256"]');
+    await type(receipt, DIGEST);
+    await submit(receipt?.closest("form") as HTMLFormElement);
+    expect(vi.mocked(getRequestsOverview).mock.calls.length).toBeGreaterThan(reads);
+    expect((card().querySelector('textarea[name="noticeReason"]') as HTMLTextAreaElement).value).toBe("In danger at home");
+
+    vi.mocked(updateProvisionNotice).mockResolvedValueOnce({ ...EMERGENCY, visibleToPerson: false });
+    await save();
+    expect(updateProvisionNotice).toHaveBeenCalledWith("case-1", {
+      noticeFrom: null,
+      secrecy: false,
+      noticeReason: "In danger at home"
+    });
   });
 });
 

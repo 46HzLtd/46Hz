@@ -285,7 +285,7 @@ pub struct InboxResponse {
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
 pub struct InboxQuery {
-    /// 1..=50, default 10.
+    /// 1..=500, default 10 (servers before 2026-12-25: at most 50).
     pub sent_limit: Option<u32>,
     /// 1..=50, default 10.
     pub received_limit: Option<u32>,

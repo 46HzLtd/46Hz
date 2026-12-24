@@ -303,12 +303,23 @@ async fn add_comment_tx(
         .fetch_optional(&mut *conn)
         .await?
         .ok_or(StorageError::NotFound)?;
-    // Someone aged 14 to 17 who answered a peer letter before that upgrade
-    // keeps no channel to its writer: no comment either.
-    if letter.text("author_id")? != input.author_id
-        && !may_answer_peers(conn, &input.author_id).await?
-    {
-        return Err(ClaimError::MinorResponder.into());
+    if letter.text("author_id")? != input.author_id {
+        // Read again under the letter's lock: a reply its writer deleted while
+        // this waited no longer lets them comment (`replies::delete_reply_tx`).
+        if sqlx::query("SELECT 1 AS found FROM replies WHERE letter_id = $1 AND responder_id = $2")
+            .bind(input.letter_id.as_str())
+            .bind(input.author_id.as_str())
+            .fetch_optional(&mut *conn)
+            .await?
+            .is_none()
+        {
+            return Err(StorageError::NotFound);
+        }
+        // Someone aged 14 to 17 who answered a peer letter before that upgrade
+        // keeps no channel to its writer: no comment either.
+        if !may_answer_peers(conn, &input.author_id).await? {
+            return Err(ClaimError::MinorResponder.into());
+        }
     }
     if letter.wire::<MaskState>("mask_state")? != MaskState::Full
         || should_mask_letter_content(letter.wire("status")?, letter.wire("risk_level")?)

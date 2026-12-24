@@ -189,6 +189,10 @@
                                             Style="{StaticResource SecondaryButton}"
                                             Command="{Binding Source={RelativeSource AncestorType={x:Type vm:LetterDetailViewModel}}, Path=ToggleKeepReplyCommand, x:DataType=vm:LetterDetailViewModel}"
                                             CommandParameter="{Binding .}" />
+                                    <Button Text="{i18n:Translate Key=reply.delete}" IsVisible="{Binding CanDelete}"
+                                            Style="{StaticResource DangerButton}"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type vm:LetterDetailViewModel}}, Path=DeleteReplyCommand, x:DataType=vm:LetterDetailViewModel}"
+                                            CommandParameter="{Binding .}" />
                                 </VerticalStackLayout>
                             </Border>
                         </DataTemplate>

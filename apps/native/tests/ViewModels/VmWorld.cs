@@ -192,9 +192,12 @@ internal sealed class ScriptedDialogs : IDialogs
 
     public (string Title, string Message, string Accept, string Cancel)? LastConfirm { get; private set; }
 
+    public (string Title, string Message)? LastAlert { get; private set; }
+
     public Task AlertAsync(string title, string message, string accept)
     {
         Shown.Add(title);
+        LastAlert = (title, message);
         return Task.CompletedTask;
     }
 

@@ -1,6 +1,7 @@
 //! Deleting a whole mailbox: everything the person wrote and the row that
 //! identifies them go in one transaction, on both engines; sealed copies stay
-//! only where deleting one letter or comment would have left one too.
+//! only where deleting one letter or comment would have left one too. And
+//! deleting one reply by the person who wrote it.
 
 #[macro_use]
 mod common;
@@ -11,17 +12,18 @@ use std::sync::{Arc, Mutex};
 use chrono::Duration;
 use common::*;
 use hz_core::crypto::{generate_session_token, hash_session_token, sha256_hex};
+use hz_core::lease::ClaimError;
 use hz_core::moderation::{action, reason, troubling_reason};
 use hz_core::{
-    ActorRole, HoldTargetType, LetterStatus, ModerationTargetType, ReplyStatus, RiskLevel,
+    ActorRole, HoldTargetType, LetterStatus, ModerationTargetType, Reply, ReplyStatus, RiskLevel,
     StaffRole, TranslationTargetType,
 };
 use hz_storage::{
-    DeletedMailbox, HoldItem, MailboxContents, MailboxDeletion, NewComment, NewContentTranslation,
-    NewPreservationHold, NewStaffAccount, NewUser, OverrideLetterRisk, PreservationHold,
-    RegisterActor, SealCopyFactory, SealCopyFn, SealedCopyInput, SealedCopyPayload, SessionClient,
-    SqlStorage, StaffAccount, StaffPassphrase, StorageEngine, StorageError, SubmitCounselorReply,
-    SubmitFeedback, testing,
+    DeletedMailbox, HoldItem, MailboxContents, MailboxDeletion, ModerateReply, NewComment,
+    NewContentTranslation, NewPreservationHold, NewStaffAccount, NewUser, OverrideLetterRisk,
+    PreservationHold, RegisterActor, SealCopyFactory, SealCopyFn, SealedCopyInput,
+    SealedCopyPayload, SessionClient, SqlStorage, StaffAccount, StaffPassphrase, StorageEngine,
+    StorageError, SubmitCounselorReply, SubmitFeedback, testing,
 };
 
 dual!(
@@ -33,6 +35,11 @@ dual!(
     staff_delete_a_mailbox_under_their_own_account,
     only_a_persons_mailbox_can_be_deleted,
     people_are_found_by_their_handle,
+    a_reply_goes_with_everything_that_hangs_on_it,
+    only_its_writer_deletes_a_reply_and_only_once_answers,
+    a_reply_can_be_deleted_in_every_state,
+    a_held_reply_and_comment_keep_a_silent_copy_each,
+    nothing_slips_in_while_a_reply_goes,
 );
 
 type Seen = Arc<Mutex<Vec<SealedCopyInput>>>;
@@ -706,6 +713,400 @@ async fn only_a_persons_mailbox_can_be_deleted(s: SqlStorage) {
     );
 }
 
+/// The reply as its writer sent it, marked so that any copy would be found.
+async fn marked_reply(s: &SqlStorage, letter_id: &str, writer_id: &str, mark: &str) -> Reply {
+    s.claim_letter_for_reply(letter_id, writer_id, mins(1), LEASE)
+        .await
+        .unwrap();
+    let mut input = reply_input(letter_id, writer_id);
+    input.raw_text = format!("{mark} 원문이에요. {}", input.raw_text);
+    input.coached_text = format!("{mark} 답장이에요. {}", input.coached_text);
+    s.submit_reply(input, mins(1), LEASE).await.unwrap()
+}
+
+async fn a_reply_goes_with_everything_that_hangs_on_it(s: SqlStorage) {
+    const MARK: &str = "지울-답장의-글";
+    let author = user(&s).await;
+    let writer = user(&s).await;
+    let other = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let reply = marked_reply(&s, &letter.id, &writer.id, MARK).await;
+    moderate_reply(&s, &reply.id, ReplyStatus::Approved, mins(2), 0).await;
+    let kept = reply_as(&s, &letter.id, &other.id, mins(2)).await;
+    moderate_reply(&s, &kept.id, ReplyStatus::Approved, mins(2), 0).await;
+    translate(&s, TranslationTargetType::Reply, &reply.id).await;
+    translate(&s, TranslationTargetType::Reply, &kept.id).await;
+    s.add_comment(comment_input(&letter.id, &writer.id, MARK), mins(3))
+        .await
+        .unwrap();
+    let theirs = s
+        .add_comment(comment_input(&letter.id, &other.id, "남는 댓글"), mins(3))
+        .await
+        .unwrap();
+    s.submit_feedback(
+        SubmitFeedback {
+            reply_id: reply.id.clone(),
+            from_user_id: author.id.clone(),
+            felt_understood: false,
+            helpful: false,
+            too_judgmental: true,
+            too_much_advice: false,
+            report_reason: Some("신고-사유-글".into()),
+        },
+        mins(4),
+    )
+    .await
+    .unwrap();
+    let origins = "SELECT COUNT(*) AS n FROM origin_records";
+    let origins_before = count(&s, origins).await;
+    let trust = s.get_user(&writer.id).await.unwrap().unwrap().trust_score;
+
+    let seen = Seen::default();
+    s.delete_reply_with_seal(&reply.id, &writer.id, mins(5), sealing(&seen)())
+        .await
+        .unwrap();
+    assert!(seen.lock().unwrap().is_empty(), "nothing needed a copy");
+    assert_eq!(tables_with(&s, MARK).await, tables(&[]));
+    assert_eq!(tables_with(&s, "신고-사유-글").await, tables(&[]));
+    // Its id stays only in the records with periods of their own.
+    assert_eq!(
+        tables_with(&s, &reply.id).await,
+        tables(&["moderation_events", "origin_records"])
+    );
+    assert_eq!(count(&s, origins).await, origins_before);
+    assert_event(
+        &last_event(&s, ModerationTargetType::Reply, &reply.id).await,
+        action::DELETED_BY_AUTHOR,
+        Some(reason::REPLY_DELETED_BY_WRITER),
+        Some("APPROVED"),
+        Some("DELETED"),
+        ActorRole::System,
+    );
+    // The report went with the reply; who wrote it stays known to staff.
+    assert!(s.list_reports(10).await.unwrap().is_empty());
+    assert_event(
+        &last_event(&s, ModerationTargetType::User, &writer.id).await,
+        action::REPORTED_REPLY_DELETED,
+        Some(reason::REPORTED_REPLY_DELETED),
+        None,
+        None,
+        ActorRole::System,
+    );
+    assert_eq!(
+        s.get_user(&writer.id).await.unwrap().unwrap().trust_score,
+        trust,
+        "neither given back nor taken"
+    );
+
+    // Everything else is where it was.
+    assert!(s.get_reply(&kept.id).await.unwrap().is_some());
+    let detail = s
+        .letter_detail(&letter.id, &author.id, mins(6))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        detail.comments.iter().map(|c| &c.id).collect::<Vec<_>>(),
+        [&theirs.id]
+    );
+    assert_eq!(
+        count(&s, "SELECT COUNT(*) AS n FROM content_translations").await,
+        1
+    );
+    // The writer has no way back to the letter.
+    assert!(
+        s.letter_detail(&letter.id, &writer.id, mins(6))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        s.add_comment(comment_input(&letter.id, &writer.id, MARK), mins(6))
+            .await,
+        Err(StorageError::NotFound)
+    ));
+}
+
+async fn only_its_writer_deletes_a_reply_and_only_once_answers(s: SqlStorage) {
+    let author = user(&s).await;
+    let writer = user(&s).await;
+    let next = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &letter.id, &writer.id, mins(1)).await;
+    for (id, by) in [
+        (reply.id.as_str(), &author.id),
+        (reply.id.as_str(), &next.id),
+        ("nobody", &writer.id),
+    ] {
+        assert!(matches!(
+            s.delete_reply_with_seal(id, by, mins(2), None).await,
+            Err(StorageError::NotFound)
+        ));
+    }
+    assert!(matches!(
+        s.claim_letter_for_reply(&letter.id, &writer.id, mins(2), LEASE)
+            .await,
+        Err(StorageError::Claim(ClaimError::AlreadyReplied))
+    ));
+    s.delete_reply_with_seal(&reply.id, &writer.id, mins(3), None)
+        .await
+        .unwrap();
+    assert!(matches!(
+        s.delete_reply_with_seal(&reply.id, &writer.id, mins(3), None)
+            .await,
+        Err(StorageError::NotFound)
+    ));
+
+    // One answer per letter: the letter is not offered to them again, by any
+    // way, while anybody else may take the free place.
+    assert!(matches!(
+        s.claim_letter_for_reply(&letter.id, &writer.id, mins(4), LEASE)
+            .await,
+        Err(StorageError::Claim(ClaimError::IneligibleLetter))
+    ));
+    assert!(matches!(
+        s.submit_reply(reply_input(&letter.id, &writer.id), mins(4), LEASE)
+            .await,
+        Err(StorageError::Claim(ClaimError::IneligibleLetter))
+    ));
+    let pool = async |who: &str| {
+        s.find_available_reply_letters(who, mins(4), LEASE, 10)
+            .await
+            .unwrap()
+            .len()
+    };
+    assert_eq!((pool(&writer.id).await, pool(&next.id).await), (0, 1));
+    assert!(
+        events_for(&s, ModerationTargetType::User, &writer.id)
+            .await
+            .is_empty(),
+        "nobody had reported it"
+    );
+    reply_as(&s, &letter.id, &next.id, mins(4)).await;
+
+    // A counselor's reply is staff's, even for the row it is written by.
+    let counselor = staff(&s, "counselor", StaffRole::Moderator).await;
+    let minor = s
+        .create_user(
+            NewUser {
+                age_range: hz_core::AgeRange::Under18,
+                ..testing::new_user_input()
+            },
+            t0(),
+        )
+        .await
+        .unwrap();
+    let young = testing::create_submitted_letter(&s, &minor.id, RiskLevel::Normal, t0()).await;
+    let row = hz_core::new_id();
+    let answer = s
+        .submit_counselor_reply(
+            SubmitCounselorReply {
+                reply_id: hz_core::new_id(),
+                letter_id: young.id.clone(),
+                counselor_user_id: row.clone(),
+                text: "편지를 보내줘서 고마워요. 천천히 이야기해 줘도 괜찮아요.".into(),
+                actor: counselor.actor(),
+                origin: testing::origin_input(&row, mins(1)),
+                raw_seal: hz_storage::RawSealData::default(),
+            },
+            mins(1),
+            0,
+        )
+        .await
+        .unwrap()
+        .reply;
+    for by in [&row, &minor.id] {
+        assert!(matches!(
+            s.delete_reply_with_seal(&answer.id, by, mins(2), None)
+                .await,
+            Err(StorageError::NotFound)
+        ));
+    }
+    assert!(s.get_reply(&answer.id).await.unwrap().is_some());
+}
+
+async fn a_reply_can_be_deleted_in_every_state(s: SqlStorage) {
+    let author = user(&s).await;
+    for (status, delay) in [
+        (None, 0),
+        (Some(ReplyStatus::Rejected), 0),
+        // Approved, and not delivered yet: it never will be.
+        (Some(ReplyStatus::Approved), 3600),
+    ] {
+        let writer = user(&s).await;
+        let letter = approved(&s, &author.id).await;
+        let reply = reply_as(&s, &letter.id, &writer.id, mins(1)).await;
+        if let Some(status) = status {
+            moderate_reply(&s, &reply.id, status, mins(2), delay).await;
+        }
+        s.delete_reply_with_seal(&reply.id, &writer.id, mins(3), None)
+            .await
+            .unwrap();
+        let before = status.unwrap_or(ReplyStatus::Pending);
+        assert_eq!(
+            last_event(&s, ModerationTargetType::Reply, &reply.id)
+                .await
+                .previous_status
+                .as_deref(),
+            Some(before.as_str())
+        );
+        assert!(
+            s.take_due_reply_dispatches(mins(600), 10)
+                .await
+                .unwrap()
+                .is_empty(),
+            "{before:?}"
+        );
+    }
+}
+
+async fn a_held_reply_and_comment_keep_a_silent_copy_each(s: SqlStorage) {
+    let account = staff(&s, "representative", StaffRole::Admin).await;
+    let rep = s
+        .set_staff_representative(&account.id, true, t0())
+        .await
+        .unwrap()
+        .register_actor();
+    let author = user(&s).await;
+    let writer = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &letter.id, &writer.id, mins(1)).await;
+    let comment = s
+        .add_comment(
+            comment_input(&letter.id, &writer.id, "보전할 댓글"),
+            mins(2),
+        )
+        .await
+        .unwrap();
+    // A request about the letter alone covers neither.
+    hold(
+        &s,
+        &rep,
+        vec![HoldItem::new(HoldTargetType::Letter, letter.id.clone())],
+    )
+    .await;
+    let held = hold(
+        &s,
+        &rep,
+        vec![HoldItem::new(HoldTargetType::User, writer.id.clone())],
+    )
+    .await;
+    let seen = Seen::default();
+    s.delete_reply_with_seal(&reply.id, &writer.id, mins(5), sealing(&seen)())
+        .await
+        .unwrap();
+    let copies = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(
+        copies
+            .iter()
+            .map(|c| (c.item_id.as_str(), c.troubling_reason.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (reply.id.as_str(), troubling_reason::PRESERVATION_HOLD_REPLY),
+            (
+                comment.id.as_str(),
+                troubling_reason::PRESERVATION_HOLD_COMMENT
+            ),
+        ]
+    );
+    assert!(s.list_sealed_items(0).await.unwrap().is_empty());
+    assert!(
+        s.user_records(&writer.id, 0)
+            .await
+            .unwrap()
+            .sealed_copies
+            .is_empty()
+    );
+    s.release_preservation_hold(&held.id, &rep, mins(6))
+        .await
+        .unwrap();
+    assert_eq!(count(&s, "SELECT COUNT(*) AS n FROM sealed_items").await, 0);
+}
+
+/// What another request may do to the same rows at the same moment: the reply
+/// goes, nothing of its writer is left under the letter, and nobody gets a
+/// database error.
+async fn nothing_slips_in_while_a_reply_goes(s: SqlStorage) {
+    let author = user(&s).await;
+    for round in 0..12 {
+        let writer = user(&s).await;
+        let letter = approved(&s, &author.id).await;
+        let reply = reply_as(&s, &letter.id, &writer.id, mins(1)).await;
+        let earlier = s
+            .add_comment(
+                comment_input(&letter.id, &writer.id, "먼저 쓴 댓글"),
+                mins(2),
+            )
+            .await
+            .unwrap();
+        let (gone, again, comment, uncomment, feedback, moderated, late) = tokio::join!(
+            s.delete_reply_with_seal(&reply.id, &writer.id, mins(3), None),
+            s.delete_reply_with_seal(&reply.id, &writer.id, mins(3), None),
+            s.add_comment(comment_input(&letter.id, &writer.id, "늦은 댓글"), mins(3)),
+            s.delete_comment(&earlier.id, &author.id),
+            s.submit_feedback(
+                SubmitFeedback {
+                    reply_id: reply.id.clone(),
+                    from_user_id: author.id.clone(),
+                    felt_understood: true,
+                    helpful: true,
+                    too_judgmental: false,
+                    too_much_advice: false,
+                    report_reason: None,
+                },
+                mins(3),
+            ),
+            s.moderate_reply(
+                ModerateReply {
+                    reply_id: reply.id.clone(),
+                    status: ReplyStatus::Approved,
+                    risk_level: None,
+                    reason: None,
+                    actor: testing::test_actor(StaffRole::Admin),
+                },
+                mins(3),
+                0,
+            ),
+            s.upsert_translation(
+                translation(TranslationTargetType::Reply, &reply.id),
+                mins(3)
+            ),
+        );
+        assert!(gone.is_ok() != again.is_ok(), "round {round}: once");
+        for outcome in [
+            gone.or(again),
+            comment.map(|_| ()),
+            uncomment,
+            feedback.map(|_| ()),
+            moderated.map(|_| ()),
+            late.map(|_| ()),
+        ] {
+            assert!(
+                matches!(
+                    outcome,
+                    Ok(()) | Err(StorageError::NotFound | StorageError::Forbidden)
+                ),
+                "round {round}: {outcome:?}"
+            );
+        }
+        for sql in [
+            "SELECT COUNT(*) AS n FROM replies WHERE responder_id = '{}'",
+            "SELECT COUNT(*) AS n FROM letter_comments WHERE author_id = '{}'",
+        ] {
+            assert_eq!(
+                count(&s, &sql.replace("{}", &writer.id)).await,
+                0,
+                "round {round}: {sql}"
+            );
+        }
+        assert_eq!(
+            count(&s, "SELECT COUNT(*) AS n FROM content_translations").await,
+            0,
+            "round {round}"
+        );
+    }
+}
+
 async fn people_are_found_by_their_handle(s: SqlStorage) {
     let first = user(&s).await;
     let second = user(&s).await;
@@ -724,6 +1125,13 @@ async fn people_are_found_by_their_handle(s: SqlStorage) {
             .await
             .contains(&first.id)
     );
+    // The audit log names people by id: the whole id finds its person, a part
+    // of it nobody.
+    assert_eq!(
+        ids(&format!(" {} ", second.id)).await,
+        vec![second.id.clone()]
+    );
+    assert!(ids(&second.id[..second.id.len() - 1]).await.is_empty());
     assert_eq!(ids("letter").await.len(), 2);
     assert!(ids("letter").await.contains(&second.id));
     for nobody in ["", "  ", "%", "_", "!", "Letter_"] {

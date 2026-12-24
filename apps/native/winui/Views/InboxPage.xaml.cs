@@ -121,7 +121,7 @@ public sealed partial class InboxPage : HzPage
         // above) shows what is left, focus moves to the list, or to the empty state's Write button.
         if (e.NavigationMode == NavigationMode.New
             && e.Parameter is IReadOnlyDictionary<string, object> parameters
-            && parameters.TryGetValue(NavParams.Notice, out var notice) && notice is LocaleKeys.LetterDeleteSuccess)
+            && parameters.TryGetValue(NavParams.Notice, out var notice) && notice is LocaleKeys.LetterDeleteSuccess or LocaleKeys.ReplyDeleted)
         {
             _focusListWhenLoaded = true;
             FocusListWhenLoaded();
@@ -226,6 +226,57 @@ public sealed partial class InboxPage : HzPage
         {
             Run(Vm.OpenSentReplyCommand, reply);
         }
+    }
+
+    /// <summary>Deletes a sent reply. Its row goes with the focused button, so focus moves on to the list, and the pane
+    /// closes when it shows that letter, which its writer can no longer open.</summary>
+    private async void DeleteReply_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SentReplyItemViewModel reply } || !Vm.DeleteSentReplyCommand.CanExecute(reply))
+        {
+            return;
+        }
+        await Vm.DeleteSentReplyCommand.ExecuteAsync(reply);
+        if (Vm.SentReplies.Any(row => row.Reply.Id == reply.Reply.Id))
+        {
+            return;
+        }
+        if (_paneLetterId == reply.LetterId)
+        {
+            ClearDetail();
+        }
+        WhenLaidOut(() =>
+        {
+            if (IsLoaded && FocusIsHereOrLost())
+            {
+                FocusList();
+            }
+        });
+    }
+
+    /// <summary>Adds the next older sent replies. The button moves below them (or goes, with its focus), so focus goes on
+    /// to the first of them.</summary>
+    private async void OlderReplies_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Vm.ShowOlderRepliesCommand.CanExecute(null))
+        {
+            return;
+        }
+        var shown = Vm.SentReplies.Count;
+        await Vm.ShowOlderRepliesCommand.ExecuteAsync(null);
+        if (Vm.SentReplies.Count <= shown)
+        {
+            return;
+        }
+        var first = Vm.SentReplies[shown];
+        RepliesList.ScrollIntoView(first);
+        WhenLaidOut(() =>
+        {
+            if (IsLoaded && FocusIsHereOrLost() && RepliesList.ContainerFromItem(first) is ListViewItem row)
+            {
+                row.Focus(FocusState.Programmatic);
+            }
+        });
     }
 
     private void OnListChanged(object? sender, NotifyCollectionChangedEventArgs e)

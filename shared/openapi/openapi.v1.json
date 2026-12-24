@@ -3674,7 +3674,7 @@
           {
             "name": "handle",
             "in": "query",
-            "description": "Only people whose display handle contains this text (case-insensitive,\nat most 64 characters; blank means everyone).",
+            "description": "Only people whose display handle contains this text (case-insensitive,\nat most 64 characters; blank means everyone), or the one with this user\nid, as the audit log names people.",
             "required": false,
             "schema": {
               "type": "string"
@@ -4611,7 +4611,7 @@
           {
             "name": "sentLimit",
             "in": "query",
-            "description": "1..=50, default 10.",
+            "description": "1..=500, default 10 (servers before 2026-12-25: at most 50).",
             "required": false,
             "schema": {
               "type": "integer",
@@ -4663,7 +4663,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`sentLimit` / `receivedLimit` range_1_50)",
+            "description": "VALIDATION_FAILED (`sentLimit` range_1_500, `receivedLimit` range_1_50)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4949,7 +4949,7 @@
             }
           },
           "409": {
-            "description": "INELIGIBLE_LETTER (also a counselor-pool letter) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED | CONFLICT with field `claim` / `too_many_active` (already holding `claimMaxActivePerResponder` leases on other letters)",
+            "description": "INELIGIBLE_LETTER (also a counselor-pool letter, and one whose reply the caller deleted) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED | CONFLICT with field `claim` / `too_many_active` (already holding `claimMaxActivePerResponder` leases on other letters)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5407,7 +5407,7 @@
             }
           },
           "409": {
-            "description": "INELIGIBLE_LETTER | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED",
+            "description": "INELIGIBLE_LETTER (also after the caller deleted their reply to it) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED",
             "content": {
               "application/json": {
                 "schema": {
@@ -5882,7 +5882,7 @@
             }
           },
           "409": {
-            "description": "INELIGIBLE_LETTER | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED",
+            "description": "INELIGIBLE_LETTER (also after the caller deleted their reply to it) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED",
             "content": {
               "application/json": {
                 "schema": {
@@ -5913,6 +5913,68 @@
           },
           "429": {
             "description": "RATE_LIMITED (coach_reply)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/replies/{id}": {
+      "delete": {
+        "tags": [
+          "replies"
+        ],
+        "operationId": "deleteReply",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Reply id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The reply is deleted for good, whatever its status, with the passage comments its writer left on that letter, its translations and the feedback on it. Its place under the letter is free again, but the writer cannot answer that letter a second time"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "SUSPENDED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also for a reply somebody else wrote)",
             "content": {
               "application/json": {
                 "schema": {

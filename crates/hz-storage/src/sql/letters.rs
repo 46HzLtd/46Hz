@@ -32,7 +32,7 @@ use crate::engine::{
 use crate::error::{StorageError, StorageResult};
 
 const DEFAULT_SENT_REPLIES: u32 = 10;
-const MAX_SENT_REPLIES: u32 = 200;
+const MAX_SENT_REPLIES: u32 = 500;
 const DEFAULT_RECEIVED_REPLIES: u32 = 50;
 const MAX_RECEIVED_REPLIES: u32 = 500;
 pub(super) const DELETED: &str = "DELETED";

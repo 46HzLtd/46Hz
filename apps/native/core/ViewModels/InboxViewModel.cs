@@ -123,7 +123,8 @@ public sealed class SentReplyItemViewModel : LocalizedObject
 
 /// <summary>
 /// Inbox (spec §4.5): the user's letters and sent replies; own letters are mirrored into the keepsake vault, and
-/// while the server is unreachable the vault copy is shown. <c>reply.delivered</c> refreshes and announces.
+/// while the server is unreachable the vault copy is shown. <c>reply.delivered</c> refreshes and announces. A sent reply
+/// can be deleted here, which is the one place that always shows it (a masked letter's page does not).
 /// </summary>
 public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMessage>, IRecipient<LetterboxLeftMessage>
 {
@@ -131,22 +132,35 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
     private readonly ActiveServerContext _active;
     private readonly KeepsakeVaultService _vault;
     private readonly INavigator _navigator;
+    private readonly IDialogs _dialogs;
 
     /// <summary>Counts the letterboxes left: an answer asked for in one fills neither the list nor the vault after it.</summary>
     private int _left;
 
     public InboxViewModel(HzApiClient api, ActiveServerContext active, KeepsakeVaultService vault, INavigator navigator,
-        IMessenger messenger, I18nService i18n)
+        IDialogs dialogs, IMessenger messenger, I18nService i18n)
         : base(i18n)
     {
         _api = api ?? throw new ArgumentNullException(nameof(api));
         _active = active ?? throw new ArgumentNullException(nameof(active));
         _vault = vault ?? throw new ArgumentNullException(nameof(vault));
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
+        _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<HzEventMessage>(this);
         messenger.Register<LetterboxLeftMessage>(this);
     }
+
+    /// <summary>Sent replies come in steps of this many, newest first, up to the server's most: each can be deleted from
+    /// here, so all of them can be reached.</summary>
+    private const int SentStep = 50;
+
+    private const int SentMax = 500;
+
+    private int _sentLimit = SentStep;
+
+    /// <summary>The most this server lists: one from before the longer list refuses more than its 50.</summary>
+    private int _sentMax = SentMax;
 
     public ObservableCollection<InboxLetterItemViewModel> Letters { get; } = [];
 
@@ -157,6 +171,10 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
 
     [ObservableProperty]
     public partial bool HasSentReplies { get; private set; }
+
+    /// <summary>The list is as long as it was asked for, so older replies may follow (<see cref="ShowOlderRepliesCommand"/>).</summary>
+    [ObservableProperty]
+    public partial bool HasOlderReplies { get; private set; }
 
     /// <summary>The server could not be reached: <see cref="Letters"/> comes from the vault.</summary>
     [ObservableProperty]
@@ -179,7 +197,7 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
         var left = _left;
         InboxResponse? inbox = null;
         var offline = false;
-        await RunAsync(async () => inbox = await _api.GetInboxAsync(), ex =>
+        await RunAsync(async () => inbox = await GetInboxAsync(), ex =>
         {
             offline = IsOfflineError(ex);
             return offline;
@@ -203,6 +221,7 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
                 letter => new InboxLetterItemViewModel(I18n, letter), (item, letter) => item.Shows(letter));
             ListSync.Sync(SentReplies, inbox.SentReplies, item => item.Reply.Id, reply => reply.Id,
                 reply => new SentReplyItemViewModel(I18n, reply), (item, reply) => item.Reply == reply);
+            HasOlderReplies = SentReplies.Count >= _sentLimit && _sentLimit < _sentMax;
             foreach (var letter in inbox.Letters)
             {
                 if (left != _left)
@@ -233,6 +252,32 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
         HasSentReplies = SentReplies.Count > 0;
     }
 
+    private async Task<InboxResponse> GetInboxAsync()
+    {
+        try
+        {
+            return await _api.GetInboxAsync(_sentLimit);
+        }
+        catch (ApiException ex) when (ex.Code == ErrorCode.ValidationFailed && _sentLimit > SentStep)
+        {
+            // An older server: it lists no more than the first step.
+            _sentLimit = _sentMax = SentStep;
+            return await _api.GetInboxAsync(_sentLimit);
+        }
+    }
+
+    /// <summary>Reads the list again with the next older replies the user sent.</summary>
+    [RelayCommand]
+    private async Task ShowOlderRepliesAsync()
+    {
+        if (!HasOlderReplies)
+        {
+            return;
+        }
+        _sentLimit = Math.Min(_sentLimit + SentStep, _sentMax);
+        await RefreshAsync();
+    }
+
     private async Task LoadFromVaultAsync(ServerOrigin origin, int left)
     {
         try
@@ -261,6 +306,54 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
     private Task OpenSentReplyAsync(SentReplyItemViewModel? item) =>
         item is null ? Task.CompletedTask : OpenAsync(item.LetterId);
 
+    /// <summary>Deletes a reply the user wrote, after asking. "Not found" is no success by itself: an older server
+    /// answers it for the route. So the list is read again, and a reply that is still there was not deleted. A failure
+    /// is said in a dialog: the page's own error line can be far away from the reply. The list from before the
+    /// connection dropped keeps its buttons, and one of them tries again.</summary>
+    [RelayCommand]
+    private async Task DeleteSentReplyAsync(SentReplyItemViewModel? item)
+    {
+        if (item is null || _active.Origin is not { } origin)
+        {
+            return;
+        }
+        var confirmed = await _dialogs.ConfirmAsync(T(LocaleKeys.ReplyDeleteConfirmTitle), T(LocaleKeys.ReplyDeleteConfirmDesc),
+            T(LocaleKeys.ReplyDelete), T(LocaleKeys.CommonCancel));
+        if (!confirmed)
+        {
+            return;
+        }
+        var id = item.Reply.Id;
+        var missing = false;
+        var deleted = await RunAsync(() => _api.DeleteReplyAsync(id), ex => missing = ex.Code == ErrorCode.NotFound);
+        if (!deleted && !missing)
+        {
+            await SayNotDeletedAsync(ErrorText);
+            return;
+        }
+        if (deleted)
+        {
+            SentReplies.Remove(item);
+            HasSentReplies = SentReplies.Count > 0;
+            await _vault.TryRemoveLetterAsync(origin, item.LetterId);
+        }
+        await RefreshAsync();
+        if (SentReplies.Any(reply => reply.Reply.Id == id))
+        {
+            await SayNotDeletedAsync(T(LocaleKeys.ErrorNotFound));
+        }
+        else if (ErrorKey is null)
+        {
+            ShowNotice(LocaleKeys.ReplyDeleted);
+        }
+    }
+
+    private Task SayNotDeletedAsync(string? why)
+    {
+        ErrorKey = null;
+        return _dialogs.AlertAsync(T(LocaleKeys.ReplyDeleteFailedTitle), why ?? T(LocaleKeys.CommonErrorFallback), T(LocaleKeys.CommonConfirm));
+    }
+
     [RelayCommand]
     private Task WriteAsync() => _navigator.GoToRootAsync(AppRoutes.Write);
 
@@ -277,6 +370,9 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
         SentReplies.Clear();
         HasLetters = false;
         HasSentReplies = false;
+        HasOlderReplies = false;
+        _sentLimit = SentStep;
+        _sentMax = SentMax;
         IsOffline = false;
         NoticeKey = null;
         ErrorKey = null;

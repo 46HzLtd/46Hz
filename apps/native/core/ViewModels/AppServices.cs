@@ -485,6 +485,20 @@ public static class VaultExtensions
         }
     }
 
+    /// <summary><see cref="KeepsakeVaultService.RemoveLetterAsync"/>, best effort: the letter and what was kept with it.</summary>
+    public static async Task<bool> TryRemoveLetterAsync(this KeepsakeVaultService vault, ServerOrigin server, string letterId)
+    {
+        try
+        {
+            await vault.RemoveLetterAsync(server, letterId).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (IsVaultFailure(ex))
+        {
+            return false;
+        }
+    }
+
     /// <summary><see cref="KeepsakeVaultService.RemoveServerAsync"/>, best effort: whether it worked.</summary>
     public static async Task<bool> TryRemoveServerAsync(this KeepsakeVaultService vault, ServerOrigin server)
     {

@@ -184,7 +184,7 @@ internal sealed class E2EDevice : IDisposable
 
     public ReplyComposerViewModel Composer() => new(Api, Config, Navigator, Accessibility, Haptics, MainThread, Messenger, I18n);
 
-    public InboxViewModel Inbox() => new(Api, Active, Vault, Navigator, Messenger, I18n);
+    public InboxViewModel Inbox() => new(Api, Active, Vault, Navigator, new ScriptedDialogs(), Messenger, I18n);
 
     public LetterDetailViewModel Detail() => new(Api, Active, Config, Vault, Navigator, new ScriptedDialogs(), Clipboard, Messenger, I18n);
 

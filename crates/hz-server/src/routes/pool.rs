@@ -275,7 +275,7 @@ pub async fn reply_pool(
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
-        (status = 409, description = "INELIGIBLE_LETTER (also a counselor-pool letter) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED | CONFLICT with field `claim` / `too_many_active` (already holding `claimMaxActivePerResponder` leases on other letters)", body = ErrorBody),
+        (status = 409, description = "INELIGIBLE_LETTER (also a counselor-pool letter, and one whose reply the caller deleted) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED | CONFLICT with field `claim` / `too_many_active` (already holding `claimMaxActivePerResponder` leases on other letters)", body = ErrorBody),
         (status = 423, description = "LOCKED_BY_ANOTHER", body = ErrorBody),
         (status = 429, description = "RATE_LIMITED (claim, `claimMaxRequests` per `claimWindowSeconds` for the account, `claimMaxPerClient` per lease window for the client address)", body = ErrorBody)
     )
@@ -389,7 +389,7 @@ pub async fn release(
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
-        (status = 409, description = "INELIGIBLE_LETTER | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED", body = ErrorBody),
+        (status = 409, description = "INELIGIBLE_LETTER (also after the caller deleted their reply to it) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED", body = ErrorBody),
         (status = 423, description = "LOCKED_BY_ANOTHER", body = ErrorBody)
     )
 )]

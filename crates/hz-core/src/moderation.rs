@@ -131,6 +131,10 @@ pub mod action {
     pub const DESIRED_REPLY_TYPE_UPDATED: &str = "DESIRED_REPLY_TYPE_UPDATED";
     pub const MIGRATION_CODE_REGENERATED: &str = "MIGRATION_CODE_REGENERATED";
     pub const REPORTED: &str = "REPORTED";
+    /// The writer of a reported reply deleted it (target: the writer, a
+    /// `USER`). The report leaves the staff list with the reply, so this is
+    /// what tells staff whose it was.
+    pub const REPORTED_REPLY_DELETED: &str = "REPORTED_REPLY_DELETED";
     pub const SUSPENDED: &str = "SUSPENDED";
     pub const UNSUSPENDED: &str = "UNSUSPENDED";
     pub const RESOURCE_SAVED: &str = "RESOURCE_SAVED";
@@ -152,6 +156,9 @@ pub mod reason {
     pub const LETTER_SUBMITTED: &str = "Writer confirmed the AI-processed letter.";
     pub const LETTER_SAFETY_ROUTED: &str = "Risk routing kept the letter out of peer matching.";
     pub const LETTER_DELETED_BY_AUTHOR: &str = "Author chose to permanently delete their letter.";
+    pub const REPLY_DELETED_BY_WRITER: &str = "The person who wrote the reply deleted it.";
+    pub const REPORTED_REPLY_DELETED: &str =
+        "A reply this person wrote had been reported when they deleted it.";
     pub const LETTER_DELETED_MAILBOX_EXPIRED: &str = "The mailbox stayed without a device session past the retention period; its letters were deleted.";
     pub const DELETED_WITH_MAILBOX: &str =
         "Deleted together with the mailbox of the person who wrote it.";

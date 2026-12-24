@@ -1,15 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, CheckCircle2, Inbox, Send } from "lucide-react";
+import { ArrowRight, CheckCircle2, History, Inbox, Loader2, Send } from "lucide-react";
+import { DeleteReplyButton } from "@/components/delete-reply-button";
 import { LetterCard } from "@/components/letter-card";
+import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { errorKey } from "@/lib/api/client";
 import { getInbox } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
 import { useConfig } from "@/lib/config/provider";
@@ -24,6 +27,7 @@ const BANNERS = [
   ["deleted", "letter.deleteSuccess"],
   ["submitted", "letter.submitSuccess"],
   ["replySubmitted", "inbox.replySubmittedSuccess"],
+  ["replyDeleted", "reply.deleted"],
   ["restored", "inbox.restoredSuccess"]
 ] as const;
 
@@ -33,13 +37,15 @@ export function bannerKey(param: (typeof BANNERS)[number][0], params: { get(name
   return BANNERS.find(([name]) => name === param)?.[1] ?? "letter.submitSuccess";
 }
 
-/** v0.2.2 showed the 10 newest sent replies. */
-const SENT_LIMIT = 10;
+/** Sent replies come in steps of this many, newest first, up to the server's most: each can be deleted from here. */
+const SENT_STEP = 50;
+const SENT_MAX = 500;
 
 /**
  * `/inbox` — own letters (left) and sent replies (right); `reply.delivered` refetches with a polite announcement.
  * A letter a counselor has answered (someone aged 14 to 17) says so on its card; the answer is read on the letter page,
- * which shows it even while the letter is masked. Someone aged 14 to 17 is not pointed at the peer pool.
+ * which shows it even while the letter is masked. Someone aged 14 to 17 is not pointed at the peer pool. A sent reply can
+ * be deleted here: this list always shows it, a masked letter's page does not.
  */
 export function InboxView() {
   const guard = useRequireUser();
@@ -48,31 +54,61 @@ export function InboxView() {
   const { config } = useConfig();
   const params = useSearchParams();
   const ready = guard.status === "ready";
-  const inbox = useApiQuery(ready ? "inbox" : null, (signal) => getInbox({ sentLimit: SENT_LIMIT }, { signal }), {
-    auth: "user"
-  });
-  const [liveMessage, setLiveMessage] = useState("");
+  const sentLimit = useRef(SENT_STEP);
+  const inbox = useApiQuery(
+    ready ? "inbox" : null,
+    async (signal) => {
+      const asked = sentLimit.current;
+      return { ...(await getInbox({ sentLimit: asked }, { signal })), asked };
+    },
+    { auth: "user" }
+  );
+  // Keyed by a count: the same words twice in a row are said twice.
+  const [live, setLive] = useState({ count: 0, text: "" });
+  const announce = (text: string) => setLive((last) => ({ count: last.count + 1, text }));
+  const sentHeadingRef = useRef<HTMLHeadingElement>(null);
+  const sentListRef = useRef<HTMLUListElement>(null);
+  const [older, setOlder] = useState<"idle" | "loading" | "tried">("idle");
+  /** The first reply that "show older" adds: the focus goes on from there. */
+  const olderFrom = useRef<number | null>(null);
+  const sentCount = inbox.data?.sentReplies.length ?? 0;
 
   useHzEvent(
     "reply.delivered",
     () => {
-      setLiveMessage(t("letter.newReplyArrived"));
+      announce(t("letter.newReplyArrived"));
       void inbox.refetch();
     },
     { enabled: ready }
   );
   useHzEvent("resync", () => void inbox.refetch(), { enabled: ready });
+  useEffect(() => {
+    if (olderFrom.current === null || sentCount <= olderFrom.current) return;
+    sentListRef.current?.children[olderFrom.current]?.querySelector("a")?.focus();
+    olderFrom.current = null;
+  }, [sentCount]);
 
   if (!ready) return <GuardFallback guard={guard} />;
   if (inbox.error && !inbox.data) return <ErrorPanel error={inbox.error} onRetry={() => void inbox.refetch()} />;
   if (!inbox.data) return <PageSkeleton />;
 
-  const { letters } = inbox.data;
-  const ownReplies = inbox.data.sentReplies.slice(0, SENT_LIMIT);
+  const { letters, sentReplies: ownReplies, asked } = inbox.data;
+  // As many as were asked for: there may be more.
+  const hasOlder = ownReplies.length >= asked && asked < SENT_MAX;
+  const sentTotal = `${ownReplies.length}${hasOlder ? "+" : ""}`;
   const counselorReplied = new Set(
     (inbox.data.receivedReplies ?? []).filter((reply) => reply.fromCounselor === true).map((reply) => reply.letterId)
   );
   const counselorOnly = guard.user?.counselorOnly === true;
+
+  async function showOlder() {
+    if (older === "loading") return;
+    olderFrom.current = ownReplies.length;
+    sentLimit.current = Math.min(asked + SENT_STEP, SENT_MAX);
+    setOlder("loading");
+    await inbox.refetch();
+    setOlder("tried");
+  }
 
   return (
     <div className="mx-auto max-w-4xl py-2">
@@ -88,7 +124,7 @@ export function InboxView() {
         </div>
       ))}
       <div role="status" aria-live="polite" className="sr-only">
-        {liveMessage}
+        <span key={live.count}>{live.text}</span>
       </div>
 
       <section className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr]">
@@ -142,10 +178,12 @@ export function InboxView() {
             <div className="grid h-8 w-8 place-items-center rounded-xl bg-muted text-muted-foreground">
               <Send className="h-4 w-4" aria-hidden="true" />
             </div>
-            <h2 className="text-base font-bold tracking-tight text-foreground">{t("inbox.sentReplies")}</h2>
+            <h2 ref={sentHeadingRef} tabIndex={-1} className="text-base font-bold tracking-tight text-foreground">
+              {t("inbox.sentReplies")}
+            </h2>
             <span className="ml-auto rounded-full bg-muted/70 px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
-              <span aria-hidden="true">{ownReplies.length}</span>
-              <span className="sr-only">{t("letter.replyCountLabel", { count: String(ownReplies.length) })}</span>
+              <span aria-hidden="true">{sentTotal}</span>
+              <span className="sr-only">{t("letter.replyCountLabel", { count: sentTotal })}</span>
             </span>
           </div>
 
@@ -163,13 +201,13 @@ export function InboxView() {
                 />
               )
             ) : (
-              <ul role="list" className="space-y-3.5">
+              <ul ref={sentListRef} role="list" className="space-y-3.5">
                 {ownReplies.map((reply) => (
-                  <li key={reply.id}>
-                    <Link
-                      href={`/letters/${encodeURIComponent(reply.letterId)}`}
-                      className="group block rounded-2xl border border-border/85 bg-surface p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-tactile active:scale-[0.99]"
-                    >
+                  <li
+                    key={reply.id}
+                    className="rounded-2xl border border-border/85 bg-surface shadow-xs transition-all duration-200 hover:border-accent/40 hover:shadow-tactile"
+                  >
+                    <Link href={`/letters/${encodeURIComponent(reply.letterId)}`} className="group block rounded-t-2xl p-5">
                       <div className="flex items-center justify-between gap-3 border-b border-border/50 pb-2.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge tone="neutral">{t("inbox.othersLetter")}</StatusBadge>
@@ -189,7 +227,10 @@ export function InboxView() {
                           type: t(`replyType.${reply.letterDesiredReplyType ?? "COMFORT"}`).toLowerCase()
                         })}
                       </p>
-                      <p className="mt-2 font-letter text-xs leading-relaxed text-foreground/80 font-normal line-clamp-2 break-words">
+                      <p
+                        id={`sent-reply-${reply.id}`}
+                        className="mt-2 font-letter text-xs leading-relaxed text-foreground/80 font-normal line-clamp-2 break-words"
+                      >
                         {reply.maskState === "PENDING" ? t("letter.maskingPendingNotice") : reply.coachedText}
                       </p>
                       <div className="mt-3 flex items-center justify-end gap-1 text-2xs font-semibold text-accent group-hover:translate-x-0.5 transition-all">
@@ -197,10 +238,47 @@ export function InboxView() {
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </div>
                     </Link>
+                    <div className="border-t border-border/50 px-3 py-1.5">
+                      <DeleteReplyButton
+                        replyId={reply.id}
+                        describedBy={`sent-reply-${reply.id}`}
+                        onDeleted={() => {
+                          // The card goes at once, whether or not the list can be read again, and with it the focused
+                          // button: say so, and put the focus on the list's heading.
+                          inbox.setData((shown) =>
+                            shown && { ...shown, sentReplies: shown.sentReplies.filter((sent) => sent.id !== reply.id) }
+                          );
+                          announce(t("reply.deleted"));
+                          sentHeadingRef.current?.focus();
+                          void inbox.refetch();
+                        }}
+                      />
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
+            {hasOlder && older === "tried" && inbox.error ? (
+              <p role="alert" className="mt-4 text-xs font-semibold text-danger">
+                {t(errorKey(inbox.error))}
+              </p>
+            ) : null}
+            {hasOlder ? (
+              <button
+                type="button"
+                onClick={() => void showOlder()}
+                aria-disabled={older === "loading" || undefined}
+                aria-busy={older === "loading" || undefined}
+                className={`${buttonVariants("secondary")} mt-4 w-full aria-disabled:cursor-progress`}
+              >
+                {older === "loading" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <History className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>{t("inbox.olderReplies")}</span>
+              </button>
+            ) : null}
           </div>
         </aside>
       </section>

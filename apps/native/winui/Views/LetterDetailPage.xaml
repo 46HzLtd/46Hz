@@ -407,6 +407,13 @@
                                         Click="ToggleKeepReply_Click"
                                         Content="{x:Bind local:LetterDetailPage.KeepLabel(IsKept), Mode=OneWay}"
                                         Tag="{x:Bind}" />
+                                    <Button
+                                        MinHeight="44"
+                                        AutomationProperties.HelpText="{x:Bind local:LetterDetailPage.ReplyContext(BadgeText, DateText), Mode=OneWay}"
+                                        Click="DeleteReply_Click"
+                                        Content="{x:Bind app:App.Strings.ReplyDelete, Mode=OneWay}"
+                                        Tag="{x:Bind}"
+                                        Visibility="{x:Bind CanDelete}" />
                                 </StackPanel>
                             </Border>
                         </DataTemplate>

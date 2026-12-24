@@ -1,15 +1,17 @@
-//! Reply coaching and submission (spec-api §7.13–§7.14). Active user required;
-//! someone who said they are 14 to 17 gets `403 MINOR_PEER_REPLY` before
-//! anything else (counselors answer their letters).
+//! Reply coaching, submission (spec-api §7.13–§7.14) and deletion. Active user
+//! required; someone who said they are 14 to 17 gets `403 MINOR_PEER_REPLY`
+//! before anything else (counselors answer their letters), except when they
+//! delete a reply they once wrote.
 //!
 //! | route | notes |
 //! |---|---|
 //! | `POST /api/v1/replies/coach` | `coach_reply:<userId>` limit, eligibility snapshot, AI coaching of the draft masked offline first (like the delivered text: a crisis hotline number is kept), no writes |
 //! | `POST /api/v1/replies` | `submit_reply:<userId>` limit; requires the caller's active lease (`409 LEASE_REQUIRED`, checked before any AI call); screened (offline lexicon without hotline names on the raw and coached text; the delivered text is masked offline first, crisis hotline numbers kept, and only that masked text goes to the AI classification, fail-safe SENSITIVE); `reply_routing`: HIGH/BLOCKED answer `routedToSupport` and publish `moderation.alert`; `lease.updated RESPONDED`; one sealed origin record ([`crate::origin`]) in the same transaction |
+//! | `DELETE /api/v1/replies/{id}` | its writer deletes it, with their passage comments on that letter; `404` for anybody else, the letter's author included; nobody is told, and the place under the letter is free again (not for the writer: one answer per letter) |
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::post;
+use axum::routing::{delete, post};
 use axum::{Json, Router};
 use hz_ai::offline::screen_reply_risk_level;
 use hz_ai::pii_local::MaskKind;
@@ -36,7 +38,7 @@ use crate::api::replies::{
 use crate::api::{limits, rfc3339};
 use crate::auth::{AuthUser, MaybeStaff};
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Fields, JsonBody};
+use crate::extract::{ApiPath, Fields, JsonBody};
 use crate::locale::resolve_request_locale;
 use crate::rate_limit::{RateRule, keys};
 use crate::routes::letters::{ID_MAX, is_admin, opt_language};
@@ -47,6 +49,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/replies/coach", post(coach))
         .route("/api/v1/replies", post(submit))
+        .route("/api/v1/replies/{id}", delete(delete_reply))
 }
 
 #[utoipa::path(
@@ -61,7 +64,7 @@ pub fn routes() -> Router<AppState> {
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
-        (status = 409, description = "INELIGIBLE_LETTER | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED", body = ErrorBody),
+        (status = 409, description = "INELIGIBLE_LETTER (also after the caller deleted their reply to it) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`replyText` length_20_3000)", body = ErrorBody),
         (status = 423, description = "LOCKED_BY_ANOTHER", body = ErrorBody),
         (status = 429, description = "RATE_LIMITED (coach_reply)", body = ErrorBody)
@@ -365,9 +368,43 @@ pub async fn submit(
         }),
     ))
 }
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/replies/{id}",
+    tag = "replies",
+    operation_id = "deleteReply",
+    params(("id" = String, Path, description = "Reply id")),
+    security(("sessionCookie" = []), ("bearerAuth" = [])),
+    responses(
+        (status = 204, description = "The reply is deleted for good, whatever its status, with the passage comments its writer left on that letter, its translations and the feedback on it. Its place under the letter is free again, but the writer cannot answer that letter a second time"),
+        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
+        (status = 403, description = "SUSPENDED", body = ErrorBody),
+        (status = 404, description = "NOT_FOUND (also for a reply somebody else wrote)", body = ErrorBody)
+    )
+)]
+pub async fn delete_reply(
+    State(state): State<AppState>,
+    AuthUser(ctx): AuthUser,
+    ApiPath(id): ApiPath<String>,
+) -> ApiResult<StatusCode> {
+    // Storage keeps a sealed copy by itself when a preservation request covers
+    // the reply. The answer is the same either way.
+    state
+        .storage
+        .delete_reply_with_seal(
+            &id,
+            ctx.user_id(),
+            state.now(),
+            origin::build_seal_copy_fn(state.seal.clone()),
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(OpenApi)]
 #[openapi(
-    paths(coach, submit),
+    paths(coach, submit, delete_reply),
     components(schemas(
         CoachRequest,
         CoachResponse,

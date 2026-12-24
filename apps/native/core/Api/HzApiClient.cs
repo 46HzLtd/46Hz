@@ -244,6 +244,11 @@ public sealed class HzApiClient
         SendAsync(HttpMethod.Post, "/api/v1/replies", request, HzJsonContext.Default.SubmitReplyRequest,
             Auth.User, HzJsonContext.Default.SubmitReplyResponse, ct, device: true);
 
+    /// <summary><c>DELETE /replies/{id}</c>: a reply the user wrote. A server from before this route answers
+    /// <c>NOT_FOUND</c>, exactly as for a reply that is already gone.</summary>
+    public Task DeleteReplyAsync(string replyId, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Delete, $"/api/v1/replies/{Id(replyId)}", null, Auth.User, ct);
+
     public Task<FeedbackResponse> SendFeedbackAsync(string replyId, FeedbackRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, $"/api/v1/replies/{Id(replyId)}/feedback", request, HzJsonContext.Default.FeedbackRequest,
             Auth.User, HzJsonContext.Default.FeedbackResponse, ct);

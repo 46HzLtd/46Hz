@@ -2858,7 +2858,8 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// Newest first.
     async fn list_users(&self, limit: u32) -> StorageResult<Vec<AdminUserRow>>;
     /// [`Self::list_users`] with only the people whose display handle contains
-    /// `handle` (case-insensitive; blank finds nobody).
+    /// `handle` (case-insensitive; blank finds nobody), or the one whose id it
+    /// is (the audit log names people by id).
     async fn find_users_by_handle(
         &self,
         handle: &str,
@@ -3718,6 +3719,26 @@ pub trait StorageEngine: Send + Sync + 'static {
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> StorageResult<DisclosureReport>;
+    /// Deletes one reply by the person who wrote it, whatever its status, with
+    /// the passage comments they left on the same letter: without the reply
+    /// nobody, not even they, could open those again. Its translations, the
+    /// feedback on it and the free text of reports about it go too; its place
+    /// under the letter is free again. The person's lease on the letter stays
+    /// `RESPONDED`, which is how [`Self::claim_letter_for_reply`] knows that
+    /// their one answer is used (`IneligibleLetter`), and the origin records go
+    /// when their period ends. Audited `DELETED_BY_AUTHOR`.
+    ///
+    /// `NotFound` for an unknown reply, for one somebody else wrote (the
+    /// letter's author included) and for a counselor's. A preservation request
+    /// that covers the reply or a comment keeps a sealed copy of it silently,
+    /// as for [`Self::delete_comment_with_seal`].
+    async fn delete_reply_with_seal(
+        &self,
+        reply_id: &str,
+        writer_id: &str,
+        now: DateTime<Utc>,
+        seal_copy: Option<SealCopyFn>,
+    ) -> StorageResult<()>;
     /// [`Self::delete_comment`] that keeps a sealed copy silently when an
     /// active preservation request covers the comment (the comment itself,
     /// or everything its author wrote): `seal_copy` is called with the

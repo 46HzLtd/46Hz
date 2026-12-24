@@ -71,11 +71,16 @@
                                     <Button Text="{i18n:Translate Key=inbox.viewOthersLetterAndReplies}"
                                             Command="{Binding Source={RelativeSource AncestorType={x:Type vm:InboxViewModel}}, Path=OpenSentReplyCommand, x:DataType=vm:InboxViewModel}"
                                             CommandParameter="{Binding .}" Style="{StaticResource SecondaryButton}" />
+                                    <Button Text="{i18n:Translate Key=reply.delete}" SemanticProperties.Hint="{Binding Excerpt}"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type vm:InboxViewModel}}, Path=DeleteSentReplyCommand, x:DataType=vm:InboxViewModel}"
+                                            CommandParameter="{Binding .}" Style="{StaticResource DangerButton}" />
                                 </VerticalStackLayout>
                             </Border>
                         </DataTemplate>
                     </BindableLayout.ItemTemplate>
                 </VerticalStackLayout>
+                <Button Text="{i18n:Translate Key=inbox.olderReplies}" IsVisible="{Binding HasOlderReplies}"
+                        Command="{Binding ShowOlderRepliesCommand}" Style="{StaticResource SecondaryButton}" />
             </VerticalStackLayout>
         </ScrollView>
     </RefreshView>

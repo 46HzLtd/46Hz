@@ -94,7 +94,7 @@ public sealed class AppShellViewModelTests : IDisposable
         _vm.Active.Connect(VmWorld.Server);
         _vm.OnJson("GET", "/api/v1/letters/inbox", M.Inbox(M.InboxLetter("l1", "편지")), HzJsonContext.Default.InboxResponse);
         var write = new WriteLetterViewModel(_vm.Api, _vm.Config, _vm.Safety, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n, _vm.Clipboard);
-        var inbox = new InboxViewModel(_vm.Api, _vm.Active, _vm.Vault, _vm.Navigator, _vm.Messenger, _vm.I18n);
+        var inbox = new InboxViewModel(_vm.Api, _vm.Active, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Messenger, _vm.I18n);
         await inbox.OnAppearingAsync();
         Assert.True(inbox.HasLetters);
         write.Text = "아직 보내지 않은 이야기";
@@ -311,7 +311,7 @@ public sealed class AppShellViewModelTests : IDisposable
         _vm.On("GET", "/api/v1/letters/l1", _ => AfterLeaving(M.Detail("l1"), HzJsonContext.Default.LetterDetailResponse));
         _vm.On("POST", "/api/v1/letters/preview", _ => AfterLeaving(M.Draft(), HzJsonContext.Default.LetterDraft));
 
-        var inbox = new InboxViewModel(_vm.Api, _vm.Active, _vm.Vault, _vm.Navigator, _vm.Messenger, _vm.I18n);
+        var inbox = new InboxViewModel(_vm.Api, _vm.Active, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Messenger, _vm.I18n);
         await inbox.OnAppearingAsync();
         Assert.False(inbox.HasLetters);
         Assert.Empty(inbox.Letters);
