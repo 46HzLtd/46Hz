@@ -61,10 +61,11 @@ pub const TRUST_DELTA_MOD_REJECTED: i32 = -5;
 /// Gentle recovery when a letter or reply is approved while the writer's
 /// trust score is below the neutral baseline (`TRUST_DEFAULT`).
 pub const TRUST_DELTA_APPROVED_RECOVERY: i32 = 1;
-/// Trust restoration when a moderator restores a `REJECTED`/`BLOCKED` letter
-/// that a server before 2026-12 rejected on its own (reversing
-/// `TRUST_DELTA_BLOCKED_CONTENT`). One that a person rejected gets
-/// `TRUST_DELTA_MOD_REJECTED` back.
+/// Trust restoration when a moderator restores what a server rejected on its
+/// own (reversing `TRUST_DELTA_BLOCKED_CONTENT`): a reply blocked when it was
+/// submitted, or a letter blocked by a server before 2026-12. A letter that a
+/// person rejected gets `TRUST_DELTA_MOD_REJECTED` back; a reply the masking
+/// queue rejected cost its writer nothing and gets nothing.
 pub const TRUST_DELTA_FALSE_POSITIVE_RESTORED: i32 = 15;
 
 /// `clamp(TRUST_MIN, TRUST_MAX, current + delta)`.
@@ -100,6 +101,27 @@ pub const fn can_restore_blocked_letter(
             LetterStatus::Rejected,
             R::Blocked,
             LetterStatus::Approved,
+            R::Normal | R::Sensitive
+        )
+    )
+}
+
+/// The same recovery for a reply: only the automatic screen leaves one at
+/// `REJECTED` + `BLOCKED` (a moderator's rejection keeps the screened risk, and
+/// a moderator never names `BLOCKED`), so status and risk together tell its
+/// decision from a person's. Normal moderation (`can_transition_reply`)
+/// continues to forbid `Rejected -> Approved`.
+pub const fn can_restore_blocked_reply(
+    from: ReplyStatus,
+    current_risk: Option<crate::domain::RiskLevel>,
+    next_risk: crate::domain::RiskLevel,
+) -> bool {
+    use crate::domain::RiskLevel as R;
+    matches!(
+        (from, current_risk, next_risk),
+        (
+            ReplyStatus::Rejected,
+            Some(R::Blocked),
             R::Normal | R::Sensitive
         )
     )
@@ -144,9 +166,13 @@ pub mod action {
     /// A counselor answered a counselor-pool letter from the staff console
     /// (on the reply, and on the letter when the reply approved it).
     pub const COUNSELOR_REPLIED: &str = "COUNSELOR_REPLIED";
-    /// A moderator explicitly restored a `REJECTED` + `BLOCKED` letter as a
-    /// false positive (`APPROVED` with `NORMAL` or `SENSITIVE` risk).
+    /// A moderator explicitly restored a `REJECTED` + `BLOCKED` letter or reply
+    /// as a false positive (`APPROVED` with `NORMAL` or `SENSITIVE` risk).
     pub const FALSE_POSITIVE_RESTORED: &str = "FALSE_POSITIVE_RESTORED";
+    /// Staff set a person's trust score (target `USER`; the statuses are the
+    /// scores before and after). The same score twice means it was reviewed
+    /// and kept.
+    pub const TRUST_SCORE_CORRECTED: &str = "TRUST_SCORE_CORRECTED";
 }
 
 /// Canonical audit reasons (byte-identical to v0.2.2 where they existed).
@@ -432,6 +458,41 @@ mod tests {
             L::Pending,
             R::Normal
         ));
+    }
+
+    #[test]
+    fn only_an_automatic_block_of_a_reply_is_restored() {
+        use crate::domain::RiskLevel as R;
+        use ReplyStatus as S;
+        for next in [R::Normal, R::Sensitive] {
+            assert!(can_restore_blocked_reply(
+                S::Rejected,
+                Some(R::Blocked),
+                next
+            ));
+        }
+        for next in [R::High, R::Blocked] {
+            assert!(!can_restore_blocked_reply(
+                S::Rejected,
+                Some(R::Blocked),
+                next
+            ));
+        }
+        // A person's rejection keeps the screened risk, which is never BLOCKED.
+        for risk in [None, Some(R::Normal), Some(R::Sensitive), Some(R::High)] {
+            assert!(!can_restore_blocked_reply(S::Rejected, risk, R::Normal));
+        }
+        for from in [S::Pending, S::Approved] {
+            assert!(!can_restore_blocked_reply(
+                from,
+                Some(R::Blocked),
+                R::Normal
+            ));
+        }
+        assert!(
+            !can_transition_reply(S::Rejected, S::Approved),
+            "the ordinary decision still cannot undo a rejection"
+        );
     }
 
     #[test]

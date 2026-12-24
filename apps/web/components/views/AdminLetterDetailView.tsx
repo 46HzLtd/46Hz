@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Ban, Calendar, CheckCircle2, FileText, RotateCcw, ShieldAlert, Sparkles, Tag, User } from "lucide-react";
+import { ArrowLeft, Ban, Calendar, CheckCircle2, FileText, ShieldAlert, Sparkles, Tag, User } from "lucide-react";
 import { AdminNav } from "@/components/admin-nav";
 import { ModerationSelect, type ModerationOption } from "@/components/moderation-select";
+import { RestoreFalsePositiveForm } from "@/components/restore-false-positive-form";
 import { TranslatedContentBox } from "@/components/translated-content-box";
+import { TrustScoreForm } from "@/components/trust-score-form";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
@@ -285,8 +287,6 @@ export function AdminLetterDetailView() {
     { auth: "staff" }
   );
   const [overrideError, setOverrideError] = useState<unknown>(null);
-  const [restoreError, setRestoreError] = useState<string | null>(null);
-  const [restoring, setRestoring] = useState(false);
   // What the last saved decision did, said in words: the badges alone do not tell whether anyone will see the letter.
   const [outcome, setOutcome] = useState<{ letterId: string; text: string } | null>(null);
   const outcomeRef = useRef<HTMLParagraphElement>(null);
@@ -339,32 +339,6 @@ export function AdminLetterDetailView() {
           : t(unseen ? "admin.letterOutcomeWithheld" : "admin.letterOutcomeSaved")
     });
     requestAnimationFrame(() => outcomeRef.current?.focus());
-  }
-
-  async function handleRestoreFalsePositive(formData: FormData) {
-    if (restoring) return;
-    const reason = String(formData.get("reason") ?? "").trim();
-    if (reason.length < 2) {
-      setRestoreError(t("admin.restoreFalsePositiveReasonRequired"));
-      return;
-    }
-    setRestoreError(null);
-    setRestoring(true);
-    try {
-      const result = await moderate({
-        targetType: "LETTER",
-        targetId: letter!.id,
-        action: "RESTORE_FALSE_POSITIVE",
-        riskLevel: String(formData.get("riskLevel") ?? "NORMAL") as RiskLevel,
-        reason
-      });
-      await handleDecided(result);
-    } catch (failure) {
-      if (handleAuthError(failure, "staff")) return;
-      setRestoreError(t(errorKey(failure)));
-    } finally {
-      setRestoring(false);
-    }
   }
 
   async function handleOverride(formData: FormData) {
@@ -499,64 +473,13 @@ export function AdminLetterDetailView() {
           />
 
           {canRestoreFalsePositive ? (
-            <form
+            <RestoreFalsePositiveForm
               key={`restore-${letter.id}`}
-              data-testid="restore-false-positive-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void handleRestoreFalsePositive(new FormData(event.currentTarget));
-              }}
-              className="rounded-2xl border border-amber-500/45 bg-amber-500/8 p-6 shadow-soft"
-            >
-              <div className="flex items-center gap-2">
-                <RotateCcw className="h-4 w-4 text-amber-700 dark:text-amber-300" aria-hidden="true" />
-                <h3 className="text-sm font-bold text-foreground">{t("admin.restoreFalsePositiveTitle")}</h3>
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("admin.restoreFalsePositiveDesc")}</p>
-
-              <div className="mt-4 space-y-3">
-                {restoreRisks.length > 1 ? (
-                  <div>
-                    <label className="text-xs font-semibold text-foreground block mb-1.5" htmlFor="restore-risk-level">
-                      {t("admin.riskLevelSelectLabel")}
-                    </label>
-                    <ModerationSelect
-                      id="restore-risk-level"
-                      name="riskLevel"
-                      defaultValue="NORMAL"
-                      options={restoreRisks}
-                      ariaLabel={t("admin.riskLevelSelectLabel")}
-                    />
-                  </div>
-                ) : null}
-                <div>
-                  <label className="text-xs font-semibold text-foreground" htmlFor="restore-reason">
-                    {t("admin.reasonLabel")}
-                  </label>
-                  <textarea
-                    id="restore-reason"
-                    name="reason"
-                    rows={2}
-                    required
-                    maxLength={staffReasonMax}
-                    placeholder={t("admin.reasonPlaceholder")}
-                    className="mt-1.5 w-full rounded-xl border border-input bg-background p-3 text-xs transition-colors focus:border-accent"
-                  />
-                </div>
-              </div>
-
-              {restoreError ? (
-                <p role="alert" className="mt-3 text-xs font-semibold text-danger">
-                  {restoreError}
-                </p>
-              ) : null}
-
-              <div className="mt-4">
-                <SubmitButton pending={restoring} variant="primary">
-                  {t("admin.restoreFalsePositiveButton")}
-                </SubmitButton>
-              </div>
-            </form>
+              targetType="LETTER"
+              targetId={letter.id}
+              risks={restoreRisks}
+              onRestored={handleDecided}
+            />
           ) : null}
 
           <form
@@ -590,6 +513,14 @@ export function AdminLetterDetailView() {
               <SubmitButton variant="secondary">{t("admin.riskOverrideButton")}</SubmitButton>
             </div>
           </form>
+
+          <TrustScoreForm
+            key={`trust-${letter.id}`}
+            targetType="LETTER"
+            targetId={letter.id}
+            score={authorTrustScore}
+            onCorrected={detail.refetch}
+          />
         </div>
       </div>
     </section>

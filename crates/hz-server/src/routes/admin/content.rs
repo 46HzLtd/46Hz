@@ -457,6 +457,7 @@ pub async fn reply_detail(
         letter_processed_text: detail.letter_processed_text.clone(),
         responder_handle: detail.responder_handle.clone(),
         responder_trust_score: detail.responder_trust_score,
+        from_counselor: Some(detail.from_counselor),
         allowed_status_transitions: ReplyStatus::ALL
             .iter()
             .copied()

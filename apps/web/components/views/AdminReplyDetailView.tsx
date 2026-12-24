@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Ban, Calendar, FileText, Mail, ShieldAlert, Sparkles, User } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Ban, Calendar, CheckCircle2, FileText, Mail, ShieldAlert, Sparkles, User } from "lucide-react";
 import { AdminNav } from "@/components/admin-nav";
 import { ModerationSelect, type ModerationOption } from "@/components/moderation-select";
+import { RestoreFalsePositiveForm } from "@/components/restore-false-positive-form";
 import { fieldErrorCode } from "@/components/staff-form-fields";
 import { TranslatedContentBox } from "@/components/translated-content-box";
+import { TrustScoreForm } from "@/components/trust-score-form";
 import { riskLabelKey } from "@/components/views/AdminRepliesView";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
@@ -17,7 +19,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { errorKey, isNotFoundError } from "@/lib/api/client";
 import { getAdminReply, moderate } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
-import type { ReplyStatus, RiskLevel } from "@/lib/api/types.gen";
+import type { ModerateResponse, ReplyStatus, RiskLevel } from "@/lib/api/types.gen";
 import { useConfig } from "@/lib/config/provider";
 import { useAuthErrorHandler, useRequireStaff } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
@@ -30,7 +32,8 @@ import { formatDate } from "@/lib/utils";
 /**
  * `/admin/replies/[id]` — coached + raw reply with the letter context, the automatic screen's result and the
  * moderation decision. A reply screened HIGH is approved only with a lower risk level chosen here; a BLOCKED one is
- * already rejected for good.
+ * already rejected and comes back only through its own form, with a reason. The writer's trust score can be put right
+ * here too.
  */
 export function AdminReplyDetailView() {
   const guard = useRequireStaff({ scope: "moderate" });
@@ -50,6 +53,9 @@ export function AdminReplyDetailView() {
   );
   const [moderationError, setModerationError] = useState<unknown>(null);
   const [spamRejecting, setSpamRejecting] = useState(false);
+  // What a restore did, said in words: the form it came from is gone, so the focus goes here.
+  const [outcome, setOutcome] = useState<{ replyId: string; text: string } | null>(null);
+  const outcomeRef = useRef<HTMLParagraphElement>(null);
   // Opened here: its crisis alert has done its work.
   const openedId = detail.data?.id;
   useEffect(() => {
@@ -131,6 +137,17 @@ export function AdminReplyDetailView() {
     }
   }
 
+  async function handleRestored(result: ModerateResponse) {
+    await detail.refetch();
+    setOutcome({
+      replyId: reply!.id,
+      text: result.deliveredAt
+        ? t("admin.replyOutcomeRestored", { time: formatDate(result.deliveredAt, locale) })
+        : t("admin.letterOutcomeSaved")
+    });
+    requestAnimationFrame(() => outcomeRef.current?.focus());
+  }
+
   const moderationMessage = moderationError
     ? fieldErrorCode(moderationError, "riskLevel")
       ? t("admin.replyLowerRiskRequired")
@@ -149,6 +166,19 @@ export function AdminReplyDetailView() {
       </div>
 
       <AdminNav role={guard.role} />
+
+      {outcome?.replyId === reply.id ? (
+        <p
+          ref={outcomeRef}
+          role="status"
+          tabIndex={-1}
+          data-testid="reply-outcome"
+          className="animate-entry mb-6 flex items-start gap-2 rounded-xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm font-semibold text-foreground"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+          <span>{outcome.text}</span>
+        </p>
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <article className="rounded-2xl border border-border/80 bg-surface p-6 shadow-soft">
@@ -230,7 +260,7 @@ export function AdminReplyDetailView() {
           </div>
         </article>
 
-        <div>
+        <div className="space-y-5">
           <form
             key={`moderate-${reply.status}-${reply.riskLevel ?? ""}`}
             action={handleModerate}
@@ -317,6 +347,26 @@ export function AdminReplyDetailView() {
               ) : null}
             </div>
           </form>
+
+          {reply.status === "REJECTED" && reply.riskLevel === "BLOCKED" ? (
+            <RestoreFalsePositiveForm
+              key={`restore-${reply.id}`}
+              targetType="REPLY"
+              targetId={reply.id}
+              risks={lowerRiskOptions.filter((option) => option.value !== "HIGH")}
+              onRestored={handleRestored}
+            />
+          ) : null}
+
+          {reply.fromCounselor ? null : (
+            <TrustScoreForm
+              key={`trust-${reply.id}`}
+              targetType="REPLY"
+              targetId={reply.id}
+              score={responderTrustScore}
+              onCorrected={detail.refetch}
+            />
+          )}
         </div>
       </div>
     </section>

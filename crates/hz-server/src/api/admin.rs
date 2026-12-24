@@ -1010,6 +1010,10 @@ pub struct AdminReplyDetail {
     pub letter_processed_text: String,
     pub responder_handle: String,
     pub responder_trust_score: i32,
+    /// `true` when a counselor wrote it from the staff console: there is no
+    /// trust score to correct. Absent from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_counselor: Option<bool>,
     pub allowed_status_transitions: Vec<ReplyStatus>,
     /// Cached Korean translation of `coachedText` when available in DB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1072,7 +1076,10 @@ impl ModerationEventDto {
 /// required, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`
 /// (`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`
 /// letters only: `riskLevel` NORMAL, or SENSITIVE for a counselor-pool letter,
-/// and non-empty `reason` required). Replies: `status` required, `action` absent or `MODERATE`.
+/// and non-empty `reason` required). Replies: `action` `MODERATE` (default;
+/// `status` required) or `RESTORE_FALSE_POSITIVE` (only a reply the automatic
+/// screen blocked, `REJECTED` + `BLOCKED`: `riskLevel` NORMAL or SENSITIVE and
+/// a non-empty `reason` required).
 /// `newStatus` is accepted as an alias of `status`. Optional `spam: true` with
 /// a `REJECTED` decision applies the spam trust penalty and keeps ordinary
 /// origin retention.
@@ -1094,7 +1101,8 @@ pub struct ModerateRequest {
     /// NORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:
     /// invalid`); stored with an APPROVED or PENDING decision, ignored with a
     /// REJECTED one (the reply keeps its risk). Approving a reply the screen
-    /// found HIGH needs it (`422 VALIDATION_FAILED riskLevel: required`).
+    /// found HIGH needs it (`422 VALIDATION_FAILED riskLevel: required`), and
+    /// so does `RESTORE_FALSE_POSITIVE`.
     pub risk_level: Option<RiskLevel>,
     /// Trimmed, at most `validation.staffReasonMax` (`GET /config/public`)
     /// UTF-16 units; required (min 2) for `RESTORE_FALSE_POSITIVE`, blank means none otherwise.
@@ -1134,6 +1142,30 @@ pub struct ModerateResponse {
     /// The audit row written by this moderation.
     #[schema(required = true)]
     pub event: Option<ModerationEventDto>,
+}
+
+/// `POST /admin/trust-score`. The person is named by what they wrote, so staff
+/// can correct a score from the letter or reply in front of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrectTrustScoreRequest {
+    /// `LETTER` (its writer) | `REPLY` (its writer) | `USER`.
+    pub target_type: String,
+    pub target_id: String,
+    /// 0 to 100. The current score again records that it was reviewed and kept.
+    #[schema(minimum = 0, maximum = 100)]
+    pub trust_score: i32,
+    /// Trimmed, 2 to `validation.staffReasonMax` (`GET /config/public`) UTF-16
+    /// units; kept in the audit log.
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrectTrustScoreResponse {
+    /// The score the correction replaced, read when it was written.
+    pub previous_trust_score: i32,
+    pub trust_score: i32,
 }
 
 // ───────────────────────────── users, reports, log ─────────────────────────────

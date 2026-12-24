@@ -10,6 +10,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/admin/users"
 }));
 vi.mock("@/lib/api/endpoints", () => ({
+  correctTrustScore: vi.fn(),
   deleteUserMailbox: vi.fn(),
   getPublicConfig: vi.fn(),
   listAdminUsers: vi.fn(),
@@ -32,7 +33,7 @@ vi.mock("@/lib/session/provider", () => {
 
 import { AdminUsersView } from "@/components/views/AdminUsersView";
 import { ApiError } from "@/lib/api/client";
-import { deleteUserMailbox, listAdminUsers } from "@/lib/api/endpoints";
+import { correctTrustScore, deleteUserMailbox, listAdminUsers } from "@/lib/api/endpoints";
 import type { AdminUserItem } from "@/lib/api/types.gen";
 import { I18nProvider, translate } from "@/lib/i18n";
 
@@ -121,6 +122,21 @@ describe("the staff user list", () => {
     );
     expect(document.activeElement?.textContent).toBe(ko("admin.userDeleteDone", { handle: "Letter ABCDE" }));
     expect(container.querySelectorAll("article")).toHaveLength(1);
+  });
+
+  it("corrects a trust score in the row, which stays with the new score", async () => {
+    const article = () => container.querySelectorAll("article")[0];
+    await act(async () => byText(ko("admin.trustCorrectTitle"), article()).click());
+    const form = article().querySelector<HTMLFormElement>('[data-testid="trust-score-form"]')!;
+    const [score, reason] = [...form.querySelectorAll("input")];
+    await type(score, "50");
+    await type(reason, "확인함");
+    vi.mocked(correctTrustScore).mockResolvedValue({ previousTrustScore: 50, trustScore: 50 });
+    const reads = vi.mocked(listAdminUsers).mock.calls.length;
+    await submit(form);
+    expect(correctTrustScore).toHaveBeenCalledWith({ targetType: "USER", targetId: "u1", trustScore: 50, reason: "확인함" });
+    expect(form.querySelector('[role="status"]')?.textContent).toBe(ko("admin.trustCorrectKept", { score: "50" }));
+    expect(vi.mocked(listAdminUsers).mock.calls.length).toBe(reads + 1);
   });
 
   it("sends nothing until both fields are filled", async () => {

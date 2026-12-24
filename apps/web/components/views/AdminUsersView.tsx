@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Calendar, Search, Trash2, UserCheck, Users, UserX } from "lucide-react";
+import { Calendar, Gauge, Search, Trash2, UserCheck, Users, UserX } from "lucide-react";
 import { AdminRequiredPanel } from "@/components/admin-list";
 import { AdminNav } from "@/components/admin-nav";
 import { OriginSummaryText } from "@/components/origin-summary";
 import { FieldMessage, STAFF_INPUT, STAFF_LABEL, fieldErrorCode, useFieldIds } from "@/components/staff-form-fields";
+import { TrustScoreForm } from "@/components/trust-score-form";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
@@ -142,6 +143,7 @@ function UserRow({
   const { t, locale } = useI18n();
   const handleAuthError = useAuthErrorHandler();
   const [error, setError] = useState<unknown>(null);
+  const [correcting, setCorrecting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const suspended = user.suspended || Boolean(user.suspendedAt);
@@ -213,6 +215,15 @@ function UserRow({
           <span className="text-xs text-danger font-medium">{t("admin.userSuspendedStatus")}</span>
         )}
         <button
+          type="button"
+          onClick={() => setCorrecting((open) => !open)}
+          aria-expanded={correcting}
+          className={buttonVariants("ghost")}
+        >
+          <Gauge className="h-4 w-4" aria-hidden="true" />
+          <span>{t("admin.trustCorrectTitle")}</span>
+        </button>
+        <button
           ref={deleteButtonRef}
           type="button"
           onClick={() => setDeleting((open) => !open)}
@@ -223,6 +234,15 @@ function UserRow({
           <span>{t("admin.userDeleteButton")}</span>
         </button>
       </div>
+      {correcting ? (
+        <TrustScoreForm
+          targetType="USER"
+          targetId={user.id}
+          score={user.trustScore}
+          onCorrected={onChanged}
+          className="basis-full p-4 shadow-none"
+        />
+      ) : null}
       {deleting ? (
         <DeleteMailboxForm
           user={user}

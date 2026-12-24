@@ -7,6 +7,13 @@
 //! |---|---|
 //! | `POST /api/v1/admin/moderate` | `{targetType: LETTER, targetId, action?: MODERATE, status, riskLevel?, reason?}` · `{targetType: LETTER, targetId, action: RISK_OVERRIDE, riskLevel, reason?}` · `{targetType: REPLY, targetId, status, riskLevel?, reason?}` (a reply the screen found HIGH is approved only with `riskLevel` NORMAL or SENSITIVE: `422 VALIDATION_FAILED riskLevel: required`; a reply's `riskLevel` is only NORMAL or SENSITIVE, anything else `riskLevel: invalid`; a REJECTED decision keeps the stored risk) |
 //! | `POST /api/v1/admin/letters/{id}/risk` | `{riskLevel, reason?}` (same as RISK_OVERRIDE) |
+//! | `POST /api/v1/admin/trust-score` | `{targetType: LETTER \| REPLY \| USER, targetId, trustScore, reason}` |
+//!
+//! What a machine decided on its own can be put right (the privacy policy's
+//! promise about automatic decisions): `action: RESTORE_FALSE_POSITIVE` with
+//! `riskLevel` and `reason` approves a letter, or a reply the screen blocked
+//! when it was submitted, and gives the trust back; the trust-score route sets
+//! the score itself.
 //!
 //! Transitions follow `hz_core::moderation` (same status = risk-only edit);
 //! anything else is `409 INVALID_TRANSITION` with `fields[{status,
@@ -22,19 +29,22 @@ use axum::routing::post;
 use axum::{Json, Router};
 use hz_ai::pii_local::MaskKind;
 use hz_core::events::{HzEvent, LeaseUpdated, ModerationAlert};
+use hz_core::moderation::{TRUST_MAX, TRUST_MIN};
 use hz_core::settings::FieldError;
 use hz_core::{
     ErrorCode, Letter, LetterPool, LetterStatus, MaskState, MatchStatus, ModerationTargetType,
-    ReplyStatus, RiskLevel, TranslationTargetType,
+    Reply, ReplyStatus, RiskLevel, TranslationTargetType,
 };
 use hz_storage::{
-    ModerateLetter, ModerateReply, OverrideLetterRisk, RestoreBlockedLetter, StorageError,
+    CorrectTrustScore, ModerateLetter, ModerateReply, OverrideLetterRisk, RestoreBlockedLetter,
+    RestoreBlockedReply, StorageError,
 };
 use utoipa::OpenApi;
 
 use crate::access_log::TrackedAccess;
 use crate::api::admin::{
-    ModerateRequest, ModerateResponse, ModerationEventDto, RiskOverrideRequest,
+    CorrectTrustScoreRequest, CorrectTrustScoreResponse, ModerateRequest, ModerateResponse,
+    ModerationEventDto, RiskOverrideRequest,
 };
 use crate::api::common::ErrorBody;
 use crate::api::limits::STAFF_REASON_MAX;
@@ -51,10 +61,14 @@ pub const ACTION_MODERATE: &str = "MODERATE";
 pub const ACTION_RISK_OVERRIDE: &str = "RISK_OVERRIDE";
 pub const ACTION_RESTORE_FALSE_POSITIVE: &str = "RESTORE_FALSE_POSITIVE";
 
+/// Shortest reason for undoing an automatic decision.
+const CORRECTION_REASON_MIN: usize = 2;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/admin/moderate", post(moderate))
         .route("/api/v1/admin/letters/{id}/risk", post(override_risk))
+        .route("/api/v1/admin/trust-score", post(correct_trust_score))
 }
 
 /// Storage refusals with the transition field marked.
@@ -238,6 +252,42 @@ async fn moderate_reply(
         )
         .await
         .map_err(moderation_error)?;
+    reply_response(state, tracked, &reply).await
+}
+
+async fn restore_false_positive_reply(
+    state: &AppState,
+    staff: StaffSession,
+    tracked: &TrackedAccess,
+    id: String,
+    risk: RiskLevel,
+    reason: String,
+) -> ApiResult<ModerateResponse> {
+    tracked.set_target("REPLY", Some(&id), None);
+    let reply = state
+        .storage
+        .restore_blocked_reply(
+            RestoreBlockedReply {
+                reply_id: id,
+                risk_level: risk,
+                reason,
+                actor: staff.actor(),
+            },
+            state.now(),
+            state.settings().delivery_delay_seconds,
+        )
+        .await
+        .map_err(moderation_error)?;
+    reply_response(state, tracked, &reply).await
+}
+
+/// What follows every staff decision on a reply: the access log names its
+/// writer, and an approved one is translated for the person who gets it.
+async fn reply_response(
+    state: &AppState,
+    tracked: &TrackedAccess,
+    reply: &Reply,
+) -> ApiResult<ModerateResponse> {
     tracked.set_target("REPLY", Some(&reply.id), Some(&reply.responder_id));
     // Auto-translate an approved reply into the letter author's language when
     // the reply is in another language (cached in DB; fail-safe).
@@ -289,7 +339,7 @@ fn upper<E>(parse: fn(&str) -> Option<E>) -> impl Fn(&str) -> Option<E> {
         (status = 403, description = "FORBIDDEN", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "INVALID_TRANSITION (`status` invalid_transition)", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`targetType` / `action` / `status` / `riskLevel` enum, `reason` length_0_800; `riskLevel` required: approving a peer-pool letter needs NORMAL, and approving a reply the screen found HIGH needs NORMAL or SENSITIVE; `riskLevel` invalid: a reply's risk is only ever named as NORMAL or SENSITIVE, and a REJECTED decision keeps the reply's stored risk)", body = ErrorBody)
+        (status = 422, description = "VALIDATION_FAILED (`targetType` / `action` / `status` / `riskLevel` enum, `reason` length_0_800, and length_2_800 with `RESTORE_FALSE_POSITIVE`; `riskLevel` required: approving a peer-pool letter needs NORMAL, and approving a reply the screen found HIGH needs NORMAL or SENSITIVE; `riskLevel` invalid: a reply's risk is only ever named as NORMAL or SENSITIVE, and a REJECTED decision keeps the reply's stored risk)", body = ErrorBody)
     )
 )]
 pub async fn moderate(
@@ -320,20 +370,27 @@ pub async fn moderate(
         "status"
     };
     let spam = f.opt_bool("spam").unwrap_or(false);
-    let reason = if action == ACTION_RESTORE_FALSE_POSITIVE
-        && target_type == Some(ModerationTargetType::Letter)
-    {
-        f.string_len("reason", 2, STAFF_REASON_MAX)
+    let reason = if action == ACTION_RESTORE_FALSE_POSITIVE {
+        f.string_len("reason", CORRECTION_REASON_MIN, STAFF_REASON_MAX)
     } else {
         opt_reason(&mut f)
     };
     let request = match (target_type, action) {
-        (
-            Some(ModerationTargetType::Reply),
-            ACTION_RISK_OVERRIDE | ACTION_RESTORE_FALSE_POSITIVE,
-        ) => {
+        (Some(ModerationTargetType::Reply), ACTION_RISK_OVERRIDE) => {
             f.push("action", "enum");
             None
+        }
+        (Some(target), ACTION_RESTORE_FALSE_POSITIVE) => {
+            let risk = f.enum_value("riskLevel", upper(RiskLevel::parse));
+            if let Some(r) = risk
+                && !matches!(r, RiskLevel::Normal | RiskLevel::Sensitive)
+            {
+                f.push("riskLevel", "invalid");
+            }
+            risk.map(|risk| match target {
+                ModerationTargetType::Reply => Target::RestoreReply(risk),
+                _ => Target::RestoreLetter(risk),
+            })
         }
         (Some(ModerationTargetType::Reply), _) => {
             let status = f.enum_value(status_key, upper(ReplyStatus::parse));
@@ -343,15 +400,6 @@ pub async fn moderate(
         (Some(_), ACTION_RISK_OVERRIDE) => f
             .enum_value("riskLevel", upper(RiskLevel::parse))
             .map(Target::Risk),
-        (Some(_), ACTION_RESTORE_FALSE_POSITIVE) => {
-            let risk = f.enum_value("riskLevel", upper(RiskLevel::parse));
-            if let Some(r) = risk
-                && !matches!(r, RiskLevel::Normal | RiskLevel::Sensitive)
-            {
-                f.push("riskLevel", "invalid");
-            }
-            risk.map(Target::RestoreFalsePositive)
-        }
         (Some(_), _) => {
             let status = f.enum_value(status_key, upper(LetterStatus::parse));
             let risk = f.opt_enum("riskLevel", upper(RiskLevel::parse));
@@ -370,8 +418,12 @@ pub async fn moderate(
         Target::Risk(risk) => {
             override_letter_risk(&state, staff, &tracked, id, risk, reason).await?
         }
-        Target::RestoreFalsePositive(risk) => {
+        Target::RestoreLetter(risk) => {
             restore_false_positive_letter(&state, staff, &tracked, id, risk, reason).await?
+        }
+        Target::RestoreReply(risk) => {
+            let reason = reason.ok_or_else(|| ApiError::field("reason", "type"))?;
+            restore_false_positive_reply(&state, staff, &tracked, id, risk, reason).await?
         }
         Target::Reply(status, risk, spam) => {
             moderate_reply(&state, staff, &tracked, id, status, risk, reason, spam).await?
@@ -383,7 +435,8 @@ pub async fn moderate(
 enum Target {
     Letter(LetterStatus, Option<RiskLevel>, bool),
     Risk(RiskLevel),
-    RestoreFalsePositive(RiskLevel),
+    RestoreLetter(RiskLevel),
+    RestoreReply(RiskLevel),
     Reply(ReplyStatus, Option<RiskLevel>, bool),
 }
 
@@ -422,14 +475,105 @@ pub async fn override_risk(
     ))
 }
 
+/// Whose score a correction is about: the writer of the named letter or
+/// reply, or the person themselves. What staff cannot open stays unknown here
+/// too (a letter never sent, a text that still waits for its masking).
+async fn trust_score_owner(
+    state: &AppState,
+    target_type: ModerationTargetType,
+    target_id: &str,
+) -> ApiResult<String> {
+    let owner = match target_type {
+        ModerationTargetType::Letter => Some(letter_for_staff(state, target_id).await?)
+            .filter(|letter| letter.mask_state == MaskState::Full)
+            .map(|letter| letter.author_id),
+        ModerationTargetType::Reply => state
+            .storage
+            .get_reply(target_id)
+            .await?
+            .filter(|reply| reply.mask_state == MaskState::Full)
+            .map(|reply| reply.responder_id),
+        _ => state.storage.get_user(target_id).await?.map(|user| user.id),
+    };
+    owner.ok_or_else(ApiError::not_found)
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/trust-score",
+    tag = "admin",
+    operation_id = "correctTrustScore",
+    request_body = CorrectTrustScoreRequest,
+    security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "The person's trust score is the given one from the next request on; audit `TRUST_SCORE_CORRECTED` with both scores, also when they are the same", body = CorrectTrustScoreResponse),
+        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN", body = ErrorBody),
+        (status = 404, description = "NOT_FOUND (also a letter its writer never sent)", body = ErrorBody),
+        (status = 422, description = "VALIDATION_FAILED (`targetType` enum, `targetId` length_1_128, `trustScore` type / range_0_100 / not_applicable for a counselor's reply, `reason` length_2_800)", body = ErrorBody)
+    )
+)]
+pub async fn correct_trust_score(
+    Moderator(staff): Moderator,
+    State(state): State<AppState>,
+    tracked: TrackedAccess,
+    JsonBody(body): JsonBody,
+) -> ApiResult<Json<CorrectTrustScoreResponse>> {
+    let mut f = Fields::new(&body);
+    let target_type = f.enum_value("targetType", |v| {
+        match ModerationTargetType::parse(&v.to_ascii_uppercase()) {
+            Some(
+                t @ (ModerationTargetType::Letter
+                | ModerationTargetType::Reply
+                | ModerationTargetType::User),
+            ) => Some(t),
+            _ => None,
+        }
+    });
+    let target_id = f.string_len("targetId", 1, ID_MAX);
+    if !f.has("trustScore") {
+        f.push("trustScore", "type");
+    }
+    let score = f
+        .opt_int("trustScore", i64::from(TRUST_MIN), i64::from(TRUST_MAX))
+        .and_then(|n| i32::try_from(n).ok());
+    let reason = f.string_len("reason", CORRECTION_REASON_MIN, STAFF_REASON_MAX);
+    f.finish()?;
+    let (Some(target_type), Some(target_id), Some(trust_score), Some(reason)) =
+        (target_type, target_id, score, reason)
+    else {
+        return Err(ApiError::field("*", "type"));
+    };
+    let user_id = trust_score_owner(&state, target_type, &target_id).await?;
+    tracked.set_target("USER", Some(&user_id), Some(&user_id));
+    let corrected = state
+        .storage
+        .correct_trust_score(
+            CorrectTrustScore {
+                user_id,
+                trust_score,
+                reason,
+                actor: staff.actor(),
+            },
+            state.now(),
+        )
+        .await?;
+    Ok(Json(CorrectTrustScoreResponse {
+        previous_trust_score: corrected.previous,
+        trust_score: corrected.current,
+    }))
+}
+
 #[derive(OpenApi)]
 #[openapi(
-    paths(moderate, override_risk),
+    paths(moderate, override_risk, correct_trust_score),
     components(schemas(
         ModerateRequest,
         RiskOverrideRequest,
         ModerateResponse,
-        ModerationEventDto
+        ModerationEventDto,
+        CorrectTrustScoreRequest,
+        CorrectTrustScoreResponse
     ))
 )]
 pub struct ModerationApi;

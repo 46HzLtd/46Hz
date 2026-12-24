@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname
 }));
 vi.mock("@/lib/api/endpoints", () => ({
+  correctTrustScore: vi.fn(),
   getAdminReply: vi.fn(),
   getPublicConfig: vi.fn(),
   listAdminReplies: vi.fn(),
@@ -41,7 +42,7 @@ import { AdminRepliesView, replyRiskParam, riskLabelKey } from "@/components/vie
 import { riskTone } from "@/lib/routing";
 import { AdminReplyDetailView } from "@/components/views/AdminReplyDetailView";
 import { ApiError } from "@/lib/api/client";
-import { getAdminReply, listAdminReplies, moderate } from "@/lib/api/endpoints";
+import { correctTrustScore, getAdminReply, listAdminReplies, moderate } from "@/lib/api/endpoints";
 import type { AdminReplyDetail, AdminReplyItem, AdminReplyListResponse } from "@/lib/api/types.gen";
 import { useHzEvent } from "@/lib/events/provider";
 import { I18nProvider, translate } from "@/lib/i18n";
@@ -279,7 +280,96 @@ describe("AdminReplyDetailView", () => {
     expect(moderate).toHaveBeenCalledWith({ targetType: "REPLY", targetId: "r-1", status: "APPROVED", reason: null });
   });
 
-  it("says a blocked reply never goes out, and names replies from before screening", async () => {
+  const restoreForm = () => container.querySelector<HTMLFormElement>('[data-testid="restore-false-positive-form"]');
+  const trustForm = () => container.querySelector<HTMLFormElement>('[data-testid="trust-score-form"]');
+  const submit = async (form: HTMLFormElement) => {
+    await act(async () => form.requestSubmit());
+    await settle();
+  };
+  const fill = async (field: Element | null, value: string) => {
+    const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, value);
+      field?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  it("restores a reply the screen blocked, with a reason and a risk, and says when it is delivered", async () => {
+    vi.mocked(getAdminReply).mockResolvedValueOnce({ ...DETAIL, riskLevel: "BLOCKED", status: "REJECTED", allowedStatusTransitions: [] });
+    vi.mocked(moderate).mockResolvedValue({ status: "APPROVED", deliveredAt: "2026-11-22T00:10:00Z" } as never);
+    await render(<AdminReplyDetailView />);
+    const form = restoreForm() as HTMLFormElement;
+    expect(form.textContent).toContain(en("admin.restoreFalsePositiveReplyDesc"));
+    await submit(form);
+    const reason = form.querySelector("textarea");
+    expect(form.querySelector('[role="alert"]')?.textContent).toBe(en("admin.restoreFalsePositiveReasonRequired"));
+    expect(document.activeElement).toBe(reason);
+    expect(moderate).not.toHaveBeenCalled();
+
+    await fill(reason, " It quotes a film ");
+    vi.mocked(getAdminReply).mockResolvedValue({ ...DETAIL, riskLevel: "NORMAL", status: "APPROVED", allowedStatusTransitions: ["REJECTED"] });
+    await submit(form);
+    expect(moderate).toHaveBeenCalledWith({
+      targetType: "REPLY",
+      targetId: "r-1",
+      action: "RESTORE_FALSE_POSITIVE",
+      riskLevel: "NORMAL",
+      reason: "It quotes a film"
+    });
+    expect(restoreForm()).toBeNull();
+    expect(container.querySelector('[data-testid="reply-outcome"]')?.textContent).toContain(
+      en("admin.replyOutcomeRestored", { time: "" }).split(".")[0]
+    );
+  });
+
+  it("offers the restore only for an automatic block", async () => {
+    vi.mocked(getAdminReply).mockResolvedValue({ ...DETAIL, riskLevel: "HIGH", status: "REJECTED", allowedStatusTransitions: [] });
+    await render(<AdminReplyDetailView />);
+    expect(restoreForm()).toBeNull();
+    expect(trustForm()).not.toBeNull();
+  });
+
+  it("corrects the writer's trust score: a whole number, a reason, and both scores in words", async () => {
+    vi.mocked(getAdminReply).mockResolvedValue({ ...DETAIL, responderTrustScore: 35 });
+    vi.mocked(correctTrustScore).mockResolvedValueOnce({ previousTrustScore: 35, trustScore: 50 });
+    await render(<AdminReplyDetailView />);
+    const form = trustForm() as HTMLFormElement;
+    const [score, reason] = Array.from(form.querySelectorAll("input"));
+    const described = (field: HTMLInputElement) =>
+      (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+    expect(described(score)).toEqual([en("admin.trustCorrectNow", { score: "35" })]);
+    for (const wrong of ["", "101", "-1", "5.5", "abc"]) {
+      await fill(score, wrong);
+      await submit(form);
+      expect(described(score)).toContain(en("admin.trustCorrectInvalid", { min: "0", max: "100" }));
+      expect(document.activeElement).toBe(score);
+    }
+    await fill(score, "50");
+    await submit(form);
+    expect(described(reason)).toContain(en("admin.trustCorrectReasonRequired"));
+    expect(correctTrustScore).not.toHaveBeenCalled();
+
+    await fill(reason, " blocked by mistake ");
+    vi.mocked(getAdminReply).mockResolvedValue({ ...DETAIL, responderTrustScore: 50 });
+    await submit(form);
+    expect(correctTrustScore).toHaveBeenCalledWith({
+      targetType: "REPLY",
+      targetId: "r-1",
+      trustScore: 50,
+      reason: "blocked by mistake"
+    });
+    expect(form.querySelector('[role="status"]')?.textContent).toBe(en("admin.trustCorrectDone", { previous: "35", score: "50" }));
+    expect(described(score)).toEqual([en("admin.trustCorrectNow", { score: "50" })]);
+    expect([score.value, reason.value]).toEqual(["", ""]);
+  });
+
+  it("has no trust score to correct on a counselor's reply", async () => {
+    vi.mocked(getAdminReply).mockResolvedValue({ ...DETAIL, riskLevel: undefined, status: "APPROVED", fromCounselor: true });
+    await render(<AdminReplyDetailView />);
+    expect(trustForm()).toBeNull();
+  });
+
+  it("says a blocked reply does not go out, and names replies from before screening", async () => {
     vi.mocked(getAdminReply).mockResolvedValue({ ...DETAIL, riskLevel: "BLOCKED", status: "REJECTED", allowedStatusTransitions: [] });
     await render(<AdminReplyDetailView />);
     expect(container.textContent).toContain(en("admin.replyBlockedNotice"));

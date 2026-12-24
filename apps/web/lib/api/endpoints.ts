@@ -24,6 +24,8 @@ import type {
   ComplianceIncidentPacket,
   ComplianceOverviewResponse,
   CompliancePacketRequest,
+  CorrectTrustScoreRequest,
+  CorrectTrustScoreResponse,
   ConfirmRequest,
   ConfirmResponse,
   CounselLetterDetailResponse,
@@ -355,6 +357,10 @@ export const overrideLetterRisk = (id: string, body: RiskOverrideRequest, o?: Re
 /** `POST /admin/moderate` — letter or reply status/risk decision. */
 export const moderate = (body: ModerateRequest, o?: RequestOptions) =>
   api<ModerateResponse>("/admin/moderate", { ...o, method: "POST", body });
+
+/** `POST /admin/trust-score` — sets the trust score of whoever wrote the letter or reply (or of a user). */
+export const correctTrustScore = (body: CorrectTrustScoreRequest, o?: RequestOptions) =>
+  api<CorrectTrustScoreResponse>("/admin/trust-score", { ...o, method: "POST", body });
 
 /** `risk` filters by the automatic screen's result (replies from before screening match none). */
 export type AdminReplyQuery = Omit<AdminLetterQuery, "tag" | "pool">;
