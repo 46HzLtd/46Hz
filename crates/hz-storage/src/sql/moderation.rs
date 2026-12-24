@@ -11,8 +11,9 @@
 use chrono::{DateTime, Utc};
 use hz_core::moderation::{
     TRUST_DELTA_FALSE_POSITIVE_RESTORED, TRUST_DELTA_MOD_REJECTED, TRUST_DELTA_SPAM_REJECTED,
-    action, apply_trust_delta, can_restore_blocked_letter, can_transition_letter,
-    can_transition_reply, reason, recover_trust_on_approval, status_risk_label, troubling_reason,
+    TRUST_MAX, TRUST_MIN, action, apply_trust_delta, can_restore_blocked_letter,
+    can_restore_blocked_reply, can_transition_letter, can_transition_reply, reason,
+    recover_trust_on_approval, status_risk_label, troubling_reason,
 };
 use hz_core::routing::{letter_approval_needs_normal_risk, reply_approval_needs_lower_risk};
 use hz_core::{
@@ -26,7 +27,8 @@ use super::{
     insert_event, ms,
 };
 use crate::engine::{
-    ModerateLetter, ModerateReply, OverrideLetterRisk, RestoreBlockedLetter, delivery_delay,
+    CorrectTrustScore, CorrectedTrustScore, ModerateLetter, ModerateReply, OverrideLetterRisk,
+    RestoreBlockedLetter, RestoreBlockedReply, delivery_delay,
 };
 use crate::error::{StorageError, StorageResult};
 
@@ -188,6 +190,31 @@ impl SqlStorage {
             delivery_delay_seconds,
         )
         .await;
+        w.finish(result).await
+    }
+
+    pub(super) async fn restore_blocked_reply_impl(
+        &self,
+        input: RestoreBlockedReply,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Reply> {
+        may_moderate(&input.actor)?;
+        let mut w = self.begin_write("restore_blocked_reply").await?;
+        let result =
+            restore_blocked_reply_tx(w.conn(), self.dialect, input, now, delivery_delay_seconds)
+                .await;
+        w.finish(result).await
+    }
+
+    pub(super) async fn correct_trust_score_impl(
+        &self,
+        input: CorrectTrustScore,
+        now: DateTime<Utc>,
+    ) -> StorageResult<CorrectedTrustScore> {
+        may_moderate(&input.actor)?;
+        let mut w = self.begin_write("correct_trust_score").await?;
+        let result = correct_trust_score_tx(w.conn(), self.dialect, input, now).await;
         w.finish(result).await
     }
 }
@@ -627,4 +654,147 @@ async fn moderate_reply_tx(
     reply.risk_level = risk;
     reply.updated_at = now;
     Ok(reply)
+}
+
+async fn restore_blocked_reply_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    input: RestoreBlockedReply,
+    now: DateTime<Utc>,
+    delay_seconds: u32,
+) -> StorageResult<Reply> {
+    if !matches!(input.risk_level, RiskLevel::Normal | RiskLevel::Sensitive) {
+        return Err(StorageError::validation("riskLevel", "invalid"));
+    }
+    let why = clean_reason(Some(input.reason))
+        .ok_or_else(|| StorageError::validation("reason", "required"))?;
+    let mut reply = fetch_reply(conn, d, &input.reply_id, true)
+        .await?
+        .filter(|r| r.mask_state == MaskState::Full)
+        .ok_or(StorageError::NotFound)?;
+    if !can_restore_blocked_reply(reply.status, reply.risk_level, input.risk_level) {
+        return Err(StorageError::InvalidTransition {
+            from: reply.status.as_str().into(),
+            to: ReplyStatus::Approved.as_str().into(),
+        });
+    }
+    let delivered_at = now + delivery_delay(delay_seconds);
+    sqlx::query(
+        "UPDATE replies SET status = $1, risk_level = $2, delivered_at = $3, dispatched_at = NULL, \
+         updated_at = $4 WHERE id = $5",
+    )
+    .bind(ReplyStatus::Approved.as_str())
+    .bind(input.risk_level.as_str())
+    .bind(ms(delivered_at))
+    .bind(ms(now))
+    .bind(reply.id.as_str())
+    .execute(&mut *conn)
+    .await?;
+    if blocked_on_submission(conn, &reply.id).await? {
+        adjust_user_trust_tx(
+            conn,
+            d,
+            &reply.responder_id,
+            TRUST_DELTA_FALSE_POSITIVE_RESTORED,
+        )
+        .await?;
+    }
+    insert_event(
+        conn,
+        Audit {
+            target_type: ModerationTargetType::Reply,
+            target_id: &reply.id,
+            actor: AuditActor::Staff(&input.actor),
+            action: action::FALSE_POSITIVE_RESTORED,
+            reason: Some(&why),
+            previous_status: Some(&format!(
+                "{}/{}",
+                ReplyStatus::Rejected.as_str(),
+                RiskLevel::Blocked.as_str()
+            )),
+            new_status: Some(&format!(
+                "{}/{}",
+                ReplyStatus::Approved.as_str(),
+                input.risk_level.as_str()
+            )),
+        },
+        now,
+    )
+    .await?;
+    reply.status = ReplyStatus::Approved;
+    reply.risk_level = Some(input.risk_level);
+    reply.delivered_at = Some(delivered_at);
+    reply.dispatched_at = None;
+    reply.updated_at = now;
+    Ok(reply)
+}
+
+/// Whether the screen blocked the reply the moment it was submitted, which
+/// takes `TRUST_DELTA_BLOCKED_CONTENT` from its writer. The masking queue
+/// blocks a waiting reply (`PENDING` before) without taking any trust.
+async fn blocked_on_submission(conn: &mut Conn, reply_id: &str) -> StorageResult<bool> {
+    let rejection = sqlx::query(
+        "SELECT actor_role, previous_status FROM moderation_events \
+         WHERE target_type = 'REPLY' AND target_id = $1 \
+         AND new_status LIKE 'REJECTED%' AND COALESCE(previous_status, '') NOT LIKE 'REJECTED%' \
+         ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(reply_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(row) = rejection else {
+        return Ok(false);
+    };
+    Ok(row.text("actor_role")? == ActorRole::System.as_str()
+        && row.opt_text("previous_status")?.is_none())
+}
+
+async fn correct_trust_score_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    input: CorrectTrustScore,
+    now: DateTime<Utc>,
+) -> StorageResult<CorrectedTrustScore> {
+    if !(TRUST_MIN..=TRUST_MAX).contains(&input.trust_score) {
+        return Err(StorageError::validation("trustScore", "invalid"));
+    }
+    let why = clean_reason(Some(input.reason))
+        .ok_or_else(|| StorageError::validation("reason", "required"))?;
+    let row = sqlx::query(&format!(
+        "SELECT trust_score, kind FROM users WHERE id = $1{}",
+        d.lock()
+    ))
+    .bind(input.user_id.as_str())
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(StorageError::NotFound)?;
+    if row.wire::<UserKind>("kind")? == UserKind::Counselor {
+        return Err(StorageError::validation("trustScore", "not_applicable"));
+    }
+    let previous = row.int32("trust_score")?;
+    if previous != input.trust_score {
+        sqlx::query("UPDATE users SET trust_score = $1 WHERE id = $2")
+            .bind(i64::from(input.trust_score))
+            .bind(input.user_id.as_str())
+            .execute(&mut *conn)
+            .await?;
+    }
+    insert_event(
+        conn,
+        Audit {
+            target_type: ModerationTargetType::User,
+            target_id: &input.user_id,
+            actor: AuditActor::Staff(&input.actor),
+            action: action::TRUST_SCORE_CORRECTED,
+            reason: Some(&why),
+            previous_status: Some(&previous.to_string()),
+            new_status: Some(&input.trust_score.to_string()),
+        },
+        now,
+    )
+    .await?;
+    Ok(CorrectedTrustScore {
+        previous,
+        current: input.trust_score,
+    })
 }

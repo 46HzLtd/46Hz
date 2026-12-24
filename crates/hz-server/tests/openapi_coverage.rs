@@ -196,6 +196,7 @@ fn spec_route_list() -> Vec<Operation> {
         op("GET", "/admin/replies"),
         op("GET", "/admin/replies/{id}"),
         op("POST", "/admin/moderate"),
+        op("POST", "/admin/trust-score"),
         op("GET", "/admin/reports"),
         op("GET", "/admin/users"),
         op("POST", "/admin/users/{id}/suspend"),
@@ -290,6 +291,9 @@ fn admin_request_body(method: &str, path: &str) -> Option<Value> {
             Some(json!({"targetType": "LETTER", "targetId": "probe-id", "status": "APPROVED"}))
         }
         ("POST", "/api/v1/admin/letters/{id}/risk") => Some(json!({"riskLevel": "HIGH"})),
+        ("POST", "/api/v1/admin/trust-score") => Some(json!({
+            "targetType": "USER", "targetId": "probe-id", "trustScore": 50, "reason": "checked"
+        })),
         ("POST", "/api/v1/admin/users/{id}/suspend")
         | ("POST", "/api/v1/admin/users/{id}/unsuspend") => Some(json!({})),
         ("POST", "/api/v1/admin/users/{id}/delete") => {

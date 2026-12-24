@@ -2,6 +2,7 @@
 //! - 3-stage spam protection (offline heuristics, duplicate guard, AI spam flag,
 //!   crisis override, and moderator spam rejection)
 //! - no automatic rejection of a letter; a person's rejection and its `RESTORE_FALSE_POSITIVE`
+//! - putting an automatic decision right: a reply the screen blocked comes back, a trust score is set
 //! - Internal safety trust score thresholds (caution lease narrowing, reply-pool
 //!   restriction while preserving own letters/inbox/EXIT, and below-50 approval recovery)
 
@@ -272,6 +273,201 @@ async fn only_a_person_rejects_a_letter_and_the_restore_gives_back_the_trust() {
         let after_recovery = app.storage().get_user(&writer.id).await.unwrap().unwrap();
         assert_eq!(after_recovery.trust_score, 43, "42 + 1 gentle recovery");
 
+        app.close().await;
+    }
+}
+
+#[tokio::test]
+async fn staff_restore_a_wrongly_blocked_reply() {
+    for app in TestApp::engines().await {
+        app.set_settings(|s| s.delivery_delay_seconds = 120);
+        let author = app.onboard().await;
+        let letter = approved_letter(&app, &author).await;
+        app.advance(Duration::minutes(3));
+        let responder = app.onboard().await;
+        claim(&app, &responder, &letter).await.assert_status(200);
+        let threat = "Stop complaining or I will hurt you, you hear me?";
+        let sent = app
+            .post("/api/v1/replies")
+            .user(&responder)
+            .json(&json!({ "letterId": letter, "rawText": threat, "coachedText": threat }))
+            .send()
+            .await;
+        sent.assert_status(201);
+        assert_eq!(sent.json()["reply"]["riskLevel"], "BLOCKED");
+        let id = sent.json()["reply"]["id"].as_str().unwrap().to_owned();
+        let trust = async || {
+            let user = app.storage().get_user(&responder.id).await.unwrap();
+            user.unwrap().trust_score
+        };
+        assert_eq!(trust().await, 35);
+
+        let restore = |mut extra: serde_json::Value| {
+            extra["targetType"] = json!("REPLY");
+            extra["targetId"] = json!(id);
+            let request = app.post("/api/v1/admin/moderate").moderator().json(&extra);
+            async move { request.send().await }
+        };
+        for (body, wrong) in [
+            (
+                json!({"action": "RESTORE_FALSE_POSITIVE", "riskLevel": "NORMAL"}),
+                field("reason", "type"),
+            ),
+            (
+                json!({"action": "RESTORE_FALSE_POSITIVE", "riskLevel": "NORMAL", "reason": "x"}),
+                field("reason", "length_2_800"),
+            ),
+            (
+                json!({"action": "RESTORE_FALSE_POSITIVE", "reason": "a joke"}),
+                field("riskLevel", "type"),
+            ),
+            (
+                json!({"action": "RESTORE_FALSE_POSITIVE", "riskLevel": "HIGH", "reason": "a joke"}),
+                field("riskLevel", "invalid"),
+            ),
+            (
+                json!({"action": "RISK_OVERRIDE", "riskLevel": "NORMAL", "reason": "a joke"}),
+                field("action", "enum"),
+            ),
+        ] {
+            let refused = restore(body).await;
+            refused.assert_error(422, "VALIDATION_FAILED");
+            assert_eq!(fields(&refused), vec![wrong]);
+        }
+
+        let body = json!({
+            "action": "RESTORE_FALSE_POSITIVE",
+            "riskLevel": "NORMAL",
+            "reason": "Quotes a film, checked by two people"
+        });
+        let restored = restore(body.clone()).await;
+        restored.assert_status(200);
+        let done = restored.json();
+        assert_eq!(done["status"], "APPROVED", "{done}");
+        assert_eq!(done["riskLevel"], "NORMAL", "{done}");
+        assert_eq!(done["event"]["action"], "FALSE_POSITIVE_RESTORED");
+        assert_eq!(done["event"]["previousStatus"], "REJECTED/BLOCKED");
+        assert_eq!(done["event"]["newStatus"], "APPROVED/NORMAL");
+        assert_eq!(trust().await, 50);
+        restore(body).await.assert_error(409, "INVALID_TRANSITION");
+
+        // Delivered like any approved reply, after the usual delay.
+        let received = async || {
+            let inbox = get_json(&app, &author, "/api/v1/letters/inbox").await;
+            inbox["receivedReplies"].as_array().unwrap().len()
+        };
+        assert_eq!(received().await, 0);
+        app.advance(Duration::minutes(3));
+        assert_eq!(received().await, 1);
+        app.close().await;
+    }
+}
+
+#[tokio::test]
+async fn staff_set_a_trust_score_from_the_writing_in_front_of_them() {
+    for app in TestApp::engines().await {
+        app.set_settings(|s| {
+            s.delivery_delay_seconds = 0;
+            s.trust_reply_block_threshold = 15;
+        });
+        let author = app.onboard().await;
+        let responder = app.onboard().await;
+        let answered = approved_letter(&app, &author).await;
+        let open = approved_letter(&app, &author).await;
+        let reply = replied(&app, &responder, &answered).await;
+        let own = submitted_letter(&app, &responder, LETTER).await;
+        let correct = |body: serde_json::Value| {
+            let request = app
+                .post("/api/v1/admin/trust-score")
+                .moderator()
+                .json(&body);
+            async move { request.send().await }
+        };
+
+        // Too low to answer anybody, set by the letter they wrote.
+        let lowered = correct(json!({
+            "targetType": "LETTER", "targetId": own, "trustScore": 5, "reason": "three spam letters"
+        }))
+        .await;
+        lowered.assert_status(200);
+        assert_eq!(
+            lowered.json(),
+            json!({"previousTrustScore": 50, "trustScore": 5}),
+            "the scores, and nobody's id"
+        );
+        claim(&app, &responder, &open)
+            .await
+            .assert_error(403, "TRUST_RESTRICTED");
+        // Put right by the reply they wrote: it counts from the next request on.
+        let raised = correct(json!({
+            "targetType": "reply", "targetId": reply, "trustScore": 50, "reason": "taken by mistake"
+        }))
+        .await;
+        raised.assert_status(200);
+        assert_eq!(
+            raised.json(),
+            json!({"previousTrustScore": 5, "trustScore": 50})
+        );
+        claim(&app, &responder, &open).await.assert_status(200);
+        correct(json!({
+            "targetType": "USER", "targetId": responder.id, "trustScore": 50, "reason": "kept"
+        }))
+        .await
+        .assert_status(200);
+        assert_eq!(
+            audit_actions(&app, &responder.id).await,
+            vec!["TRUST_SCORE_CORRECTED"; 3]
+        );
+
+        // The access log names the person each time.
+        let log = app
+            .get("/api/v1/admin/access-log?pageSize=50")
+            .admin()
+            .send()
+            .await;
+        log.assert_status(200);
+        let log = log.json();
+        let named = log["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["targetKind"] == "USER" && row["targetId"] == responder.id.as_str())
+            .count();
+        assert_eq!(named, 3, "{log}");
+
+        for (body, wrong) in [
+            (
+                json!({"targetType": "LETTER", "targetId": own, "reason": "why"}),
+                field("trustScore", "type"),
+            ),
+            (
+                json!({"targetType": "LETTER", "targetId": own, "trustScore": 101, "reason": "why"}),
+                field("trustScore", "range_0_100"),
+            ),
+            (
+                json!({"targetType": "LETTER", "targetId": own, "trustScore": 50.5, "reason": "why"}),
+                field("trustScore", "type"),
+            ),
+            (
+                json!({"targetType": "LETTER", "targetId": own, "trustScore": 50}),
+                field("reason", "type"),
+            ),
+            (
+                json!({"targetType": "COMMENT", "targetId": own, "trustScore": 50, "reason": "why"}),
+                field("targetType", "enum"),
+            ),
+        ] {
+            let refused = correct(body).await;
+            refused.assert_error(422, "VALIDATION_FAILED");
+            assert_eq!(fields(&refused), vec![wrong]);
+        }
+        for (target_type, id) in [("LETTER", "nope"), ("REPLY", "nope"), ("USER", "nope")] {
+            correct(json!({
+                "targetType": target_type, "targetId": id, "trustScore": 50, "reason": "why"
+            }))
+            .await
+            .assert_error(404, "NOT_FOUND");
+        }
         app.close().await;
     }
 }

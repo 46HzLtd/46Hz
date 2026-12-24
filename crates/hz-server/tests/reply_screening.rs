@@ -437,7 +437,7 @@ async fn approving_a_high_reply_needs_a_lower_risk() {
         assert_eq!(body["event"]["previousStatus"], "PENDING/HIGH");
         assert_eq!(body["event"]["newStatus"], "APPROVED/SENSITIVE");
 
-        // A BLOCKED reply was rejected: there is no way back.
+        // A BLOCKED reply was rejected: an ordinary decision has no way back.
         moderate(json!({
             "targetType": "REPLY",
             "targetId": blocked_id,

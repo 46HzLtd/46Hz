@@ -226,6 +226,7 @@ fn infer_target(
             let id = segment_after(uri_path, "/api/v1/admin/users/");
             (Some("USER".to_owned()), id.clone(), id)
         }
+        "/api/v1/admin/trust-score" => (Some("USER".to_owned()), None, None),
         "/api/v1/admin/support-resources/{id}" => (
             Some("SUPPORT_RESOURCE".to_owned()),
             segment_after(uri_path, "/api/v1/admin/support-resources/"),

@@ -10,14 +10,16 @@ mod common;
 
 use chrono::{DateTime, Utc};
 use common::*;
+use hz_core::lease::ClaimError;
 use hz_core::moderation::{action, reason, troubling_reason};
 use hz_core::{
     ActorRole, ModerationTargetType, OriginTargetType, OriginTier, Reply, ReplyStatus, RiskLevel,
     StaffRole,
 };
 use hz_storage::{
-    AdminReplyQuery, DeleteLetterOutcome, ModerateReply, SqlStorage, StorageEngine, StorageError,
-    SubmitFeedback, testing,
+    AdminReplyQuery, CompletePendingReply, CorrectTrustScore, CorrectedTrustScore,
+    DeleteLetterOutcome, ModerateReply, RestoreBlockedReply, SqlStorage, StorageEngine,
+    StorageError, SubmitFeedback, testing,
 };
 
 dual!(
@@ -26,6 +28,10 @@ dual!(
     a_moderator_only_lowers_a_reply_risk_and_a_rejection_keeps_it,
     an_automatic_reply_escalation_never_keeps_the_letter,
     a_human_decision_on_a_screened_reply_still_keeps_the_letter,
+    a_wrongly_blocked_reply_is_restored_with_the_trust_it_took,
+    only_an_automatic_block_is_restored,
+    a_restore_takes_no_place_from_someone_who_is_writing,
+    staff_set_a_trust_score_and_the_audit_log_keeps_both,
     admin_reply_list_and_compliance_show_the_risk,
 );
 
@@ -222,7 +228,7 @@ async fn approving_a_high_reply_needs_a_lower_risk(s: SqlStorage) {
         ActorRole::Admin,
     );
 
-    // BLOCKED replies are already rejected: there is no way back.
+    // BLOCKED replies are already rejected: an ordinary decision has no way back.
     assert!(matches!(
         moderate(
             &s,
@@ -543,6 +549,266 @@ async fn a_human_decision_on_a_screened_reply_still_keeps_the_letter(s: SqlStora
         info.troubling_reason.as_deref(),
         Some(troubling_reason::AUTHOR_SUSPENDED)
     );
+}
+
+fn restore(reply_id: &str, risk_level: RiskLevel, reason: &str) -> RestoreBlockedReply {
+    RestoreBlockedReply {
+        reply_id: reply_id.to_owned(),
+        risk_level,
+        reason: reason.to_owned(),
+        actor: testing::test_actor(StaffRole::Moderator),
+    }
+}
+
+async fn trust(s: &SqlStorage, user_id: &str) -> i32 {
+    s.get_user(user_id).await.unwrap().unwrap().trust_score
+}
+
+async fn a_wrongly_blocked_reply_is_restored_with_the_trust_it_took(s: SqlStorage) {
+    const DELAY: u32 = 600;
+    let author = user(&s).await;
+    let writer = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let blocked = submit_with(&s, &letter.id, &writer.id, RiskLevel::Blocked, mins(1)).await;
+    assert_eq!(trust(&s, &writer.id).await, 35);
+    // A moderator who confirms it first changes nothing about what is given back.
+    moderate(&s, &blocked.id, ReplyStatus::Rejected, None)
+        .await
+        .unwrap();
+
+    let input = restore(&blocked.id, RiskLevel::Normal, " a figure of speech ");
+    let restored = s
+        .restore_blocked_reply(input, mins(40), DELAY)
+        .await
+        .unwrap();
+    assert_eq!(restored.status, ReplyStatus::Approved);
+    assert_eq!(restored.risk_level, Some(RiskLevel::Normal));
+    assert_eq!(restored.delivered_at, Some(mins(50)), "the usual delay");
+    assert_eq!(restored.dispatched_at, None);
+    assert_eq!(s.get_reply(&blocked.id).await.unwrap().unwrap(), restored);
+    assert_eq!(trust(&s, &writer.id).await, 50);
+    assert_event(
+        &last_event(&s, ModerationTargetType::Reply, &blocked.id).await,
+        action::FALSE_POSITIVE_RESTORED,
+        Some("a figure of speech"),
+        Some("REJECTED/BLOCKED"),
+        Some("APPROVED/NORMAL"),
+        ActorRole::Moderator,
+    );
+
+    // Its author reads it when the delay is over.
+    let received = async |now| {
+        s.list_received_replies(&author.id, now, 10)
+            .await
+            .unwrap()
+            .len()
+    };
+    assert_eq!((received(mins(49)).await, received(mins(50)).await), (0, 1));
+    // What stays: the one reply is used up, the sealed origin keeps its longer
+    // period, and the letter is none the more troubling for it.
+    let lease = s.get_match(&letter.id, &writer.id).await.unwrap().unwrap();
+    assert_eq!(lease.status, hz_core::MatchStatus::Responded);
+    assert_eq!(
+        reply_origin_tier(&s, &blocked.id).await,
+        (
+            OriginTier::Troubling,
+            Some(troubling_reason::REPLY_SUBMITTED_BLOCKED.to_owned())
+        )
+    );
+    let info = s.letter_retention_info(&letter.id, 12).await.unwrap();
+    assert!(!info.retained_on_delete, "{info:?}");
+
+    // Once is enough.
+    let again = restore(&blocked.id, RiskLevel::Normal, "again");
+    assert!(matches!(
+        s.restore_blocked_reply(again, mins(41), DELAY).await,
+        Err(StorageError::InvalidTransition { .. })
+    ));
+    assert_eq!(trust(&s, &writer.id).await, 50);
+}
+
+async fn only_an_automatic_block_is_restored(s: SqlStorage) {
+    let author = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let waiting = submit_with(&s, &letter.id, &user(&s).await.id, RiskLevel::High, mins(1)).await;
+    let refused = submit_with(&s, &letter.id, &user(&s).await.id, RiskLevel::High, mins(2)).await;
+    moderate(&s, &refused.id, ReplyStatus::Rejected, None)
+        .await
+        .unwrap();
+    for reply in [&waiting, &refused] {
+        let before = s.get_reply(&reply.id).await.unwrap().unwrap();
+        assert!(matches!(
+            s.restore_blocked_reply(restore(&reply.id, RiskLevel::Normal, "why"), mins(31), 0)
+                .await,
+            Err(StorageError::InvalidTransition { .. })
+        ));
+        assert_eq!(s.get_reply(&reply.id).await.unwrap().unwrap(), before);
+    }
+
+    // The masking queue takes no trust when it blocks a waiting reply, so
+    // nothing is given back for one. Until it is masked staff cannot act on it.
+    let writer = user(&s).await;
+    s.claim_letter_for_reply(&letter.id, &writer.id, mins(3), LEASE)
+        .await
+        .unwrap();
+    let mut input = reply_input(&letter.id, &writer.id);
+    input.mask_state = hz_core::MaskState::Pending;
+    input.pending_text = Some("sealed for the queue".into());
+    let queued = s.submit_reply(input, mins(3), LEASE).await.unwrap();
+    assert!(matches!(
+        s.restore_blocked_reply(restore(&queued.id, RiskLevel::Normal, "why"), mins(4), 0)
+            .await,
+        Err(StorageError::NotFound)
+    ));
+    let update = CompletePendingReply {
+        id: queued.id.clone(),
+        raw_text: "masked".into(),
+        coached_text: "masked".into(),
+        risk_level: RiskLevel::Blocked,
+    };
+    s.complete_pending_reply_masking(update, mins(5))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(trust(&s, &writer.id).await, 50);
+
+    // A risk it cannot come back with, and no reason: refused, nothing changed.
+    for (input, field, code) in [
+        (
+            restore(&queued.id, RiskLevel::High, "why"),
+            "riskLevel",
+            "invalid",
+        ),
+        (
+            restore(&queued.id, RiskLevel::Normal, "  "),
+            "reason",
+            "required",
+        ),
+    ] {
+        match s.restore_blocked_reply(input, mins(6), 0).await {
+            Err(StorageError::Validation { field: f, code: c }) => {
+                assert_eq!((f.as_str(), c.as_str()), (field, code));
+            }
+            other => panic!("expected {field} {code}, got {other:?}"),
+        }
+    }
+    let input = restore(&queued.id, RiskLevel::Sensitive, "why");
+    let restored = s.restore_blocked_reply(input, mins(6), 0).await.unwrap();
+    assert_eq!(restored.risk_level, Some(RiskLevel::Sensitive));
+    assert_eq!(trust(&s, &writer.id).await, 50, "nothing was taken");
+}
+
+/// A blocked reply frees its place. When it comes back while somebody else
+/// holds the last one, they still finish; nobody new gets in.
+async fn a_restore_takes_no_place_from_someone_who_is_writing(s: SqlStorage) {
+    let author = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    sqlx::query("UPDATE letters SET max_replies = 1 WHERE id = $1")
+        .bind(letter.id.as_str())
+        .execute(s.pool())
+        .await
+        .unwrap();
+    let blocked = user(&s).await;
+    let blocked = submit_with(&s, &letter.id, &blocked.id, RiskLevel::Blocked, mins(1)).await;
+    let writing = user(&s).await;
+    s.claim_letter_for_reply(&letter.id, &writing.id, mins(2), LEASE)
+        .await
+        .unwrap();
+    let input = restore(&blocked.id, RiskLevel::Normal, "a joke");
+    s.restore_blocked_reply(input, mins(3), 0).await.unwrap();
+
+    let late = user(&s).await;
+    assert!(matches!(
+        s.claim_letter_for_reply(&letter.id, &late.id, mins(4), LEASE)
+            .await,
+        Err(StorageError::Claim(ClaimError::ResonanceLimitReached))
+    ));
+    let written = s
+        .submit_reply(reply_input(&letter.id, &writing.id), mins(5), LEASE)
+        .await
+        .unwrap();
+    assert_eq!(written.status, ReplyStatus::Pending);
+    // Without a lease, or with one that ran out, the cap holds as before.
+    assert!(matches!(
+        s.submit_reply(reply_input(&letter.id, &late.id), mins(6), LEASE)
+            .await,
+        Err(StorageError::Claim(ClaimError::ResonanceLimitReached))
+    ));
+}
+
+async fn staff_set_a_trust_score_and_the_audit_log_keeps_both(s: SqlStorage) {
+    let person = user(&s).await;
+    let correct = |user_id: &str, trust_score, reason: &str| CorrectTrustScore {
+        user_id: user_id.to_owned(),
+        trust_score,
+        reason: reason.to_owned(),
+        actor: testing::test_actor(StaffRole::Moderator),
+    };
+    for (score, previous) in [(5, 50), (100, 5), (0, 100), (0, 0)] {
+        assert_eq!(
+            s.correct_trust_score(correct(&person.id, score, "checked"), mins(1))
+                .await
+                .unwrap(),
+            CorrectedTrustScore {
+                previous,
+                current: score
+            }
+        );
+        assert_eq!(trust(&s, &person.id).await, score);
+        assert_event(
+            &last_event(&s, ModerationTargetType::User, &person.id).await,
+            action::TRUST_SCORE_CORRECTED,
+            Some("checked"),
+            Some(&previous.to_string()),
+            Some(&score.to_string()),
+            ActorRole::Moderator,
+        );
+    }
+
+    let events = events_for(&s, ModerationTargetType::User, &person.id)
+        .await
+        .len();
+    for (input, field) in [
+        (correct(&person.id, -1, "checked"), "trustScore"),
+        (correct(&person.id, 101, "checked"), "trustScore"),
+        (correct(&person.id, 50, " "), "reason"),
+    ] {
+        match s.correct_trust_score(input, mins(2)).await {
+            Err(StorageError::Validation { field: f, .. }) => assert_eq!(f, field),
+            other => panic!("expected {field}, got {other:?}"),
+        }
+    }
+    assert!(matches!(
+        s.correct_trust_score(correct("nobody", 50, "checked"), mins(2))
+            .await,
+        Err(StorageError::NotFound)
+    ));
+    assert_eq!(trust(&s, &person.id).await, 0);
+    assert_eq!(
+        events_for(&s, ModerationTargetType::User, &person.id)
+            .await
+            .len(),
+        events
+    );
+
+    // A counselor's row holds no score.
+    sqlx::query("UPDATE users SET kind = 'COUNSELOR' WHERE id = $1")
+        .bind(person.id.as_str())
+        .execute(s.pool())
+        .await
+        .unwrap();
+    match s
+        .correct_trust_score(correct(&person.id, 50, "checked"), mins(3))
+        .await
+    {
+        Err(StorageError::Validation { field, code }) => {
+            assert_eq!(
+                (field.as_str(), code.as_str()),
+                ("trustScore", "not_applicable")
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
 }
 
 async fn admin_reply_list_and_compliance_show_the_risk(s: SqlStorage) {

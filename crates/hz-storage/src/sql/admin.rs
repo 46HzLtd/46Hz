@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use hz_core::compliance::{IncidentSource, IncidentTargetType};
 use hz_core::{
     LetterPool, LetterStatus, ModerationEvent, ModerationTargetType, OriginTargetType, ReplyStatus,
+    UserKind,
 };
 
 use super::counsel::{ANSWERED, QUEUE_STATUSES};
@@ -271,7 +272,7 @@ impl SqlStorage {
         args.push(Arg::Int(offset));
         let offset_param = args.len();
         // A reply the screen found HIGH waits as PENDING; a BLOCKED one is
-        // already rejected for good and needs nobody.
+        // already rejected and waits for nobody (a moderator may restore it).
         let order = order_by(
             query.order,
             "r",
@@ -341,7 +342,8 @@ impl SqlStorage {
     ) -> StorageResult<Option<AdminReplyDetail>> {
         let sql = format!(
             "SELECT {REPLY_COLS}, l.processed_text AS letter_processed_text, \
-             u.anonymous_handle AS responder_handle, u.trust_score AS responder_trust_score \
+             u.anonymous_handle AS responder_handle, u.trust_score AS responder_trust_score, \
+             u.kind AS responder_kind \
              FROM replies r JOIN letters l ON l.id = r.letter_id JOIN users u ON u.id = r.responder_id \
              WHERE r.id = $1 AND r.mask_state = 'FULL'"
         );
@@ -357,6 +359,7 @@ impl SqlStorage {
             letter_processed_text: row.text("letter_processed_text")?,
             responder_handle: row.text("responder_handle")?,
             responder_trust_score: row.int32("responder_trust_score")?,
+            from_counselor: row.wire::<UserKind>("responder_kind")? == UserKind::Counselor,
         }))
     }
 

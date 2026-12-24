@@ -4034,7 +4034,7 @@ const BLOCKED_REPLY = "Whoever made you feel this small, I would hurt them if I 
  * a signal (held SENSITIVE without AI and approved as before), and its delivered text is masked offline while
  * staff read the raw text. A crisis reply (HIGH) waits, routes its writer to the support resources, alerts
  * staff (`moderation.alert`, no text) and is approved only with a lower risk; a threat (BLOCKED) is REJECTED
- * for good. Both escalate the reply's origin record to TROUBLING, the staff reply list filters by risk, and the
+ * and comes back only as a false positive, with a reason. Both escalate the reply's origin record to TROUBLING, the staff reply list filters by risk, and the
  * per-person `submit_reply` limit counts every attempt before the lease check (no lease, no AI call).
  */
 async function verifyReplyScreening(ctx: Context, opts: { sseTimeout: number }): Promise<void> {
@@ -4106,7 +4106,7 @@ async function verifyReplyScreening(ctx: Context, opts: { sseTimeout: number }):
     `the ${highRisk} reply is ${highRisk === "HIGH" ? "held (PENDING)" : "rejected"} and its writer is routed to the support resources`
   );
 
-  // A threat: rejected for good, its writer routed to support, staff alerted.
+  // A threat: rejected at once, its writer routed to support, staff alerted.
   const blocked = await submitScreened("blockedResponder", BLOCKED_REPLY);
   const blockedId: string = blocked.json.reply.id;
   equal(
@@ -4221,7 +4221,7 @@ async function verifyReplyScreening(ctx: Context, opts: { sseTimeout: number }):
     "my records never say why the record is troubling"
   );
 
-  // Approval: a HIGH reply only with a lower risk; a BLOCKED one never; a hotline reply as before.
+  // Approval: a HIGH reply only with a lower risk; a BLOCKED one only as a false positive; a hotline reply as before.
   if (highRisk === "HIGH") {
     const plain = await post("/api/v1/admin/moderate", { staff: ctx.moderator, body: { targetType: "REPLY", targetId: highId, status: "APPROVED" } });
     expectError(plain, 422, "VALIDATION_FAILED", "approving a HIGH reply without a lower risk");
@@ -4267,8 +4267,39 @@ async function verifyReplyScreening(ctx: Context, opts: { sseTimeout: number }):
     }),
     409,
     "INVALID_TRANSITION",
-    "a BLOCKED reply never comes back (REJECTED -> APPROVED, even with a lower risk)"
+    "an ordinary decision never brings a BLOCKED reply back (REJECTED -> APPROVED, even with a lower risk)"
   );
+  const restoreBody = { targetType: "REPLY", targetId: blockedId, action: "RESTORE_FALSE_POSITIVE", riskLevel: "NORMAL" };
+  const noReason = await post("/api/v1/admin/moderate", { staff: ctx.moderator, body: restoreBody });
+  expectError(noReason, 422, "VALIDATION_FAILED", "restoring a BLOCKED reply without a reason");
+  const restored = expectStatus(
+    await post("/api/v1/admin/moderate", { staff: ctx.moderator, body: { ...restoreBody, reason: "verify_backend: a figure of speech" } }),
+    200,
+    "MODERATOR restores the BLOCKED reply as a false positive"
+  );
+  equal(
+    [restored.status, restored.riskLevel, restored.event?.action, restored.event?.previousStatus, restored.event?.newStatus],
+    ["APPROVED", "NORMAL", "FALSE_POSITIVE_RESTORED", "REJECTED/BLOCKED", "APPROVED/NORMAL"],
+    "it is APPROVED at the named risk, and the audit row says what was undone"
+  );
+  const inboxRestored = expectStatus(await get("/api/v1/letters/inbox", { user: author }), 200, "screenAuthor inbox after the restore");
+  check((inboxRestored.receivedReplies as Json[]).some((r) => r.id === blockedId), "the restored reply is delivered to the author");
+  const trustOf = async (): Promise<number> =>
+    expectStatus(await get("/api/v1/session/me", { user: blocked.responder }), 200, "blockedResponder reads their settings").user.trustScore;
+  const trustBack = await trustOf();
+  equal(trustBack, 50, "its writer has the trust back that the block took");
+
+  // The trust score itself can be put right, from the writing in front of the moderator; the answer names nobody.
+  const corrected = expectStatus(
+    await post("/api/v1/admin/trust-score", {
+      staff: ctx.moderator,
+      body: { targetType: "REPLY", targetId: blockedId, trustScore: 60, reason: "verify_backend: corrected" }
+    }),
+    200,
+    "MODERATOR corrects the trust score of the reply's writer"
+  );
+  equal(corrected, { previousTrustScore: 50, trustScore: 60 }, "the answer carries both scores and no user id");
+  equal(await trustOf(), 60, "the new score is in force at once");
   if (["NORMAL", "SENSITIVE"].includes(hotlineRisk)) {
     const approved = expectStatus(
       await post("/api/v1/admin/moderate", { staff: ctx.moderator, body: { targetType: "REPLY", targetId: hotlineId, status: "APPROVED" } }),

@@ -754,6 +754,36 @@ pub struct RestoreBlockedLetter {
     pub actor: StaffActor,
 }
 
+/// Undoes the automatic screen's rejection of a reply
+/// ([`StorageEngine::restore_blocked_reply`]).
+#[derive(Debug, Clone)]
+pub struct RestoreBlockedReply {
+    pub reply_id: String,
+    /// `NORMAL` or `SENSITIVE`.
+    pub risk_level: RiskLevel,
+    /// Why the screen was wrong. Required.
+    pub reason: String,
+    pub actor: StaffActor,
+}
+
+/// Staff set a person's trust score ([`StorageEngine::correct_trust_score`]).
+#[derive(Debug, Clone)]
+pub struct CorrectTrustScore {
+    pub user_id: String,
+    /// `TRUST_MIN..=TRUST_MAX`.
+    pub trust_score: i32,
+    /// Required.
+    pub reason: String,
+    pub actor: StaffActor,
+}
+
+/// A person's trust score before and after a correction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CorrectedTrustScore {
+    pub previous: i32,
+    pub current: i32,
+}
+
 #[derive(Debug, Clone)]
 pub struct OverrideLetterRisk {
     pub letter_id: String,
@@ -1281,6 +1311,8 @@ pub struct AdminReplyDetail {
     pub letter_processed_text: String,
     pub responder_handle: String,
     pub responder_trust_score: i32,
+    /// Staff wrote it (a counselor's reply): there is no trust score to correct.
+    pub from_counselor: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -3267,6 +3299,33 @@ pub trait StorageEngine: Send + Sync + 'static {
         let _ = spam;
         self.moderate_reply(input, now, delivery_delay_seconds)
             .await
+    }
+    /// A moderator undoes the automatic rejection of a `BLOCKED` reply
+    /// (`hz_core::moderation::can_restore_blocked_reply`): it is approved at
+    /// the named risk and delivered after the usual delay, and its writer gets
+    /// back the trust the block took (nothing when the masking queue rejected
+    /// it, which takes none). The used lease, the sealed origin with its longer
+    /// period and the earlier audit row stay.
+    async fn restore_blocked_reply(
+        &self,
+        input: RestoreBlockedReply,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Reply> {
+        let _ = (input, now, delivery_delay_seconds);
+        Err(crate::StorageError::Forbidden)
+    }
+    /// Sets a person's trust score and writes `TRUST_SCORE_CORRECTED` with the
+    /// scores before and after, also when they are the same (reviewed and
+    /// kept). `NotFound` for an unknown user; `Validation` for a score outside
+    /// `TRUST_MIN..=TRUST_MAX` and for a counselor, who holds none.
+    async fn correct_trust_score(
+        &self,
+        input: CorrectTrustScore,
+        now: DateTime<Utc>,
+    ) -> StorageResult<CorrectedTrustScore> {
+        let _ = (input, now);
+        Err(crate::StorageError::Forbidden)
     }
     async fn admin_list_letters(&self, query: AdminLetterQuery) -> StorageResult<AdminLetterPage>;
     async fn admin_list_replies(&self, query: AdminReplyQuery) -> StorageResult<AdminReplyPage>;

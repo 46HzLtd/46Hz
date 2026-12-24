@@ -99,6 +99,14 @@ fn admin_routes() -> Vec<Route> {
             Some(json!({"riskLevel": "HIGH"})),
             Staff,
         ),
+        route(
+            Method::POST,
+            "/api/v1/admin/trust-score",
+            Some(
+                json!({"targetType": "USER", "targetId": MISSING, "trustScore": 50, "reason": "checked"}),
+            ),
+            Staff,
+        ),
         route(Method::GET, "/api/v1/admin/reports", None, Staff),
         route(Method::GET, "/api/v1/admin/moderation-log", None, Staff),
         route(Method::GET, "/api/v1/admin/compliance", None, Staff),
@@ -1227,6 +1235,10 @@ async fn admin_letter_queue_filters_pages_and_details() {
             (
                 "/api/v1/admin/translations".to_owned(),
                 json!({"targetType": "LETTER", "targetId": draft}),
+            ),
+            (
+                "/api/v1/admin/trust-score".to_owned(),
+                json!({"targetType": "LETTER", "targetId": draft, "trustScore": 50, "reason": "checked"}),
             ),
         ] {
             app.post(&path)

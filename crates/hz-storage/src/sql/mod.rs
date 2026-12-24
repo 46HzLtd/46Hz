@@ -1350,6 +1350,24 @@ impl StorageEngine for SqlStorage {
             .await
     }
 
+    async fn restore_blocked_reply(
+        &self,
+        input: RestoreBlockedReply,
+        now: DateTime<Utc>,
+        delivery_delay_seconds: u32,
+    ) -> StorageResult<Reply> {
+        self.restore_blocked_reply_impl(input, trunc(now), delivery_delay_seconds)
+            .await
+    }
+
+    async fn correct_trust_score(
+        &self,
+        input: CorrectTrustScore,
+        now: DateTime<Utc>,
+    ) -> StorageResult<CorrectedTrustScore> {
+        self.correct_trust_score_impl(input, trunc(now)).await
+    }
+
     async fn admin_list_letters(&self, query: AdminLetterQuery) -> StorageResult<AdminLetterPage> {
         self.admin_list_letters_impl(query).await
     }

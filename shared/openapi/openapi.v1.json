@@ -1389,7 +1389,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`targetType` / `action` / `status` / `riskLevel` enum, `reason` length_0_800; `riskLevel` required: approving a peer-pool letter needs NORMAL, and approving a reply the screen found HIGH needs NORMAL or SENSITIVE; `riskLevel` invalid: a reply's risk is only ever named as NORMAL or SENSITIVE, and a REJECTED decision keeps the reply's stored risk)",
+            "description": "VALIDATION_FAILED (`targetType` / `action` / `status` / `riskLevel` enum, `reason` length_0_800, and length_2_800 with `RESTORE_FALSE_POSITIVE`; `riskLevel` required: approving a peer-pool letter needs NORMAL, and approving a reply the screen found HIGH needs NORMAL or SENSITIVE; `riskLevel` invalid: a reply's risk is only ever named as NORMAL or SENSITIVE, and a REJECTED decision keeps the reply's stored risk)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3631,6 +3631,87 @@
           },
           "503": {
             "description": "AI_UNAVAILABLE (translation disabled, unconfigured, or provider error)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/trust-score": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "correctTrustScore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectTrustScoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The person's trust score is the given one from the next request on; audit `TRUST_SCORE_CORRECTED` with both scores, also when they are the same",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectTrustScoreResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND (also a letter its writer never sent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`targetType` enum, `targetId` length_1_128, `trustScore` type / range_0_100 / not_applicable for a counselor's reply, `reason` length_2_800)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7423,6 +7504,13 @@
             ],
             "format": "date-time"
           },
+          "fromCounselor": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` when a counselor wrote it from the staff console: there is no\ntrust score to correct. Absent from older servers."
+          },
           "id": {
             "type": "string"
           },
@@ -9032,6 +9120,54 @@
           },
           "translatedText": {
             "type": "string"
+          }
+        }
+      },
+      "CorrectTrustScoreRequest": {
+        "type": "object",
+        "description": "`POST /admin/trust-score`. The person is named by what they wrote, so staff\ncan correct a score from the letter or reply in front of them.",
+        "required": [
+          "targetType",
+          "targetId",
+          "trustScore",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Trimmed, 2 to `validation.staffReasonMax` (`GET /config/public`) UTF-16\nunits; kept in the audit log."
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string",
+            "description": "`LETTER` (its writer) | `REPLY` (its writer) | `USER`."
+          },
+          "trustScore": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 to 100. The current score again records that it was reviewed and kept.",
+            "maximum": 100,
+            "minimum": 0
+          }
+        }
+      },
+      "CorrectTrustScoreResponse": {
+        "type": "object",
+        "required": [
+          "previousTrustScore",
+          "trustScore"
+        ],
+        "properties": {
+          "previousTrustScore": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The score the correction replaced, read when it was written."
+          },
+          "trustScore": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -11989,7 +12125,7 @@
       },
       "ModerateRequest": {
         "type": "object",
-        "description": "`POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`\nrequired, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`\n(`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`\nletters only: `riskLevel` NORMAL, or SENSITIVE for a counselor-pool letter,\nand non-empty `reason` required). Replies: `status` required, `action` absent or `MODERATE`.\n`newStatus` is accepted as an alias of `status`. Optional `spam: true` with\na `REJECTED` decision applies the spam trust penalty and keeps ordinary\norigin retention.",
+        "description": "`POST /admin/moderate`. Letters: `action` `MODERATE` (default; `status`\nrequired, `riskLevel` defaults to the current risk), `RISK_OVERRIDE`\n(`riskLevel` required), or `RESTORE_FALSE_POSITIVE` (`REJECTED` + `BLOCKED`\nletters only: `riskLevel` NORMAL, or SENSITIVE for a counselor-pool letter,\nand non-empty `reason` required). Replies: `action` `MODERATE` (default;\n`status` required) or `RESTORE_FALSE_POSITIVE` (only a reply the automatic\nscreen blocked, `REJECTED` + `BLOCKED`: `riskLevel` NORMAL or SENSITIVE and\na non-empty `reason` required).\n`newStatus` is accepted as an alias of `status`. Optional `spam: true` with\na `REJECTED` decision applies the spam trust penalty and keeps ordinary\norigin retention.",
         "required": [
           "targetType",
           "targetId"
@@ -12016,7 +12152,7 @@
               },
               {
                 "$ref": "#/components/schemas/RiskLevel",
-                "description": "Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`\n(`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). A peer-pool\nletter is approved (or restored) only with NORMAL, else\n`422 VALIDATION_FAILED riskLevel: required`: the people who reply never\nsee one at another risk. Replies: optional,\nNORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:\ninvalid`); stored with an APPROVED or PENDING decision, ignored with a\nREJECTED one (the reply keeps its risk). Approving a reply the screen\nfound HIGH needs it (`422 VALIDATION_FAILED riskLevel: required`)."
+                "description": "Letters: required with `MODERATE`, `RISK_OVERRIDE`, and `RESTORE_FALSE_POSITIVE`\n(`NORMAL` or `SENSITIVE` only for `RESTORE_FALSE_POSITIVE`). A peer-pool\nletter is approved (or restored) only with NORMAL, else\n`422 VALIDATION_FAILED riskLevel: required`: the people who reply never\nsee one at another risk. Replies: optional,\nNORMAL or SENSITIVE only (anything else `422 VALIDATION_FAILED riskLevel:\ninvalid`); stored with an APPROVED or PENDING decision, ignored with a\nREJECTED one (the reply keeps its risk). Approving a reply the screen\nfound HIGH needs it (`422 VALIDATION_FAILED riskLevel: required`), and\nso does `RESTORE_FALSE_POSITIVE`."
               }
             ]
           },

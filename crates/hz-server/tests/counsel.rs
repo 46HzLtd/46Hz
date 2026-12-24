@@ -448,6 +448,24 @@ async fn a_counselor_answers_a_minors_letter() {
             .await
             .unwrap();
         assert_eq!(origins.len(), 1, "a sealed origin record, like any reply");
+        // Staff wrote it: the review page says so, and there is no score.
+        let review = app
+            .get(&format!("/api/v1/admin/replies/{reply_id}"))
+            .moderator()
+            .send()
+            .await;
+        review.assert_status(200);
+        assert_eq!(review.json()["fromCounselor"], true);
+        let score = app
+            .post("/api/v1/admin/trust-score")
+            .moderator()
+            .json(&json!({
+                "targetType": "REPLY", "targetId": reply_id, "trustScore": 10, "reason": "checked"
+            }))
+            .send()
+            .await;
+        score.assert_error(422, "VALIDATION_FAILED");
+        assert_eq!(fields(&score), vec![field("trustScore", "not_applicable")]);
         let answered = app
             .get("/api/v1/admin/counsel/letters?state=answered")
             .moderator()
