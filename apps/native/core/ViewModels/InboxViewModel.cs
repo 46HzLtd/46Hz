@@ -123,7 +123,8 @@ public sealed class SentReplyItemViewModel : LocalizedObject
 
 /// <summary>
 /// Inbox (spec §4.5): the user's letters and sent replies; own letters are mirrored into the keepsake vault, and
-/// while the server is unreachable the vault copy is shown. <c>reply.delivered</c> refreshes and announces.
+/// while the server is unreachable the vault copy is shown. <c>reply.delivered</c> refreshes and announces. A sent reply
+/// can be deleted here, which is the one place that always shows it (a masked letter's page does not).
 /// </summary>
 public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMessage>, IRecipient<LetterboxLeftMessage>
 {
@@ -131,22 +132,27 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
     private readonly ActiveServerContext _active;
     private readonly KeepsakeVaultService _vault;
     private readonly INavigator _navigator;
+    private readonly IDialogs _dialogs;
 
     /// <summary>Counts the letterboxes left: an answer asked for in one fills neither the list nor the vault after it.</summary>
     private int _left;
 
     public InboxViewModel(HzApiClient api, ActiveServerContext active, KeepsakeVaultService vault, INavigator navigator,
-        IMessenger messenger, I18nService i18n)
+        IDialogs dialogs, IMessenger messenger, I18nService i18n)
         : base(i18n)
     {
         _api = api ?? throw new ArgumentNullException(nameof(api));
         _active = active ?? throw new ArgumentNullException(nameof(active));
         _vault = vault ?? throw new ArgumentNullException(nameof(vault));
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
+        _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<HzEventMessage>(this);
         messenger.Register<LetterboxLeftMessage>(this);
     }
+
+    /// <summary>How many sent replies the inbox asks for (the server's most): each can be deleted from here.</summary>
+    private const int SentLimit = 50;
 
     public ObservableCollection<InboxLetterItemViewModel> Letters { get; } = [];
 
@@ -179,7 +185,7 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
         var left = _left;
         InboxResponse? inbox = null;
         var offline = false;
-        await RunAsync(async () => inbox = await _api.GetInboxAsync(), ex =>
+        await RunAsync(async () => inbox = await _api.GetInboxAsync(SentLimit), ex =>
         {
             offline = IsOfflineError(ex);
             return offline;
@@ -260,6 +266,45 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
     [RelayCommand]
     private Task OpenSentReplyAsync(SentReplyItemViewModel? item) =>
         item is null ? Task.CompletedTask : OpenAsync(item.LetterId);
+
+    /// <summary>Deletes a reply the user wrote, after asking. "Not found" is no success by itself: an older server
+    /// answers it for the route. So the list is read again, and a reply that is still there was not deleted.</summary>
+    [RelayCommand]
+    private async Task DeleteSentReplyAsync(SentReplyItemViewModel? item)
+    {
+        if (item is null || IsOffline || _active.Origin is not { } origin)
+        {
+            return;
+        }
+        var confirmed = await _dialogs.ConfirmAsync(T(LocaleKeys.ReplyDeleteConfirmTitle), T(LocaleKeys.ReplyDeleteConfirmDesc),
+            T(LocaleKeys.ReplyDelete), T(LocaleKeys.CommonCancel));
+        if (!confirmed)
+        {
+            return;
+        }
+        var id = item.Reply.Id;
+        var missing = false;
+        var deleted = await RunAsync(() => _api.DeleteReplyAsync(id), ex => missing = ex.Code == ErrorCode.NotFound);
+        if (!deleted && !missing)
+        {
+            return;
+        }
+        if (deleted)
+        {
+            SentReplies.Remove(item);
+            HasSentReplies = SentReplies.Count > 0;
+            await _vault.TryRemoveLetterAsync(origin, item.LetterId);
+        }
+        await RefreshAsync();
+        if (SentReplies.Any(reply => reply.Reply.Id == id))
+        {
+            ErrorKey = LocaleKeys.ErrorNotFound;
+        }
+        else if (ErrorKey is null)
+        {
+            ShowNotice(LocaleKeys.ReplyDeleted);
+        }
+    }
 
     [RelayCommand]
     private Task WriteAsync() => _navigator.GoToRootAsync(AppRoutes.Write);

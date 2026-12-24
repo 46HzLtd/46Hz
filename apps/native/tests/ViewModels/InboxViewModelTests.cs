@@ -14,7 +14,7 @@ public sealed class InboxViewModelTests : IDisposable
 
     public void Dispose() => _vm.Dispose();
 
-    private InboxViewModel Create() => new(_vm.Api, _vm.Active, _vm.Vault, _vm.Navigator, _vm.Messenger, _vm.I18n);
+    private InboxViewModel Create() => new(_vm.Api, _vm.Active, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Messenger, _vm.I18n);
 
     [Fact]
     public async Task Lists_letters_and_sent_replies_and_mirrors_own_letters_into_the_vault()
@@ -39,6 +39,62 @@ public sealed class InboxViewModelTests : IDisposable
         Assert.Equal((AppRoutes.Letter, "l1"), (_vm.Navigator.Last.Route, (string)_vm.Navigator.Last.Parameters![NavParams.LetterId]));
         await vm.OpenSentReplyCommand.ExecuteAsync(vm.SentReplies[0]);
         Assert.Equal("x9", _vm.Navigator.Last.Parameters![NavParams.LetterId]);
+    }
+
+    [Fact]
+    public async Task A_sent_reply_is_deleted_after_asking_and_the_list_is_read_again()
+    {
+        var both = M.Inbox() with { SentReplies = [M.SentReply("r1", "x9"), M.SentReply("r2", "x8")] };
+        _vm.OnJson("GET", "/api/v1/letters/inbox", both, HzJsonContext.Default.InboxResponse);
+        var vm = Create();
+        await vm.OnAppearingAsync();
+        // Something the user kept from that letter: it goes from this device too.
+        await _vm.Vault.SaveReplyAsync(new Core.Vault.VaultReply
+        {
+            Server = VmWorld.Origin.Value, Id = "k1", LetterId = "x9", Text = "t", CreatedAt = M.Now,
+        });
+
+        _vm.Dialogs.ConfirmAnswer = false;
+        await vm.DeleteSentReplyCommand.ExecuteAsync(vm.SentReplies[0]);
+        Assert.Equal(_vm.I18n[LocaleKeys.ReplyDeleteConfirmTitle], _vm.Dialogs.LastConfirm!.Value.Title);
+        Assert.Empty(_vm.Requests("DELETE", "/api/v1/replies/r1"));
+
+        _vm.Dialogs.ConfirmAnswer = true;
+        _vm.On("DELETE", "/api/v1/replies/r1", _ =>
+        {
+            _vm.OnJson("GET", "/api/v1/letters/inbox", both with { SentReplies = [both.SentReplies[1]] }, HzJsonContext.Default.InboxResponse);
+            return Responses.NoContent();
+        });
+        await vm.DeleteSentReplyCommand.ExecuteAsync(vm.SentReplies[0]);
+
+        Assert.Equal("r2", Assert.Single(vm.SentReplies).Reply.Id);
+        Assert.Equal(LocaleKeys.ReplyDeleted, vm.NoticeKey);
+        Assert.Null(vm.ErrorKey);
+        Assert.False(await _vm.Vault.ContainsReplyAsync(VmWorld.Origin, "k1"));
+    }
+
+    /// <summary>A server from before the route answers "not found", as for a reply that is already gone: only the list
+    /// tells the two apart, and nothing is called deleted that is still there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Not_found_is_a_deletion_only_when_the_reply_is_gone_from_the_list(bool gone)
+    {
+        var inbox = M.Inbox() with { SentReplies = [M.SentReply("r1", "x9")] };
+        _vm.OnJson("GET", "/api/v1/letters/inbox", inbox, HzJsonContext.Default.InboxResponse);
+        var vm = Create();
+        await vm.OnAppearingAsync();
+        if (gone)
+        {
+            _vm.OnJson("GET", "/api/v1/letters/inbox", M.Inbox(), HzJsonContext.Default.InboxResponse);
+        }
+
+        await vm.DeleteSentReplyCommand.ExecuteAsync(vm.SentReplies[0]);
+
+        Assert.Single(_vm.Requests("DELETE", "/api/v1/replies/r1"));
+        Assert.Equal(gone ? 0 : 1, vm.SentReplies.Count);
+        Assert.Equal(gone ? LocaleKeys.ReplyDeleted : null, vm.NoticeKey);
+        Assert.Equal(gone ? null : LocaleKeys.ErrorNotFound, vm.ErrorKey);
     }
 
     [Fact]
@@ -320,6 +376,42 @@ public sealed class LetterDetailViewModelTests : IDisposable
         vm.ApplyParameters(new Dictionary<string, object> { [NavParams.LetterId] = LetterId });
         await vm.OnAppearingAsync();
         return vm;
+    }
+
+    [Fact]
+    public async Task Only_the_users_own_reply_can_be_deleted_and_the_inbox_opens_then()
+    {
+        var mine = M.Reply("r1") with { IsMine = true };
+        var vm = await OpenAsync(M.Detail(LetterId, author: false, replies: [mine, M.Reply("r2")]));
+        Assert.True(vm.Replies[0].CanDelete);
+        Assert.False(vm.Replies[1].CanDelete);
+        await vm.DeleteReplyCommand.ExecuteAsync(vm.Replies[1]);
+        Assert.Null(_vm.Dialogs.LastConfirm);
+
+        // A failure keeps the page, with its error.
+        _vm.OnError("DELETE", "/api/v1/replies/r1", HttpStatusCode.InternalServerError, "INTERNAL");
+        await vm.DeleteReplyCommand.ExecuteAsync(vm.Replies[0]);
+        Assert.Equal(LocaleKeys.ErrorInternal, vm.ErrorKey);
+        Assert.Empty(_vm.Navigator.Calls);
+
+        _vm.OnNoContent("DELETE", "/api/v1/replies/r1");
+        await vm.DeleteReplyCommand.ExecuteAsync(vm.Replies[0]);
+        Assert.Equal((AppRoutes.Inbox, true), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Root));
+        Assert.Equal(LocaleKeys.ReplyDeleted, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+    }
+
+    [Fact]
+    public async Task Feedback_on_a_reply_its_writer_deleted_reads_the_letter_again()
+    {
+        var vm = await OpenAsync(M.Detail(LetterId, replies: [M.Reply("r1")]));
+        _vm.OnJson("GET", $"/api/v1/letters/{LetterId}", M.Detail(LetterId), HzJsonContext.Default.LetterDetailResponse);
+
+        await vm.SendFeedbackCommand.ExecuteAsync(vm.Replies[0]);
+
+        Assert.Single(_vm.Requests("POST", "/api/v1/replies/r1/feedback"));
+        Assert.Empty(vm.Replies);
+        Assert.Null(vm.ErrorKey);
+        Assert.Null(vm.NoticeKey);
     }
 
     [Theory]

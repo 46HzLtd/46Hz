@@ -1383,6 +1383,17 @@ impl StorageEngine for TestStorage {
     ) -> StorageResult<DisclosureReport> {
         self.inner().disclosure_report(from, to).await
     }
+    async fn delete_reply_with_seal(
+        &self,
+        reply_id: &str,
+        writer_id: &str,
+        now: DateTime<Utc>,
+        seal_copy: Option<SealCopyFn>,
+    ) -> StorageResult<()> {
+        self.inner()
+            .delete_reply_with_seal(reply_id, writer_id, now, seal_copy)
+            .await
+    }
     async fn delete_comment_with_seal(
         &self,
         comment_id: &str,

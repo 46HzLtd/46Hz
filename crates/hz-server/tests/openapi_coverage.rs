@@ -165,6 +165,7 @@ fn spec_route_list() -> Vec<Operation> {
         op("GET", "/letters/{id}/reply-context"),
         op("POST", "/replies/coach"),
         op("POST", "/replies"),
+        op("DELETE", "/replies/{id}"),
         op("POST", "/replies/{id}/feedback"),
         op("POST", "/replies/{id}/satisfaction"),
         op("POST", "/letters/{id}/comments"),

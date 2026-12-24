@@ -91,6 +91,9 @@ public sealed partial class ReplyItemViewModel : LocalizedObject
     [ObservableProperty]
     public partial bool TooMuchAdvice { get; set; }
 
+    /// <summary>The user wrote it (and the server is reachable): they can delete it.</summary>
+    public bool CanDelete { get; internal set; }
+
     /// <summary>Feedback is for replies the author received.</summary>
     public bool CanGiveFeedback { get; internal set; }
 
@@ -559,6 +562,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
                     _config.TranslationEnabled && !reply.IsMine ? _api : null, reply.Id,
                     TranslationTargetType.Reply, detail.IsAuthor ? reply.AutoTranslation : null),
                 CanGiveFeedback = detail.IsAuthor && !reply.IsMine,
+                CanDelete = reply.IsMine && reply.FromCounselor != true,
                 IsKept = await SafeContainsReplyAsync(origin, reply.Id),
             };
             if (LetterId != asked)
@@ -738,18 +742,47 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         {
             return;
         }
+        var gone = false;
         var ok = await RunAsync(() => _api.SendFeedbackAsync(reply.Id, new FeedbackRequest
         {
             FeltUnderstood = reply.FeltUnderstood,
             Helpful = reply.Helpful,
             TooJudgmental = reply.TooJudgmental,
             TooMuchAdvice = reply.TooMuchAdvice,
-        }), ex => ex.Code == ErrorCode.FeedbackExists);
+        }), ex =>
+        {
+            gone = ex.Code == ErrorCode.NotFound;
+            return gone || ex.Code == ErrorCode.FeedbackExists;
+        });
+        if (gone)
+        {
+            // Its writer deleted it meanwhile: the letter is read again, without it.
+            await LoadAsync();
+            return;
+        }
         if (ok || ErrorKey is null)
         {
             reply.FeedbackGiven = true;
             ShowNotice(LocaleKeys.FeedbackSaved);
         }
+    }
+
+    /// <summary>Deletes the user's own reply, after asking. This letter is closed to them then, so the inbox opens.</summary>
+    [RelayCommand]
+    private async Task DeleteReplyAsync(ReplyItemViewModel? reply)
+    {
+        if (reply is not { CanDelete: true } || IsOffline || LetterId is not { } letterId || _active.Origin is not { } origin)
+        {
+            return;
+        }
+        var confirmed = await _dialogs.ConfirmAsync(T(LocaleKeys.ReplyDeleteConfirmTitle), T(LocaleKeys.ReplyDeleteConfirmDesc),
+            T(LocaleKeys.ReplyDelete), T(LocaleKeys.CommonCancel));
+        if (!confirmed || !await RunAsync(() => _api.DeleteReplyAsync(reply.Id)))
+        {
+            return;
+        }
+        await _vault.TryRemoveLetterAsync(origin, letterId);
+        await _navigator.GoToRootAsync(AppRoutes.Inbox, new Dictionary<string, object> { [NavParams.Notice] = LocaleKeys.ReplyDeleted });
     }
 
     [RelayCommand]

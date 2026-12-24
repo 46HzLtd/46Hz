@@ -82,8 +82,8 @@ pub(super) async fn may_answer_peers(conn: &mut Conn, responder_id: &str) -> Sto
 
 /// The shared rule set, in v0.2.2 order: exists → not own → a peer letter,
 /// APPROVED + NORMAL and delivered (`available_at <= now`) → a responder who
-/// may answer peers → not already replied (any status) → below the harmonic
-/// cap → no foreign active lease.
+/// may answer peers → not already replied (any status), nor replied and
+/// deleted that reply → below the harmonic cap → no foreign active lease.
 pub(super) async fn evaluate(
     conn: &mut Conn,
     d: Dialect,
@@ -142,6 +142,11 @@ pub(super) async fn evaluate(
             // OFFERED until the expiry daemon reports and expires it.
             locked = true;
         }
+    }
+    // Answered before, and that reply is gone: its writer deleted it. One
+    // person answers a letter once.
+    if matches!(own_match, Some((MatchStatus::Responded, _))) {
+        return Err(ClaimError::IneligibleLetter.into());
     }
     if locked {
         return Err(ClaimError::LockedByAnother.into());
@@ -302,6 +307,8 @@ async fn pool_query(
          WHERE l.status = 'APPROVED' AND l.risk_level = 'NORMAL' AND l.pool = 'PEER' AND l.mask_state = 'FULL' AND l.available_at <= $2 \
          AND l.author_id <> $1 \
          AND NOT EXISTS (SELECT 1 FROM replies r WHERE r.letter_id = l.id AND r.responder_id = $1) \
+         AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.letter_id = l.id AND m.responder_id = $1 \
+             AND m.status = 'RESPONDED') \
          AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.letter_id = l.id AND m.responder_id <> $1 \
              AND m.status = 'OFFERED' AND m.created_at > $3) \
          AND (SELECT COUNT(*) FROM replies r WHERE r.letter_id = l.id AND r.status <> 'REJECTED') < l.max_replies \

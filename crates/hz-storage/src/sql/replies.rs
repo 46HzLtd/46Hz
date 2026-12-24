@@ -1,4 +1,5 @@
-//! Reply submission under the responder's own active lease.
+//! Reply submission under the responder's own active lease, and the deletion
+//! of a reply by the person who wrote it.
 //!
 //! The caller screened the reply; this stores its risk and applies
 //! `hz_core::routing::reply_routing`: NORMAL, SENSITIVE and HIGH wait for a
@@ -11,13 +12,16 @@ use hz_core::moderation::{action, reason, troubling_reason};
 use hz_core::routing::reply_routing;
 use hz_core::{Match, ModerationTargetType, OriginTargetType, Reply, RiskLevel};
 
+use super::held::{Going, Writing, keep_held_writings};
 use super::lease::evaluate;
+use super::letters::DELETED;
 use super::origins::{escalate_origin_to_troubling_tx, insert_origin, recipients_text};
 use super::raw_seal::validate_raw_seal;
 use super::{
-    Audit, AuditActor, Conn, Dialect, MATCH_COLS, SqlStorage, insert_event, match_from_row, ms,
+    Audit, AuditActor, Conn, Dialect, MATCH_COLS, RowExt, SqlStorage, insert_event, match_from_row,
+    ms,
 };
-use crate::engine::SubmitReply;
+use crate::engine::{SealCopyFn, SubmitReply};
 use crate::error::{StorageError, StorageResult};
 
 impl SqlStorage {
@@ -29,6 +33,19 @@ impl SqlStorage {
     ) -> StorageResult<Reply> {
         let mut w = self.begin_write("submit_reply").await?;
         let result = submit_tx(w.conn(), self.dialect, &input, now, lease_minutes).await;
+        w.finish(result).await
+    }
+
+    pub(super) async fn delete_reply_impl(
+        &self,
+        reply_id: &str,
+        writer_id: &str,
+        now: DateTime<Utc>,
+        seal_copy: Option<SealCopyFn>,
+    ) -> StorageResult<()> {
+        let mut w = self.begin_write("delete_reply").await?;
+        let seal = seal_copy.as_ref();
+        let result = delete_reply_tx(w.conn(), self.dialect, reply_id, writer_id, now, seal).await;
         w.finish(result).await
     }
 
@@ -47,6 +64,103 @@ impl SqlStorage {
             .await?;
         row.as_ref().map(match_from_row).transpose()
     }
+}
+
+/// One write transaction, in the lock order of every other write: the letter,
+/// the reply, then what hangs on it.
+async fn delete_reply_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    reply_id: &str,
+    writer_id: &str,
+    now: DateTime<Utc>,
+    seal_copy: Option<&SealCopyFn>,
+) -> StorageResult<()> {
+    let letter_id = sqlx::query(&format!(
+        "SELECT l.id FROM letters l JOIN replies r ON r.letter_id = l.id \
+         JOIN users u ON u.id = r.responder_id \
+         WHERE r.id = $1 AND r.responder_id = $2 AND u.kind = 'PERSON'{}",
+        d.lock_of("l")
+    ))
+    .bind(reply_id)
+    .bind(writer_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(StorageError::NotFound)?
+    .text("id")?;
+    // Read under the letter's lock: a second tap, or the letter's own deletion,
+    // may have taken it meanwhile.
+    let status = sqlx::query(&format!(
+        "SELECT r.status FROM replies r WHERE r.id = $1{}",
+        d.lock_of("r")
+    ))
+    .bind(reply_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(StorageError::NotFound)?
+    .text("status")?;
+
+    keep_held_writings(
+        conn,
+        d,
+        Writing::Reply,
+        Going::One(reply_id),
+        now,
+        seal_copy,
+        false,
+    )
+    .await?;
+    let comments = sqlx::query(
+        "SELECT id FROM letter_comments WHERE letter_id = $1 AND author_id = $2 ORDER BY id",
+    )
+    .bind(letter_id.as_str())
+    .bind(writer_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    for comment in &comments {
+        let id = comment.text("id")?;
+        let going = Going::One(&id);
+        keep_held_writings(conn, d, Writing::Comment, going, now, seal_copy, false).await?;
+    }
+    sqlx::query("DELETE FROM letter_comments WHERE letter_id = $1 AND author_id = $2")
+        .bind(letter_id.as_str())
+        .bind(writer_id)
+        .execute(&mut *conn)
+        .await?;
+    // `moderation_events` outlives the reply: the row of a report stays, the
+    // words of the person who reported go.
+    sqlx::query(
+        "UPDATE moderation_events SET reason = NULL \
+         WHERE target_type = $1 AND action = $2 AND target_id = $3",
+    )
+    .bind(ModerationTargetType::Reply.as_str())
+    .bind(action::REPORTED)
+    .bind(reply_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("DELETE FROM content_translations WHERE target_type = 'REPLY' AND target_id = $1")
+        .bind(reply_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM replies WHERE id = $1")
+        .bind(reply_id)
+        .execute(&mut *conn)
+        .await?;
+    insert_event(
+        conn,
+        Audit {
+            target_type: ModerationTargetType::Reply,
+            target_id: reply_id,
+            actor: AuditActor::System,
+            action: action::DELETED_BY_AUTHOR,
+            reason: Some(reason::REPLY_DELETED_BY_WRITER),
+            previous_status: Some(&status),
+            new_status: Some(DELETED),
+        },
+        now,
+    )
+    .await?;
+    Ok(())
 }
 
 async fn submit_tx(

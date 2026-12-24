@@ -3831,6 +3831,7 @@ async function verify(ctx: Context): Promise<void> {
 
   await step("7f", "Deleting a whole mailbox: by the person, and by an admin on request", async () => {
     await verifyMailboxDeletion(ctx);
+    await verifyReplyDeletion(ctx);
   });
 
   await step("8", "Cleanup", async () => {
@@ -3949,6 +3950,60 @@ async function verifyMailboxDeletion(ctx: Context): Promise<void> {
     "the audit log of the deleted mailbox"
   );
   equal([log.items[0]?.action, log.items[0]?.reason, log.items[0]?.actorRole], ["MAILBOX_DELETED", request.reason, "ADMIN"], "who, what and why");
+}
+
+/**
+ * Step 7g: a person deletes a reply they wrote (`DELETE /replies/{id}`). It is gone for the letter's author and for staff,
+ * with the writer's passage comments on that letter; the place is free for somebody else, never for them again.
+ */
+async function verifyReplyDeletion(ctx: Context): Promise<void> {
+  const body = { ageRange: "ADULT", preferredReplyType: "COMFORT", language: "en_US" };
+  const author = await onboard("answeredUser", body);
+  const writer = await onboard("replyWriter", body);
+  const next = await onboard("nextWriter", body);
+  const text = "The bakery on our corner closed today, and I stood there longer than I wanted to, thinking of all our mornings.";
+  const draft = needStatus(await post("/api/v1/letters/preview", { user: author, body: { rawText: text } }), 201, "answeredUser: preview");
+  needStatus(await post("/api/v1/letters", { user: author, body: { letterId: draft.id, processedText: draft.processedText } }), 200, "answeredUser: confirm");
+  const moderate = (targetType: string, targetId: string, extra: Json) =>
+    post("/api/v1/admin/moderate", { staff: ctx.moderator, body: { targetType, targetId, newStatus: "APPROVED", ...extra } });
+  needStatus(await moderate("LETTER", draft.id, { riskLevel: "NORMAL" }), 200, "answeredUser: approve");
+  needStatus(await claim(writer, draft.id), 200, "replyWriter claims the letter");
+  const sent = needStatus(
+    await post("/api/v1/replies", { user: writer, body: { letterId: draft.id, rawText: KIND_REPLY, coachedText: KIND_REPLY } }),
+    201,
+    "replyWriter replies"
+  );
+  const path = `/api/v1/replies/${sent.reply.id}`;
+  needStatus(await moderate("REPLY", sent.reply.id, {}), 200, "the reply is approved");
+  needStatus(
+    await post(`/api/v1/letters/${draft.id}/comments`, { user: writer, body: { content: "This line stayed with me all evening." } }),
+    201,
+    "replyWriter comments"
+  );
+
+  expectError(await http("DELETE", path), 401, "UNAUTHENTICATED", "deleting a reply needs a session");
+  expectError(await http("DELETE", path, { user: author }), 404, "NOT_FOUND", "the letter's author cannot delete it");
+  expectError(await http("DELETE", path, { user: next }), 404, "NOT_FOUND", "nor can a stranger, who learns nothing");
+  equal((await http("DELETE", path, { user: writer })).status, 204, "its writer deletes the reply (204)");
+  expectError(await http("DELETE", path, { user: writer }), 404, "NOT_FOUND", "nothing is left to delete");
+
+  const seen = expectStatus(await get(`/api/v1/letters/${draft.id}`, { user: author }), 200, "the letter is still there");
+  equal([seen.replies, seen.comments, seen.resonance.current], [[], [], 0], "without the reply and its writer's comment; the place is free");
+  expectError(await get(`/api/v1/admin/replies/${sent.reply.id}`, { staff: ctx.moderator }), 404, "NOT_FOUND", "the reply is gone for staff too");
+  expectError(await get(`/api/v1/letters/${draft.id}`, { user: writer }), 404, "NOT_FOUND", "the letter is closed to the writer");
+  expectError(await claim(writer, draft.id), 409, "INELIGIBLE_LETTER", "who cannot answer it a second time");
+  needStatus(await claim(next, draft.id), 200, "somebody else can");
+  const log = expectStatus(
+    await get(`/api/v1/admin/moderation-log?targetType=REPLY&targetId=${sent.reply.id}`, { staff: ctx.moderator }),
+    200,
+    "the audit log of the deleted reply"
+  );
+  equal([log.items[0]?.action, log.items[0]?.previousStatus, log.items[0]?.actorRole], ["DELETED_BY_AUTHOR", "APPROVED", "SYSTEM"], "what happened, and no text");
+  const records = expectStatus(await get("/api/v1/session/records", { user: writer }), 200, "the writer's records");
+  check(
+    (records.origins as Json[]).some((record) => record.targetType === "REPLY" && record.letterId === null),
+    "the sealed connection record stays until its period ends, as of something deleted"
+  );
 }
 
 /** Disables every staff account the run created (already disabled ones stay as they are); returns the failures. */

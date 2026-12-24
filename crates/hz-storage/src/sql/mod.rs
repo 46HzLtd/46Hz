@@ -1811,6 +1811,17 @@ impl StorageEngine for SqlStorage {
         self.disclosure_report_impl(trunc(from), trunc(to)).await
     }
 
+    async fn delete_reply_with_seal(
+        &self,
+        reply_id: &str,
+        writer_id: &str,
+        now: DateTime<Utc>,
+        seal_copy: Option<SealCopyFn>,
+    ) -> StorageResult<()> {
+        self.delete_reply_impl(reply_id, writer_id, trunc(now), seal_copy)
+            .await
+    }
+
     async fn delete_comment_with_seal(
         &self,
         comment_id: &str,

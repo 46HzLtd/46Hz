@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, CheckCircle2, Inbox, Send } from "lucide-react";
+import { DeleteReplyButton } from "@/components/delete-reply-button";
 import { LetterCard } from "@/components/letter-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorPanel } from "@/components/ui/error-panel";
@@ -24,6 +25,7 @@ const BANNERS = [
   ["deleted", "letter.deleteSuccess"],
   ["submitted", "letter.submitSuccess"],
   ["replySubmitted", "inbox.replySubmittedSuccess"],
+  ["replyDeleted", "reply.deleted"],
   ["restored", "inbox.restoredSuccess"]
 ] as const;
 
@@ -33,13 +35,14 @@ export function bannerKey(param: (typeof BANNERS)[number][0], params: { get(name
   return BANNERS.find(([name]) => name === param)?.[1] ?? "letter.submitSuccess";
 }
 
-/** v0.2.2 showed the 10 newest sent replies. */
-const SENT_LIMIT = 10;
+/** The newest sent replies (the server's most): each can be deleted from here. */
+const SENT_LIMIT = 50;
 
 /**
  * `/inbox` — own letters (left) and sent replies (right); `reply.delivered` refetches with a polite announcement.
  * A letter a counselor has answered (someone aged 14 to 17) says so on its card; the answer is read on the letter page,
- * which shows it even while the letter is masked. Someone aged 14 to 17 is not pointed at the peer pool.
+ * which shows it even while the letter is masked. Someone aged 14 to 17 is not pointed at the peer pool. A sent reply can
+ * be deleted here: this list always shows it, a masked letter's page does not.
  */
 export function InboxView() {
   const guard = useRequireUser();
@@ -52,6 +55,7 @@ export function InboxView() {
     auth: "user"
   });
   const [liveMessage, setLiveMessage] = useState("");
+  const sentHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useHzEvent(
     "reply.delivered",
@@ -142,7 +146,9 @@ export function InboxView() {
             <div className="grid h-8 w-8 place-items-center rounded-xl bg-muted text-muted-foreground">
               <Send className="h-4 w-4" aria-hidden="true" />
             </div>
-            <h2 className="text-base font-bold tracking-tight text-foreground">{t("inbox.sentReplies")}</h2>
+            <h2 ref={sentHeadingRef} tabIndex={-1} className="text-base font-bold tracking-tight text-foreground">
+              {t("inbox.sentReplies")}
+            </h2>
             <span className="ml-auto rounded-full bg-muted/70 px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
               <span aria-hidden="true">{ownReplies.length}</span>
               <span className="sr-only">{t("letter.replyCountLabel", { count: String(ownReplies.length) })}</span>
@@ -165,11 +171,11 @@ export function InboxView() {
             ) : (
               <ul role="list" className="space-y-3.5">
                 {ownReplies.map((reply) => (
-                  <li key={reply.id}>
-                    <Link
-                      href={`/letters/${encodeURIComponent(reply.letterId)}`}
-                      className="group block rounded-2xl border border-border/85 bg-surface p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-tactile active:scale-[0.99]"
-                    >
+                  <li
+                    key={reply.id}
+                    className="rounded-2xl border border-border/85 bg-surface shadow-xs transition-all duration-200 hover:border-accent/40 hover:shadow-tactile"
+                  >
+                    <Link href={`/letters/${encodeURIComponent(reply.letterId)}`} className="group block rounded-t-2xl p-5">
                       <div className="flex items-center justify-between gap-3 border-b border-border/50 pb-2.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge tone="neutral">{t("inbox.othersLetter")}</StatusBadge>
@@ -189,7 +195,10 @@ export function InboxView() {
                           type: t(`replyType.${reply.letterDesiredReplyType ?? "COMFORT"}`).toLowerCase()
                         })}
                       </p>
-                      <p className="mt-2 font-letter text-xs leading-relaxed text-foreground/80 font-normal line-clamp-2 break-words">
+                      <p
+                        id={`sent-reply-${reply.id}`}
+                        className="mt-2 font-letter text-xs leading-relaxed text-foreground/80 font-normal line-clamp-2 break-words"
+                      >
                         {reply.maskState === "PENDING" ? t("letter.maskingPendingNotice") : reply.coachedText}
                       </p>
                       <div className="mt-3 flex items-center justify-end gap-1 text-2xs font-semibold text-accent group-hover:translate-x-0.5 transition-all">
@@ -197,6 +206,18 @@ export function InboxView() {
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </div>
                     </Link>
+                    <div className="border-t border-border/50 px-3 py-1.5">
+                      <DeleteReplyButton
+                        replyId={reply.id}
+                        describedBy={`sent-reply-${reply.id}`}
+                        onDeleted={() => {
+                          // The card goes with the focused button: say so, and put the focus on the list's heading.
+                          setLiveMessage(t("reply.deleted"));
+                          sentHeadingRef.current?.focus();
+                          void inbox.refetch();
+                        }}
+                      />
+                    </div>
                   </li>
                 ))}
               </ul>

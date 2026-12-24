@@ -152,6 +152,7 @@ pub mod reason {
     pub const LETTER_SUBMITTED: &str = "Writer confirmed the AI-processed letter.";
     pub const LETTER_SAFETY_ROUTED: &str = "Risk routing kept the letter out of peer matching.";
     pub const LETTER_DELETED_BY_AUTHOR: &str = "Author chose to permanently delete their letter.";
+    pub const REPLY_DELETED_BY_WRITER: &str = "The person who wrote the reply deleted it.";
     pub const LETTER_DELETED_MAILBOX_EXPIRED: &str = "The mailbox stayed without a device session past the retention period; its letters were deleted.";
     pub const DELETED_WITH_MAILBOX: &str =
         "Deleted together with the mailbox of the person who wrote it.";

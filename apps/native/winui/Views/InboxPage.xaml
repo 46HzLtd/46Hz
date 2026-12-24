@@ -235,6 +235,13 @@
                                         MaxLines="3"
                                         Style="{StaticResource HzLetterExcerptTextStyle}"
                                         Text="{x:Bind Excerpt, Mode=OneWay}" />
+                                    <!-- Every row has the same button, so it names its reply as help text. -->
+                                    <Button
+                                        MinHeight="44"
+                                        AutomationProperties.HelpText="{x:Bind Excerpt, Mode=OneWay}"
+                                        Click="DeleteReply_Click"
+                                        Content="{x:Bind app:App.Strings.ReplyDelete, Mode=OneWay}"
+                                        Tag="{x:Bind}" />
                                 </StackPanel>
                             </DataTemplate>
                         </ListView.ItemTemplate>

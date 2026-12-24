@@ -504,6 +504,15 @@ public sealed partial class LetterDetailPage : HzPage
         }
     }
 
+    private void DeleteReply_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is ReplyItemViewModel reply)
+        {
+            // The inbox opens after a deletion: its page moves focus to the list.
+            Run(Vm.DeleteReplyCommand, reply);
+        }
+    }
+
     private void ToggleKeepComment_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is CommentItemViewModel comment)

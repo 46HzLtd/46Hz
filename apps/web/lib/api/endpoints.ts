@@ -240,6 +240,10 @@ export const deleteComment = (id: string, o?: RequestOptions) =>
 export const getReplyPool = (query: { limit?: number; language?: string } = {}, o?: RequestOptions) =>
   api<PoolResponse>("/reply-pool", { ...o, query });
 
+/** `DELETE /replies/{id}` → 204: a reply the caller wrote, with their passage comments on that letter. */
+export const deleteReply = (id: string, o?: RequestOptions) =>
+  api<void>(`/replies/${seg(id)}`, { ...o, method: "DELETE" });
+
 /** `POST /replies/coach` */
 export const coachReply = (body: CoachRequest, o?: RequestOptions) =>
   api<CoachResponse>("/replies/coach", { ...o, method: "POST", body });

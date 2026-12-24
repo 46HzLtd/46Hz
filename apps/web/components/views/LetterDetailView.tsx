@@ -2,8 +2,10 @@
 
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Clock, Flag, MessageSquareHeart } from "lucide-react";
 import { DeleteLetterButton } from "@/components/delete-letter-button";
+import { DeleteReplyButton } from "@/components/delete-reply-button";
 import { DesiredReplyTypeEditor } from "@/components/desired-reply-type-editor";
 import { LetterInteractiveReader } from "@/components/letter-interactive-reader";
 import { ResonanceMeter } from "@/components/resonance-meter";
@@ -81,6 +83,11 @@ function SatisfactionForm({ reply, onSaved }: { reply: ReplyView; onSaved: () =>
       if (handleAuthError(failure, "user")) return;
       if (failure instanceof ApiError && failure.code === "FEEDBACK_EXISTS") {
         setSaved(true);
+        onSaved();
+        return;
+      }
+      if (isNotFoundError(failure)) {
+        // Its writer deleted the reply meanwhile: read the letter again, without it.
         onSaved();
         return;
       }
@@ -205,6 +212,11 @@ function FeedbackForm({ reply, onSaved }: { reply: ReplyView; onSaved: () => voi
         onSaved();
         return;
       }
+      if (isNotFoundError(failure)) {
+        // Its writer deleted the reply meanwhile: read the letter again, without it.
+        onSaved();
+        return;
+      }
       setError(failure);
     }
   }
@@ -279,6 +291,7 @@ export function LetterDetailView() {
     { auth: "user" }
   );
   const [liveMessage, setLiveMessage] = useState("");
+  const router = useRouter();
   const headingRef = usePageTitle(t(detail.data?.isAuthor === false ? "letter.othersTitle" : "letter.title"));
   const refetch = () => void detail.refetch();
 
@@ -492,6 +505,13 @@ export function LetterDetailView() {
                   testId={`reply-translation-${reply.id}`}
                 />
               )}
+
+              {reply.isMine && !reply.fromCounselor ? (
+                <div className="mt-4 border-t border-border/60 pt-2">
+                  {/* Without the reply this letter is closed to its writer: back to the inbox. */}
+                  <DeleteReplyButton replyId={reply.id} onDeleted={() => router.push("/inbox?replyDeleted=1")} />
+                </div>
+              ) : null}
 
               {isAuthor && reply.status === "APPROVED" && !reply.isMine ? (
                 <>
