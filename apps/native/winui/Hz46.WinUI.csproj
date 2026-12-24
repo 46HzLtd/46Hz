@@ -45,8 +45,9 @@
   </PropertyGroup>
 
   <!-- MSIX packaging settings (active only when -p:WindowsPackageType=MSIX is passed). Identity Name, Publisher,
-       PublisherDisplayName, and 4-part Version are stamped into $(IntermediateOutputPath)Package.appxmanifest so the
-       tracked template never gets dirtied by build numbers or signing certificate Subject DNs. -->
+       PublisherDisplayName, and 4-part Version are stamped into a copy under obj, so the tracked template never gets
+       dirtied by build numbers or signing certificate Subject DNs. Not $(IntermediateOutputPath): it is still empty
+       here (the SDK sets it after the project body), and the "copy" was the template itself. -->
   <PropertyGroup Condition="'$(WindowsPackageType)' == 'MSIX'">
     <HzMsixIdentityName Condition="'$(HzMsixIdentityName)' == '' and '$(HZ_MSIX_IDENTITY)' != ''">$(HZ_MSIX_IDENTITY)</HzMsixIdentityName>
     <HzMsixIdentityName Condition="'$(HzMsixIdentityName)' == ''">kr.hz46.letterbox</HzMsixIdentityName>
@@ -60,7 +61,8 @@
     <GenerateAppInstallerFile>false</GenerateAppInstallerFile>
     <AppxSymbolPackageEnabled>false</AppxSymbolPackageEnabled>
     <GenerateTestArtifacts>false</GenerateTestArtifacts>
-    <_HzStampedAppxManifest>$(IntermediateOutputPath)Package.appxmanifest</_HzStampedAppxManifest>
+    <_HzStampedAppxManifestDir>$(MSBuildProjectDirectory)\obj\msix\$(RuntimeIdentifier)\</_HzStampedAppxManifestDir>
+    <_HzStampedAppxManifest>$(_HzStampedAppxManifestDir)Package.appxmanifest</_HzStampedAppxManifest>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(WindowsPackageType)' == 'MSIX'">
@@ -74,7 +76,7 @@
     <PropertyGroup>
       <_HzAppxManifestNamespaces>&lt;Namespace Prefix="p" Uri="http://schemas.microsoft.com/appx/manifest/foundation/windows10" /&gt;</_HzAppxManifestNamespaces>
     </PropertyGroup>
-    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <MakeDir Directories="$(_HzStampedAppxManifestDir)" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\Package.appxmanifest" DestinationFiles="$(_HzStampedAppxManifest)" />
     <XmlPoke XmlInputPath="$(_HzStampedAppxManifest)" Namespaces="$(_HzAppxManifestNamespaces)" Query="/p:Package/p:Identity/@Name" Value="$(HzMsixIdentityName)" />
     <XmlPoke XmlInputPath="$(_HzStampedAppxManifest)" Namespaces="$(_HzAppxManifestNamespaces)" Query="/p:Package/p:Identity/@Publisher" Value="$(HzMsixPublisher)" />

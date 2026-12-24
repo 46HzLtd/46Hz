@@ -290,6 +290,8 @@ function msix(temp: string, version: string, buildNumber: number, winSign: Windo
     throw new Error(`HZ_WINDOWS_PUBLISHER (${publisher}) does not match signing certificate subject (${certInfo.subject})`);
   }
 
+  const template = join(root, "apps", "native", "winui", "Package.appxmanifest");
+  const templateBefore = readFileSync(template);
   const bundleStage = join(temp, "bundle-input");
   mkdirSync(bundleStage, { recursive: true });
   const producedMsix: string[] = [];
@@ -304,6 +306,10 @@ function msix(temp: string, version: string, buildNumber: number, winSign: Windo
       HZ_WINDOWS_PUBLISHER: publisher,
       HZ_MSIX_PUBLISHER_DISPLAY: publisherDisplayName
     });
+    if (!readFileSync(template).equals(templateBefore)) {
+      writeFileSync(template, templateBefore);
+      throw new Error("The MSIX build changed the tracked Package.appxmanifest (restored)");
+    }
     const built = findSingleMsix(appxDir);
     copyFileSync(built, join(bundleStage, `Hz46.WinUI_${version}_${arch}.msix`));
     const dest = join(output, `46hz-client-${version}-windows-${arch}.msix`);
