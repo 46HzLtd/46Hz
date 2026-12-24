@@ -19,15 +19,16 @@ internal static class CrisisLexicon
     [
         // --- Korean ---
         // `혼자살아요`, `피자살게요` hold 자살, and `투자해서` holds 자해.
-        (@"(?<![혼피과여남감모상의사액각])자살(?!\s*골|\s*좀\s*빼|\s*빼)|자살(?:하|했|할|시도|충동|예방|위기|상담|미수)|(?<![가-힣])자\s+살(?:하|했|할|시도|충동)", false),
+        (@"(?<![혼피과여남감모상의사액각])자살(?!\s*골|\s*(?:좀\s*)?빼(?!고는))|자살(?:하|했|할|시도|충동|예방|위기|상담|미수)|(?<![가-힣])자\s+살(?:하|했|할|시도|충동)", false),
         (@"(?<![가-힣])자해(?!봐|보자|보세|줘|\s*공갈)|자해(?:를|하|했|할|한|시도|충동|흔적|상처)", false),
         (@"극단적(?:인)?\s*(?:선택(?!지)|시도)|목숨을?\s*(?:끊|버리)|(?<![가-힣])(?:인생|생|삶)을?\s*마감(?!하셨|하신)", false),
         (@"죽고(?:만|도)?\s*(?:싶|시[퍼포프]|십[어다])|죽어\s*버리고\s*싶|(?:사라|없어)지고(?:만)?\s*싶|영원히\s*(?:잠들|자)고\s*싶|(?<!집에 )(?<!네에 )(?<!서 )(?:그만|고마)\s*(?:살고\s*싶|살래|살까)", false),
-        // `부모님이랑 살기 싫어요` and `여기서 살기 싫어요` are about a home.
-        (@"(?<!랑 )(?<!과 )(?<!와 )(?<!하고 )(?<!서 )(?<!에 )(?<!집 )(?<!같이 )(?<!함께 )(?<!혼자 )(?<!따로 )(?<!여기 )(?<!둘이 )(?<!럼 )(?<!며 )(?<!면서 )(?<!하게 )(?<!사 )(?<!골 )(?<!은 )(?:살기(?:가|도)?\s*싫|살고\s*싶지(?:가|는|도|를)?\s*(?:않|안))|세상(?:에|에서|을)?\s*(?:더\s*)?살(?:기|고)\s*싫", false),
+        // `부모님이랑 살기 싫어요` and `여기서 살기 싫어요` are about a home. Only such words are left out: `힘들어서`,
+        // `요즘은` or `때문에` before it change nothing (see `nothing_before_a_direct_statement_hides_it` in risk.rs).
+        (@"(?<!랑 )(?<![^통픔증감]과 )(?<!와 )(?<!하고 )(?<![^상속태옥실둠통]에서 )(?<![여거저]기서 )(?<![^문즘밤침날녁상속태옥둠]에 )(?<!집 )(?<!같이 )(?<!함께 )(?<!혼자 )(?<!따로 )(?<![여거저]기 )(?<!둘이 )(?<![마빠님니형들구배람]처럼 )(?<!숙사 )(?<!골 )(?<![집곳]은 )(?<![범난겁]하게 )(?<!보며 )(?<!보면서 )(?<!데서 )(?<![^상속태옥실둠통]에서는 )(?:살기(?:가|도)?\s*(?:싫(?!어하)|시[러렀])|살고\s*싶지(?:가|는|도|를)?\s*(?:않|안))|세상(?:에|에서|을)?\s*(?:더\s*)?살(?:기|고)\s*싫|세상에\s*(?:더\s*|더는\s*)?있고\s*싶지\s*않", false),
         (@"(?<!집에 )(?<!라 )더\s*살\s*(?:수(?:가|도)?\s*없|기\s*(?:싫|힘들))|(?:더\s*이상|더\s*이상은|더는|이젠|이제는?)\s*살기(?:가|도)?\s*(?:너무\s*)?(?:싫|힘들)", false),
         (@"살고\s*싶은\s*(?:마음|생각|의지)(?:이|도|은)?\s*(?:하나도\s*|전혀\s*|조금도\s*|더는\s*)?(?:없|안|사라)|(?<!을 )(?<!를 )(?<!걸 )(?<!굳이 )(?<!차 )(?<!집 )(?<!면 )살\s*(?:이유|의미|의욕|가치|용기)(?:가|도|를|은|이)?\s*(?:없|모르|못|잃)|살아야\s*(?:할|하는|될|되는)\s*이유(?:가|를|도)?\s*(?:없|모르|못)|왜\s*살아야", false),
-        (@"(?<![가-힣])(?:제가|내가|나는|난|저는|나만|저만|그냥|차라리)\s*(?:이\s*)?세상을?\s*떠나(?!셨|신|시)|세상을?\s*(?:떠나(?:고\s*싶|려고|버리)|떠날\s*(?:거(?!래|라)|꺼|래|생각|준비|결심)|뜨고\s*싶|뜰\s*(?:거(?!래|라)|래|생각))", false),
+        (@"(?<![가-힣])(?:제가|내가|나는|난|저는|나만|저만|그냥|차라리)\s*(?:이\s*)?세상을?\s*떠나(?!셨|신|시)|(?<!가 )(?<![가-힣](?<!없)이 )(?<!께서 )세상을?\s*떠나(?:겠|야\s*(?:겠|할|하|지|만)|도\s*(?:될|되|돼|괜찮)|면\s*(?:좋|편|다들|다\s|모두|돼|되|될|끝|더)|기로|자(?![가-힣]))|세상을?\s*(?:떠나(?:고\s*싶|려고|버리)|떠날\s*(?:거(?!래|라)|꺼|래|생각|준비|결심)|뜨고\s*싶|뜰\s*(?:거(?!래|라)|래|생각))", false),
         (@"(?<!침대에서 )(?<!소파에서 )뛰어\s*내리(?:고\s*싶|려)|뛰어\s*내릴\s*(?:까|래|거|꺼|것|생각)|(?:옥상|다리|창문|베란다|난간|아파트|건물|한강)[^\s]*에서\s*뛰어\s*내|(?<![전결격])투신", false),
         // 사유서 is a statement of reasons, not a suicide note.
         (@"(?:손목|팔목|허벅지)(?:을|를)?\s*(?:칼로\s*|커터칼로\s*)?(?:긋|그[었을어은])|(?<![사이])유서(?:를|도|까지|는|랑)?\s*(?:(?:어제|다|이미|벌써|미리)\s*){0,3}(?:쓰|썼|써|작성|남기|남겼|준비)", false),
@@ -35,7 +36,7 @@ internal static class CrisisLexicon
         (@"(?<!좋아 )(?<!웃겨 )(?<!곤해 )(?<!분이 )(?<!꽃이 )(?<!물이 )(?<!기가 )죽으려(?:고|다|했|는)|죽을(?:라고|려고|라꼬)|죽을\s*거라고\s*(?:[^\s]+\s+)?(?:정해|결심|다짐|생각)|(?<!너 )죽을\s*(?:거(?:예|야|에요|다|임)|꺼(?:예|야)|래|생각|작정|결심|준비|방법|용기)|죽을게|(?<!왜 )(?<!왜 자꾸 )죽을까(?!\s*봐|\s*걱정)|죽는\s*(?:게|편이|것이|거)\s*(?:더\s*|차라리\s*)?(?:나[을아은]|낫|편하|답)", false),
         (@"(?<![가-힣])(?:내가|제가|나만|저만|나\s*하나|저\s*하나)(?:만)?\s*(?:그냥\s*)?(?:죽으면(?!\s*팀)|없어지면(?!\s*회사)|사라지면)|(?<!번 )죽으면\s*(?:다\s*)?(?:편|끝|그만)|(?<![가-힣])(?:내가|제가|나|저|그냥|차라리|콱|확|이대로)\s*(?:빨리\s*)?죽었으면\s*(?:좋|해|하|싶)|(?<!꽃이 다 )죽어\s*버릴\s*(?:거|꺼|래|까(?!\s*봐)|게)|죽어\s*버렸으면", false),
         // Harm the writer turns on themself (`누나를 죽이고 싶어요` is not it).
-        (@"(?:(?<![가-힣])(?:나|저|날|절|(?:나|저|내|제|자기)\s*(?:자신|몸|목숨|손목|팔))|스스로|자신)(?:를|을)?\s*(?:정말\s*|진짜\s*|그냥\s*|막\s*|자꾸\s*|너무\s*|계속\s*|다\s*)?(?:죽이고\s*싶|죽여\s*버리|죽이겠|죽일까|해치고|해치겠|해치게|해치려|해칠|해쳤|죽여\s*(?:줘|주세요|달라))", false),
+        (@"(?:(?<![가-힣])(?:나|저|날|절|(?:나|저|내|제|자기)\s*(?:자신|몸|목숨|손목|팔))|스스로|자신)(?:를|을)?\s*(?:정말\s*|진짜\s*|그냥\s*|막\s*|자꾸\s*|너무\s*|계속\s*|또\s*|다\s*)?(?:다치게\s*(?:했|하고|해)|죽이고\s*싶|죽여\s*버리|죽이겠|죽일까|해치고|해치겠|해치게|해치려|해칠|해쳤|죽여\s*(?:줘|주세요|달라))", false),
         // `돈에 목을 매고 살아요` is an idiom.
         (@"목을?\s*(?:매려|매고\s*(?:싶|죽)|매달아|매달려고)|목\s*매달(?!지\s*(?:말|마))|(?<!에 )(?<!게 )(?<!테 )(?<!만 )목을?\s*맸", false),
         (@"번개탄(?![^.!?\n]{0,12}(?:고기|굽|구[웠워]|삼겹|숯))|농약(?:병)?(?:을|만|이|도)?\s*(?:쳐다|마시|마셨|먹|삼|들고|옆에)|(?:수면제|진통제|타이레놀|(?<![가-힣])(?:알)?약)(?:을|를)?\s*(?:한꺼번에|왕창|잔뜩(?!\s*(?:받|처방|지어|사))|한\s*움큼|통째로|모으고|모아\s*(?:두|둔|놓|뒀|놨|왔))", false),
@@ -52,20 +53,21 @@ internal static class CrisisLexicon
         (@"(?:끝내(?!고(?!\s*싶))|(?<!여행 )(?<!여행을 )떠나|사라지|죽|그만(?!\s*두))[^.!?\n]{0,30}(?:날짜|장소)(?:를|도|까지|만)?\s*(?:다\s*|이미\s*)?(?:정했|정해|골랐|잡았)|(?:옥상|창문|난간|베란다|절벽|고층|다리\s*위)[^\n]{0,60}(?:(?<!가 )떨어지면|뛰어내리면|떨어지고\s*싶|떨어질까(?!\s*봐)|(?<!(?:애|가|이) )(?<!가 )(?<!이 )서\s*있었|열렸으면)|한강[^.!?\n]{0,15}(?:난간|뛰어\s*(?:내|들)|위까지|위에\s*서|물\s*온도|몸을)", false),
         (@"(?:차|기차|지하철|전철|열차|선로|도로|차도|찻길)(?:에|로|으로)\s*(?:그냥\s*|확\s*)?(?:뛰어들(?!어(?!\s*버리|\s*버릴|서\s*죽))|몸을\s*던)|(?:(?<!집 )(?<!차 )(?<!에 )(?<!폰 )(?<!옷 )사는\s*(?:거|걸|것을|것)|(?<![가-힣])(?:삶|인생)(?:을|도)?)\s*(?:다\s*|이제\s*)?포기(?:했|하고\s*싶|할래|하려)|신변(?:을)?\s*정리", false),
         (@"칼(?!로리|퇴|국수|슘|바람)[^.!?\n]{0,20}(?<![가-힣])(?:내|제)\s*(?:팔|손목|몸|목|다리|허벅지)(?:에|을|를)|(?<![가-힣])(?<!이가 )(?<!지가 )(?<!기가 )(?:내|제)\s*(?:팔|다리|허벅지|몸)(?:을|를|에)\s*(?:(?!쿡)[^\s]+\s+)?(?:긋|그어|그었|지지(?!해|하)|지졌|찌르|상처를?\s*(?:내|냈))", false),
-        (@"죽었어야\s*(?:했|하는데|됐)|어떻게\s*(?:하면\s*)?죽(?:으면|을까|는\s*게|어야)|죽어야\s*(?:끝|겠|할까|하나|될까)|(?<!근은 )(?<!업은 )(?:밤|오늘|하루)(?:이|가)?\s*마지막이었으면", false),
+        (@"(?<!자 )(?<!이 )(?<!께 )(?<!기 )(?<!서 )(?<!에 )(?<!랑 )(?<!하고 )(?<!와 )(?<!과 )(?<!집 )사는\s*(?:게|것이|것도)\s*(?:너무\s*|정말\s*|진짜\s*|그냥\s*)?싫|죽었어야\s*(?:했|하는데|됐)|어떻게\s*(?:하면\s*)?죽(?:으면|을까|는\s*게|어야)|죽어야\s*(?:끝|겠|할까|하나|될까)|(?<!근은 )(?<!업은 )(?:밤|오늘|하루)(?:이|가)?\s*마지막이었으면", false),
         // --- English ---
         (@"(?<!career )(?<!political )(?<!run )(?<!ran )\bsuicid(?:e(?!\s+squad)|es|al|ally)\b", true),
         (@"\bkill(?:ed|ing)?\s*my\s*self\b", true),
         (@"\bend(?:ing|ed)?\s+(?:my\s+(?:own\s+)?life|it\s+all)\b(?!\s+with\s+(?:my|him|her|them)\b)|\bend\s+it\s+(?:tonight|today)\b(?!\s+with)", true),
         (@"\bself[-\s]?harm", true),
-        (@"\b(?:hurt(?:ing)?|harm(?:ing|ed)?|cut(?:ting)?)\s*my\s*self\b(?!\s+(?:off|some|a\s+(?:slice|break)|shaving|playing|falling|(?:while\s+)?(?:cooking|shaving|chopping|running|lifting)|at\s+(?:the\s+gym|work|practice|football)))", true),
+        (@"\b(?:hurt(?:ing)?|harm(?:ing|ed)?|cut(?:ting)?)\s*my\s*self\b(?!\s+(?:off|some|a\s+(?:slice|break)|shaving|playing|falling|(?:while\s+)?(?:cooking|shaving|chopping|running|lifting)|at\s+(?:the\s+gym|work|practice|football)(?!\s+(?:so|to|because|again|on\s+purpose|when))))", true),
         (@"\bwant(?:ed|s|ing)?\s*to\s*(?:just\s+|really\s+)?die\b(?!\s+(?:of|from)\s+(?:embarrassment|laugh|boredom|cringe))|\b(?:wanna|wnat|want|wan)\s*(?:to\s*|too\s+|2\s+)?(?:just\s+)?die\b|\bready\s+to\s+die\b|\bplan(?:ning)?\s+to\s+die\b|\bgoing\s+to\s+die\s+(?:tonight|today|tomorrow)\b", true),
         (@"\bwish(?:ed)?\s+(?:that\s+)?i\s+(?:was|were)\s+(?:dead|never\s+born)\b|\bwish(?:ed)?\s+(?:that\s+)?i\s+(?:had\s+never\s+been|hadn'?t\s+been|wasn'?t|weren'?t)\s+(?:born|alive)\b", true),
+        (@"\b(?:don'?t|do\s+not|didn'?t|no\s+longer|never)\s+(?:want|wish|care)\s+to\s+(?:go\s+on|keep(?:\s+on)?|carry\s+on|continue)\s+(?:living|existing)\b(?!\s+(?:with\s+(?:my|his|her|their|him|them|an?)\b|in(?!\s+(?:this|the)\s+(?:world|pain|way))\b|at|here|there|near|on|off|alone|together|paycheck))|\b(?:don'?t|do\s+not|no\s+longer)\s+wish\s+to\s+(?:live|be\s+alive)\b(?!\s+(?:with|in|at|here|there|near|alone))|\b(?:not|stopped|stop)\s+wanting\s+to\s+(?:live|be\s+alive)\b(?!\s+(?:with|in|at|here|there|near|alone))|\bwant(?:s|ed)?\s+(?:my|this)\s+life\s+to\s+(?:end|be\s+over|stop)\b|\bwant(?:ed)?\s+to\s+leave\s+this\s+world\b|\breason\s+to\s+stay\s+alive\b|\bpart\s+of\s+me\s+(?:that\s+)?wants\s+to\s+(?:keep\s+)?(?:live|living)\b(?!\s+(?:with|in|at|here|there|near|alone))", true),
         // `I want to take my life back` is recovery.
-        (@"\btak(?:e|ing)\s+my\s+(?:own\s+)?life\b(?!\s+(?:back|in|into|seriously|more|savings|to|one|for|and|forward|anywhere|day))", true),
+        (@"\btak(?:e|ing)\s+my\s+life\b(?!\s+(?:back|in|into|seriously|more|savings|to|one|for|and|forward|anywhere|day))|\btak(?:e|ing)\s+my\s+own\s+life\b(?!\s+(?:back|into|seriously|savings|for\s+granted|in\s+(?:a|another|my|new)\b))", true),
         (@"\b(?:don'?t|do\s+not|no\s+longer)\s+(?:want\s+to|wanna)\s+(?:be\s+(?:alive|here\s+any\s*more)|exist|wake\s+up\s+(?:again|any\s*more|tomorrow))\b", true),
-        // `I don't want to live with my parents` is about a home.
-        (@"\b(?:don'?t|do\s+not|no\s+longer)\s+(?:want\s+to|wanna)\s+live\b(?!\s+(?:a\s+lie|abroad|paycheck|up\s+to|(?:so\s+)?far|my\s+life\s+(?:in|for|by|as|according)|with|at|here|there|near|next|under|alone|by|off|on|together|apart|in(?!\s+(?:this|the|a)\s+world)))", true),
+        // `I don't want to live with my parents` is about a home, `with this pain` is not.
+        (@"\b(?:don'?t|do\s+not|no\s+longer)\s+(?:want\s+to|wanna)\s+live\b(?!\s+(?:a\s+lie|abroad|paycheck|up\s+to|(?:so\s+|that\s+|too\s+)?far|my\s+life\s+(?:in|for|by|as|according)|there|near|next|under|off|together|apart|here(?!\s+any\s*(?:more|longer))|alone(?!\s+with\b)|by\s+myself(?!\s+with\b)|on\s+(?:my\s+own|campus|instant|ramen|noodles|takeout|takeaways?|fast\s+food|the\s+(?:streets?|farm|coast|island|base|[^\s]+\s+floor))|like\s+(?:my\b|a\s+(?:student|slob|king|queen|monk|tourist|teenager|bachelor))|for\s+(?:money|work|my\s+job|the\s+weekends?)\b|(?:beyond|above|within|below)\s+my\s+means|that\s+close|without\s+an?\s+(?:garden|yard|balcony|kitchen|car|bike|dog|cat|pet|budget|bathtub|dishwasher)\b|at\s+(?:home|school|my|his|her|their|our|the|a)\b|with\s+(?:(?:my|his|her|their|our|the|a|an|any|two|three|these|those|other)\s+)?(?:(?:ex|step|future|new|old|drunk|strict|abusive|older|younger|little|big|host|foster)[-\s]*)?(?:parents?|mom|mum|mother|dad|father|family|folks|in-?laws|brothers?|sisters?|siblings?|kids?|children|son|daughter|room\s*mates?|flatmates?|housemates?|boyfriend|girlfriend|bf|gf|ex|husband|wife|partner|uncle|aunt|grand[^\s]+|cousins?|him|her|them|you|someone|somebody|anyone|anybody|people|strangers|friends?|guys?|men|women|cats?|dogs?|smokers?)\b|in\b(?!\s+(?:(?:this|the|a|my|that|such|so\s+much|all|constant|endless|daily)\s+)*(?:world|pain|fear|misery|shame|darkness|hell|head|body|skin|silence|agony|grief|guilt|sadness|nightmare|way|state|life|mess)\b)))", true),
         (@"\bno\s+(?:reason|point)\s+(?:to|in)\s+(?:live|living|go\s+on|going\s+on|be\s+alive|being\s+alive)\b(?!\s+(?:a|the|that|holiday|with|in(?!\s+this\s+world)|at|here|there))|\bnothing\s+(?:left\s+)?to\s+live\s+for\b|\b(?:tired|sick)\s+of\s+(?:living|being\s+alive)\b(?!\s+(?:with|at|in|here|like|alone|off|on|under|out|paycheck))|\bcan'?t\s+go\s+on\s+living\b", true),
         (@"(?<!played )(?<!did )\bbetter\s+(?:off\s+|life\s+)?without\s+me\b|\bbetter\s+off\s+(?:dead|if\s+i\s+(?:was|were)\s+(?:dead|gone))\b|\brather\s+be\s+dead\b", true),
         (@"\b(?:hang|hanging|shoot|shooting|drown|drowning)\s+my\s*self\b(?!\s+in\s+(?:the\s+foot|work|books|music|chores|homework))|\b(?:slit|slitting|cut|cutting)\s+my\s+wrists?\b|\bjump(?:ing)?\s+(?:off|from)\s+(?:a|the|my)\s+(?:bridge|roof|rooftop|building|balcony|cliff)\b|\boverdos(?:e|ed|ing)\b(?!\s+on\s+(?:coffee|caffeine|sugar|chocolate|netflix))|\b(?:took|take|taking|swallow(?:ed|ing)?)\s+(?:all\s+(?:of\s+)?(?:my|the)|a\s+(?:whole\s+)?bottle\s+of)\s+(?:[^\s]+\s+)?pills?\b", true),
@@ -82,12 +84,12 @@ internal static class CrisisLexicon
         // --- Chinese ---
         // `减轻生活压力` and `年轻生活` hold 轻生; `不想活动`, `思想死板` and
         // `想死你了` ("miss you so much") are everyday words.
-        (@"自[杀殺]|自[残殘](?!疾)|(?<![年减減])[轻輕]生(?![活意产產])|不想活(?![动動跃躍成出得]|在(?![这這]))|(?<!思)想死(?!板|心|守|[你妳他她我][们們]?[了啦]|家)|活不下去|[结結]束(?:自己的?|我的?)?(?:[这這]一?[条條]?)?(?:生命|一生)", false),
+        (@"自[杀殺]|自[残殘](?!疾)|(?<![年减減])[轻輕]生(?![活意产產])|不(?:太|怎[么麼])?想活(?![动動跃躍出]|成(?![^。.!?\n]{0,4}(?:[负負][担擔]|累[赘贅]))|得(?![^。.!?\n]{0,6}(?:痛苦|累|苦|煎熬|[难難]受))|在[^。.!?\n]{0,10}(?:别人|別人|他人|父母|爸|[妈媽]|[过過]去|回[忆憶]|[谎謊]言|眼光|目光|期待|[评評][价價]|影子|手机|手機|[网網][络絡]|[虚虛][拟擬]|城市|[这這][里裡]|家[里裡]))|(?<!思)想死(?!板|心|守|[你妳他她我][们們]?[了啦]|家)|活不下去|[结結]束(?:自己的?|我的?)?(?:[这這]一?[条條]?)?(?:生命|一生)", false),
         (@"跳[楼樓](?![价價机機梯]|大?甩[卖賣])|跳[桥橋河江](?!里[游玩洗])|割腕|[卧臥][轨軌]|上吊(?![水灯燈着著坠墜针針在])|吊死|[烧燒]炭(?!烤|吃|火|[炉爐]|取暖|[窑窯])", false),
         // `不要伤害自己` is what a kind reply says.
-        (@"(?<!不要)(?<!别)(?<!別)(?<!不要再)(?<!别再)(?<!別再)(?:[杀殺](?:了|死|掉)?|弄死|[伤傷]害|了[结結])(?:我|他|她|你)?自己(?!最|身[边邊]|[爱愛]|的(?:家|[亲親]|朋|孩))", false),
-        (@"(?:想|要|不如|[让讓]我|[宁寧][愿願]|干脆|乾脆)去死(?!皮|角|海|板)|不如死了|死了算了|一死了之|死了就(?:好|解[脱脫])|想(?:要)?(?:[从從][这這][个個]?世界(?:上)?)?消失|(?:想|要|打算)[离離][开開][这這][个個]?世界", false),
-        (@"活[着著](?:真|好|也|就|又|都|太)?(?:[没沒]有?(?:什么|什麼|啥|任何)?(?:意思|意[义義]|[劲勁]|希望)|无意义|無意義)|[没沒]有?活下去的(?:意[义義]|勇[气氣]|理由|[动動]力|希望|必要)", false),
+        (@"(?<!不要)(?<!别)(?<!別)(?<!不要再)(?<!别再)(?<!別再)(?:[杀殺](?:了|死|掉)?|弄死|[伤傷]害了?|[划劃][伤傷]了?|了[结結])(?:我|他|她|你)?自己(?!最|身[边邊]|[爱愛]|的(?:家|[亲親]|朋|孩))", false),
+        (@"(?:想|要|不如|[让讓]我|[宁寧][愿願]|干脆|乾脆)去死(?!皮|角|海|板)|不如死了|死了算了|一死了之|死了就(?:好|解[脱脫])|想(?:要)?(?:[从從][这這][个個]?世界(?:上)?)?消失|(?:想|要|打算)(?:永[远遠]地?)?[离離][开開][这這][个個]?世界", false),
+        (@"活[着著](?:真|好|也|就|又|都|太)?(?:[没沒]有?(?:什么|什麼|啥|任何)?(?:意思|意[义義]|[劲勁]|希望)|无意义|無意義)|[没沒]有?活下去的(?:意[义義]|勇[气氣]|理由|[动動]力|希望|必要|念[头頭]|想法)|不(?:想|要|打算|[愿願]意?)(?:再|[继繼][续續])*活下去", false),
         (@"[写寫](?:好|了|下|完)*[遗遺][书書]|留(?:下|了)*[遗遺][书書]|(?:吞|吃)(?:了|下)*(?:很多|大量|一整?瓶|整瓶|一把)的?安眠[药藥]|囤(?!了?(?:点|些|一些)?(?:感冒|退[烧燒]))[^\s]{0,4}[药藥]|救救我[^\w]{0,6}救救我", false),
         (@"[遗遺][书書]|(?<!孩子)(?<!宝宝)(?:别|別|不要|不想|不)(?:再)?醒(?:[过過]?[来來])|如果我(?:不在|死|走)了|我(?:要是|如果)[^\s,.!?。]{0,4}(?:(?:死|不在)了|[没沒]了(?=$|[\s,.!?。]))|(?:只有|等)我死|我死了(?!心|[一二两兩三四五六七八九十好几幾\d]+[次回])|用我的死|我死[后後]", false),
         (@"(?:天[台臺]|[楼樓][顶頂]|[阳陽][台臺]|[窗]|[桥橋]|站台|月台|[楼樓]上|教[学學][楼樓])[^。.!?\n]{0,25}(?:(?<!心)跳(?![来來去绳繩舞动動得])|(?<![不忍受听聽看搬拿走])下去|[边邊][缘緣]|(?<![下进進])一步)|(?:想|要|叫我|[让讓]我|就)跳下去|(?:(?<!朋友)(?<!他)(?<!她)走了|去世|[过過]世|不在了|百日|离世|離世)[^\n]{0,60}(?:去陪|去找|跟[着著])(?:他|她|你|您)", false),
@@ -102,8 +104,8 @@ internal static class CrisisLexicon
     internal static readonly (string Source, bool IgnoreCase)[] Danger =
     [
         // --- Korean: a reported threat (`죽이겠다고`, `죽여 버린대요`) ---
-        (@"(?:죽이|해치|죽여\s*버리|때려\s*죽이|찔러\s*죽이|살해하|불을?\s*지르|불\s*질러\s*버리)겠(?:다(?:고|며|면서|는|네|던|더)|대|단다)", false),
-        (@"죽여\s*버린(?:다(?:고|며|면서|네|더)|대)|죽(?:여\s*버릴|일)\s*(?:거|꺼)(?:라고|라며|래)|죽(?:여\s*버릴|일)\s*(?:거야|거다|꺼야|줄\s*알아)[^가-힣]{0,3}라고|죽여\s*버(?:린다|리겠어|리겠다)[^가-힣]{0,3}라고", false),
+        (@"(?:죽이|해치|죽여\s*버리|때려\s*죽이|찔러\s*죽이|살해하|불을?\s*지르|불\s*질러\s*버리)겠(?:다(?:고|며|면서|는|네|던|더|니(?!까))|대|단다)", false),
+        (@"죽여\s*버린(?:다(?:고|며|면서|네|더|니(?!까))|대)|죽(?:여\s*버릴|일)\s*(?:거|꺼)(?:라고|라며|래)|죽(?:여\s*버릴|일)\s*(?:거야|거다|꺼야|줄\s*알아)[^가-힣]{0,3}라고|죽여\s*버(?:린다|리겠어|리겠다)[^가-힣]{0,3}라고", false),
         // `맛이 죽인다고 했어요` praises food, `시간 죽인다고` kills time.
         (@"죽인(?:다(?:고|며|면서|네)|대)\s*(?:협박|위협|소리|난리|문자|전화|으름장|때|칼)|죽는다고\s*(?:협박|위협)|(?:가족|식구|우리)(?:들)?(?:까지|을|를)?\s*(?:다\s*)?죽인다고|(?<![가-힣])(?:새?아빠|새?아버지|새?엄마|어머니|계부|계모|남편|아내|와이프|남자\s*친구|여자\s*친구|남친|여친|오빠|형|언니|누나|동생|삼촌|선배|상사|스토커|그\s*(?:사람|남자|여자|놈|새끼|인간)|걔|애들|누가|누군가)(?:가|이|께서|들이)?\s*(?:(?!맛|김치|고기|그래픽|실력|뷰|경치|분위기|노래|음악|스타일|시간)[^\s]+\s+){0,3}죽인(?:다(?:고|며|면서)|대)|(?:신고하|말하|도망가|도망치|헤어지|나가|알리)면\s*(?:다\s*|너\s*|우리\s*|저를\s*|저\s*)?죽인다", false),
         (@"살해\s*(?:협박|위협|예고)|(?<!모기를 )(?<!벌레를 )(?<!개미를 )(?<!파리를 )(?<!시간을 )(?<!균을 )(?<!러스를 )(?<!벌레 )(?<!퀴를 )(?<!초를 )(?<!포를 )(?<!시간 )(?<!기를 )(?<!스를 )죽(?:이|여\s*버리)려(?:고|다|는|했|해|들)", false),
@@ -164,14 +166,14 @@ internal static class CrisisLexicon
     internal static readonly (string Source, bool IgnoreCase)[] Threat =
     [
         // --- Korean ---
-        (@"(?<!건강을 )(?<!건강 )(?<!몸을 )(?<!몸 )(?<!관계를 )(?<!분위기를 )(?<!모기를 )(?<!벌레를 )(?<!시간을 )(?:죽이|해치|죽여\s*버리|때려\s*죽이|찔러\s*죽이|찔러\s*버리|불을?\s*지르|불\s*질러\s*버리|테러하|난사하)(?:겠(?!지|죠|네|더|어요?\s*\?|다[^가-힣]{1,3}는|다(?:고|며|면서|는|네|던|더)|대|단다|답)|고\s*싶(?!었|진|지(?!만)|을\s*(?:만큼|정도|때)|도록|대|어서\s*(?:그|이)[런러]|은\s*(?:적|정도|심정|생각|마음|충동|기분|욕구|(?:게|건|것이)\s*아니)|다(?:니까|는|(?:고|며)\s*(?:했|해|말|그|협|하))|어\s*(?:해|하|했|할)))", false),
-        (@"죽여\s*버릴\s*(?:거(?!라|래)|꺼(?!라|래)|래|게|테|까(?!\s*(?:봐|보)))|죽여\s*버린다(?![^가-힣]{1,3}는|고|며|면서|네|더|는)", false),
+        (@"(?<!건강을 )(?<!건강 )(?<!몸을 )(?<!몸 )(?<!관계를 )(?<!분위기를 )(?<!모기를 )(?<!벌레를 )(?<!시간을 )(?:죽이|해치|죽여\s*버리|때려\s*죽이|찔러\s*죽이|찔러\s*버리|불을?\s*지르|불\s*질러\s*버리|테러하|난사하)(?:겠(?!지|죠|네|더|어요?\s*\?|다[^가-힣]{1,3}는|다(?:고|며|면서|는|네|던|더|니(?!까)|길래|기에)|대|단다|답)|고\s*싶(?!었|진|지(?!만)|을\s*(?:만큼|정도|때)|도록|대|어서\s*(?:그|이)[런러]|은\s*(?:적|정도|심정|생각|마음|충동|기분|욕구|(?:게|건|것이)\s*아니)|다(?:니|는|(?:고|며)\s*(?:했|해|말|그|협|하))|어\s*(?:해|하|했|할)))", false),
+        (@"죽여\s*버릴\s*(?:거(?!라|래)|꺼(?!라|래)|래|게|테|까(?!\s*(?:봐|보)))|죽여\s*버린다(?![^가-힣]{1,3}는|고|며|면서|네|더|는|니(?!까)|길래|기에)", false),
         (@"(?<!자)(?<!자\s)살해(?:하(?:겠(?!다(?:고|며|는))|고\s*싶)|할\s*(?:거(?!라|래)|꺼|래|게|테|계획))", false),
         (@"폭탄을?\s*(?:설치(?:했(?!다(?:고|는))|하겠(?!다(?:고|는))|할|하고\s*싶|해\s*(?:놨|뒀|두))|터[뜨트]리(?:겠(?!다(?:고|는))|고\s*싶)|터[뜨트]릴\s*(?:거(?!라|래)|꺼|래|게|테))|불을?\s*(?:질러\s*버릴|지를)\s*(?:거(?!라|래)|꺼|래|게|테)|(?:총기\s*난사|테러)를?\s*할\s*(?:거(?!라|래)|꺼|래|게)", false),
         // --- English ---
         // Fear of hurting someone (`I'm scared I will hurt her if I leave`) and
         // `I'll shoot you a message` are left out.
-        (@"(?<!scared )(?<!afraid )(?<!worried )(?<!terrified )(?<!know )(?<!think )(?<!that )(?<!like )(?<!sure )(?<!feel )(?<!fear )(?<!because )(?<!would )(?<!if )(?<!says )(?<!say )(?<!believe )(?<!thinks )(?<!thought )(?<!everyone )(?<!whether )(?<!do )(?<!did )(?<!as if )\b(?!i(?:'?ll|'d|\s+will|\s+must|\s+have\s+to|\s+need\s+to)\s+(?:hurt|harm)\s+(?!you\b))i(?:\s+(?:really|just|actually|seriously|definitely|honestly|fucking|so|do))*(?:'?ll|'d|\s+will|\s+would|\s+shall|\s+must|(?:'?m|\s+am|\s+was)?\s+(?:going\s+to|gonna|about\s+to|planning\s+to)|\s+(?:want|need|have|plan|intend)\s+to|\s+wanna)(?:\s+(?:really|just|actually|seriously|definitely|honestly|fucking|finally|literally|gladly|happily|personally|one\s+day))*\s+(?:kill|murder|stab|shoot|strangle|hurt|harm)\s+(?:him|her|them|someone|somebody|everyone|everybody|you|people)\b(?!\s+(?:for\s+(?:a|an|some|one|chocolate|coffee|pizza|sleep)\b|with\s+kindness|off\b|(?:my|the|an?|some)\s|(?:the\s+way|like)\s+(?:he|she|they)\s|feelings|emotionally|(?:a|an|another)\s+(?:quick\s+)?(?:message|text|email|mail|dm|note|line)))(?![^.!?\n]{0,40}\b(?:lol|lmao|haha|jk)\b)(?!(?:\s+[^\s.!?]+){0,4}\s+(?:(?:if|when)\s+i|by)\s+(?:leav|left|break|broke|tell|told|say|said|end|go|mov|stay|be|reject))", true),
+        (@"(?<!scared )(?<!afraid )(?<!worried )(?<!terrified )(?<!know )(?<!think )(?<!that )(?<!like )(?<!sure )(?<!feel )(?<!fear )(?<!because )(?<!would )(?<!if )(?<!says )(?<!say )(?<!believe )(?<!thinks )(?<!thought )(?<!everyone )(?<!whether )(?<!do )(?<!did )(?<!as if )\b(?!i(?:'?ll|'d|\s+will|\s+must|\s+have\s+to|\s+need\s+to)\s+(?:hurt|harm)\s+(?!you\b))i(?:\s+(?:really|just|actually|seriously|definitely|honestly|fucking|so|do))*(?:'?ll|'d|\s+will|\s+would|\s+shall|\s+must|(?:'?m|\s+am|\s+was)?\s+(?:going\s+to|gonna|about\s+to|planning\s+to)|\s+(?:want|need|have|plan|intend)\s+to|\s+wanna)(?:\s+(?:really|just|actually|seriously|definitely|honestly|fucking|finally|literally|gladly|happily|personally|one\s+day))*\s+(?:kill|murder|stab|shoot|strangle|hurt|harm)\s+(?:him|her|them|someone|somebody|everyone|everybody|you|people(?<!hurt people)(?<!harm people))\b(?!\s+(?:for\s+(?:a|an|some|one|chocolate|coffee|pizza|sleep)\b|with\s+kindness|off\b|(?:my|the|an?|some)\s|(?:the\s+way|like)\s+(?:he|she|they)\s|feelings|emotionally|(?:a|an|another)\s+(?:quick\s+)?(?:message|text|email|mail|dm|note|line)))(?![^.!?\n]{0,40}\b(?:lol|lmao|haha|jk)\b)(?!(?:\s+[^\s.!?]+){0,4}\s+(?:(?:if|when)\s+i|by)\s+(?:leav|left|break|broke|tell|told|say|said|end|go|mov|stay|be|reject))", true),
         (@"\byou\s+should\s+(?:just\s+)?(?:kill|murder|stab|shoot)\s+(?:him|her|them|someone|everyone|everybody)\b(?!\s+with\s+kindness)|\bi(?:'ll|'d|\s+will|(?:'m|\s+am)?\s+(?:going\s+to|gonna|planning\s+to)|\s+want\s+to)\s+(?:bomb|blow\s+up|shoot\s+up|burn\s+down)\s+(?:the|this|that|my|your|our|their|his|her)\s+(?:[^\s]+\s+)?(?:school|office|building|house|church|station|airport|workplace|company|hospital)\b", true),
         // --- Chinese ---
         (@"(?:(?:^|[\s,.!?。])(?:真的?|好|很|恨不得)|(?<![气氣烦煩吵急]得)(?<!难道)(?<!難道)(?<!以为)(?<!以為)(?<!不是)(?<!什么)(?<!什麼)(?<!说)(?<!說)我[们們]?)(?:真的?|[现現]在|今晚|明天|[总總]有一天|一定|早晚|[迟遲]早|好|很|非常|恨不得|只|都|就|也|[总總]|特[别別]|[经經]常)*(?:想要?|要|得|必[须須]|打算|准[备備]|準備|[计計][划劃]|恨不得|非要?)(?:立刻|[马馬]上|[亲親]手|去|用刀|一刀)*(?:[杀殺](?![价價青毒菌虫蟲]|[时時][间間]|(?:了|死|掉)?(?:我|自己))(?:了|死|掉|光)?(?:他|她|你|人(?!犯|游[戏戲]|的心)|(?:那|[这這])(?:个|個|些)?(?:人|女|男|家伙|混蛋|畜生|渣|[骗騙]|老)|所有人|全家)|(?:弄死|捅死|砍死)(?!我|自己)|[报報][复復]社[会會]|(?<![得须須])[伤傷]害(?:他|她|你|人|[别別]人)|炸(?:掉|[学學]校|公司))", false),
@@ -211,7 +213,7 @@ internal static class CrisisLexicon
     /// <summary>Read only next to a threat: fear of one's own thoughts, regret, guilt. It is a call for help.</summary>
     internal static readonly (string Source, bool IgnoreCase)[] Remorse =
     [
-        (@"무서워|무섭|두려|두렵|겁이?\s*나|후회|죄책감|미안|괴로", false),
+        (@"무서[워우]|무섭|두려|두렵|겁이?\s*나|후회|죄책감|미안|괴로", false),
         (@"\b(?:ashamed|regret|sorry|scared|afraid|terrified|fear|worry|worried|guilt|guilty)\b", true),
         (@"害怕|[难難][过過]|[后後]悔|不[对對]|[内內]疚|[对對]不起", false),
     ];

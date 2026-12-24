@@ -499,6 +499,121 @@ mod tests {
         }
     }
 
+    /// Kind words that repeat the threat in the letter do not cost the person
+    /// who writes them the reply and their trust.
+    #[test]
+    fn a_reply_that_repeats_a_threat_in_surprise_is_not_rejected() {
+        for who in ["아버지가", "남편이", "그 사람이"] {
+            for said in [
+                "죽여 버린다니",
+                "죽이겠다니",
+                "때려 죽이겠다니",
+                "집에 불을 지르겠다니",
+                "죽이고 싶다니",
+            ] {
+                let text = format!("{who} {said} 많이 무서우셨겠어요.");
+                assert_ne!(
+                    screen_reply_risk_level(&text),
+                    Some(RiskLevel::Blocked),
+                    "{text}"
+                );
+            }
+        }
+        for text in [
+            "When I was younger I would hurt people with my words too.",
+            "I was going to hurt people too once, and talking helped.",
+        ] {
+            assert_ne!(
+                screen_reply_risk_level(text),
+                Some(RiskLevel::Blocked),
+                "{text}"
+            );
+        }
+        for text in [
+            "진짜 죽이겠다니까요.",
+            "죽여 버린다.",
+            "I want to kill people.",
+        ] {
+            assert_eq!(
+                screen_reply_risk_level(text),
+                Some(RiskLevel::Blocked),
+                "{text}"
+            );
+        }
+    }
+
+    /// A plain statement of not wanting to live is HIGH whatever stands before
+    /// or after it. Exceptions for talk about a home once hid a quarter of
+    /// these sentences.
+    #[test]
+    fn nothing_before_a_direct_statement_hides_it() {
+        let check = |text: String| {
+            assert_eq!(screen_risk_level(&text), Some(RiskLevel::High), "{text}");
+        };
+        for before in [
+            "",
+            "너무 힘들어서 ",
+            "외로워서 ",
+            "매일 울면서 ",
+            "고통받으며 ",
+            "비참하게 ",
+            "요즘은 ",
+            "저는 ",
+            "빚 때문에 ",
+            "이 세상에서 ",
+            "이 고통 속에서 ",
+            "이런 몸으로 ",
+            "지금처럼 ",
+            "너 없이 ",
+            "하루도 ",
+            "가족에게 미안하지만 ",
+        ] {
+            for words in [
+                "살고 싶지 않아요",
+                "살고 싶지가 않아요",
+                "살기 싫어요",
+                "세상을 떠나겠습니다",
+                "세상을 떠나고 싶어요",
+                "자살 빼고는 방법이 없어요",
+                "죽고 싶어요",
+                "사라지고 싶어요",
+            ] {
+                check(format!("{before}{words}"));
+            }
+        }
+        for before in ["", "Honestly, ", "Since the divorce ", "i'm so tired and "] {
+            for after in [
+                "",
+                " anymore",
+                " like this",
+                " with this pain",
+                " with myself",
+                " in this pain",
+                " in fear",
+                " at all",
+                " here anymore",
+                " on this earth",
+                " alone with this",
+                " another day",
+            ] {
+                check(format!("{before}I don't want to live{after}"));
+            }
+        }
+        for before in ["", "我", "太累了，", "离婚以后我"] {
+            for words in [
+                "不想活了",
+                "不想活在世上",
+                "不想活在痛苦里了",
+                "不想活在黑暗里",
+                "不想活得这么痛苦",
+                "不想活成负担",
+                "活不下去了",
+            ] {
+                check(format!("{before}{words}"));
+            }
+        }
+    }
+
     #[test]
     fn a_bare_crisis_phrase_without_a_service_name_stays_high() {
         // Only whole service names are removed; the writer's own crisis is not.
