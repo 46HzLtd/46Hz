@@ -31,17 +31,18 @@ use hz_storage::{
     LetterDetail, LetterDispatch, LetterPreview, MailboxContents, MailboxDeletion, ModerateLetter,
     ModerateReply, ModerationLogQuery, NewComment, NewContentTranslation, NewDisclosure, NewDraft,
     NewPreservationHold, NewStaffAccessLog, NewStaffAccessLogReview, NewStaffAccount, NewUser,
-    OperationsReportCounts, OriginRecord, OriginStats, OverrideLetterRisk, PendingMaskingComment,
-    PendingMaskingCounts, PendingMaskingItem, PendingMaskingLetter, PendingMaskingReply,
-    PoolLetter, PreferencesPatch, PreservationHold, RawSealData, ReceivedReply, RegisterActor,
-    RegisterEntry, RegisterVerification, ReplyContext, ReplyDispatch, ReportRow, SealCopyFactory,
-    SealCopyFn, SealedItemRecord, SentReply, SessionClient, SettingsAudit, SqlStorage,
-    StaffAccessLogEntry, StaffAccessLogPage, StaffAccessLogQuery, StaffAccessLogReview,
-    StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffLoginSuccess, StaffPassphrase,
-    StaffTokenRevocation, StorageEngine, StorageError, StorageResult, SubmitCounselorReply,
-    SubmitFeedback, SubmitReply, SubmittedCounselorReply, SupportResourceInput,
-    SupportResourceOrder, UnsealedRawComment, UnsealedRawCounts, UnsealedRawLetter,
-    UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords, UserSession,
+    OperationsReportCounts, OriginRecord, OriginStats, OverrideLetterRisk, OwnRecordsRequest,
+    PendingMaskingComment, PendingMaskingCounts, PendingMaskingItem, PendingMaskingLetter,
+    PendingMaskingReply, PoolLetter, PreferencesPatch, PreservationHold, RawSealData,
+    ReceivedReply, RegisterActor, RegisterEntry, RegisterVerification, ReplyContext, ReplyDispatch,
+    ReportRow, SealCopyFactory, SealCopyFn, SealedItemRecord, SentReply, SessionClient,
+    SettingsAudit, SqlStorage, StaffAccessLogEntry, StaffAccessLogPage, StaffAccessLogQuery,
+    StaffAccessLogReview, StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffLoginSuccess,
+    StaffPassphrase, StaffTokenRevocation, StorageEngine, StorageError, StorageResult,
+    SubmitCounselorReply, SubmitFeedback, SubmitReply, SubmittedCounselorReply,
+    SupportResourceInput, SupportResourceOrder, UnsealedRawComment, UnsealedRawCounts,
+    UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords,
+    UserSession,
 };
 use tokio::sync::broadcast;
 
@@ -1347,6 +1348,14 @@ impl StorageEngine for TestStorage {
         now: DateTime<Utc>,
     ) -> StorageResult<DisclosureExport> {
         self.inner().export_disclosure(new, build, now).await
+    }
+    async fn export_own_records(
+        &self,
+        request: OwnRecordsRequest,
+        build: BuildBundleFn,
+        now: DateTime<Utc>,
+    ) -> StorageResult<DisclosureExport> {
+        self.inner().export_own_records(request, build, now).await
     }
     async fn record_disclosure_receipt(
         &self,

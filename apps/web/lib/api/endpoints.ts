@@ -65,6 +65,7 @@ import type {
   PreferencesResponse,
   PreservationHoldDto,
   PreviewRequest,
+  ProvideOwnRecordsRequest,
   ProvisionDetailResponse,
   ProvisionResponse,
   PublicConfig,
@@ -501,6 +502,10 @@ export const getProvision = (id: string, o?: RequestOptions) =>
 /** `POST /admin/requests/provisions/{id}/receipt` — files the SHA-256 of the scanned receipt (`409 CONFLICT` `receipt: exists`). */
 export const recordProvisionReceipt = (id: string, body: RecordReceiptRequest, o?: RequestOptions) =>
   api<DisclosureCaseDto>(`/admin/requests/provisions/${seg(id)}/receipt`, { ...o, method: "POST", body });
+
+/** `POST /admin/requests/own-records` → 201 — the bundle for a person who asked for their own sealed records. */
+export const provideOwnRecords = (body: ProvideOwnRecordsRequest, o?: RequestOptions) =>
+  api<ProvisionResponse>("/admin/requests/own-records", { ...o, method: "POST", body });
 
 /** `PUT /admin/requests/provisions/{id}/notice` — the whole notice state: from when the person sees it, and the secrecy flag. */
 export const updateProvisionNotice = (id: string, body: UpdateNoticeRequest, o?: RequestOptions) =>

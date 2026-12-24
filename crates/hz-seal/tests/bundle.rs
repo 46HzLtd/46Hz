@@ -296,7 +296,9 @@ fn every_opened_item_is_checked_against_the_signed_manifest() {
     }
     let all = format!(
         "{}{}{}",
-        documents.provision, documents.request, documents.receipt
+        documents.provision,
+        documents.request.as_deref().unwrap(),
+        documents.receipt.as_deref().unwrap()
     );
     for secret in [
         "the text of the named letter",
@@ -309,8 +311,23 @@ fn every_opened_item_is_checked_against_the_signed_manifest() {
     assert!(!all.contains("disclosureDoc."));
     assert!(!all.contains('{') && !all.contains('}'));
     let english = disclosure_documents(&checked, &items, "en_US", at());
-    assert!(english.request.contains("Article 18(5)"));
+    assert!(english.request.unwrap().contains("Article 18(5)"));
     assert!(english.provision.contains("Search and seizure warrant"));
+
+    // A person's own records: one answer to them, and nothing that speaks of
+    // an agency.
+    let mut own = checked;
+    own.manifest.ground = DisclosureGround::SubjectRequest;
+    own.manifest.agency = hz_core::compliance::SUBJECT_REQUEST_AGENCY.into();
+    for locale in ["ko_KR", "en_US", "zh_CN"] {
+        let answer = disclosure_documents(&own, &items, locale, at());
+        assert_eq!((answer.request, answer.receipt), (None, None));
+        assert!(!answer.provision.contains("SELF"), "{}", answer.provision);
+        assert!(!answer.provision.contains("disclosureDoc."));
+        assert!(!answer.provision.contains('{'));
+        assert!(answer.provision.contains("2026-영장-204"));
+        assert!(answer.provision.contains(&items[0].opened_sha256));
+    }
 }
 
 #[test]

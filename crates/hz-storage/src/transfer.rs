@@ -451,6 +451,7 @@ pub const TABLES: &[TableSpec] = &[
             text("tier"),
             int("troubling_since"),
             text("troubling_reason"),
+            flag("hold_only"),
         ],
     ),
     table(
@@ -2509,7 +2510,7 @@ mod tests {
             .flat_map(|spec| spec.columns)
             .filter(|column| column.kind == ColumnKind::Flag)
             .count();
-        assert_eq!(flags, 9);
+        assert_eq!(flags, 10);
         for (table, column) in JSON_ARRAY_COLUMNS {
             assert!(
                 spec(table)
@@ -2810,8 +2811,8 @@ mod tests {
         // SQLite has no identity column; PostgreSQL must have it.
         assert_eq!(
             list_differences(&full(Dialect::Sqlite), Dialect::Postgres).len(),
-            4 + 9,
-            "four identity columns and nine flags of the wrong type"
+            4 + 10,
+            "four identity columns and ten flags of the wrong type"
         );
         let mut live = full(Dialect::Postgres);
         live.remove("matches");

@@ -134,11 +134,12 @@ public sealed class MyProvisionItemViewModel : LocalizedObject
     public string BasisText => Label(LabelKeys.OfProvisionBasis(Provision.Basis), Provision.Basis);
 
     /// <summary>Date, authority and legal basis. The date and the basis go in first, so the authority's name, which is
-    /// free text, is shown as it is.</summary>
+    /// free text, is shown as it is. The person's own request went to nobody else: that is said in the app's language, as the
+    /// note that asks to look for it does (the server only knows its own default).</summary>
     public string Text => F(LocaleKeys.RecordsProvisionItem,
         ("date", Provision.ProvidedAt is { } at ? DisplayFormat.Date(at, I18n.Culture) : string.Empty),
         ("basis", BasisText),
-        ("authority", Provision.Authority ?? string.Empty));
+        ("authority", Provision.Basis == "SUBJECT_REQUEST" ? T(LocaleKeys.RecordsProvisionSelf) : Provision.Authority ?? string.Empty));
 
     /// <summary>The kinds of the user's items that were provided, in words and in the server's order (the
     /// connection record, the text they wrote, the sealed copy of a deleted letter); <c>null</c> when none is named.</summary>

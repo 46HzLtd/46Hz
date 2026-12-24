@@ -244,6 +244,11 @@ public sealed class MyRecordsViewModelTests : IDisposable
         _vm.I18n.SetLocale("en_US");
         Assert.Equal(_vm.I18n[LocaleKeys.RecordsProvisionBasisWarrant], item.BasisText);
         Assert.NotEqual(warrant, item.BasisText);
+
+        // The person's own request: "You" in the app's language, whatever language the server answered in.
+        var own = new MyProvisionItemViewModel(_vm.I18n, provision with { Authority = "본인", Basis = "SUBJECT_REQUEST" });
+        Assert.Contains(_vm.I18n[LocaleKeys.RecordsProvisionSelf], own.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("본인", own.Text, StringComparison.Ordinal);
     }
 
     [Fact]

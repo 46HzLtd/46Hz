@@ -268,7 +268,7 @@ describe("MyRecordsView", () => {
   });
 
   it("labels the provision codes, and gives codes a newer server adds a neutral label", () => {
-    for (const basis of ["WARRANT", "COURT_APPROVED_REQUEST", "COURT_ORDER", "EMERGENCY"]) {
+    for (const basis of ["WARRANT", "COURT_APPROVED_REQUEST", "COURT_ORDER", "EMERGENCY", "SUBJECT_REQUEST"]) {
       expect(provisionBasisKey(basis)).toBe(`records.provisionBasis.${basis}`);
     }
     expect(provisionBasisKey("TREATY_REQUEST")).toBe("records.provisionBasisUnknown");

@@ -37,6 +37,7 @@ import {
   groundKey,
   itemKindKey,
   localInputToRfc3339,
+  receiverName,
   registerKindKey,
   requestFieldErrors,
   type RequestFieldError
@@ -92,7 +93,7 @@ function RegisterEntryItem({ entry }: { entry: RegisterEntryDto }) {
       </div>
       <div className="mt-1.5 space-y-1 text-muted-foreground">
         {payload.agency && payload.documentNumber ? (
-          <p className="break-words">{t("admin.requestsDocumentLine", { agency: payload.agency, documentNumber: payload.documentNumber })}</p>
+          <p className="break-words">{t("admin.requestsDocumentLine", { agency: receiverName(t, { ground: payload.ground, agency: payload.agency }), documentNumber: payload.documentNumber })}</p>
         ) : null}
         {payload.ground ? <p>{t(groundKey(payload.ground))}</p> : null}
         {payload.noticeReason ? (

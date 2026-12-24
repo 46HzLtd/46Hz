@@ -15,6 +15,7 @@ import {
   PROVISION_GROUNDS,
   PROVISION_TARGET_TYPES,
   buildHoldRequest,
+  buildOwnRecordsRequest,
   buildProvisionRequest,
   bundleDownloadName,
   characterLength,
@@ -31,6 +32,7 @@ import {
   normalizeSha256,
   noticeState,
   provisionTargetKey,
+  recordsError,
   registerKindKey,
   requestErrorKey,
   requestFieldErrors,
@@ -89,9 +91,30 @@ describe("labels", () => {
 
   it("offers only the grounds that export something, and every target kind a request can name", () => {
     expect(PROVISION_GROUNDS).not.toContain("PRESERVATION");
-    expect([...PROVISION_GROUNDS, "PRESERVATION"].sort()).toEqual([...DisclosureGroundValues].sort());
+    // A person's own records have a form of their own: no agency, and numbers instead of targets.
+    expect([...PROVISION_GROUNDS, "PRESERVATION", "SUBJECT_REQUEST"].sort()).toEqual([...DisclosureGroundValues].sort());
     expect([...HOLD_TARGET_TYPES].sort()).toEqual([...HoldTargetTypeValues].sort());
     expect(PROVISION_TARGET_TYPES).not.toContain("USER");
+  });
+
+  it("builds a person's own request from the numbers they quoted, each once", () => {
+    const filled = { records: " r-1\nr-2, r-1 ;", includeText: true, documentNumber: " 1 ", requestSha256: "AB".repeat(32), note: "" };
+    expect(buildOwnRecordsRequest(filled, LIMITS)).toEqual({
+      ok: true,
+      body: { records: ["r-1", "r-2"], includeText: true, documentNumber: "1", requestSha256: "ab".repeat(32), note: null }
+    });
+    const refused = (change: Partial<typeof filled>) => {
+      const built = buildOwnRecordsRequest({ ...filled, ...change }, LIMITS);
+      return built.ok ? [] : built.errors;
+    };
+    expect(refused({ records: " , " })).toEqual([{ field: "records", code: "required" }]);
+    expect(refused({ records: "a b c d" })).toEqual([{ field: "records", code: "too_many" }]);
+    expect(refused({ records: "r-1 ../x" })).toEqual([{ field: "records[1]", code: "invalid_id" }]);
+    expect(refused({ documentNumber: "", requestSha256: "" }).map((error) => error.field)).toEqual(["documentNumber", "requestSha256"]);
+    // The refused number is found again in the text, whatever separates them.
+    expect(recordsError([{ field: "records[1]", code: "other_person" }], filled.records)?.number).toBe("r-2");
+    expect(recordsError([{ field: "records", code: "required" }], "")?.number).toBeNull();
+    expect(recordsError([{ field: "note", code: "too_long" }], "r-1")).toBeNull();
   });
 
   it("knows only the register kinds the server writes, and an older server's retired kinds neutrally", () => {

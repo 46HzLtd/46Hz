@@ -83,6 +83,12 @@ internal sealed class FakeKeyPc : IDisposable
     /// <summary>Item positions <c>open --bundle</c> reports as not matching the manifest.</summary>
     public HashSet<int> MismatchedItems { get; } = [];
 
+    /// <summary>The bundle answers a person who asked for their own records, not an agency.</summary>
+    public bool OwnRecords { get; set; }
+
+    /// <summary>Sealed copies that also hold what other people wrote.</summary>
+    public HashSet<int> OthersWriting { get; } = [];
+
     /// <summary>Backup finds no transfer copy beside the source and writes it anew.</summary>
     public bool TransferCopyMissing { get; set; }
 
@@ -138,8 +144,9 @@ internal sealed class FakeKeyPc : IDisposable
 
     private static string Kind(int position) => position == 1 ? "ORIGIN" : "SEALED_COPY";
 
-    private const string Request =
-        """{"agency":"서울중앙지방법원","createdAt":"2026-11-16T03:04:05Z","documentNumber":"2026-영장/204","ground":"WARRANT"}""";
+    private string Request => OwnRecords
+        ? """{"agency":"SELF","createdAt":"2026-12-25T03:04:05Z","documentNumber":"열람-1","ground":"SUBJECT_REQUEST"}"""
+        : """{"agency":"서울중앙지방법원","createdAt":"2026-11-16T03:04:05Z","documentNumber":"2026-영장/204","ground":"WARRANT"}""";
 
     private string BundleInfo()
     {
@@ -160,7 +167,7 @@ internal sealed class FakeKeyPc : IDisposable
         {
             var failure = keyId is null ? "SEALED_CLASSICAL" : keyId != KeyId ? "NOT_RECIPIENT" : MismatchedItems.Contains(position) ? "MISMATCH" : null;
             return failure is null
-                ? $$"""{"encryptedTo":{{EncryptedTo(keyId)}},"itemId":"item-{{position}}","kind":"{{Kind(position)}}","openedSha256":"0{{position}}","position":{{position}},"signedAt":"2026-11-15T00:00:00Z","status":"MATCH"}"""
+                ? $$"""{"encryptedTo":{{EncryptedTo(keyId)}},"itemId":"item-{{position}}","kind":"{{Kind(position)}}","openedSha256":"0{{position}}","position":{{position}},"othersWriting":{{(OthersWriting.Contains(position) ? "true" : "false")}},"signedAt":"2026-11-15T00:00:00Z","status":"MATCH"}"""
                 : $$"""{"code":"{{failure}}","encryptedTo":{{EncryptedTo(keyId)}},"itemId":"item-{{position}}","kind":"{{Kind(position)}}","message":"item {{position}} (item-{{position}}): {{failure}} contentSha256","position":{{position}},"status":"FAILED"}""";
         }
         var statuses = ItemKeys.Select((keyId, i) => Status(i + 1, keyId)).ToList();
@@ -174,11 +181,13 @@ internal sealed class FakeKeyPc : IDisposable
         }
         Directory.CreateDirectory(outDir);
         var records = ItemKeys.Select((_, i) => $"{i + 1:000}-item-{i + 1}.opened.json").ToList();
-        foreach (var name in records.Concat(["provision.txt", "request-art18-5.txt", "receipt.txt"]))
+        string[] documents = OwnRecords ? ["answer.txt"] : ["provision.txt", "request-art18-5.txt", "receipt.txt"];
+        foreach (var name in records.Concat(documents))
         {
             File.WriteAllText(Path.Combine(outDir, name), "document");
         }
-        var files = $$"""{"provision":"provision.txt","receipt":"receipt.txt","records":[{{string.Join(',', records.Select(r => "\"" + r + "\""))}}],"request":"request-art18-5.txt"}""";
+        var papers = OwnRecords ? "\"receipt\":null,\"request\":null" : "\"receipt\":\"receipt.txt\",\"request\":\"request-art18-5.txt\"";
+        var files = $$"""{"provision":"{{documents[0]}}",{{papers}},"records":[{{string.Join(',', records.Select(r => "\"" + r + "\""))}}]}""";
         return ScriptedRunner.Ok(Envelopes.Ok("open-bundle", head + ",\"files\":" + files + "}"));
     }
 
@@ -374,12 +383,42 @@ public class WizardViewModelTests
         Assert.Null(wizard.Context.Current);
     }
 
+    /// <summary>A person asked for their own records: one answer, no paper for an agency, and a warning when a sealed copy
+    /// also holds what other people wrote.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_persons_own_records_give_one_answer(bool othersWriting)
+    {
+        using var pc = new FakeKeyPc { OwnRecords = true };
+        if (othersWriting)
+        {
+            pc.OthersWriting.Add(2);
+        }
+        await pc.ReachCheckAsync();
+        Assert.Equal("본인 (열람 요구)", pc.Wizard.Bundle.Agency);
+        Assert.Equal(pc.Text.ForCode("disclosureDoc.ground.", "SUBJECT_REQUEST"), pc.Wizard.Bundle.Ground);
+        var check = pc.Wizard.Check;
+
+        await check.RunCommand.ExecuteAsync(Right());
+
+        Assert.True(check.Succeeded);
+        Assert.Equal([pc.Text.CheckAnswer, "확인된 기록 2건"], check.Files.Select(file => file.Label));
+        Assert.Equal("answer.txt", check.Files[0].FileName);
+        Assert.Equal(othersWriting ? NoticeSeverity.Warning : NoticeSeverity.Success, check.Notice!.Severity);
+        // Where to send the files, and that the folder goes afterwards, is said either way.
+        Assert.Equal((othersWriting ? pc.Text.Format("unseal.check.othersWriting", ("positions", "2")) + "\n" : string.Empty) + pc.Text.CheckAnswerWarning,
+            check.Notice.Message);
+        Assert.Equal(pc.Text.CheckAnswerNextSteps, check.NextSteps);
+    }
+
     [Fact]
     public async Task A_wrong_passphrase_writes_nothing_and_can_be_typed_again()
     {
         using var pc = new FakeKeyPc();
         await pc.ReachCheckAsync();
         var check = pc.Wizard.Check;
+        Assert.Equal(pc.Text.CheckNextSteps, check.NextSteps);
 
         var wrong = new FakePassphraseEntry("sentinel-but-the-wrong-one");
         await check.RunCommand.ExecuteAsync(wrong);

@@ -1791,6 +1791,16 @@ impl StorageEngine for SqlStorage {
         self.export_disclosure_impl(new, build, trunc(now)).await
     }
 
+    async fn export_own_records(
+        &self,
+        request: OwnRecordsRequest,
+        build: BuildBundleFn,
+        now: DateTime<Utc>,
+    ) -> StorageResult<DisclosureExport> {
+        self.export_own_records_impl(request, build, trunc(now))
+            .await
+    }
+
     async fn record_disclosure_receipt(
         &self,
         case_id: &str,

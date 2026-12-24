@@ -212,6 +212,7 @@ const MODELS: &[(&str, &str, &[&str])] = &[
             "tier",
             "troubling_since",
             "troubling_reason",
+            "hold_only",
         ],
     ),
     (

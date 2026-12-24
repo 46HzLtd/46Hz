@@ -24,6 +24,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   extendPreservationHold: vi.fn(),
   releasePreservationHold: vi.fn(),
   createProvision: vi.fn(),
+  provideOwnRecords: vi.fn(),
   getProvision: vi.fn(),
   recordProvisionReceipt: vi.fn(),
   updateProvisionNotice: vi.fn(),
@@ -66,6 +67,7 @@ import {
   getRequestsOverview,
   getRequestsReport,
   listRegisterEntries,
+  provideOwnRecords,
   recordProvisionReceipt,
   updateProvisionNotice
 } from "@/lib/api/endpoints";
@@ -876,6 +878,75 @@ describe("telling the person of an emergency provision", () => {
       secrecy: false,
       noticeReason: "In danger at home"
     });
+  });
+});
+
+describe("a person's own records", () => {
+  // The form is on the provisions tab (a hidden panel takes no focus).
+  beforeEach(() => {
+    nav.search = new URLSearchParams("tab=provisions");
+  });
+
+  const ownForm = () => container.querySelector('[data-testid="own-records-form"]') as HTMLFormElement;
+  const field = (name: string) => ownForm().querySelector(`[name="${name}"]`);
+
+  it("names the numbers the person quoted, asks once, and hands out the bundle", async () => {
+    await render();
+    await submit(ownForm());
+    expect(field("records")?.getAttribute("aria-invalid")).toBe("true");
+    await vi.waitFor(() => expect(document.activeElement).toBe(field("records")));
+    expect(provideOwnRecords).not.toHaveBeenCalled();
+
+    await type(field("records"), "record-1\nrecord-2");
+    await type(field("documentNumber"), "2026-own-1");
+    await type(field("requestSha256"), DIGEST);
+    vi.mocked(provideOwnRecords).mockRejectedValueOnce(
+      new ApiError(422, "VALIDATION_FAILED", [{ field: "records[1]", code: "other_person" }])
+    );
+    await submit(ownForm());
+    const make = () => click(buttonWithText(en("admin.requestsOwnSubmit"), ownForm().querySelector('[role="group"]') as HTMLElement));
+    await make();
+    expect(ownForm().textContent).toContain(`record-2: ${en("admin.requestsError.other_person")}`);
+
+    await type(field("records"), "record-1");
+    const own = { ...MADE, provision: { ...MADE.provision, ground: "SUBJECT_REQUEST" as const, agency: "SELF" } };
+    vi.mocked(provideOwnRecords).mockResolvedValueOnce(own);
+    await submit(ownForm());
+    await make();
+    expect(provideOwnRecords).toHaveBeenLastCalledWith({
+      records: ["record-1"],
+      includeText: false,
+      documentNumber: "2026-own-1",
+      requestSha256: DIGEST,
+      note: null
+    });
+    expect(text()).toContain(MADE.provision.bundleSha256);
+    // Nothing goes to an agency: the panel says so too.
+    expect(text()).toContain(en("admin.requestsOwnNextSteps"));
+    expect(text()).not.toContain(en("admin.requestsBundleNextSteps"));
+    expect((field("records") as HTMLTextAreaElement).value).toBe("");
+
+    // The bundle is not saved yet: a second one asks to close it first.
+    await type(field("records"), "record-1");
+    await type(field("documentNumber"), "2026-own-2");
+    await type(field("requestSha256"), DIGEST);
+    await submit(ownForm());
+    expect(ownForm().textContent).toContain(en("admin.requestsBundleReplaceConfirm"));
+    expect(provideOwnRecords).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows no receipt and no notice to set on its card, and never the code for the person", async () => {
+    vi.mocked(getRequestsOverview).mockResolvedValue({
+      ...OVERVIEW,
+      provisions: [{ ...PROVISION, ground: "SUBJECT_REQUEST", agency: "SELF", receiptSha256: null, visibleToPerson: true }]
+    });
+    await render();
+    const card = container.querySelector('article[aria-labelledby="requests-provision-case-1"]') as HTMLElement;
+    expect(card.querySelector("form")).toBeNull();
+    expect(card.textContent).toContain(en("admin.requestsNoticeOwn"));
+    expect(card.textContent).toContain(en("admin.requestsOwnReceiver"));
+    expect(card.textContent).not.toContain("SELF");
+    expect(text()).not.toContain(en("admin.requestsAttentionReceipts", { count: "1" }));
   });
 });
 

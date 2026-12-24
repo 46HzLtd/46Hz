@@ -179,11 +179,13 @@ impl MySealedCopy {
 pub struct MyProvision {
     #[schema(format = DateTime)]
     pub provided_at: String,
-    /// The authority the records were provided to.
+    /// The authority the records were provided to, or, for the person's own
+    /// request (`SUBJECT_REQUEST`), themselves in words.
     pub authority: String,
     /// The kind of legal basis (a code clients label with
     /// `records.provisionBasis.<code>`): `WARRANT`, `COURT_APPROVED_REQUEST`,
-    /// `COURT_ORDER` or `EMERGENCY`.
+    /// `COURT_ORDER`, `EMERGENCY` or `SUBJECT_REQUEST` (the caller asked for
+    /// their own records).
     pub basis: String,
     /// The kinds of the caller's items that were provided, each once (codes
     /// clients label with `records.provisionItemKind.<code>`): `ORIGIN` (the
@@ -193,10 +195,14 @@ pub struct MyProvision {
 }
 
 impl MyProvision {
-    pub fn from_storage(disclosure: &UserDisclosure) -> Self {
+    pub fn from_storage(disclosure: &UserDisclosure, locale: &str) -> Self {
         Self {
             provided_at: rfc3339(disclosure.provided_at),
-            authority: disclosure.agency.clone(),
+            authority: if disclosure.ground.is_subject_request() {
+                hz_core::i18n::translate(locale, "records.provisionSelf", &[])
+            } else {
+                disclosure.agency.clone()
+            },
             basis: disclosure.ground.as_str().to_owned(),
             // In the fixed order of the kinds, whatever order the items left in.
             items: DisclosureItemKind::ALL
@@ -285,8 +291,11 @@ impl MyRecordsResponse {
     /// Adds the provisions the person may see
     /// (`hz_storage::StorageEngine::user_disclosures`: only those whose
     /// notice date has come and that no secrecy duty hides).
-    pub fn with_provisions(mut self, disclosures: &[UserDisclosure]) -> Self {
-        self.provisions = disclosures.iter().map(MyProvision::from_storage).collect();
+    pub fn with_provisions(mut self, disclosures: &[UserDisclosure], locale: &str) -> Self {
+        self.provisions = disclosures
+            .iter()
+            .map(|disclosure| MyProvision::from_storage(disclosure, locale))
+            .collect();
         self
     }
 }
@@ -692,7 +701,7 @@ mod tests {
             target_type,
             target_id: id.to_owned(),
         };
-        let disclosures = vec![UserDisclosure {
+        let mut disclosures = vec![UserDisclosure {
             case_id: "case-1".into(),
             provided_at: at(9),
             ground: DisclosureGround::CourtApprovedRequest,
@@ -715,8 +724,8 @@ mod tests {
                 ),
             ],
         }];
-        let response =
-            MyRecordsResponse::new(&user(None), &empty, 3, 12, "").with_provisions(&disclosures);
+        let response = MyRecordsResponse::new(&user(None), &empty, 3, 12, "")
+            .with_provisions(&disclosures, "ko_KR");
         let json = serde_json::to_value(&response).unwrap();
         assert_eq!(
             json["provisions"],
@@ -734,8 +743,17 @@ mod tests {
         for hidden in ["case-1", "letter-1", "reply-1", "caseId", "targetId"] {
             assert!(!text.contains(hidden), "{hidden} leaked: {text}");
         }
+        // Their own request names them in words, in their language.
+        disclosures[0].ground = DisclosureGround::SubjectRequest;
+        disclosures[0].agency = hz_core::compliance::SUBJECT_REQUEST_AGENCY.into();
+        for (locale, name) in [("ko_KR", "본인"), ("en_US", "You")] {
+            let own = MyProvision::from_storage(&disclosures[0], locale);
+            assert_eq!(own.authority, name);
+            assert_eq!(own.basis, "SUBJECT_REQUEST");
+        }
         // Without a visible provision the list is empty, as it always was.
-        let none = MyRecordsResponse::new(&user(None), &empty, 3, 12, "").with_provisions(&[]);
+        let none =
+            MyRecordsResponse::new(&user(None), &empty, 3, 12, "").with_provisions(&[], "ko_KR");
         assert!(none.provisions.is_empty());
     }
 

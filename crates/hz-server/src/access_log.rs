@@ -246,7 +246,9 @@ fn infer_target(
             segment_after(uri_path, "/api/v1/admin/requests/holds/"),
             None,
         ),
-        "/api/v1/admin/requests/provisions" => (Some("DISCLOSURE_CASE".to_owned()), None, None),
+        "/api/v1/admin/requests/provisions" | "/api/v1/admin/requests/own-records" => {
+            (Some("DISCLOSURE_CASE".to_owned()), None, None)
+        }
         "/api/v1/admin/requests/provisions/{id}"
         | "/api/v1/admin/requests/provisions/{id}/receipt"
         | "/api/v1/admin/requests/provisions/{id}/notice" => (

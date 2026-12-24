@@ -163,7 +163,7 @@ const REGISTER_KINDS = [
   "NOTICE_UPDATED"
 ];
 /** The grounds a provision rests on (`PRESERVATION` opens and exports nothing). */
-const EXPORT_GROUNDS = ["WARRANT", "COURT_APPROVED_REQUEST", "COURT_ORDER", "EMERGENCY"];
+const EXPORT_GROUNDS = ["WARRANT", "COURT_APPROVED_REQUEST", "COURT_ORDER", "EMERGENCY", "SUBJECT_REQUEST"];
 const ITEM_KINDS = ["ORIGIN", "TEXT", "SEALED_COPY"];
 /** The keys of a preservation request, a provision, one of its items, a register entry and a chain check. */
 const HOLD_KEYS = [
@@ -1519,7 +1519,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(health.status, "ok", "health status is ok");
     equal(health.service, "46hz-server", "service identifies a 46Hz server (the indexer relies on it)");
     check(typeof health.version === "string" && health.version.length > 0, "version reported", health);
-    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 22, "schema version >= 22 (anonymous satisfaction KPIs)", health);
+    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 23, "schema version >= 23 (a person's own request as a ground)", health);
     check(Number.isInteger(health.uptimeSeconds), "uptimeSeconds is an integer", health);
     if (ctx.spawned) {
       equal(health.dbEngine, ctx.spawned.engine, `database engine is ${ctx.spawned.engine}`);
@@ -5830,7 +5830,7 @@ async function verifyRequests(ctx: Context, refs: RequestRefs): Promise<void> {
     );
     equal(
       [report.provisionsByGround, report.itemsByKind, report.people, report.preservationRequests],
-      [{ COURT_APPROVED_REQUEST: 0, COURT_ORDER: 0, EMERGENCY: 0, WARRANT: 0 }, { ORIGIN: 0, SEALED_COPY: 0, TEXT: 0 }, 0, 2],
+      [{ COURT_APPROVED_REQUEST: 0, COURT_ORDER: 0, EMERGENCY: 0, SUBJECT_REQUEST: 0, WARRANT: 0 }, { ORIGIN: 0, SEALED_COPY: 0, TEXT: 0 }, 0, 2],
       "no provision on a server without seal keys"
     );
   }
@@ -6350,7 +6350,7 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
     );
     equal(
       [report.provisionsByGround, report.itemsByKind, report.people, report.preservationRequests],
-      [{ COURT_APPROVED_REQUEST: 0, COURT_ORDER: 0, EMERGENCY: 1, WARRANT: 2 }, { ORIGIN: 4, SEALED_COPY: 1, TEXT: 1 }, 3, 1],
+      [{ COURT_APPROVED_REQUEST: 0, COURT_ORDER: 0, EMERGENCY: 1, SUBJECT_REQUEST: 0, WARRANT: 2 }, { ORIGIN: 4, SEALED_COPY: 1, TEXT: 1 }, 3, 1],
       "three provisions (one emergency, two warrants), six items of three people, one preservation request"
     );
     equal(
@@ -6367,6 +6367,28 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
       "every register entry is counted by its kind"
     );
 
+    // A person asks for their own sealed records, quoting a number from "my records".
+    const ownPath = `${REQUESTS_PATH}/own-records`;
+    const quoted = (await recordsOf(author, "the author's records before their own request")).json.origins as Json[];
+    const ownBody = { records: [quoted[0].id], includeText: false, documentNumber: "verify-own-1", requestSha256: scanDigest("the person's mail") };
+    const mixed = (await recordsOf(responder, "the responder's records")).json.origins as Json[];
+    const twoPeople = await post(ownPath, { ...asRep, body: { ...ownBody, records: [quoted[0].id, mixed[0].id] } });
+    expectError(twoPeople, 422, "VALIDATION_FAILED", "the records of two people in one answer");
+    check(fieldCodes(twoPeople).includes("records[1]/other_person"), "the refusal names records[1]/other_person", fieldCodes(twoPeople));
+    const own = expectStatus(await post(ownPath, { ...asRep, body: ownBody }), 201, "the bundle for the person's own records");
+    equal(
+      [own.provision.ground, own.provision.visibleToPerson, (own.items as Json[]).map((item) => item.kind)],
+      ["SUBJECT_REQUEST", true, ["ORIGIN"]],
+      "it carries the one record asked for, and the person may see it"
+    );
+    const ownBundle = checkBundle("the person's own bundle", own, seal, "SUBJECT_REQUEST");
+    const told = (await recordsOf(author, "the author's records after their own request")).json.provisions as Json[];
+    check(
+      told.some((p) => p.basis === "SUBJECT_REQUEST" && p.authority !== "SELF"),
+      "the person sees their own request at once, in words",
+      told.map((p) => [p.basis, p.authority])
+    );
+
     const verifyRun = await runServerCli(server, ["verify-register", "--json"]);
     check(verifyRun.code === 0 && JSON.parse(verifyRun.stdout).ok === true, "sealed server: hz-server verify-register (exit 0)", verifyRun.stderr.trim() || verifyRun.code);
     equal(seal.recipientFingerprints.length, 1, "the sealed server seals to one representative's key");
@@ -6380,8 +6402,10 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
       for (const [label, answer, bundle] of [
         ["the emergency bundle", emergency, emergencyBundle],
         ["the warrant bundle", warrant, warrantBundle],
-        ["the sealed-copy bundle", copied, copiedBundle]
+        ["the sealed-copy bundle", copied, copiedBundle],
+        ["the person's own bundle", own, ownBundle]
       ] as const) {
+        const toPerson = answer.provision.ground === "SUBJECT_REQUEST";
         const bundlePath = join(server.dir, String(answer.bundleFileName));
         writeFileSync(bundlePath, bundle.bytes);
         const outDir = join(server.dir, `opened-${answer.provision.id}`);
@@ -6413,11 +6437,13 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
         );
         const files = result.result?.files ?? {};
         check(
-          ["provision", "request", "receipt"].every((key) => typeof files[key] === "string" && existsSync(join(outDir, String(files[key])))) &&
+          (toPerson
+            ? files.provision === "answer.txt" && existsSync(join(outDir, "answer.txt")) && files.request === null && files.receipt === null
+            : ["provision", "request", "receipt"].every((key) => typeof files[key] === "string" && existsSync(join(outDir, String(files[key]))))) &&
             Array.isArray(files.records) &&
             files.records.length >= items.length &&
             (files.records as unknown[]).every((name) => typeof name === "string" && existsSync(join(outDir, name))),
-          `${label}: the verified records and the three documents are written`,
+          `${label}: the verified records and ${toPerson ? "the answer alone" : "the three documents"} are written`,
           files
         );
       }
@@ -6443,6 +6469,7 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
     }
 
     // The database itself refuses to change the register; a change made behind the triggers' back is found.
+    const registered = entries.length + 1; // "entries" was read before the person's own request.
     await stopServerProcess(server);
     stopped = true;
     const sqlite = await import("node:sqlite");
@@ -6456,20 +6483,20 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
           count("SELECT COUNT(*) AS n FROM disclosure_items"),
           count("SELECT COUNT(*) AS n FROM sealed_items WHERE letter_id = ?", held.id)
         ],
-        [entries.length, 3, 6, 0],
-        "the database holds the register, three provisions with six items, and no copy of the released letter"
+        [registered, 4, 7, 0],
+        "the database holds the register, four provisions with seven items, and no copy of the released letter"
       );
       const firstRow = db.prepare("SELECT payload, entry_hash FROM disclosure_register WHERE seq = 1").get() as { payload: string; entry_hash: string };
       const forgedHash = "f".repeat(64);
       for (const [sql, label] of [
         ["UPDATE disclosure_register SET payload = '{}' WHERE seq = 1", "UPDATE"],
-        [`DELETE FROM disclosure_register WHERE seq = ${entries.length}`, "DELETE"],
+        [`DELETE FROM disclosure_register WHERE seq = ${registered}`, "DELETE"],
         [
           `INSERT OR REPLACE INTO disclosure_register (seq, id, kind, created_at, payload, prev_hash, entry_hash) VALUES (1, 'forged-${tag}', 'RECEIPT', 0, '{}', '${REGISTER_GENESIS}', '${forgedHash}')`,
           "INSERT OR REPLACE over the first entry"
         ],
         [
-          `INSERT INTO disclosure_register (seq, id, kind, created_at, payload, prev_hash, entry_hash) VALUES (${entries.length + 5}, 'forged-${tag}', 'RECEIPT', 0, '{}', '${REGISTER_GENESIS}', '${forgedHash}')`,
+          `INSERT INTO disclosure_register (seq, id, kind, created_at, payload, prev_hash, entry_hash) VALUES (${registered + 5}, 'forged-${tag}', 'RECEIPT', 0, '{}', '${REGISTER_GENESIS}', '${forgedHash}')`,
           "INSERT behind a gap"
         ]
       ] as const) {
@@ -6484,7 +6511,7 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
       const firstAfter = db.prepare("SELECT payload, entry_hash FROM disclosure_register WHERE seq = 1").get() as { payload: string; entry_hash: string };
       equal(
         [count("SELECT COUNT(*) AS n FROM disclosure_register"), firstAfter.payload, firstAfter.entry_hash],
-        [entries.length, firstRow.payload, firstRow.entry_hash],
+        [registered, firstRow.payload, firstRow.entry_hash],
         "the register is unchanged after the refused statements"
       );
       // Someone who can drop a trigger can change an entry, but not without breaking the chain.

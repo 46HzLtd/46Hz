@@ -309,19 +309,21 @@ pub fn edit_opened_file_name(position: usize, item_id: &str) -> String {
     format!("{position:03}-{item_id}.edit.inner.json")
 }
 
-/// The three documents that go with a provision, as plain text.
+/// The documents that go with a provision, as plain text: three for an
+/// authority, and one for a person who asked for their own records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DisclosureDocuments {
     /// What was provided: the request, every item with its hashes, the
-    /// overall hash and the times in UTC and Korea Standard Time.
+    /// overall hash and the times in UTC and Korea Standard Time. For a
+    /// person it is written as the answer to them.
     pub provision: String,
     /// Draft of the written request to the receiving agency under Art. 18(5)
     /// of the Personal Information Protection Act (use only for the stated
-    /// purpose, keep safe, destroy after).
-    pub request: String,
+    /// purpose, keep safe, destroy after). `None` when no agency received it.
+    pub request: Option<String>,
     /// The completion receipt the agency signs; its scan is filed and its
-    /// SHA-256 goes into the register.
-    pub receipt: String,
+    /// SHA-256 goes into the register. `None` when no agency received it.
+    pub receipt: Option<String>,
 }
 
 fn time_pair(value: &str) -> (String, String) {
@@ -345,6 +347,7 @@ pub fn disclosure_documents(
     now: DateTime<Utc>,
 ) -> DisclosureDocuments {
     let manifest = &checked.manifest;
+    let to_person = manifest.ground.is_subject_request();
     let t = |key: &str, values: &[(&str, &str)]| translate(locale, key, values);
     let ground = t(
         &format!("disclosureDoc.ground.{}", manifest.ground.as_str()),
@@ -385,8 +388,18 @@ pub fn disclosure_documents(
     }
     let total = sha256_hex(joined.as_bytes());
 
-    let mut provision = vec![t("disclosureDoc.provisionTitle", &[]), String::new()];
-    provision.extend(head.iter().cloned());
+    let mut provision = Vec::new();
+    if to_person {
+        provision.push(t("disclosureDoc.answerTitle", &[]));
+        provision.push(String::new());
+        provision.push(t("disclosureDoc.answerBody", &[]));
+        provision.push(String::new());
+        provision.push(head[1].clone());
+    } else {
+        provision.push(t("disclosureDoc.provisionTitle", &[]));
+        provision.push(String::new());
+        provision.extend(head.iter().cloned());
+    }
     if let (Some(from), Some(to)) = (&manifest.period_from, &manifest.period_to) {
         let (from_utc, from_kst) = time_pair(from);
         let (to_utc, to_kst) = time_pair(to);
@@ -469,16 +482,15 @@ pub fn disclosure_documents(
                 ],
             ));
         }
-        if let Some(edit_sealed_hash) = entry.edit_sealed_sha256.as_deref() {
-            let edit_opened = checked_item
-                .and_then(|item| item.edit.as_ref())
-                .map_or("-", |edit| edit.opened_sha256.as_str());
+        // The edited original of a deleted letter is inside its copy, which
+        // the manifest names as a whole: it has an opened hash alone.
+        let edit = checked_item.and_then(|item| item.edit.as_ref());
+        if entry.edit_sealed_sha256.is_some() || edit.is_some() {
+            let sealed = entry.edit_sealed_sha256.as_deref().unwrap_or("-");
+            let opened = edit.map_or("-", |edit| edit.opened_sha256.as_str());
             provision.push(t(
                 "disclosureDoc.itemHashLine",
-                &[
-                    ("sealedSha256", edit_sealed_hash),
-                    ("openedSha256", edit_opened),
-                ],
+                &[("sealedSha256", sealed), ("openedSha256", opened)],
             ));
         }
     }
@@ -491,6 +503,19 @@ pub fn disclosure_documents(
     provision.push(t("disclosureDoc.selfReportedNote", &[]));
     provision.push(String::new());
     provision.push(t("disclosureDoc.providerSignLines", &[]));
+
+    let text = |lines: Vec<String>| {
+        let mut text = lines.join("\n");
+        text.push('\n');
+        text
+    };
+    if to_person {
+        return DisclosureDocuments {
+            provision: text(provision),
+            request: None,
+            receipt: None,
+        };
+    }
 
     let mut request = vec![t("disclosureDoc.requestTitle", &[]), String::new()];
     request.push(t(
@@ -521,15 +546,10 @@ pub fn disclosure_documents(
     receipt.push(String::new());
     receipt.push(t("disclosureDoc.receiptSignLines", &[]));
 
-    let text = |lines: Vec<String>| {
-        let mut text = lines.join("\n");
-        text.push('\n');
-        text
-    };
     DisclosureDocuments {
         provision: text(provision),
-        request: text(request),
-        receipt: text(receipt),
+        request: Some(text(request)),
+        receipt: Some(text(receipt)),
     }
 }
 
@@ -548,6 +568,8 @@ mod tests {
     fn every_document_key_exists_in_every_locale() {
         let mut keys: Vec<String> = [
             "provisionTitle",
+            "answerTitle",
+            "answerBody",
             "requestTitle",
             "receiptTitle",
             "agencyLine",

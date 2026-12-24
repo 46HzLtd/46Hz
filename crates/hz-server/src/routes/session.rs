@@ -651,8 +651,10 @@ pub async fn logout(
 pub async fn records(
     State(state): State<AppState>,
     SessionUser(ctx): SessionUser,
+    headers: HeaderMap,
 ) -> ApiResult<Json<MyRecordsResponse>> {
     let settings = state.settings();
+    let locale = resolve_request_locale(None, &headers, false, &settings.default_locale);
     state.rate_limiter.enforce(
         &keys::my_records(ctx.user_id()),
         RateRule::WriteLetter,
@@ -675,7 +677,7 @@ pub async fn records(
             settings.troubling_retention_months,
             &settings.retention_appeal_contact,
         )
-        .with_provisions(&disclosures),
+        .with_provisions(&disclosures, &locale),
     ))
 }
 

@@ -885,7 +885,7 @@ async fn upgrade_check(s: &SqlStorage) {
     .unwrap();
 
     let before = Utc::now().timestamp_millis();
-    assert_eq!(s.run_migrations().await.unwrap(), 22);
+    assert_eq!(s.run_migrations().await.unwrap(), 23);
     let after = Utc::now().timestamp_millis();
 
     assert_eq!(stamp_of(s, "u-with").await, None);

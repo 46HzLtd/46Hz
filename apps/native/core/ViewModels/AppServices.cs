@@ -103,7 +103,7 @@ public static class LabelKeys
     };
 
     /// <summary>The legal basis of a provision in "my records" (<c>WARRANT</c>, <c>COURT_APPROVED_REQUEST</c>,
-    /// <c>COURT_ORDER</c>, <c>EMERGENCY</c>); <c>null</c> for a code this build has no label for (a newer server's),
+    /// <c>COURT_ORDER</c>, <c>EMERGENCY</c>, <c>SUBJECT_REQUEST</c>); <c>null</c> for a code this build has no label for (a newer server's),
     /// which the screen shows as it is, like the web.</summary>
     public static string? OfProvisionBasis(string? basis) => basis?.Trim() switch
     {
@@ -111,6 +111,7 @@ public static class LabelKeys
         "COURT_APPROVED_REQUEST" => LocaleKeys.RecordsProvisionBasisCourtApprovedRequest,
         "COURT_ORDER" => LocaleKeys.RecordsProvisionBasisCourtOrder,
         "EMERGENCY" => LocaleKeys.RecordsProvisionBasisEmergency,
+        "SUBJECT_REQUEST" => LocaleKeys.RecordsProvisionBasisSubjectRequest,
         _ => null,
     };
 
