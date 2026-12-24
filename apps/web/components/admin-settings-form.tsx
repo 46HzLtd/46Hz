@@ -131,8 +131,8 @@ const SECURITY_RETENTION_FIELDS: NumberField[] = [
     labelKey: "admin.settingsStaffAccessLogRetentionMonthsLabel",
     descKey: "admin.settingsStaffAccessLogRetentionMonthsDesc"
   },
-  // Letters never sent, letters of a letterbox left without any device session, and database backup copies (the
-  // policy states all three).
+  // Letters never sent, letters of a letterbox left without any device session, that letterbox itself, the staff's
+  // review history and database backup copies (the policy states them all).
   {
     name: "draftRetentionDays",
     labelKey: "admin.settingsDraftRetentionDaysLabel",
@@ -142,6 +142,16 @@ const SECURITY_RETENTION_FIELDS: NumberField[] = [
     name: "expiredMailboxLetterDays",
     labelKey: "admin.settingsExpiredMailboxLetterDaysLabel",
     descKey: "admin.settingsExpiredMailboxLetterDaysDesc"
+  },
+  {
+    name: "mailboxRetentionMonths",
+    labelKey: "admin.settingsMailboxRetentionMonthsLabel",
+    descKey: "admin.settingsMailboxRetentionMonthsDesc"
+  },
+  {
+    name: "moderationLogRetentionMonths",
+    labelKey: "admin.settingsModerationLogRetentionMonthsLabel",
+    descKey: "admin.settingsModerationLogRetentionMonthsDesc"
   },
   {
     name: "backupRetentionDays",
@@ -240,6 +250,8 @@ const FIELD_TABS: Record<keyof SystemSettings, SettingsTab> = {
   staffAccessLogRetentionMonths: "security",
   draftRetentionDays: "security",
   expiredMailboxLetterDays: "security",
+  mailboxRetentionMonths: "security",
+  moderationLogRetentionMonths: "security",
   backupRetentionDays: "security",
   preservationHoldDays: "security",
   preservationExtensionDays: "security",
@@ -442,6 +454,8 @@ export function settingsPreview(draft: SystemSettings): string {
         "staffAccessLogRetentionMonths",
         "draftRetentionDays",
         "expiredMailboxLetterDays",
+        "mailboxRetentionMonths",
+        "moderationLogRetentionMonths",
         "backupRetentionDays",
         "preservationHoldDays",
         "preservationExtensionDays",

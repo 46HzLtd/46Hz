@@ -707,6 +707,20 @@ export interface ConfigPrivacy {
    * @format int32
    */
   expiredMailboxLetterDays?: number | null;
+  /**
+   * Live `mailboxRetentionMonths` (6..=36): how long a letterbox may stay
+   * without any device session before it is deleted itself, once nothing
+   * its owner wrote is left. Absent from older servers.
+   * @format int32
+   */
+  mailboxRetentionMonths?: number | null;
+  /**
+   * Live `moderationLogRetentionMonths` (12..=60): how long the staff's
+   * review history is kept (longer while a decision is still in force).
+   * Absent from older servers.
+   * @format int32
+   */
+  moderationLogRetentionMonths?: number | null;
   /** Live `privacyOfficerName`: the personal information protection officer. */
   officerName?: string | null;
   /** Live `privacyOperatorName`: the personal information controller. */
@@ -1583,7 +1597,24 @@ export interface EditableSystemSettings {
   /** @format int32 */
   leaseDurationMinutes?: number;
   legalBasis?: string;
+  /**
+   * Months a mailbox may stay without any device session before the
+   * scheduler deletes the mailbox itself (the handle, the migration code,
+   * the preferences). Only one with nothing left in it goes: its letters
+   * have their own period above, and while a reply or passage comment the
+   * person wrote for somebody else still stands, the mailbox stays with it.
+   * @format int32
+   */
+  mailboxRetentionMonths?: number;
   migrationCodePrefix?: string;
+  /**
+   * Months the staff's review history (`moderation_events`) is kept before
+   * the scheduler deletes it. The history of a decision that is still in
+   * force, of a record still under seal and of what an active preservation
+   * request covers stays until that ends.
+   * @format int32
+   */
+  moderationLogRetentionMonths?: number;
   /**
    * Months an ordinary origin record (one per letter, reply and comment, its network
    * origin sealed) is kept before the scheduler deletes it.
@@ -3840,7 +3871,24 @@ export interface SystemSettings {
   /** @format int32 */
   leaseDurationMinutes: number;
   legalBasis: string;
+  /**
+   * Months a mailbox may stay without any device session before the
+   * scheduler deletes the mailbox itself (the handle, the migration code,
+   * the preferences). Only one with nothing left in it goes: its letters
+   * have their own period above, and while a reply or passage comment the
+   * person wrote for somebody else still stands, the mailbox stays with it.
+   * @format int32
+   */
+  mailboxRetentionMonths: number;
   migrationCodePrefix: string;
+  /**
+   * Months the staff's review history (`moderation_events`) is kept before
+   * the scheduler deletes it. The history of a decision that is still in
+   * force, of a record still under seal and of what an active preservation
+   * request covers stays until that ends.
+   * @format int32
+   */
+  moderationLogRetentionMonths: number;
   /**
    * Months an ordinary origin record (one per letter, reply and comment, its network
    * origin sealed) is kept before the scheduler deletes it.

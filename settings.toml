@@ -109,6 +109,13 @@ draft_retention_days = 7
 # without use, or all signed out) before the purge deletes its letters the way the author would;
 # a troubling or held letter keeps its sealed copy. Its transfer code reopens it until then (30-730).
 expired_mailbox_letter_days = 180
+# Months a mailbox may stay without any device session before the purge deletes the mailbox itself
+# (handle, migration code, preferences). It waits until nothing is left in it: letters go after the
+# period above, replies and comments for other people with those people's letters (6-36).
+mailbox_retention_months = 12
+# Months the staff's review history is kept. The history of a decision still in force, of a record
+# still under seal and of what an active preservation request covers stays until that ends (12-60).
+moderation_log_retention_months = 24
 # Days a database backup copy is kept: the privacy policy states it, and Backup-Hz46.ps1 reads it
 # from the running server unless it is given -KeepDays (7-90).
 backup_retention_days = 30

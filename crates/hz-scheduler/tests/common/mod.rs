@@ -1238,6 +1238,19 @@ impl StorageEngine for TestStorage {
             Mode::Panic => panic!("injected test panic"),
         }
     }
+    async fn delete_unused_mailboxes(
+        &self,
+        unused_before: DateTime<Utc>,
+        now: DateTime<Utc>,
+        limit: u32,
+    ) -> StorageResult<u64> {
+        self.inner()
+            .delete_unused_mailboxes(unused_before, now, limit)
+            .await
+    }
+    async fn purge_moderation_events(&self, created_before: DateTime<Utc>) -> StorageResult<u64> {
+        self.inner().purge_moderation_events(created_before).await
+    }
     async fn letter_retention_info(
         &self,
         letter_id: &str,

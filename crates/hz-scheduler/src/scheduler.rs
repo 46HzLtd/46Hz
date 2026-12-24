@@ -39,6 +39,8 @@ const MAX_DRAIN_ROUNDS: usize = 100;
 /// Letters of expired mailboxes deleted per daemon-3 pass (each in its own
 /// transaction); a backlog drains over the next hourly passes.
 pub const EXPIRED_MAILBOX_LETTERS_PER_PASS: u32 = 200;
+/// Unused mailboxes deleted per daemon-3 pass, each in its own transaction too.
+pub const UNUSED_MAILBOXES_PER_PASS: u32 = 200;
 /// `tokio::time::interval` rejects a zero period.
 const MIN_PERIOD: Duration = Duration::from_millis(1);
 
@@ -639,6 +641,39 @@ impl Scheduler {
         Ok(run)
     }
 
+    /// Deletes the mailboxes left without any device session for more than the
+    /// LIVE `mailboxRetentionMonths` calendar months in which nothing is left
+    /// (at most [`UNUSED_MAILBOXES_PER_PASS`] per run). Returns how many went.
+    pub async fn run_unused_mailbox_purge_once(&self) -> StorageResult<u64> {
+        self.unused_mailbox_purge_at(self.clock.now()).await
+    }
+
+    async fn unused_mailbox_purge_at(&self, now: DateTime<Utc>) -> StorageResult<u64> {
+        let months = snapshot(&self.settings).mailbox_retention_months;
+        let Some(cutoff) = Self::retention_cutoff(now, months, 6, "mailbox") else {
+            return Ok(0);
+        };
+        self.storage
+            .delete_unused_mailboxes(cutoff, now, UNUSED_MAILBOXES_PER_PASS)
+            .await
+    }
+
+    /// Deletes the staff's review history (`moderation_events`) recorded more
+    /// than the LIVE `moderationLogRetentionMonths` calendar months ago, except
+    /// what is still needed (`StorageEngine::purge_moderation_events`).
+    /// Returns the number of rows removed.
+    pub async fn run_moderation_log_purge_once(&self) -> StorageResult<u64> {
+        self.moderation_log_purge_at(self.clock.now()).await
+    }
+
+    async fn moderation_log_purge_at(&self, now: DateTime<Utc>) -> StorageResult<u64> {
+        let months = snapshot(&self.settings).moderation_log_retention_months;
+        let Some(cutoff) = Self::retention_cutoff(now, months, 12, "moderation_events") else {
+            return Ok(0);
+        };
+        self.storage.purge_moderation_events(cutoff).await
+    }
+
     /// Forgets the logout revocations of staff tokens that have expired by
     /// now (such a token is rejected on its expiry anyway). Returns the number
     /// of rows removed.
@@ -858,6 +893,35 @@ impl Scheduler {
             }
             Err(error) => {
                 tracing::warn!(daemon = ORIGIN_PURGE_DAEMON, %error, "expired mailbox letter purge failed; retrying at the next tick");
+            }
+        }
+        match self.unused_mailbox_purge_at(now).await {
+            Ok(0) => tracing::trace!(
+                daemon = ORIGIN_PURGE_DAEMON,
+                "no unused mailboxes to delete"
+            ),
+            Ok(mailboxes) => {
+                tracing::info!(
+                    daemon = ORIGIN_PURGE_DAEMON,
+                    mailboxes,
+                    "mailboxes left empty and without a session deleted"
+                );
+            }
+            Err(error) => {
+                tracing::warn!(daemon = ORIGIN_PURGE_DAEMON, %error, "unused mailbox purge failed; retrying at the next tick");
+            }
+        }
+        match self.moderation_log_purge_at(now).await {
+            Ok(0) => tracing::trace!(daemon = ORIGIN_PURGE_DAEMON, "no review history to purge"),
+            Ok(events) => {
+                tracing::info!(
+                    daemon = ORIGIN_PURGE_DAEMON,
+                    events,
+                    "review history past its period purged"
+                );
+            }
+            Err(error) => {
+                tracing::warn!(daemon = ORIGIN_PURGE_DAEMON, %error, "review history purge failed; retrying at the next tick");
             }
         }
         match self.staff_revocation_purge_at(now).await {

@@ -21,6 +21,32 @@ use crate::engine::{
 };
 use crate::error::{StorageError, StorageResult};
 
+/// Review history `e` that outlives its period, for as long as each reason
+/// lasts ([`crate::StorageEngine::purge_moderation_events`]).
+const EVENT_NEEDED: &str = "( \
+     (e.target_type = 'LETTER' AND EXISTS (SELECT 1 FROM letters l WHERE l.id = e.target_id \
+         AND (l.risk_level IN ('HIGH', 'BLOCKED') OR l.status = 'REJECTED'))) \
+     OR (e.target_type = 'REPLY' AND EXISTS (SELECT 1 FROM replies r WHERE r.id = e.target_id \
+         AND r.status = 'REJECTED')) \
+     OR (e.target_type = 'USER' AND EXISTS (SELECT 1 FROM users u WHERE u.id = e.target_id \
+         AND u.suspended_at IS NOT NULL)) \
+     OR EXISTS (SELECT 1 FROM origin_records o WHERE o.tier = 'TROUBLING' \
+         AND o.target_type = e.target_type AND o.target_id = e.target_id) \
+     OR (e.target_type = 'USER' AND EXISTS (SELECT 1 FROM origin_records o \
+         WHERE o.tier = 'TROUBLING' AND o.user_id = e.target_id)) \
+     OR EXISTS (SELECT 1 FROM sealed_items s \
+         WHERE e.target_id IN (s.id, s.letter_id, s.user_id)) \
+     OR EXISTS (SELECT 1 FROM hold_items hi JOIN preservation_holds ph ON ph.id = hi.hold_id \
+         WHERE ph.released_at IS NULL AND ( \
+             (hi.target_type = e.target_type AND hi.target_id = e.target_id) \
+             OR (hi.target_type = 'USER' AND hi.target_id IN ( \
+                 SELECT l.author_id FROM letters l \
+                     WHERE e.target_type = 'LETTER' AND l.id = e.target_id \
+                 UNION ALL SELECT r.responder_id FROM replies r \
+                     WHERE e.target_type = 'REPLY' AND r.id = e.target_id \
+                 UNION ALL SELECT o.user_id FROM origin_records o \
+                     WHERE o.target_type = e.target_type AND o.target_id = e.target_id)))))";
+
 /// Rows deleted per purge transaction (each batch takes the writer briefly).
 const PURGE_BATCH: i64 = 500;
 const DEFAULT_LIST: u32 = 100;
@@ -281,6 +307,18 @@ impl SqlStorage {
                 return Ok(total);
             }
         }
+    }
+
+    pub(crate) async fn purge_moderation_events_impl(
+        &self,
+        created_before: DateTime<Utc>,
+    ) -> StorageResult<u64> {
+        let sql = format!(
+            "DELETE FROM moderation_events WHERE id IN (SELECT e.id FROM moderation_events e \
+             WHERE e.created_at < $1 AND NOT {EVENT_NEEDED} ORDER BY e.created_at LIMIT $2)"
+        );
+        self.purge_batched("purge_moderation_events", &sql, None, created_before)
+            .await
     }
 
     pub(crate) async fn newest_activity_at_impl(&self) -> StorageResult<Option<DateTime<Utc>>> {
