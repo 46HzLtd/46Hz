@@ -507,9 +507,9 @@ export function BundlePanel({ bundle, onClose }: { bundle: PendingBundle; onClos
 
 /**
  * The items of a provision, read on demand (`GET /admin/requests/provisions/{id}`): which sealed values left, and the
- * reason the present notice state was given with.
+ * reason the present notice state was given with. `saves` counts the notice states saved here: the reason is read again.
  */
-function ProvisionItems({ id }: { id: string }) {
+function ProvisionItems({ id, saves }: { id: string; saves: number }) {
   const { t } = useI18n();
   const handleAuthError = useAuthErrorHandler();
   const [items, setItems] = useState<DisclosureItemDto[] | null>(null);
@@ -529,7 +529,7 @@ function ProvisionItems({ id }: { id: string }) {
         setFailure(t(errorKey(error)));
       });
     return () => controller.abort();
-  }, [id, handleAuthError, t]);
+  }, [id, saves, handleAuthError, t]);
 
   if (failure) {
     return (
@@ -602,6 +602,7 @@ export function ProvisionCard({
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const emergency = provision.ground === "EMERGENCY";
   const [notice, setNotice] = useState(() => noticeForm(provision));
+  const [noticeSaves, setNoticeSaves] = useState(0);
   const [noticeErrors, setNoticeErrors] = useState<RequestFieldError[]>([]);
   const [noticeFailure, setNoticeFailure] = useState<string | null>(null);
   const [pending, setPending] = useState<"receipt" | "notice" | null>(null);
@@ -610,10 +611,13 @@ export function ProvisionCard({
   const headingId = `requests-provision-${provision.id}`;
   const state = noticeState(provision);
 
+  const latest = useRef(provision);
+  latest.current = provision;
   useEffect(() => {
-    // A newer answer (after a save here or elsewhere) is what the form edits from now on.
-    setNotice(noticeForm(provision));
-  }, [provision]);
+    // A new notice state (saved elsewhere, or a day that came) is what the form edits from now on. The overview is read
+    // again after every save on the page: the same state in it leaves what is being written here alone.
+    setNotice(noticeForm(latest.current));
+  }, [provision.noticeFrom, provision.secrecy, provision.visibleToPerson]);
 
   function refusal(error: unknown): string {
     const field: RequestFieldError | undefined = requestFieldErrors(error)[0];
@@ -658,7 +662,8 @@ export function ProvisionCard({
     }
     setPending("notice");
     try {
-      await updateProvisionNotice(provision.id, body);
+      setNotice(noticeForm(await updateProvisionNotice(provision.id, body)));
+      setNoticeSaves((saves) => saves + 1);
       setDone(t("admin.requestsNoticeSaved"));
       onChanged();
     } catch (error) {
@@ -803,7 +808,7 @@ export function ProvisionCard({
         </button>
         <RequestsDone message={done} />
       </div>
-      <div id={`${headingId}-items`}>{showItems ? <ProvisionItems id={provision.id} /> : null}</div>
+      <div id={`${headingId}-items`}>{showItems ? <ProvisionItems id={provision.id} saves={noticeSaves} /> : null}</div>
     </article>
   );
 }

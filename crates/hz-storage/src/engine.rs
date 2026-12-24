@@ -2858,7 +2858,8 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// Newest first.
     async fn list_users(&self, limit: u32) -> StorageResult<Vec<AdminUserRow>>;
     /// [`Self::list_users`] with only the people whose display handle contains
-    /// `handle` (case-insensitive; blank finds nobody).
+    /// `handle` (case-insensitive; blank finds nobody), or the one whose id it
+    /// is (the audit log names people by id).
     async fn find_users_by_handle(
         &self,
         handle: &str,

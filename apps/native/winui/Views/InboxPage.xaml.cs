@@ -254,6 +254,31 @@ public sealed partial class InboxPage : HzPage
         });
     }
 
+    /// <summary>Adds the next older sent replies. The button moves below them (or goes, with its focus), so focus goes on
+    /// to the first of them.</summary>
+    private async void OlderReplies_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Vm.ShowOlderRepliesCommand.CanExecute(null))
+        {
+            return;
+        }
+        var shown = Vm.SentReplies.Count;
+        await Vm.ShowOlderRepliesCommand.ExecuteAsync(null);
+        if (Vm.SentReplies.Count <= shown)
+        {
+            return;
+        }
+        var first = Vm.SentReplies[shown];
+        RepliesList.ScrollIntoView(first);
+        WhenLaidOut(() =>
+        {
+            if (IsLoaded && FocusIsHereOrLost() && RepliesList.ContainerFromItem(first) is ListViewItem row)
+            {
+                row.Focus(FocusState.Programmatic);
+            }
+        });
+    }
+
     private void OnListChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (IsTwoPane && _paneLetterId is not null)

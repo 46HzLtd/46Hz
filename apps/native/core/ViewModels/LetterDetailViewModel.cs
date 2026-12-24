@@ -777,8 +777,16 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         }
         var confirmed = await _dialogs.ConfirmAsync(T(LocaleKeys.ReplyDeleteConfirmTitle), T(LocaleKeys.ReplyDeleteConfirmDesc),
             T(LocaleKeys.ReplyDelete), T(LocaleKeys.CommonCancel));
-        if (!confirmed || !await RunAsync(() => _api.DeleteReplyAsync(reply.Id)))
+        if (!confirmed)
         {
+            return;
+        }
+        if (!await RunAsync(() => _api.DeleteReplyAsync(reply.Id)))
+        {
+            // Said in a dialog: the page's own error line can be far away from the reply.
+            var why = ErrorText ?? T(LocaleKeys.CommonErrorFallback);
+            ErrorKey = null;
+            await _dialogs.AlertAsync(T(LocaleKeys.ReplyDeleteFailedTitle), why, T(LocaleKeys.CommonConfirm));
             return;
         }
         await _vault.TryRemoveLetterAsync(origin, letterId);

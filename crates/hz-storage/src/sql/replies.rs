@@ -127,6 +127,16 @@ async fn delete_reply_tx(
         .bind(writer_id)
         .execute(&mut *conn)
         .await?;
+    // The reports page reads the feedback, which goes with the reply. The
+    // writer stays, so staff learn whose reply had been reported, and nothing
+    // of what it said.
+    let reported = sqlx::query(
+        "SELECT 1 AS one FROM feedback WHERE reply_id = $1 AND report_reason IS NOT NULL LIMIT 1",
+    )
+    .bind(reply_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .is_some();
     // `moderation_events` outlives the reply: the row of a report stays, the
     // words of the person who reported go.
     sqlx::query(
@@ -160,6 +170,22 @@ async fn delete_reply_tx(
         now,
     )
     .await?;
+    if reported {
+        insert_event(
+            conn,
+            Audit {
+                target_type: ModerationTargetType::User,
+                target_id: writer_id,
+                actor: AuditActor::System,
+                action: action::REPORTED_REPLY_DELETED,
+                reason: Some(reason::REPORTED_REPLY_DELETED),
+                previous_status: None,
+                new_status: None,
+            },
+            now,
+        )
+        .await?;
+    }
     Ok(())
 }
 

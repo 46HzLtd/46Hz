@@ -151,6 +151,45 @@ describe("deleting a reply in the inbox", () => {
     expect(getInbox).toHaveBeenCalledTimes(2);
   });
 
+  it("takes the card away even when the list cannot be read again, and says each deletion", async () => {
+    vi.mocked(getInbox).mockResolvedValueOnce({ ...INBOX, sentReplies: [SENT, { ...SENT, id: "r2", letterId: "l2" }] });
+    vi.mocked(getInbox).mockRejectedValue(new ApiError(500, "INTERNAL"));
+    vi.mocked(deleteReply).mockResolvedValue(undefined);
+    await render(<InboxView />);
+    await answer(true);
+    expect(buttons(en("reply.delete"))).toHaveLength(1);
+    const said = container.querySelector(".sr-only[role='status'] span");
+    expect(said?.textContent).toBe(en("reply.deleted"));
+    await answer(true);
+    expect(deleteReply).toHaveBeenLastCalledWith("r2");
+    expect(buttons(en("reply.delete"))).toHaveLength(0);
+    // The same words again, in a new node: a live region is silent about text that did not change.
+    const saidAgain = container.querySelector(".sr-only[role='status'] span");
+    expect(saidAgain?.textContent).toBe(en("reply.deleted"));
+    expect(saidAgain).not.toBe(said);
+  });
+
+  it("reaches every reply: older ones follow on request, and the focus goes on to the first of them", async () => {
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, n) => ({ ...SENT, id: `r${n}`, letterId: `l${n}` })) as SentReplyDto[];
+    vi.mocked(getInbox).mockResolvedValueOnce({ ...INBOX, sentReplies: many(50) });
+    await render(<InboxView />);
+    expect(getInbox).toHaveBeenLastCalledWith({ sentLimit: 50 }, expect.anything());
+
+    vi.mocked(getInbox).mockRejectedValueOnce(new ApiError(500, "INTERNAL"));
+    await act(async () => buttons(en("inbox.olderReplies"))[0].click());
+    await settle();
+    expect(container.querySelector(`aside [role="alert"]`)?.textContent).toBe(en("error.INTERNAL"));
+
+    vi.mocked(getInbox).mockResolvedValueOnce({ ...INBOX, sentReplies: many(51) });
+    await act(async () => buttons(en("inbox.olderReplies"))[0].click());
+    await settle();
+    expect(getInbox).toHaveBeenLastCalledWith({ sentLimit: 100 }, expect.anything());
+    expect(document.activeElement?.getAttribute("href")).toBe("/letters/l50");
+    expect(buttons(en("inbox.olderReplies"))).toHaveLength(0);
+    expect(container.querySelector(`aside [role="alert"]`)).toBeNull();
+  });
+
   it("shows the notice of a deletion on the letter's page", async () => {
     search = new URLSearchParams("replyDeleted=1");
     await render(<InboxView />);

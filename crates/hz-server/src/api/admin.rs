@@ -1225,7 +1225,8 @@ pub struct UserListQuery {
     /// 1..200 (default 80).
     pub limit: Option<u32>,
     /// Only people whose display handle contains this text (case-insensitive,
-    /// at most 64 characters; blank means everyone).
+    /// at most 64 characters; blank means everyone), or the one with this user
+    /// id, as the audit log names people.
     pub handle: Option<String>,
 }
 

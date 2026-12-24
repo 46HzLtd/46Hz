@@ -3674,7 +3674,7 @@
           {
             "name": "handle",
             "in": "query",
-            "description": "Only people whose display handle contains this text (case-insensitive,\nat most 64 characters; blank means everyone).",
+            "description": "Only people whose display handle contains this text (case-insensitive,\nat most 64 characters; blank means everyone), or the one with this user\nid, as the audit log names people.",
             "required": false,
             "schema": {
               "type": "string"
@@ -4611,7 +4611,7 @@
           {
             "name": "sentLimit",
             "in": "query",
-            "description": "1..=50, default 10.",
+            "description": "1..=500, default 10 (servers before 2026-12-25: at most 50).",
             "required": false,
             "schema": {
               "type": "integer",
@@ -4663,7 +4663,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`sentLimit` / `receivedLimit` range_1_50)",
+            "description": "VALIDATION_FAILED (`sentLimit` range_1_500, `receivedLimit` range_1_50)",
             "content": {
               "application/json": {
                 "schema": {

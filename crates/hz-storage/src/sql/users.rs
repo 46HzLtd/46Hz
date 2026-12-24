@@ -199,7 +199,8 @@ impl SqlStorage {
         w.finish(result).await
     }
 
-    /// Newest first; with `handle`, only the people whose handle contains it.
+    /// Newest first; with `handle`, only the people whose handle contains it,
+    /// or the one whose id it is.
     pub(super) async fn list_users_impl(
         &self,
         handle: Option<&str>,
@@ -210,6 +211,7 @@ impl SqlStorage {
             Some("") => return Ok(Vec::new()),
             Some(handle) => Some(contains_pattern(handle)),
         };
+        let id = handle.map(str::trim).unwrap_or_default();
         let latest = |col: &str| latest_for_user(self.dialect, col, "u.id");
         let rows = sqlx::query(&format!(
             "SELECT u.id, u.anonymous_handle, u.trust_score, u.suspended_at, u.created_at, \
@@ -217,12 +219,13 @@ impl SqlStorage {
              (SELECT COUNT(*) FROM replies r WHERE r.responder_id = u.id) AS reply_count, \
              {} \
              FROM users u WHERE u.kind = 'PERSON' \
-             AND ($2 = '' OR UPPER(u.anonymous_handle) LIKE $2 ESCAPE '!') \
+             AND ($2 = '' OR UPPER(u.anonymous_handle) LIKE $2 ESCAPE '!' OR u.id = $3) \
              ORDER BY u.created_at DESC, u.id DESC LIMIT $1",
             summary_columns("origin_", latest),
         ))
         .bind(limit_or(limit, DEFAULT_USER_LIST, MAX_USER_LIST))
         .bind(pattern.as_deref().unwrap_or_default())
+        .bind(id)
         .fetch_all(&self.pool)
         .await?;
         rows.iter()

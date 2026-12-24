@@ -94,7 +94,67 @@ public sealed class InboxViewModelTests : IDisposable
         Assert.Single(_vm.Requests("DELETE", "/api/v1/replies/r1"));
         Assert.Equal(gone ? 0 : 1, vm.SentReplies.Count);
         Assert.Equal(gone ? LocaleKeys.ReplyDeleted : null, vm.NoticeKey);
-        Assert.Equal(gone ? null : LocaleKeys.ErrorNotFound, vm.ErrorKey);
+        Assert.Null(vm.ErrorKey);
+        Assert.Equal(gone ? null : _vm.I18n[LocaleKeys.ErrorNotFound], _vm.Dialogs.LastAlert?.Message);
+    }
+
+    /// <summary>The replies are far below the page's error line, so a failure is said in a dialog; the buttons that stay
+    /// from before the connection dropped are never silent.</summary>
+    [Fact]
+    public async Task A_failed_deletion_is_said_in_a_dialog_also_when_offline()
+    {
+        _vm.OnJson("GET", "/api/v1/letters/inbox", M.Inbox() with { SentReplies = [M.SentReply("r1", "x9")] }, HzJsonContext.Default.InboxResponse);
+        _vm.OnError("DELETE", "/api/v1/replies/r1", HttpStatusCode.InternalServerError, "INTERNAL");
+        var vm = Create();
+        await vm.OnAppearingAsync();
+
+        await vm.DeleteSentReplyCommand.ExecuteAsync(vm.SentReplies[0]);
+        Assert.Equal((_vm.I18n[LocaleKeys.ReplyDeleteFailedTitle], _vm.I18n[LocaleKeys.ErrorInternal]), _vm.Dialogs.LastAlert);
+        Assert.Null(vm.ErrorKey);
+        Assert.Single(vm.SentReplies);
+
+        _vm.Unreachable = true;
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.True(vm.IsOffline);
+        await vm.DeleteSentReplyCommand.ExecuteAsync(vm.SentReplies[0]);
+        Assert.Equal(_vm.I18n[LocaleKeys.CommonOffline], _vm.Dialogs.LastAlert!.Value.Message);
+    }
+
+    [Fact]
+    public async Task Older_sent_replies_follow_step_by_step()
+    {
+        static SentReplyDto[] Many(int count) => [.. Enumerable.Range(0, count).Select(n => M.SentReply($"r{n}", $"x{n}"))];
+        void Answer(int count) =>
+            _vm.OnJson("GET", "/api/v1/letters/inbox", M.Inbox() with { SentReplies = Many(count) }, HzJsonContext.Default.InboxResponse);
+        Answer(50);
+        var vm = Create();
+        await vm.OnAppearingAsync();
+        Assert.True(vm.HasOlderReplies);
+        Assert.Contains("sentLimit=50", _vm.Requests("GET", "/api/v1/letters/inbox")[^1].Uri.Query, StringComparison.Ordinal);
+
+        Answer(70);
+        await vm.ShowOlderRepliesCommand.ExecuteAsync(null);
+        Assert.Contains("sentLimit=100", _vm.Requests("GET", "/api/v1/letters/inbox")[^1].Uri.Query, StringComparison.Ordinal);
+        Assert.Equal(70, vm.SentReplies.Count);
+        Assert.False(vm.HasOlderReplies);
+    }
+
+    /// <summary>A server from before the longer list refuses more than 50: the first step stays, and is not offered again.</summary>
+    [Fact]
+    public async Task An_older_server_keeps_the_newest_sent_replies()
+    {
+        var fifty = M.Inbox() with { SentReplies = [.. Enumerable.Range(0, 50).Select(n => M.SentReply($"r{n}", $"x{n}"))] };
+        _vm.On("GET", "/api/v1/letters/inbox", request => request.RequestUri!.Query.Contains("sentLimit=50", StringComparison.Ordinal)
+            ? Responses.Json(HttpStatusCode.OK, JsonSerializer.Serialize(fifty, HzJsonContext.Default.InboxResponse))
+            : Responses.Error(HttpStatusCode.UnprocessableEntity, "VALIDATION_FAILED"));
+        var vm = Create();
+        await vm.OnAppearingAsync();
+
+        await vm.ShowOlderRepliesCommand.ExecuteAsync(null);
+
+        Assert.Equal(50, vm.SentReplies.Count);
+        Assert.False(vm.HasOlderReplies);
+        Assert.Null(vm.ErrorKey);
     }
 
     [Fact]
@@ -388,10 +448,11 @@ public sealed class LetterDetailViewModelTests : IDisposable
         await vm.DeleteReplyCommand.ExecuteAsync(vm.Replies[1]);
         Assert.Null(_vm.Dialogs.LastConfirm);
 
-        // A failure keeps the page, with its error.
+        // A failure keeps the page, and is said in a dialog.
         _vm.OnError("DELETE", "/api/v1/replies/r1", HttpStatusCode.InternalServerError, "INTERNAL");
         await vm.DeleteReplyCommand.ExecuteAsync(vm.Replies[0]);
-        Assert.Equal(LocaleKeys.ErrorInternal, vm.ErrorKey);
+        Assert.Equal((_vm.I18n[LocaleKeys.ReplyDeleteFailedTitle], _vm.I18n[LocaleKeys.ErrorInternal]), _vm.Dialogs.LastAlert);
+        Assert.Null(vm.ErrorKey);
         Assert.Empty(_vm.Navigator.Calls);
 
         _vm.OnNoContent("DELETE", "/api/v1/replies/r1");

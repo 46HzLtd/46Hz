@@ -245,6 +245,16 @@
                                 </StackPanel>
                             </DataTemplate>
                         </ListView.ItemTemplate>
+                        <ListView.Footer>
+                            <Button
+                                x:Name="OlderRepliesButton"
+                                Margin="0,8,0,12"
+                                HorizontalAlignment="Stretch"
+                                MinHeight="44"
+                                Click="OlderReplies_Click"
+                                Content="{x:Bind Strings.InboxOlderReplies, Mode=OneWay}"
+                                Visibility="{x:Bind Vm.HasOlderReplies, Mode=OneWay}" />
+                        </ListView.Footer>
                     </ListView>
                     <Border
                         VerticalAlignment="Top"

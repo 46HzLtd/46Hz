@@ -782,6 +782,16 @@ async fn a_reply_goes_with_everything_that_hangs_on_it(s: SqlStorage) {
         Some("DELETED"),
         ActorRole::System,
     );
+    // The report went with the reply; who wrote it stays known to staff.
+    assert!(s.list_reports(10).await.unwrap().is_empty());
+    assert_event(
+        &last_event(&s, ModerationTargetType::User, &writer.id).await,
+        action::REPORTED_REPLY_DELETED,
+        Some(reason::REPORTED_REPLY_DELETED),
+        None,
+        None,
+        ActorRole::System,
+    );
     assert_eq!(
         s.get_user(&writer.id).await.unwrap().unwrap().trust_score,
         trust,
@@ -866,6 +876,12 @@ async fn only_its_writer_deletes_a_reply_and_only_once_answers(s: SqlStorage) {
             .len()
     };
     assert_eq!((pool(&writer.id).await, pool(&next.id).await), (0, 1));
+    assert!(
+        events_for(&s, ModerationTargetType::User, &writer.id)
+            .await
+            .is_empty(),
+        "nobody had reported it"
+    );
     reply_as(&s, &letter.id, &next.id, mins(4)).await;
 
     // A counselor's reply is staff's, even for the row it is written by.
@@ -1109,6 +1125,13 @@ async fn people_are_found_by_their_handle(s: SqlStorage) {
             .await
             .contains(&first.id)
     );
+    // The audit log names people by id: the whole id finds its person, a part
+    // of it nobody.
+    assert_eq!(
+        ids(&format!(" {} ", second.id)).await,
+        vec![second.id.clone()]
+    );
+    assert!(ids(&second.id[..second.id.len() - 1]).await.is_empty());
     assert_eq!(ids("letter").await.len(), 2);
     assert!(ids("letter").await.contains(&second.id));
     for nobody in ["", "  ", "%", "_", "!", "Letter_"] {

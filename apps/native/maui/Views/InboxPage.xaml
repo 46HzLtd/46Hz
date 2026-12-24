@@ -79,6 +79,8 @@
                         </DataTemplate>
                     </BindableLayout.ItemTemplate>
                 </VerticalStackLayout>
+                <Button Text="{i18n:Translate Key=inbox.olderReplies}" IsVisible="{Binding HasOlderReplies}"
+                        Command="{Binding ShowOlderRepliesCommand}" Style="{StaticResource SecondaryButton}" />
             </VerticalStackLayout>
         </ScrollView>
     </RefreshView>

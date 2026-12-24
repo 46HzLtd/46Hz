@@ -64,6 +64,9 @@ pub(crate) const ID_MAX: usize = 128;
 /// `GET /letters/inbox` list sizes.
 const INBOX_DEFAULT: u32 = 10;
 const INBOX_MAX: u32 = 50;
+/// Sent replies: a person deletes the ones they wrote from this list, so it
+/// reaches much further back than the newest page.
+const INBOX_SENT_MAX: u32 = 500;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -783,7 +786,7 @@ pub async fn confirm(
         (status = 200, description = "Own confirmed letters (never an unsent DRAFT), sent replies and delivered replies", body = InboxResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "SUSPENDED", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`sentLimit` / `receivedLimit` range_1_50)", body = ErrorBody)
+        (status = 422, description = "VALIDATION_FAILED (`sentLimit` range_1_500, `receivedLimit` range_1_50)", body = ErrorBody)
     )
 )]
 pub async fn inbox(
@@ -793,9 +796,16 @@ pub async fn inbox(
 ) -> ApiResult<Json<InboxResponse>> {
     let pairs = query_pairs(uri.query());
     let mut errors = Vec::new();
-    let bounds = (1, INBOX_MAX);
-    let sent_limit = query_u32(&pairs, "sentLimit", INBOX_DEFAULT, bounds, &mut errors);
-    let received_limit = query_u32(&pairs, "receivedLimit", INBOX_DEFAULT, bounds, &mut errors);
+    let sent = (1, INBOX_SENT_MAX);
+    let sent_limit = query_u32(&pairs, "sentLimit", INBOX_DEFAULT, sent, &mut errors);
+    let received = (1, INBOX_MAX);
+    let received_limit = query_u32(
+        &pairs,
+        "receivedLimit",
+        INBOX_DEFAULT,
+        received,
+        &mut errors,
+    );
     if !errors.is_empty() {
         return Err(ApiError::validation(errors));
     }
