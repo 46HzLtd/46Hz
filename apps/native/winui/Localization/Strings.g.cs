@@ -3598,7 +3598,7 @@ public sealed partial class Strings
     /// <summary>운영진이 먼저 읽어요</summary>
     public string HomeStep3 => Get(LocaleKeys.HomeStep3);
 
-    /// <summary>위험해 보이면 다른 이용자에게 보내지 않고, 도움받을 곳을 안내해요.</summary>
+    /// <summary>위험해 보이면 바로 보내지 않고 운영진이 먼저 살펴봐요. 그동안 도움받을 곳을 안내해요.</summary>
     public string HomeStep3Desc => Get(LocaleKeys.HomeStep3Desc);
 
     /// <summary>한 사람이 맡아 써요</summary>
@@ -5404,7 +5404,7 @@ public sealed partial class Strings
     /// <summary>비상구(EXIT) 위기 지원 안내</summary>
     public string ResourcesHelplineBadge => Get(LocaleKeys.ResourcesHelplineBadge);
 
-    /// <summary>쓰신 편지는 안전을 위해 다른 이용자에게 보내지 않았어요. 지금 많이 힘들다면 혼자 버티지 말고 아래 상담 전화로 연락해 주세요.</summary>
+    /// <summary>쓰신 편지는 운영진이 먼저 읽어요. 그 전에는 다른 이용자에게 보이지 않아요. 지금 많이 힘들다면 혼자 버티지 말고 아래 상담 전화로 연락해 주세요.</summary>
     public string ResourcesHighRiskNotice => Get(LocaleKeys.ResourcesHighRiskNotice);
 
     /// <summary>쓰신 답장은 안전을 위해 지금은 전하지 않았어요. 많이 힘들다면 혼자 버티지 말고 아래 상담 전화로 연락해 주세요.</summary>
@@ -5620,7 +5620,7 @@ public sealed partial class Strings
     /// <summary>EXIT: 지원 정보로 이동</summary>
     public string ReviewRouteSupport => Get(LocaleKeys.ReviewRouteSupport);
 
-    /// <summary>이 편지는 다른 이용자에게 보내지 않아요. 대신 도움받을 수 있는 곳(EXIT: 지원 정보)을 안내해 드려요.</summary>
+    /// <summary>이 편지는 운영진이 먼저 읽고 살펴봐요. 그 전에는 다른 이용자에게 보이지 않아요. 보내면 도움받을 수 있는 곳(EXIT: 지원 정보)을 안내해 드려요.</summary>
     public string ReviewSafetyRouted => Get(LocaleKeys.ReviewSafetyRouted);
 
     /// <summary>검토 후 제출</summary>
