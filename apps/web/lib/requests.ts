@@ -11,7 +11,8 @@ import type {
   OriginTargetType,
   PreservationHoldDto,
   RegisterEntryKind,
-  RequestsLimits
+  RequestsLimits,
+  UpdateNoticeRequest
 } from "@/lib/api/types.gen";
 import type { StatusBadgeTone } from "@/components/ui/status-badge";
 import type { TranslationKey } from "@/lib/i18n/keys.gen";
@@ -130,9 +131,11 @@ export interface RequestsAttention {
   activeHolds: number;
   /** Provisions without a filed receipt. */
   awaitingReceipt: number;
-  /** Provisions the person never sees: no date set and no secrecy. */
+  /** Provisions the person never sees: no date set and no secrecy (emergencies are counted below). */
   awaitingNotice: number;
-  /** Provisions with either of the two above (each counted once): the provisions tab's badge. */
+  /** Emergency provisions the person cannot see now: telling them was put off, and must not be forgotten. */
+  emergencyHidden: number;
+  /** Provisions with any of the three above (each counted once): the provisions tab's badge. */
   provisionsNeedingAction: number;
   sealMissing: boolean;
   /** Where the register's chain breaks, or null while it holds. */
@@ -146,17 +149,23 @@ export interface RequestsAttention {
  */
 export function requestsAttention(overview: {
   holds: readonly Pick<PreservationHoldDto, "active">[];
-  provisions: readonly Pick<DisclosureCaseDto, "receiptSha256" | "secrecy" | "visibleToPerson" | "noticeFrom">[];
+  provisions: readonly Pick<DisclosureCaseDto, "ground" | "receiptSha256" | "secrecy" | "visibleToPerson" | "noticeFrom">[];
   seal: unknown;
   register: { ok: boolean; faultSeq: number | null; headSeq: number };
 }): RequestsAttention {
   const noReceipt = (provision: (typeof overview.provisions)[number]) => !provision.receiptSha256;
-  const noNotice = (provision: (typeof overview.provisions)[number]) => noticeState(provision) === "none";
+  const hidden = (provision: (typeof overview.provisions)[number]) =>
+    provision.ground === "EMERGENCY" && !provision.visibleToPerson;
+  const noNotice = (provision: (typeof overview.provisions)[number]) =>
+    provision.ground !== "EMERGENCY" && noticeState(provision) === "none";
   return {
     activeHolds: overview.holds.filter((hold) => hold.active).length,
     awaitingReceipt: overview.provisions.filter(noReceipt).length,
     awaitingNotice: overview.provisions.filter(noNotice).length,
-    provisionsNeedingAction: overview.provisions.filter((provision) => noReceipt(provision) || noNotice(provision)).length,
+    emergencyHidden: overview.provisions.filter(hidden).length,
+    provisionsNeedingAction: overview.provisions.filter(
+      (provision) => noReceipt(provision) || noNotice(provision) || hidden(provision)
+    ).length,
     sealMissing: overview.seal === null,
     registerBrokenAt: overview.register.ok ? null : (overview.register.faultSeq ?? overview.register.headSeq + 1)
   };
@@ -164,7 +173,7 @@ export function requestsAttention(overview: {
 
 /** One line of the overview's "needs attention" list, most urgent first. */
 export interface AttentionItem {
-  id: "bundle" | "register" | "seal" | "holds" | "receipts" | "notice";
+  id: "bundle" | "register" | "seal" | "emergency" | "holds" | "receipts" | "notice";
   tone: "neutral" | "warning" | "danger";
   key: TranslationKey;
   values?: Record<string, string>;
@@ -186,6 +195,15 @@ export function attentionItems(attention: RequestsAttention, bundleUnsaved: bool
     });
   }
   if (attention.sealMissing) items.push({ id: "seal", tone: "warning", key: "admin.requestsAttentionSealMissing" });
+  if (attention.emergencyHidden > 0) {
+    items.push({
+      id: "emergency",
+      tone: "warning",
+      key: "admin.requestsAttentionEmergencyHidden",
+      values: { count: String(attention.emergencyHidden) },
+      tab: "provisions"
+    });
+  }
   if (attention.activeHolds > 0) {
     items.push({
       id: "holds",
@@ -425,6 +443,27 @@ export function buildHoldRequest(form: HoldFormState, limits: RequestsLimits, no
   };
 }
 
+/**
+ * The notice state as the server takes it. The person sees an emergency provision at once, unless it is put off with a
+ * reason; on any other ground the date and the secrecy flag count.
+ */
+export function buildNotice(
+  errors: RequestFieldError[],
+  ground: string,
+  form: { noticeFrom: string; secrecy: boolean; putOff: boolean; noticeReason: string },
+  noteMax: number
+): UpdateNoticeRequest {
+  if (ground !== "EMERGENCY") {
+    return { noticeFrom: checkTime(errors, "noticeFrom", form.noticeFrom), secrecy: form.secrecy, noticeReason: null };
+  }
+  if (!form.putOff) return { noticeFrom: null, secrecy: false, noticeReason: null };
+  return {
+    noticeFrom: checkTime(errors, "noticeFrom", form.noticeFrom),
+    secrecy: false,
+    noticeReason: checkLine(errors, "noticeReason", form.noticeReason, noteMax)
+  };
+}
+
 export interface ProvisionFormState {
   ground: ProvisionGround;
   agency: string;
@@ -433,9 +472,13 @@ export interface ProvisionFormState {
   periodFrom: string;
   periodTo: string;
   note: string;
-  /** `<input type="datetime-local">` value; empty: the server's default (emergency) or hidden (other grounds). */
+  /** `<input type="datetime-local">` value; empty: hidden until a date is set. Of an emergency only while `putOff`. */
   noticeFrom: string;
+  /** Not for an emergency, which is put off instead. */
   secrecy: boolean;
+  /** An emergency provision is not shown to the person at once, for the reason written in `noticeReason`. */
+  putOff: boolean;
+  noticeReason: string;
   targets: TargetRow[];
 }
 
@@ -462,7 +505,7 @@ export function buildProvisionRequest(form: ProvisionFormState, limits: Requests
     errors.push({ field: "period", code: "inverted" });
   }
   const note = checkNote(errors, form.note, limits.noteMax);
-  const noticeFrom = checkTime(errors, "noticeFrom", form.noticeFrom);
+  const notice = buildNotice(errors, form.ground, form, limits.noteMax);
   errors.push(...checkTargets(form.targets, limits, true));
   if (errors.length > 0) return { ok: false, errors };
   return {
@@ -475,8 +518,7 @@ export function buildProvisionRequest(form: ProvisionFormState, limits: Requests
       periodFrom,
       periodTo,
       note,
-      noticeFrom,
-      secrecy: form.secrecy,
+      ...notice,
       targets: form.targets.map((row) => ({
         targetType: row.targetType as OriginTargetType,
         targetId: row.targetId.trim(),

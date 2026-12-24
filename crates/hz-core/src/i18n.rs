@@ -165,7 +165,6 @@ mod tests {
             ("privacy.retentionHold", &["extensionDays", "holdDays"][..]),
             ("privacy.retentionAccount", &["cookieDays"][..]),
             ("privacy.collectDevice", &["cookieDays"][..]),
-            ("privacy.provideNotice", &["noticeDays"][..]),
             ("home.pillar3Desc", &["originRetentionMonths"][..]),
         ];
         for locale in SUPPORTED_LOCALES {

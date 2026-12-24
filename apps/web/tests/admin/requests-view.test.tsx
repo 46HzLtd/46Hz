@@ -129,7 +129,7 @@ const HOLD_RELEASED: PreservationHoldDto = {
 
 const PROVISION: DisclosureCaseDto = {
   id: "case-1",
-  ground: "EMERGENCY",
+  ground: "WARRANT",
   agency: "Gangnam Police",
   documentNumber: "2026-E-3",
   requestSha256: null,
@@ -156,7 +156,7 @@ const OVERVIEW: RequestsOverviewResponse = {
   provisions: [PROVISION],
   register: { ok: true, verified: 4, headSeq: 4, headHash: "cd".repeat(32), faultSeq: null, fault: null },
   // Unlike the factory values, so every number on the page visibly comes from the answer.
-  settings: { preservationHoldDays: 61, preservationExtensionDays: 29, disclosureNoticeDelayDays: 31 },
+  settings: { preservationHoldDays: 61, preservationExtensionDays: 29 },
   limits: { textMax: 120, noteMax: 900, maxTargets: 7 },
   seal: { signerFingerprint: SIGNER, recipientFingerprints: [RECIPIENT] }
 };
@@ -345,7 +345,7 @@ describe("the representative's screen", () => {
     expect(page).toContain(en("admin.requestsHoldTarget.USER"));
     expect(page).toContain(en("admin.requestsHoldTarget.SEALED_COPY"));
     expect(page).toContain(en("admin.requestsHoldExpires", { date: formatDateWithYear(HOLD_ACTIVE.expiresAt, "en_US") }));
-    expect(page).toContain(en("admin.requestsGround.EMERGENCY"));
+    expect(page).toContain(en("admin.requestsGround.WARRANT"));
     expect(page).toContain(PROVISION.bundleSha256);
     expect(page).toContain(en("admin.requestsNoticeFrom", { date: formatDateWithYear(PROVISION.noticeFrom as string, "en_US") }));
     expect(page).toContain(en("admin.requestsReceiptMissing"));
@@ -355,7 +355,7 @@ describe("the representative's screen", () => {
     expect(page).toContain(en("admin.requestsRegisterKind.PRESERVATION_EXPIRED"));
     expect(page).toContain(en("admin.requestsRegisterBySystem"));
     expect(page).toContain("9f".repeat(32));
-    expect(page).toContain(en("admin.requestsNoticeFromHint", { days: "31" }));
+    expect(page).toContain(en("admin.requestsNoticeFromHint"));
     expect(page).toContain(en("admin.requestsTargetsHint", { max: "7" }));
     // The nav leads the representative here.
     expect(container.querySelector('a[href="/admin/requests"]')).not.toBeNull();
@@ -397,8 +397,7 @@ describe("the representative's screen", () => {
         "admin.requestsNoteHint",
         "admin.requestsError.too_many",
         "admin.settingsPreservationHoldDaysDesc",
-        "admin.settingsPreservationExtensionDaysDesc",
-        "admin.settingsDisclosureNoticeDelayDaysDesc"
+        "admin.settingsPreservationExtensionDaysDesc"
       ]) {
         expect(translate(locale, key).replace(/\{\w+\}/g, ""), `${locale} ${key}`).not.toMatch(/\d/);
       }
@@ -472,17 +471,17 @@ describe("preservation requests", () => {
   });
 });
 
+async function chooseGround(label: string) {
+  await click(container.querySelector("#requests-provision-ground"));
+  const option = Array.from(container.querySelectorAll('[role="option"]')).find((node) => node.textContent?.trim() === label);
+  await click(option ?? null);
+}
+
 describe("provisions", () => {
   // The provisions form is used on its own tab (a hidden panel takes no focus).
   beforeEach(() => {
     nav.search = new URLSearchParams("tab=provisions");
   });
-
-  async function chooseGround(label: string) {
-    await click(container.querySelector("#requests-provision-ground"));
-    const option = Array.from(container.querySelectorAll('[role="option"]')).find((node) => node.textContent?.trim() === label);
-    await click(option ?? null);
-  }
 
   it("makes an emergency provision with the text a rescue needs, after a confirmation, and hands out the bundle once", async () => {
     vi.mocked(createProvision).mockResolvedValueOnce(MADE);
@@ -527,6 +526,7 @@ describe("provisions", () => {
       note: null,
       noticeFrom: null,
       secrecy: false,
+      noticeReason: null,
       targets: [{ targetType: "LETTER", targetId: "letter-9", origin: true, text: true }]
     });
     expect(text()).toContain(en("admin.requestsProvisionDone"));
@@ -779,7 +779,8 @@ describe("provisions", () => {
     await submit(secrecy.closest("form") as HTMLFormElement);
     expect(updateProvisionNotice).toHaveBeenCalledWith("case-1", {
       noticeFrom: new Date((card.querySelector('input[name="noticeFrom"]') as HTMLInputElement).value).toISOString(),
-      secrecy: true
+      secrecy: true,
+      noticeReason: null
     });
 
     await click(buttonWithText(en("admin.requestsProvisionShowItems"), card));
@@ -792,6 +793,61 @@ describe("provisions", () => {
       })
     );
     expect(card.textContent).toContain("34".repeat(32));
+  });
+});
+
+describe("telling the person of an emergency provision", () => {
+  const EMERGENCY: DisclosureCaseDto = { ...PROVISION, ground: "EMERGENCY", noticeFrom: null };
+  const card = () => container.querySelector('article[aria-labelledby="requests-provision-case-1"]') as HTMLElement;
+  const save = () => submit(card().querySelector('input[name="putOff"]')?.closest("form") as HTMLFormElement);
+
+  it("happens at once: putting it off needs a reason, and only then", async () => {
+    await render();
+    await chooseGround(en("admin.requestsGround.EMERGENCY"));
+    const provisionForm = form("requests-provision-new-title");
+    expect(provisionForm.textContent).toContain(en("admin.requestsNoticeAtOnce"));
+    // Neither a date nor a secrecy flag is offered: both would hide it without a reason.
+    expect(provisionForm.querySelector('input[name="noticeFrom"]')).toBeNull();
+    expect(provisionForm.querySelector('input[name="secrecy"]')).toBeNull();
+    await type(provisionForm.querySelector("#requests-provision-agency"), "Gangnam Police");
+    await type(provisionForm.querySelector("#requests-provision-document"), "2026-E-5");
+    await type(provisionForm.querySelector('input[name="targets[0].targetId"]'), "letter-9");
+    await click(provisionForm.querySelector('input[name="putOff"]'));
+    await submit(provisionForm);
+    const reason = provisionForm.querySelector('textarea[name="noticeReason"]') as HTMLTextAreaElement;
+    expect(reason.getAttribute("aria-invalid")).toBe("true");
+    expect(createProvision).not.toHaveBeenCalled();
+    await type(reason, " The person lives with the one who threatens them ");
+    await submit(provisionForm);
+    vi.mocked(createProvision).mockResolvedValueOnce(MADE);
+    await click(buttonWithText(en("admin.requestsProvisionSubmit"), provisionForm.querySelector('[role="group"]') as HTMLElement));
+    expect(createProvision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ground: "EMERGENCY",
+        noticeFrom: null,
+        secrecy: false,
+        noticeReason: "The person lives with the one who threatens them"
+      })
+    );
+  });
+
+  it("is on the overview while it is put off, and is shown again with one tick", async () => {
+    vi.mocked(getRequestsOverview).mockResolvedValue({ ...OVERVIEW, provisions: [EMERGENCY] });
+    vi.mocked(updateProvisionNotice).mockResolvedValue({ ...EMERGENCY, visibleToPerson: true });
+    vi.mocked(getProvision).mockResolvedValueOnce({ provision: EMERGENCY, items: MADE.items, noticeReason: "In danger at home" });
+    await render();
+    expect(text()).toContain(en("admin.requestsAttentionEmergencyHidden", { count: "1" }));
+    expect(text()).not.toContain(en("admin.requestsAttentionNotice", { count: "1" }));
+    await click(buttonWithText(en("admin.requestsProvisionShowItems"), card()));
+    expect(card().textContent).toContain(en("admin.requestsNoticeReasonLine", { reason: "In danger at home" }));
+
+    // Saved as it is, it needs a reason again: the earlier one is not taken over silently.
+    await save();
+    expect(updateProvisionNotice).not.toHaveBeenCalled();
+    expect(card().querySelector('textarea[name="noticeReason"]')?.getAttribute("aria-invalid")).toBe("true");
+    await click(card().querySelector('input[name="putOff"]'));
+    await save();
+    expect(updateProvisionNotice).toHaveBeenCalledWith("case-1", { noticeFrom: null, secrecy: false, noticeReason: null });
   });
 });
 

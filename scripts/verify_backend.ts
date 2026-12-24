@@ -240,7 +240,6 @@ const PUBLIC_PRIVACY_KEYS: readonly string[] = [
   "aiProcessorName",
   "backupRetentionDays",
   "contact",
-  "disclosureNoticeDelayDays",
   "draftRetentionDays",
   "expiredMailboxLetterDays",
   "officerName",
@@ -260,8 +259,7 @@ const PUBLIC_PRIVACY_PERIODS = [
   ["expiredMailboxLetterDays", 30, 730, 180],
   ["backupRetentionDays", 7, 90, 30],
   ["preservationHoldDays", 1, 90, 60],
-  ["preservationExtensionDays", 1, 90, 30],
-  ["disclosureNoticeDelayDays", 0, 365, 30]
+  ["preservationExtensionDays", 1, 90, 30]
 ] as const;
 /** Policy sentences that state a live period: only through these placeholders, never a number in the text. */
 const PRIVACY_PLACEHOLDERS: readonly (readonly [string, readonly string[]])[] = [
@@ -274,7 +272,6 @@ const PRIVACY_PLACEHOLDERS: readonly (readonly [string, readonly string[]])[] = 
   ["privacy.retentionBackup", ["backupDays"]],
   ["privacy.retentionHold", ["holdDays", "extensionDays"]],
   ["privacy.retentionAccount", ["cookieDays"]],
-  ["privacy.provideNotice", ["noticeDays"]],
   ["privacy.effectiveDate", ["date"]],
   ["privacy.aiOverseas", ["country"]],
   ["privacy.rightsObjection", ["contact"]],
@@ -5414,8 +5411,8 @@ async function verifyRequests(ctx: Context, refs: RequestRefs): Promise<void> {
   equal(overview.seal, null, "a server without seal keys names no key (and can make no provision)");
   equal(
     overview.settings,
-    { preservationHoldDays: 60, preservationExtensionDays: 30, disclosureNoticeDelayDays: 30 },
-    "live settings: a 60-day hold, one 30-day extension, an emergency provision shown after 30 days"
+    { preservationHoldDays: 60, preservationExtensionDays: 30 },
+    "live settings: a 60-day hold and one 30-day extension"
   );
   equal(overview.limits, { textMax: 200, noteMax: 1000, maxTargets: 500 }, "form rules: 200-character lines, 1000-character notes, 500 targets");
   equal(keysOf(overview.register), sorted(VERIFICATION_KEYS), "the chain check names the head and the first fault");
@@ -5429,26 +5426,23 @@ async function verifyRequests(ctx: Context, refs: RequestRefs): Promise<void> {
   }
   const settings = expectStatus(await get("/api/v1/admin/settings", asRep), 200, "ADMIN settings (P9 days)");
   equal(
-    [settings.settings.preservationHoldDays, settings.settings.preservationExtensionDays, settings.settings.disclosureNoticeDelayDays],
-    [60, 30, 30],
-    "the P9 settings default to 60, 30 and 30 days"
+    [settings.settings.preservationHoldDays, settings.settings.preservationExtensionDays],
+    [60, 30],
+    "the P9 settings default to 60 and 30 days"
   );
   equal(
     [
       settings.bounds?.preservationHoldDays?.min,
       settings.bounds?.preservationHoldDays?.max,
       settings.bounds?.preservationExtensionDays?.min,
-      settings.bounds?.preservationExtensionDays?.max,
-      settings.bounds?.disclosureNoticeDelayDays?.min,
-      settings.bounds?.disclosureNoticeDelayDays?.max
+      settings.bounds?.preservationExtensionDays?.max
     ],
-    [1, 90, 1, 90, 0, 365],
-    "settings bounds: holds and extensions 1..90 days, the notice delay 0..365 days"
+    [1, 90, 1, 90],
+    "settings bounds: holds and extensions 1..90 days"
   );
   for (const [field, value, code] of [
     ["preservationHoldDays", 0, "range_1_90"],
-    ["preservationExtensionDays", 91, "range_1_90"],
-    ["disclosureNoticeDelayDays", 366, "range_0_365"]
+    ["preservationExtensionDays", 91, "range_1_90"]
   ] as const) {
     const bad = await http("PUT", "/api/v1/admin/settings", { ...asRep, body: { [field]: value } });
     expectError(bad, 422, "VALIDATION_FAILED", `${field}=${value} is refused`);
@@ -5955,21 +5949,23 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
     ];
     const provisionsPath = `${REQUESTS_PATH}/provisions`;
 
-    // An emergency request (Art. 18(2)3), here with the origin items only, shown to the person from a date that has come.
-    const emergencyRes = await post(provisionsPath, {
-      ...asRep,
-      body: {
-        ground: "EMERGENCY",
-        agency,
-        documentNumber: `EMG-${tag}`,
-        note: "verify_backend: written request after a telephone call",
-        noticeFrom: wholeIso(Date.now() - 60_000),
-        targets: [
-          { targetType: "LETTER", targetId: letter.id, origin: true },
-          { targetType: "REPLY", targetId: replyId, origin: true }
-        ]
-      }
-    });
+    // An emergency request (Art. 18(2)3), here with the origin items only, shown to the person at once.
+    const emergencyBody = {
+      ground: "EMERGENCY",
+      agency,
+      documentNumber: `EMG-${tag}`,
+      note: "verify_backend: written request after a telephone call",
+      targets: [
+        { targetType: "LETTER", targetId: letter.id, origin: true },
+        { targetType: "REPLY", targetId: replyId, origin: true }
+      ]
+    };
+    for (const hidden of [{ noticeFrom: wholeIso(Date.now() + DAY_MS) }, { secrecy: true }]) {
+      const refused = await post(provisionsPath, { ...asRep, body: { ...emergencyBody, ...hidden } });
+      expectError(refused, 422, "VALIDATION_FAILED", `an emergency provision hidden from the person (${keysOf(hidden)[0]}) needs a reason`);
+      check(fieldCodes(refused).includes("noticeReason/required"), "the refusal names noticeReason/required", fieldCodes(refused));
+    }
+    const emergencyRes = await post(provisionsPath, { ...asRep, body: emergencyBody });
     const emergency = expectStatus(emergencyRes, 201, "an emergency provision: the sealed origin records of a letter and a reply");
     equal(emergencyRes.headers.get("cache-control"), "no-store", "the one copy of the bundle is Cache-Control: no-store");
     equal(keysOf(emergency), ["bundleBase64", "bundleFileName", "entry", "items", "provision"], "the answer: the provision, its items, its register entry and the bundle file");
@@ -5978,7 +5974,7 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
     equal(
       [ep.ground, ep.agency, ep.documentNumber, ep.requestSha256, ep.itemCount, ep.staffLogin, ep.secrecy, ep.visibleToPerson, ep.receiptSha256],
       ["EMERGENCY", agency, `EMG-${tag}`, null, 2, DEV_ADMIN.loginId, false, true, null],
-      "an emergency provision without a scan (it may come by telephone first), visible from the date given"
+      "an emergency provision without a scan (it may come by telephone first), visible to the person at once"
     );
     equal([ep.signer, ep.recipients], [seal.signerFingerprint, seal.recipientFingerprints], "it names the server signing key and the representative's key");
     check(
@@ -6116,12 +6112,19 @@ async function verifyRequestsSealed(ctx: Context, refs: RequestRefs, tag: string
     const noFlag = await http("PUT", noticePath(ep.id), { ...asRep, body: { noticeFrom: wholeIso(Date.now() - 60_000) } });
     expectError(noFlag, 422, "VALIDATION_FAILED", "a notice without the secrecy flag (a missing flag is never read as no secrecy)");
     check(fieldCodes(noFlag).includes("secrecy/type"), "the refusal names secrecy/type", fieldCodes(noFlag));
+    const hide = { noticeFrom: wholeIso(Date.now() - 60_000), secrecy: true };
+    const noReason = await http("PUT", noticePath(ep.id), { ...asRep, body: hide });
+    expectError(noReason, 422, "VALIDATION_FAILED", "an emergency provision is not hidden without a reason");
+    check(fieldCodes(noReason).includes("noticeReason/required"), "the refusal names noticeReason/required", fieldCodes(noReason));
+    const reason = "verify_backend: telling now would put a life in danger";
     const secret = expectStatus(
-      await http("PUT", noticePath(ep.id), { ...asRep, body: { noticeFrom: wholeIso(Date.now() - 60_000), secrecy: true } }),
+      await http("PUT", noticePath(ep.id), { ...asRep, body: { ...hide, noticeReason: reason } }),
       200,
-      "a secrecy duty hides the emergency provision"
+      "a secrecy duty hides the emergency provision, with its reason"
     );
     equal([secret.secrecy, secret.visibleToPerson], [true, false], "hidden whatever the date says");
+    const why = expectStatus(await get(`${provisionsPath}/${ep.id}`, asRep), 200, "the representative reads why");
+    equal(why.noticeReason, reason, "the reason, read from the register");
     equal((await recordsOf(author, "P9 author's records under the secrecy duty")).json.provisions, [], "the author sees no provision while a secrecy duty holds");
     equal((await recordsOf(responder, "P9 responder's records under the secrecy duty")).json.provisions, [], "neither does the responder");
     const opened = expectStatus(

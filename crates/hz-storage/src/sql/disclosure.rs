@@ -9,8 +9,8 @@
 //!   that left the server. Storage reads exactly the named rows inside the
 //!   write transaction, a callback seals the texts and builds the signed
 //!   bundle, and storage checks the bundle carries those items and nothing
-//!   else before it records anything. An emergency provision carries origin
-//!   items only. Storage never opens a sealed value: it copies them.
+//!   else before it records anything. Storage never opens a sealed value: it
+//!   copies them.
 //! - The **register** (`disclosure_register`) is append-only and
 //!   hash-chained. Every operation here appends its entry in its own
 //!   transaction; triggers refuse changing or deleting an entry, and
@@ -40,9 +40,9 @@ use super::origins::{recipients_from, recipients_text, whole_seconds};
 use super::{Conn, Dialect, RowExt, SqlStorage, limit_or, ms};
 use crate::engine::{
     BuildBundleFn, BundleDraft, BundleStoredItem, BundleTextInput, DisclosureCase,
-    DisclosureCaseDetail, DisclosureExport, DisclosureItem, DisclosureReport, DisclosureTarget,
-    HoldItem, NewDisclosure, NewPreservationHold, PreservationHold, RegisterActor, RegisterEntry,
-    RegisterVerification, UserDisclosure, UserDisclosureItem,
+    DisclosureCaseDetail, DisclosureExport, DisclosureItem, DisclosureNotice, DisclosureReport,
+    DisclosureTarget, HoldItem, NewDisclosure, NewPreservationHold, PreservationHold,
+    RegisterActor, RegisterEntry, RegisterVerification, UserDisclosure, UserDisclosureItem,
 };
 use crate::error::{StorageError, StorageResult};
 use crate::migrate::{RETIRED_REGISTER_KINDS, SealResetPlan};
@@ -191,7 +191,7 @@ fn clean_line(field: &str, value: &str, max: usize) -> StorageResult<String> {
 }
 
 /// An optional note: trimmed, blank becomes `None`, line breaks allowed.
-fn clean_note(note: Option<&str>) -> StorageResult<Option<String>> {
+fn clean_note(field: &str, note: Option<&str>) -> StorageResult<Option<String>> {
     let Some(note) = note.map(str::trim).filter(|n| !n.is_empty()) else {
         return Ok(None);
     };
@@ -199,12 +199,36 @@ fn clean_note(note: Option<&str>) -> StorageResult<Option<String>> {
         .chars()
         .any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
     {
-        return Err(StorageError::validation("note", "control_characters"));
+        return Err(StorageError::validation(field, "control_characters"));
     }
     if note.chars().count() > DISCLOSURE_NOTE_MAX {
-        return Err(StorageError::validation("note", "too_long"));
+        return Err(StorageError::validation(field, "too_long"));
     }
     Ok(Some(note.to_owned()))
+}
+
+/// The notice state to store, by the rule of [`DisclosureNotice`].
+fn clean_notice(
+    ground: DisclosureGround,
+    notice: &DisclosureNotice,
+    now: DateTime<Utc>,
+) -> StorageResult<DisclosureNotice> {
+    let reason = clean_note("noticeReason", notice.reason.as_deref())?;
+    let mut from = notice.from.map(super::trunc);
+    if ground == DisclosureGround::Emergency {
+        if from.is_none() && !notice.secrecy && reason.is_none() {
+            from = Some(now);
+        }
+        let put_off = notice.secrecy || from.is_none_or(|from| from > now);
+        if put_off && reason.is_none() {
+            return Err(StorageError::validation("noticeReason", "required"));
+        }
+    }
+    Ok(DisclosureNotice {
+        from,
+        secrecy: notice.secrecy,
+        reason,
+    })
 }
 
 /// A SHA-256 as 64 hexadecimal digits (stored lowercase).
@@ -474,7 +498,7 @@ async fn create_hold_tx(
     let agency = clean_line("agency", &new.agency, DISCLOSURE_TEXT_MAX)?;
     let document_number = clean_line("documentNumber", &new.document_number, DISCLOSURE_TEXT_MAX)?;
     let request_sha256 = clean_opt_digest("requestSha256", new.request_sha256.as_deref())?;
-    let note = clean_note(new.note.as_deref())?;
+    let note = clean_note("note", new.note.as_deref())?;
     let hold_days = clean_days("holdDays", new.hold_days)?;
     if new.targets.is_empty() {
         return Err(StorageError::validation("targets", "required"));
@@ -940,7 +964,7 @@ async fn export_tx(
     let agency = clean_line("agency", &new.agency, DISCLOSURE_TEXT_MAX)?;
     let document_number = clean_line("documentNumber", &new.document_number, DISCLOSURE_TEXT_MAX)?;
     let request_sha256 = clean_opt_digest("requestSha256", new.request_sha256.as_deref())?;
-    let note = clean_note(new.note.as_deref())?;
+    let note = clean_note("note", new.note.as_deref())?;
     let period_from = new.period_from.map(whole_seconds);
     let period_to = new.period_to.map(whole_seconds);
     if let (Some(from), Some(to)) = (period_from, period_to)
@@ -955,7 +979,7 @@ async fn export_tx(
         return Err(StorageError::validation("targets", "too_many"));
     }
     let created_at = whole_seconds(now);
-    let notice_from = new.notice_from.map(super::trunc);
+    let notice = clean_notice(new.ground, &new.notice, now)?;
     let case_id = new_id();
 
     let mut stored: Vec<BundleStoredItem> = Vec::new();
@@ -1137,8 +1161,8 @@ async fn export_tx(
     .bind(new.actor.account_id.as_str())
     .bind(new.actor.login_id.as_str())
     .bind(ms(created_at))
-    .bind(notice_from.map(ms))
-    .bind(new.secrecy)
+    .bind(notice.from.map(ms))
+    .bind(notice.secrecy)
     .execute(&mut *conn)
     .await?;
 
@@ -1195,8 +1219,9 @@ async fn export_tx(
         bundle_sha256: Some(bundle_sha256),
         signer: manifest.signer.clone(),
         recipients: manifest.recipients.clone(),
-        notice_from: notice_from.map(iso_secs),
-        secrecy: Some(new.secrecy),
+        notice_from: notice.from.map(iso_secs),
+        secrecy: Some(notice.secrecy),
+        notice_reason: notice.reason,
         ..RegisterPayload::default()
     };
     let entry = append_entry(
@@ -1293,8 +1318,7 @@ async fn notice_tx(
     conn: &mut Conn,
     d: Dialect,
     case_id: &str,
-    notice_from: Option<DateTime<Utc>>,
-    secrecy: bool,
+    notice: &DisclosureNotice,
     actor: &RegisterActor,
     now: DateTime<Utc>,
 ) -> StorageResult<DisclosureCase> {
@@ -1302,18 +1326,19 @@ async fn notice_tx(
     let case = fetch_case(conn, d, case_id, true)
         .await?
         .ok_or(StorageError::NotFound)?;
-    let notice_from = notice_from.map(super::trunc);
+    let notice = clean_notice(case.ground, notice, now)?;
     sqlx::query("UPDATE disclosure_cases SET notice_from = $1, secrecy = $2 WHERE id = $3")
-        .bind(notice_from.map(ms))
-        .bind(secrecy)
+        .bind(notice.from.map(ms))
+        .bind(notice.secrecy)
         .bind(case_id)
         .execute(&mut *conn)
         .await?;
     let payload = RegisterPayload {
         agency: Some(case.agency.clone()),
         document_number: Some(case.document_number.clone()),
-        notice_from: notice_from.map(iso_secs),
-        secrecy: Some(secrecy),
+        notice_from: notice.from.map(iso_secs),
+        secrecy: Some(notice.secrecy),
+        notice_reason: notice.reason,
         ..RegisterPayload::default()
     };
     append_entry(
@@ -1589,22 +1614,12 @@ impl SqlStorage {
     pub(super) async fn update_disclosure_notice_impl(
         &self,
         case_id: &str,
-        notice_from: Option<DateTime<Utc>>,
-        secrecy: bool,
+        notice: DisclosureNotice,
         actor: &RegisterActor,
         now: DateTime<Utc>,
     ) -> StorageResult<DisclosureCase> {
         let mut w = self.begin_write("update_disclosure_notice").await?;
-        let result = notice_tx(
-            w.conn(),
-            self.dialect,
-            case_id,
-            notice_from,
-            secrecy,
-            actor,
-            now,
-        )
-        .await;
+        let result = notice_tx(w.conn(), self.dialect, case_id, &notice, actor, now).await;
         w.finish(result).await
     }
 
@@ -1626,7 +1641,24 @@ impl SqlStorage {
             .iter()
             .map(item_from_row)
             .collect::<StorageResult<Vec<_>>>()?;
-        Ok(Some(DisclosureCaseDetail { case, items }))
+        // The reason lives in the register only: the newest entry that set the
+        // notice state says it.
+        let notice_reason = sqlx::query(
+            "SELECT r.payload FROM disclosure_register r WHERE r.case_id = $1 \
+             AND r.kind IN ('PROVISION', 'NOTICE_UPDATED') ORDER BY r.seq DESC LIMIT 1",
+        )
+        .bind(case_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .map(|row| row.text("payload"))
+        .transpose()?
+        .and_then(|payload| RegisterPayload::from_json(&payload))
+        .and_then(|payload| payload.notice_reason);
+        Ok(Some(DisclosureCaseDetail {
+            case,
+            items,
+            notice_reason,
+        }))
     }
 
     pub(super) async fn list_disclosure_cases_impl(
@@ -1907,13 +1939,13 @@ mod tests {
         assert!(clean_line("agency", "   ", 10).is_err());
         assert!(clean_line("agency", "a\nb", 10).is_err());
         assert!(clean_line("agency", "abcdefghijk", 10).is_err());
-        assert_eq!(clean_note(Some("  ")).unwrap(), None);
-        assert_eq!(clean_note(None).unwrap(), None);
+        assert_eq!(clean_note("note", Some("  ")).unwrap(), None);
+        assert_eq!(clean_note("note", None).unwrap(), None);
         assert_eq!(
-            clean_note(Some(" one\ntwo ")).unwrap().as_deref(),
+            clean_note("note", Some(" one\ntwo ")).unwrap().as_deref(),
             Some("one\ntwo")
         );
-        assert!(clean_note(Some("a\u{0}b")).is_err());
+        assert!(clean_note("note", Some("a\u{0}b")).is_err());
         let digest = "AB".repeat(32);
         assert_eq!(
             clean_digest("x", &digest).unwrap(),

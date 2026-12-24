@@ -63,7 +63,8 @@
   - 대표는 반기 집계를 낼 때마다 이 줄을 서버 밖 오프라인에 함께 보관하고, 사슬이 맞지 않으면 마지막으로 보관한 끝과 맞춰 봐요(서버 밖에 남는 대장의 유일한 기준점이에요).
 - **당사자에게 알리기**
   - 제공 내역은 대표가 정한 날짜부터 그 사람의 "내 기록"에 기관, 근거, 제공된 항목 종류로만 보여요(문서 번호와 기록 ID는 나오지 않아요).
-  - 긴급 제공은 기본으로 `disclosureNoticeDelayDays`(기본 30일, 0~365일) 뒤부터 보이고, 다른 근거는 대표가 날짜를 정할 때까지, 비밀 유지 표시가 있는 동안은 날짜와 상관없이 가려져요.
+  - 긴급 제공은 제공한 즉시 보여요. 바로 알리면 생명이나 신체가 뚜렷하게 위험해질 때만 이유를 적고 미룰 수 있고, 그 이유는 대장에 남아요. 미뤄 둔 동안에는 요청 화면의 "확인할 일"에 계속 떠요.
+  - 다른 근거는 대표가 날짜를 정할 때까지, 비밀 유지 표시가 있는 동안은 날짜와 상관없이 가려져요.
 - **오프라인 열람**
   - 대표는 열쇠 PC에서 열쇠 PC 앱(`Hz46.Unseal`)으로 묶음을 열어요.
   - `hz-unseal bundle-info`가 서버 서명과 목록을 확인하고 항목마다 어느 열쇠로 봉인되었는지 보여 주고, `hz-unseal open --bundle`이 암호문구로 한 번 열쇠를 푼 뒤 모든 항목을 메모리에서 열어 서명된 목록과 맞춰 봐요.
@@ -110,7 +111,7 @@
   - Android·Windows 앱은 설정, 가입 화면, "내 기록"에서 연결된 서버의 `/privacy`를 브라우저로 열어요.
 - **본문과 숫자**
   - 본문은 `shared/locales`의 `privacy.*` 키(한국어, 영어, 중국어, 제1조~제24조)에만 있어요.
-  - 기간과 숫자는 문구에 적지 않고 `GET /api/v1/config/public`의 `privacy`(`originRetentionMonths`, `troublingRetentionMonths`, `staffAccessLogRetentionMonths`, `draftRetentionDays`, `expiredMailboxLetterDays`, `backupRetentionDays`, `preservationHoldDays`, `preservationExtensionDays`, `disclosureNoticeDelayDays`)와 `session.cookieMaxAgeDays`에서 채워요.
+  - 기간과 숫자는 문구에 적지 않고 `GET /api/v1/config/public`의 `privacy`(`originRetentionMonths`, `troublingRetentionMonths`, `staffAccessLogRetentionMonths`, `draftRetentionDays`, `expiredMailboxLetterDays`, `backupRetentionDays`, `preservationHoldDays`, `preservationExtensionDays`)와 `session.cookieMaxAgeDays`에서 채워요.
   - "국외 이전 없음"이나 "제로 PII" 같은 고정 주장은 어느 언어에도 없어요.
 - **담는 내용**
   - 글을 보낼 때(편지 확정, 답장, 구절 댓글) 봉인해서만 보관하는 것: 원문(`46hz-raw-v1`), 접속 주소와 출발 포트, User-Agent, 기기가 알린 모델과 OS, 요청이 도착한 서버 주소와 포트

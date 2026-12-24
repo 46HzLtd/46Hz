@@ -233,19 +233,6 @@ pub fn hold_expiry(received_at: DateTime<Utc>, hold_days: u32) -> DateTime<Utc> 
     received_at + Duration::days(i64::from(hold_days))
 }
 
-/// The date from which the person may see a provision in "my records", as
-/// offered by default: `delay_days` after an emergency provision
-/// (`disclosureNoticeDelayDays`), and none for every other ground (the
-/// representative sets it once the authority's own duty to notify allows).
-pub fn default_notice_from(
-    ground: DisclosureGround,
-    provided_at: DateTime<Utc>,
-    delay_days: u32,
-) -> Option<DateTime<Utc>> {
-    (ground == DisclosureGround::Emergency)
-        .then(|| provided_at + Duration::days(i64::from(delay_days)))
-}
-
 /// Korea Standard Time (UTC+9, no daylight saving): the zone the documents
 /// handed to an authority state next to UTC, and the zone the half-yearly
 /// report's periods are counted in.
@@ -794,6 +781,9 @@ pub struct RegisterPayload {
     pub notice_from: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secrecy: Option<bool>,
+    /// Why telling the person of an emergency provision was put off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice_reason: Option<String>,
     /// SHA-256 of the scanned completion receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receipt_sha256: Option<String>,
@@ -1325,24 +1315,8 @@ mod disclosure_tests {
     }
 
     #[test]
-    fn notice_default_hold_expiry_and_months() {
+    fn hold_expiry_and_months() {
         let provided = at();
-        assert_eq!(
-            default_notice_from(DisclosureGround::Emergency, provided, 30),
-            Some(provided + Duration::days(30))
-        );
-        assert_eq!(
-            default_notice_from(DisclosureGround::Emergency, provided, 0),
-            Some(provided)
-        );
-        for ground in [
-            DisclosureGround::Warrant,
-            DisclosureGround::CourtApprovedRequest,
-            DisclosureGround::CourtOrder,
-            DisclosureGround::Preservation,
-        ] {
-            assert_eq!(default_notice_from(ground, provided, 30), None);
-        }
         assert_eq!(hold_expiry(provided, 60), provided + Duration::days(60));
 
         // A month is counted in Korea Standard Time (UTC+9).

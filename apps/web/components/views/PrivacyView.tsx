@@ -36,8 +36,6 @@ export interface PrivacyFacts {
   /** `privacy.preservationHoldDays` and its one extension, `privacy.preservationExtensionDays`. */
   holdDays: string | null;
   extensionDays: string | null;
-  /** `privacy.disclosureNoticeDelayDays`: the default delay before an emergency provision shows in "My records". */
-  noticeDays: string | null;
   operatorName: string | null;
   officerName: string | null;
   contact: string | null;
@@ -63,8 +61,7 @@ const LIVE_NUMBERS = [
   "expiredMailboxDays",
   "backupDays",
   "holdDays",
-  "extensionDays",
-  "noticeDays"
+  "extensionDays"
 ] as const;
 
 const count = (value: unknown): string | null =>
@@ -85,7 +82,6 @@ export function privacyFacts(config: PublicConfig): PrivacyFacts {
     backupDays: count(privacy.backupRetentionDays),
     holdDays: count(privacy.preservationHoldDays),
     extensionDays: count(privacy.preservationExtensionDays),
-    noticeDays: count(privacy.disclosureNoticeDelayDays),
     operatorName: fact(privacy.operatorName),
     officerName: fact(privacy.officerName),
     contact: fact(privacy.contact),
@@ -474,7 +470,7 @@ export function PrivacyView() {
               t("privacy.provideEmergency"),
               t("privacy.provideLimits"),
               t("privacy.provideServer"),
-              facts ? live("privacy.provideNotice", { noticeDays: facts.noticeDays }) : null
+              t("privacy.provideNotice")
             ]}
           />
         </>

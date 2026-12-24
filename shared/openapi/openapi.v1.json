@@ -2231,7 +2231,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`ground`: `type`, `enum`, `no_export` for `PRESERVATION`; `agency`, `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required` unless the ground is `EMERGENCY`, `sha256`; `periodFrom`, `periodTo`, `noticeFrom`: `datetime`; `period`: `inverted`; `note`: `length_0_1000`, `control_characters`; `secrecy`: `type`; `targets`: `required`, `type`, `too_many`; `targets[n]`: `type`, `invalid_id`, `duplicate`, `nothing_selected`, `origin_unavailable` (no sealed origin record), `text_unavailable` (neither the text nor a sealed copy exists), `outside_period`; `targets[n].targetType`: `type`, `enum`; `targets[n].targetId`: `type`, `required`; `targets[n].origin`, `targets[n].text`: `type`; `bundle`: `build_failed`, `invalid`). Nothing is exported and nothing is recorded",
+            "description": "VALIDATION_FAILED (`ground`: `type`, `enum`, `no_export` for `PRESERVATION`; `agency`, `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required` unless the ground is `EMERGENCY`, `sha256`; `periodFrom`, `periodTo`, `noticeFrom`: `datetime`; `period`: `inverted`; `note`: `length_0_1000`, `control_characters`; `noticeReason`: `length_0_1000`, `control_characters`, `required` when an `EMERGENCY` provision is not to be visible at once; `secrecy`: `type`; `targets`: `required`, `type`, `too_many`; `targets[n]`: `type`, `invalid_id`, `duplicate`, `nothing_selected`, `origin_unavailable` (no sealed origin record), `text_unavailable` (neither the text nor a sealed copy exists), `outside_period`; `targets[n].targetType`: `type`, `enum`; `targets[n].targetId`: `type`, `required`; `targets[n].origin`, `targets[n].text`: `type`; `bundle`: `build_failed`, `invalid`). Nothing is exported and nothing is recorded",
             "content": {
               "application/json": {
                 "schema": {
@@ -2355,7 +2355,7 @@
         },
         "responses": {
           "200": {
-            "description": "The provision with its new notice state (from when the person sees it in \"my records\"; hidden while `secrecy` is set or no date is), with a register entry",
+            "description": "The provision with its new notice state (from when the person sees it in \"my records\"; hidden while `secrecy` is set or no date is; an `EMERGENCY` provision without a date, secrecy and a reason is visible from now on), with a register entry",
             "content": {
               "application/json": {
                 "schema": {
@@ -2395,7 +2395,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`noticeFrom`: `type`, `datetime`; `secrecy`: `type`, also when it is missing)",
+            "description": "VALIDATION_FAILED (`noticeFrom`: `type`, `datetime`; `noticeReason`: `type`, `length_0_1000`, `control_characters`, `required` to hide an `EMERGENCY` provision; `secrecy`: `type`, also when it is missing)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8631,15 +8631,6 @@
             ],
             "description": "Live `privacyContact`: where privacy questions and requests go."
           },
-          "disclosureNoticeDelayDays": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "Live `disclosureNoticeDelayDays`: by default, the days after an\nemergency provision from which the person sees it in \"my records\".",
-            "minimum": 0
-          },
           "draftRetentionDays": {
             "type": [
               "integer",
@@ -9311,7 +9302,14 @@
               "null"
             ],
             "format": "date-time",
-            "description": "From when the person may see the provision in \"my records\". Absent:\n`disclosureNoticeDelayDays` after an emergency provision, and no date\nfor the other grounds (hidden until the representative sets one)."
+            "description": "From when the person may see the provision in \"my records\". Absent: at\nonce for an emergency provision (unless `noticeReason` puts it off),\nand no date for the other grounds (hidden until the representative sets\none)."
+          },
+          "noticeReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why telling the person is put off: required for an `EMERGENCY`\nprovision that is not to be visible at once. The register keeps it."
           },
           "periodFrom": {
             "type": [
@@ -10466,13 +10464,6 @@
             "format": "int32",
             "description": "Schumann Resonance buffer between approval and peer-visible delivery.",
             "default": 2760,
-            "minimum": 0
-          },
-          "disclosureNoticeDelayDays": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Days after an emergency provision from which the person may see it in\n\"my records\" (the default the requests screen offers; the\nrepresentative sets the date on each provision).",
-            "default": 30,
             "minimum": 0
           },
           "draftRetentionDays": {
@@ -13222,6 +13213,13 @@
               "$ref": "#/components/schemas/DisclosureItemDto"
             }
           },
+          "noticeReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reason the present notice state was given with, if any."
+          },
           "provision": {
             "$ref": "#/components/schemas/DisclosureCaseDto"
           }
@@ -13648,6 +13646,13 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "noticeReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why telling the person of an emergency provision was put off."
           },
           "periodFrom": {
             "type": [
@@ -14192,16 +14197,9 @@
         "description": "The live settings the requests screen works with.",
         "required": [
           "preservationHoldDays",
-          "preservationExtensionDays",
-          "disclosureNoticeDelayDays"
+          "preservationExtensionDays"
         ],
         "properties": {
-          "disclosureNoticeDelayDays": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Live `disclosureNoticeDelayDays`: the default notice date of an\nemergency provision.",
-            "minimum": 0
-          },
           "preservationExtensionDays": {
             "type": "integer",
             "format": "int32",
@@ -15199,7 +15197,6 @@
           "defaultMaxReplies",
           "defaultTheme",
           "deliveryDelaySeconds",
-          "disclosureNoticeDelayDays",
           "draftRetentionDays",
           "enableAi",
           "enableAiAnonymization",
@@ -15420,13 +15417,6 @@
             "format": "int32",
             "description": "Schumann Resonance buffer between approval and peer-visible delivery.",
             "default": 2760,
-            "minimum": 0
-          },
-          "disclosureNoticeDelayDays": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Days after an emergency provision from which the person may see it in\n\"my records\" (the default the requests screen offers; the\nrepresentative sets the date on each provision).",
-            "default": 30,
             "minimum": 0
           },
           "draftRetentionDays": {
@@ -15748,7 +15738,14 @@
               "null"
             ],
             "format": "date-time",
-            "description": "From when the person may see the provision; `null` or absent: no date\n(hidden)."
+            "description": "From when the person may see the provision; `null` or absent: no date\n(hidden), and for an `EMERGENCY` provision without `noticeReason` and\nsecrecy: from now on."
+          },
+          "noticeReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why telling the person is put off (see `CreateProvisionRequest`)."
           },
           "secrecy": {
             "type": "boolean",

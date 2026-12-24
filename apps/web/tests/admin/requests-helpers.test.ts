@@ -61,6 +61,8 @@ function provisionForm(overrides: Partial<ProvisionFormState> = {}): ProvisionFo
     note: "",
     noticeFrom: "",
     secrecy: false,
+    putOff: false,
+    noticeReason: "",
     targets: [row],
     ...overrides
   };

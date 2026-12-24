@@ -162,10 +162,6 @@ pub struct ConfigPrivacy {
     /// Live `preservationExtensionDays`: the one extension of such a request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preservation_extension_days: Option<u32>,
-    /// Live `disclosureNoticeDelayDays`: by default, the days after an
-    /// emergency provision from which the person sees it in "my records".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub disclosure_notice_delay_days: Option<u32>,
     /// Live `privacyOperatorName`: the personal information controller.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operator_name: Option<String>,
@@ -329,7 +325,6 @@ impl PublicConfig {
                 backup_retention_days: Some(s.backup_retention_days),
                 preservation_hold_days: Some(s.preservation_hold_days),
                 preservation_extension_days: Some(s.preservation_extension_days),
-                disclosure_notice_delay_days: Some(s.disclosure_notice_delay_days),
                 operator_name: non_empty_trimmed(&s.privacy_operator_name),
                 officer_name: non_empty_trimmed(&s.privacy_officer_name),
                 contact: non_empty_trimmed(&s.privacy_contact),
@@ -429,7 +424,6 @@ mod tests {
         assert_eq!(privacy["backupRetentionDays"], 30);
         assert_eq!(privacy["preservationHoldDays"], 60);
         assert_eq!(privacy["preservationExtensionDays"], 30);
-        assert_eq!(privacy["disclosureNoticeDelayDays"], 30);
     }
 
     #[test]

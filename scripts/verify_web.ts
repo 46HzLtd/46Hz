@@ -758,7 +758,6 @@ async function flow(origin: string, hz: Hz, nextProc: Proc | null): Promise<void
     publicPrivacy.staffAccessLogRetentionMonths === 24 &&
       publicPrivacy.preservationHoldDays === 60 &&
       publicPrivacy.preservationExtensionDays === 30 &&
-      publicPrivacy.disclosureNoticeDelayDays === 30 &&
       config.json?.session?.cookieMaxAgeDays === 180,
     "public config states the retention numbers the privacy policy prints"
   );
@@ -1456,7 +1455,6 @@ async function requestsFlow(origin: string, hz: Hz, staff: Browser, writer: Brow
   check(
     Number.isInteger(settings.preservationHoldDays) &&
       Number.isInteger(settings.preservationExtensionDays) &&
-      Number.isInteger(settings.disclosureNoticeDelayDays) &&
       Number.isInteger(overview.json?.limits?.maxTargets),
     "the overview states the live requests settings and the form limits"
   );

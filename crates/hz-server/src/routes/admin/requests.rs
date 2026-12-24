@@ -25,13 +25,15 @@
 //! named letter, reply or comment sealed for that bundle
 //! ([`crate::origin::build_bundle_fn`]). The representative opens the bundle
 //! offline in the key-PC app, with `hz-unseal open --bundle`. An
-//! emergency request (Personal Information Protection Act, Art. 18(2)3) gets
-//! the origin items only: asking for a text is refused before anything is
-//! read. Only what the request body names is read at all.
+//! emergency request (Personal Information Protection Act, Art. 18(2)3) may
+//! carry the text too: a rescue may need what a letter says. Only what the
+//! request body names is read at all.
 //!
 //! **Nothing about a request reaches a user.** No user route reads these
 //! tables, except "my records", which lists the provisions that are visible
-//! to the person (`noticeFrom` reached, no secrecy flag).
+//! to the person (`noticeFrom` reached, no secrecy flag). An emergency
+//! provision is visible at once; putting that off needs a reason, which the
+//! register keeps ([`hz_storage::DisclosureNotice`]).
 //!
 //! The scan of a paper is never uploaded: the representative files it offline
 //! and gives its SHA-256. The bundle is not stored either; the answer to the
@@ -48,15 +50,16 @@ use axum::{Json, Router};
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use hz_core::compliance::{
-    DISCLOSURE_MAX_TARGETS, DISCLOSURE_NOTE_MAX, DISCLOSURE_TEXT_MAX, default_notice_from,
-    is_sha256_hex,
+    DISCLOSURE_MAX_TARGETS, DISCLOSURE_NOTE_MAX, DISCLOSURE_TEXT_MAX, is_sha256_hex,
 };
 use hz_core::settings::FieldError;
 use hz_core::{
     DisclosureGround, DisclosureItemKind, ErrorCode, HoldEnd, HoldTargetType, OriginTargetType,
     RegisterEntryKind,
 };
-use hz_storage::{DisclosureTarget, HoldItem, NewDisclosure, NewPreservationHold, StorageError};
+use hz_storage::{
+    DisclosureNotice, DisclosureTarget, HoldItem, NewDisclosure, NewPreservationHold, StorageError,
+};
 use serde_json::Value;
 use utoipa::OpenApi;
 
@@ -183,8 +186,8 @@ fn line_field(f: &mut Fields<'_>, key: &str) -> Option<String> {
     f.string_len(key, 1, DISCLOSURE_TEXT_MAX)
 }
 
-fn note_field(f: &mut Fields<'_>) -> Option<String> {
-    f.opt_string_len("note", 0, DISCLOSURE_NOTE_MAX)
+fn note_field(f: &mut Fields<'_>, key: &str) -> Option<String> {
+    f.opt_string_len(key, 0, DISCLOSURE_NOTE_MAX)
         .filter(|note| !note.is_empty())
 }
 
@@ -321,7 +324,6 @@ pub async fn overview(
         settings: RequestsSettings {
             preservation_hold_days: settings.preservation_hold_days,
             preservation_extension_days: settings.preservation_extension_days,
-            disclosure_notice_delay_days: settings.disclosure_notice_delay_days,
         },
         limits: RequestsLimits::default(),
         seal: state.seal.as_ref().map(|seal| RequestsSealKeys {
@@ -359,7 +361,7 @@ pub async fn create_hold(
     let agency = line_field(&mut f, "agency");
     let document_number = line_field(&mut f, "documentNumber");
     let request_sha256 = sha256_field(&mut f, "requestSha256", true);
-    let note = note_field(&mut f);
+    let note = note_field(&mut f, "note");
     let received_at = opt_datetime(&mut f, "receivedAt");
     if received_at.is_some_and(|at| at > now) {
         f.push("receivedAt", "future");
@@ -487,7 +489,7 @@ pub async fn release_hold(
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (every account but the representative's)", body = ErrorBody),
         (status = 409, description = "CONFLICT (`seal`: `not_configured`, this server has no seal keys, so nothing is sealed and nothing can be provided)", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`ground`: `type`, `enum`, `no_export` for `PRESERVATION`; `agency`, `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required` unless the ground is `EMERGENCY`, `sha256`; `periodFrom`, `periodTo`, `noticeFrom`: `datetime`; `period`: `inverted`; `note`: `length_0_1000`, `control_characters`; `secrecy`: `type`; `targets`: `required`, `type`, `too_many`; `targets[n]`: `type`, `invalid_id`, `duplicate`, `nothing_selected`, `origin_unavailable` (no sealed origin record), `text_unavailable` (neither the text nor a sealed copy exists), `outside_period`; `targets[n].targetType`: `type`, `enum`; `targets[n].targetId`: `type`, `required`; `targets[n].origin`, `targets[n].text`: `type`; `bundle`: `build_failed`, `invalid`). Nothing is exported and nothing is recorded", body = ErrorBody)
+        (status = 422, description = "VALIDATION_FAILED (`ground`: `type`, `enum`, `no_export` for `PRESERVATION`; `agency`, `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required` unless the ground is `EMERGENCY`, `sha256`; `periodFrom`, `periodTo`, `noticeFrom`: `datetime`; `period`: `inverted`; `note`: `length_0_1000`, `control_characters`; `noticeReason`: `length_0_1000`, `control_characters`, `required` when an `EMERGENCY` provision is not to be visible at once; `secrecy`: `type`; `targets`: `required`, `type`, `too_many`; `targets[n]`: `type`, `invalid_id`, `duplicate`, `nothing_selected`, `origin_unavailable` (no sealed origin record), `text_unavailable` (neither the text nor a sealed copy exists), `outside_period`; `targets[n].targetType`: `type`, `enum`; `targets[n].targetId`: `type`, `required`; `targets[n].origin`, `targets[n].text`: `type`; `bundle`: `build_failed`, `invalid`). Nothing is exported and nothing is recorded", body = ErrorBody)
     )
 )]
 pub async fn create_provision(
@@ -498,7 +500,6 @@ pub async fn create_provision(
 ) -> ApiResult<impl IntoResponse> {
     let JsonBody(body) = body?;
     let now = state.now();
-    let settings = state.settings();
     let mut f = Fields::new(&body);
     let ground = f.enum_value("ground", DisclosureGround::parse);
     if ground.is_some_and(|ground| !ground.allows_export()) {
@@ -518,8 +519,9 @@ pub async fn create_provision(
     {
         f.push("period", "inverted");
     }
-    let note = note_field(&mut f);
+    let note = note_field(&mut f, "note");
     let notice_from = opt_datetime(&mut f, "noticeFrom");
+    let notice_reason = note_field(&mut f, "noticeReason");
     let secrecy = f.opt_bool("secrecy").unwrap_or(false);
     let mut targets = Vec::new();
     for (field, object) in target_objects(&mut f) {
@@ -563,10 +565,11 @@ pub async fn create_provision(
                 period_to,
                 note,
                 targets,
-                notice_from: notice_from.or_else(|| {
-                    default_notice_from(ground, now, settings.disclosure_notice_delay_days)
-                }),
-                secrecy,
+                notice: DisclosureNotice {
+                    from: notice_from,
+                    secrecy,
+                    reason: notice_reason,
+                },
                 actor: representative.register_actor(),
             },
             crate::origin::build_bundle_fn(state.seal.clone()),
@@ -643,6 +646,7 @@ pub async fn provision(
             .iter()
             .map(DisclosureItemDto::from_item)
             .collect(),
+        notice_reason: detail.notice_reason,
     }))
 }
 
@@ -697,11 +701,11 @@ pub async fn record_receipt(
     request_body = UpdateNoticeRequest,
     security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
     responses(
-        (status = 200, description = "The provision with its new notice state (from when the person sees it in \"my records\"; hidden while `secrecy` is set or no date is), with a register entry", body = DisclosureCaseDto),
+        (status = 200, description = "The provision with its new notice state (from when the person sees it in \"my records\"; hidden while `secrecy` is set or no date is; an `EMERGENCY` provision without a date, secrecy and a reason is visible from now on), with a register entry", body = DisclosureCaseDto),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (every account but the representative's)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`noticeFrom`: `type`, `datetime`; `secrecy`: `type`, also when it is missing)", body = ErrorBody)
+        (status = 422, description = "VALIDATION_FAILED (`noticeFrom`: `type`, `datetime`; `noticeReason`: `type`, `length_0_1000`, `control_characters`, `required` to hide an `EMERGENCY` provision; `secrecy`: `type`, also when it is missing)", body = ErrorBody)
     )
 )]
 pub async fn update_notice(
@@ -715,6 +719,7 @@ pub async fn update_notice(
     let JsonBody(body) = body?;
     let mut f = Fields::new(&body);
     let notice_from = opt_datetime(&mut f, "noticeFrom");
+    let reason = note_field(&mut f, "noticeReason");
     // The whole notice state is sent: a missing flag is not read as "no
     // secrecy", which would show a provision by accident.
     if !f.has("secrecy") {
@@ -730,8 +735,11 @@ pub async fn update_notice(
         .storage
         .update_disclosure_notice(
             &id,
-            notice_from,
-            secrecy,
+            DisclosureNotice {
+                from: notice_from,
+                secrecy,
+                reason,
+            },
             &representative.register_actor(),
             now,
         )
@@ -1007,7 +1015,7 @@ mod tests {
             line_field(&mut f, "line").as_deref(),
             Some("서울중앙지방검찰청")
         );
-        assert_eq!(note_field(&mut f), None, "a blank note is none");
+        assert_eq!(note_field(&mut f, "note"), None, "a blank note is none");
         assert!(!f.has_errors());
 
         assert_eq!(sha256_field(&mut f, "short", true), None);

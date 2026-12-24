@@ -183,14 +183,18 @@ pub struct CreateProvisionRequest {
     pub note: Option<String>,
     /// Only what the paper names (at least one, each with `origin` or `text`).
     pub targets: Vec<ProvisionTargetDto>,
-    /// From when the person may see the provision in "my records". Absent:
-    /// `disclosureNoticeDelayDays` after an emergency provision, and no date
-    /// for the other grounds (hidden until the representative sets one).
+    /// From when the person may see the provision in "my records". Absent: at
+    /// once for an emergency provision (unless `noticeReason` puts it off),
+    /// and no date for the other grounds (hidden until the representative sets
+    /// one).
     #[schema(format = DateTime)]
     pub notice_from: Option<String>,
     /// A secrecy duty hides the provision from the person whatever
     /// `noticeFrom` says (default `false`).
     pub secrecy: Option<bool>,
+    /// Why telling the person is put off: required for an `EMERGENCY`
+    /// provision that is not to be visible at once. The register keeps it.
+    pub notice_reason: Option<String>,
 }
 
 /// One provision: a bundle that left the server on a paper. Neither the
@@ -306,6 +310,9 @@ impl DisclosureItemDto {
 pub struct ProvisionDetailResponse {
     pub provision: DisclosureCaseDto,
     pub items: Vec<DisclosureItemDto>,
+    /// The reason the present notice state was given with, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice_reason: Option<String>,
 }
 
 /// `POST /admin/requests/provisions` (201, `Cache-Control: no-store`): what
@@ -352,11 +359,14 @@ pub struct RecordReceiptRequest {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateNoticeRequest {
     /// From when the person may see the provision; `null` or absent: no date
-    /// (hidden).
+    /// (hidden), and for an `EMERGENCY` provision without `noticeReason` and
+    /// secrecy: from now on.
     #[schema(format = DateTime)]
     pub notice_from: Option<String>,
     /// A secrecy duty hides the provision whatever `noticeFrom` says.
     pub secrecy: bool,
+    /// Why telling the person is put off (see `CreateProvisionRequest`).
+    pub notice_reason: Option<String>,
 }
 
 // ───────────────────────────── the register ─────────────────────────────
@@ -411,6 +421,9 @@ pub struct RegisterPayloadDto {
     pub notice_from: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secrecy: Option<bool>,
+    /// Why telling the person of an emergency provision was put off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receipt_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -441,6 +454,7 @@ impl RegisterPayloadDto {
             received_at: payload.received_at,
             expires_at: payload.expires_at,
             notice_from: payload.notice_from,
+            notice_reason: payload.notice_reason,
             secrecy: payload.secrecy,
             receipt_sha256: payload.receipt_sha256,
             note: payload.note,
@@ -568,9 +582,6 @@ pub struct RequestsSettings {
     pub preservation_hold_days: u32,
     /// Live `preservationExtensionDays`: what its one extension adds.
     pub preservation_extension_days: u32,
-    /// Live `disclosureNoticeDelayDays`: the default notice date of an
-    /// emergency provision.
-    pub disclosure_notice_delay_days: u32,
 }
 
 /// Input rules of the requests forms.
