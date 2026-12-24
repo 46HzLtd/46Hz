@@ -21,9 +21,10 @@ use hz_core::{
 };
 use hz_storage::{
     BuildBundleFn, BundleDraft, DeleteLetterOutcome, Dialect, DisclosureTarget, HoldItem,
-    NewComment, NewDisclosure, NewPreservationHold, NewStaffAccount, PreservationHold,
-    RegisterActor, SealCopyFn, SealedCopyInput, SealedCopyPayload, SealedTextValue, SqlStorage,
-    StaffAccount, StaffAccountUpdate, StaffPassphrase, StorageEngine, StorageError, testing,
+    MailboxDeletion, NewComment, NewDisclosure, NewPreservationHold, NewStaffAccount,
+    PreservationHold, RegisterActor, SealCopyFactory, SealCopyFn, SealedCopyInput,
+    SealedCopyPayload, SealedTextValue, SqlStorage, StaffAccount, StaffAccountUpdate,
+    StaffPassphrase, StorageEngine, StorageError, testing,
 };
 
 dual!(
@@ -32,6 +33,7 @@ dual!(
     preservation_blocks_the_purges_until_it_ends,
     a_letter_deleted_under_a_hold_keeps_a_silent_copy,
     a_comment_deleted_under_a_hold_keeps_a_silent_copy,
+    a_kept_reply_or_comment_can_still_be_provided,
     export_carries_only_the_named_items,
     an_emergency_provision_may_carry_the_text,
     provisions_show_in_my_records_only_when_marked_visible,
@@ -886,6 +888,107 @@ async fn a_comment_deleted_under_a_hold_keeps_a_silent_copy(s: SqlStorage) {
     );
     // The letter is still there: only the comment was kept.
     assert!(s.get_letter(&letter.id).await.unwrap().is_some());
+}
+
+/// A reply and a comment go with their writer's mailbox while the letter they
+/// stand under stays: the copies the request kept can still be provided, by
+/// the name the paper gives, and never along with the letter.
+async fn a_kept_reply_or_comment_can_still_be_provided(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let leaving = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &letter.id, &leaving.id, mins(1)).await;
+    let comment = s
+        .add_comment(comment_input(&letter.id, &leaving.id, 2), mins(2))
+        .await
+        .unwrap();
+    hold(
+        &s,
+        &rep,
+        vec![
+            HoldItem::new(HoldTargetType::Reply, reply.id.clone()),
+            HoldItem::new(HoldTargetType::Comment, comment.id.clone()),
+            HoldItem::new(HoldTargetType::Letter, letter.id.clone()),
+        ],
+    )
+    .await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let factory: SealCopyFactory = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move || Some(capturing_seal(&seen)))
+    };
+    s.delete_mailbox(
+        &leaving.id,
+        MailboxDeletion::Owner,
+        mins(3),
+        Some(factory.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 2);
+
+    let provide = async |kind: OriginTargetType, id: &str, minute: i64| {
+        let export = s
+            .export_disclosure(
+                disclosure(
+                    &rep,
+                    DisclosureGround::Warrant,
+                    vec![target(kind, id, false, true)],
+                ),
+                builder(),
+                mins(minute),
+            )
+            .await
+            .unwrap();
+        let manifest = DisclosureBundle::from_bytes(&export.bundle)
+            .unwrap()
+            .check()
+            .unwrap();
+        (export, manifest)
+    };
+    for (kind, id, minute) in [
+        (OriginTargetType::Reply, &reply.id, 4),
+        (OriginTargetType::Comment, &comment.id, 5),
+    ] {
+        let (export, manifest) = provide(kind, id, minute).await;
+        assert_eq!(manifest.items.len(), 1);
+        let entry = &manifest.items[0];
+        assert_eq!(entry.kind, DisclosureItemKind::SealedCopy);
+        // A copy is bound to the letter it was written under; its own id is
+        // the writing's.
+        assert_eq!(
+            (entry.target_type, &entry.target_id, &entry.record_id),
+            (OriginTargetType::Letter, &letter.id, id)
+        );
+        // The case and the register say what the paper named.
+        assert_eq!(
+            (export.items[0].target_type, &export.items[0].target_id),
+            (kind, id)
+        );
+        assert_eq!(export.items[0].user_id, leaving.id);
+        let payload = export.entry.parsed_payload().unwrap();
+        assert_eq!(
+            (payload.items[0].target_type, &payload.items[0].target_id),
+            (HoldTargetType::from(kind), id)
+        );
+    }
+
+    // The letter is still there: naming it provides its text, nothing else.
+    let (_, manifest) = provide(OriginTargetType::Letter, &letter.id, 6).await;
+    assert_eq!(
+        manifest.items.iter().map(|i| i.kind).collect::<Vec<_>>(),
+        [DisclosureItemKind::Text]
+    );
+    // Deleted by its author: its own copy, and still not the other person's.
+    s.delete_letter_with_seal(&author.id, &letter.id, mins(7), factory())
+        .await
+        .unwrap();
+    let (_, manifest) = provide(OriginTargetType::Letter, &letter.id, 8).await;
+    assert_eq!(manifest.items.len(), 1);
+    assert_ne!(manifest.items[0].record_id, reply.id);
+    assert_ne!(manifest.items[0].record_id, comment.id);
+    assert_eq!(count(&s, "SELECT COUNT(*) AS n FROM sealed_items").await, 3);
 }
 
 async fn export_carries_only_the_named_items(s: SqlStorage) {

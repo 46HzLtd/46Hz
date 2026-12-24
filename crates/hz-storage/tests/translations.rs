@@ -192,6 +192,35 @@ async fn translation_crud_and_cascade(s: SqlStorage) {
             .unwrap()
             .is_none()
     );
+
+    // The AI answered after the letter was deleted: nothing is stored, for
+    // the letter or for the reply that went with it.
+    for (target_type, id) in [
+        (TranslationTargetType::Letter, &letter.id),
+        (TranslationTargetType::Reply, &reply.id),
+    ] {
+        let late = s
+            .upsert_translation(
+                NewContentTranslation {
+                    target_type,
+                    target_id: id.clone(),
+                    target_locale: "en_US".into(),
+                    source_locale: Some("ko_KR".into()),
+                    source_hash: sha256_hex("late"),
+                    translated_text: "Too late".into(),
+                    model: "m1".into(),
+                },
+                mins(11),
+            )
+            .await;
+        assert!(matches!(late, Err(StorageError::NotFound)), "{late:?}");
+        assert!(
+            s.get_translation(target_type, id, "en_US")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
 }
 
 dual!(translation_crud_and_cascade);
@@ -203,11 +232,13 @@ async fn upgrade_to_v21_adds_content_translations(s: SqlStorage) {
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 
+    let author = testing::create_user(&s, t0()).await;
+    let letter = testing::create_approved_letter(&s, &author.id, t0()).await;
     let row = s
         .upsert_translation(
             NewContentTranslation {
                 target_type: TranslationTargetType::Letter,
-                target_id: "letter-after-upgrade".into(),
+                target_id: letter.id,
                 target_locale: "ko_KR".into(),
                 source_locale: Some("en_US".into()),
                 source_hash: sha256_hex("hello"),

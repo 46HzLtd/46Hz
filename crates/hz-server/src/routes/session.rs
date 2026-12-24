@@ -10,7 +10,7 @@
 //! | `POST /api/v1/session/logout` | optional user; `?all=true` / `{"all":true}` revokes every device |
 //! | `GET /api/v1/session/records` | user session (suspended users too), `my_records:<userId>` (writeLetter limits) |
 //! | `GET /api/v1/session/mailbox` | user session (suspended users too), `mailbox:<userId>` (writeLetter limits) |
-//! | `DELETE /api/v1/session/mailbox` | user session (suspended users too), never rate limited |
+//! | `POST /api/v1/session/mailbox/delete` | user session (suspended users too), never rate limited; names the mailbox by its handle |
 //!
 //! Onboarding with `ageRange: UNDER_14` creates nothing: it is refused with
 //! `403 UNDER_14` before any other field is looked at and before storage is
@@ -31,7 +31,7 @@
 //! request, and a provision that is not visible leaves no trace: the answer
 //! is the same with and without one.
 //!
-//! Deleting the mailbox (`DELETE /session/mailbox`) is final: every letter,
+//! Deleting the mailbox (`POST /session/mailbox/delete`) is final: every letter,
 //! reply and passage comment of the person, their sessions and the `users` row
 //! go in one transaction ([`hz_storage::StorageEngine::delete_mailbox`]). A
 //! suspended person may do it too: it takes nothing away from staff that a
@@ -65,8 +65,8 @@ use utoipa::OpenApi;
 use crate::api::common::ErrorBody;
 use crate::api::rfc3339;
 use crate::api::session::{
-    LocaleOption, LogoutQuery, LogoutRequest, MailboxResponse, MeResponse, MyOriginRecord,
-    MyProvision, MyRecordsResponse, MySealedCopy, OnboardRequest, OnboardResponse,
+    DeleteMailboxRequest, LocaleOption, LogoutQuery, LogoutRequest, MailboxResponse, MeResponse,
+    MyOriginRecord, MyProvision, MyRecordsResponse, MySealedCopy, OnboardRequest, OnboardResponse,
     PreferencesRequest, PreferencesResponse, RecoverRequest, RecoverResponse, RotateCodeResponse,
     UserProfile,
 };
@@ -101,10 +101,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/session/me", get(me))
         .route("/api/v1/session/logout", post(logout))
         .route("/api/v1/session/records", get(records))
-        .route(
-            "/api/v1/session/mailbox",
-            get(mailbox).delete(delete_mailbox),
-        )
+        .route("/api/v1/session/mailbox", get(mailbox))
+        .route("/api/v1/session/mailbox/delete", post(delete_mailbox))
 }
 
 fn secure(state: &AppState, headers: &HeaderMap, uri: &Uri) -> bool {
@@ -708,20 +706,23 @@ pub async fn mailbox(
         .mailbox_contents(ctx.user_id(), settings.troubling_retention_months)
         .await?;
     Ok(Json(MailboxResponse::new(
+        &ctx.user.anonymous_handle,
         &contents,
         &settings.retention_appeal_contact,
     )))
 }
 
 #[utoipa::path(
-    delete,
-    path = "/api/v1/session/mailbox",
+    post,
+    path = "/api/v1/session/mailbox/delete",
     tag = "session",
     operation_id = "deleteMailbox",
+    request_body = DeleteMailboxRequest,
     security(("sessionCookie" = []), ("bearerAuth" = [])),
     responses(
-        (status = 204, description = "The mailbox is gone for good: every letter, reply and passage comment of the caller, their transfer code and every device session; the session cookie is cleared. Origin records and sealed copies stay until their periods end. Suspended users may do it too"),
-        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody)
+        (status = 204, description = "The mailbox is gone for good (also when another request deleted it a moment ago): every letter, reply and passage comment of the caller, their transfer code and every device session; the session cookie is cleared. Origin records and sealed copies stay until their periods end. Suspended users may do it too"),
+        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
+        (status = 422, description = "VALIDATION_FAILED (`anonymousHandle`: `type`, or `mismatch` when the session belongs to another mailbox: nothing is deleted)", body = ErrorBody)
     )
 )]
 pub async fn delete_mailbox(
@@ -730,8 +731,17 @@ pub async fn delete_mailbox(
     headers: HeaderMap,
     uri: Uri,
     cookies: PendingCookies,
+    JsonBody(body): JsonBody,
 ) -> ApiResult<Response> {
-    erase_mailbox(&state, ctx.user_id(), MailboxDeletion::Owner).await?;
+    let mut f = Fields::new(&body);
+    let handle = f.string("anonymousHandle");
+    f.finish()?;
+    if handle.as_deref() != Some(ctx.user.anonymous_handle.as_str()) {
+        return Err(ApiError::field("anonymousHandle", "mismatch"));
+    }
+    // Sent twice, or on two devices at once: whoever comes second finds it
+    // gone, which is what they asked for.
+    let _ = erase_mailbox(&state, ctx.user_id(), MailboxDeletion::Owner).await?;
     for cleared in clear_credential(Credential::Session, secure(&state, &headers, &uri)) {
         cookies.push(cleared);
     }
@@ -740,13 +750,13 @@ pub async fn delete_mailbox(
 
 /// Deletes the mailbox of `user_id` and tells everyone it concerns: the open
 /// streams of the person end, peers' views drop their letters, and a letter
-/// they were answering is free again.
+/// they were answering is free again. `false` when there is no such mailbox.
 pub(crate) async fn erase_mailbox(
     state: &AppState,
     user_id: &str,
     by: MailboxDeletion<'_>,
-) -> ApiResult<()> {
-    let done = state
+) -> ApiResult<bool> {
+    let done = match state
         .storage
         .delete_mailbox(
             user_id,
@@ -754,7 +764,12 @@ pub(crate) async fn erase_mailbox(
             state.now(),
             crate::origin::seal_copy_factory(state.seal.clone()),
         )
-        .await?;
+        .await
+    {
+        Ok(done) => done,
+        Err(StorageError::NotFound) => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
     state
         .revocations
         .publish(Revocation::User(user_id.to_owned()));
@@ -764,7 +779,7 @@ pub(crate) async fn erase_mailbox(
     for letter_id in &done.released_letters {
         publish_lease(state, letter_id, user_id, MatchStatus::Skipped, None);
     }
-    Ok(())
+    Ok(true)
 }
 
 #[derive(OpenApi)]
@@ -783,6 +798,7 @@ pub(crate) async fn erase_mailbox(
     components(schemas(
         UserProfile,
         LocaleOption,
+        DeleteMailboxRequest,
         MailboxResponse,
         MyOriginRecord,
         MyProvision,

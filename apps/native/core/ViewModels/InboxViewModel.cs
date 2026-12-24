@@ -125,7 +125,7 @@ public sealed class SentReplyItemViewModel : LocalizedObject
 /// Inbox (spec §4.5): the user's letters and sent replies; own letters are mirrored into the keepsake vault, and
 /// while the server is unreachable the vault copy is shown. <c>reply.delivered</c> refreshes and announces.
 /// </summary>
-public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMessage>
+public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMessage>, IRecipient<LetterboxLeftMessage>
 {
     private readonly HzApiClient _api;
     private readonly ActiveServerContext _active;
@@ -142,6 +142,7 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<HzEventMessage>(this);
+        messenger.Register<LetterboxLeftMessage>(this);
     }
 
     public ObservableCollection<InboxLetterItemViewModel> Letters { get; } = [];
@@ -247,6 +248,17 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
 
     private Task OpenAsync(string letterId) =>
         _navigator.GoToAsync(AppRoutes.Letter, new Dictionary<string, object> { [NavParams.LetterId] = letterId });
+
+    public void Receive(LetterboxLeftMessage message)
+    {
+        Letters.Clear();
+        SentReplies.Clear();
+        HasLetters = false;
+        HasSentReplies = false;
+        IsOffline = false;
+        NoticeKey = null;
+        ErrorKey = null;
+    }
 
     public void Receive(HzEventMessage message)
     {

@@ -14,6 +14,11 @@ public sealed record HzEventMessage(HzEvent Event);
 /// <summary>A letter was confirmed (the editor clears its text).</summary>
 public sealed record LetterSubmittedMessage(string LetterId);
 
+/// <summary>The user left this letterbox on purpose (logout, deletion). Both apps keep the main screens alive between
+/// visits, so what those still hold of the person (an unsent letter, their letters) goes: the next letterbox opened on
+/// this device may be somebody else's. Not sent when a session merely expired: the unsent letter waits for its writer.</summary>
+public sealed record LetterboxLeftMessage;
+
 /// <summary>
 /// Locale keys derived from generated enums. <c>Unrecognized</c>, a value a newer server sent that this build does not
 /// know, has a neutral label.
@@ -473,6 +478,20 @@ public static class VaultExtensions
         try
         {
             return await vault.HideLetterAsync(server, letterId).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsVaultFailure(ex))
+        {
+            return false;
+        }
+    }
+
+    /// <summary><see cref="KeepsakeVaultService.RemoveServerAsync"/>, best effort: whether it worked.</summary>
+    public static async Task<bool> TryRemoveServerAsync(this KeepsakeVaultService vault, ServerOrigin server)
+    {
+        try
+        {
+            await vault.RemoveServerAsync(server).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (IsVaultFailure(ex))
         {

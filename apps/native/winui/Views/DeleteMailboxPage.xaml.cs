@@ -28,7 +28,8 @@ public sealed partial class DeleteMailboxPage : HzPage
         if (e.PropertyName == nameof(DeleteMailboxViewModel.HasLoaded) && Vm.HasLoaded && _retried)
         {
             _retried = false;
-            MoveFocusSoon(AcceptBox);
+            // The first control after what goes and what stays: not the tick box, past what was not read yet.
+            MoveFocusSoon(PrivacyButton);
         }
     }
 }

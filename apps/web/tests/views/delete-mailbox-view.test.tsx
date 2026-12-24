@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/api/endpoints", () => ({
   deleteMailbox: vi.fn(),
   getMailbox: vi.fn(),
+  getMe: vi.fn(),
   getPublicConfig: vi.fn(),
   recoverSession: vi.fn(),
   updatePreferences: vi.fn(() => Promise.resolve({}))
@@ -31,9 +32,8 @@ vi.mock("@/lib/session/provider", () => ({ useSession: () => session }));
 
 import { DeleteMailboxView } from "@/components/views/DeleteMailboxView";
 import { ApiError } from "@/lib/api/client";
-import { deleteMailbox, getMailbox, recoverSession } from "@/lib/api/endpoints";
-import type { MailboxResponse, RecoverResponse } from "@/lib/api/types.gen";
-import { ONBOARDING_PATH } from "@/lib/guards";
+import { deleteMailbox, getMailbox, getMe, recoverSession } from "@/lib/api/endpoints";
+import type { MailboxResponse, MeResponse, RecoverResponse } from "@/lib/api/types.gen";
 import { I18nProvider, translate } from "@/lib/i18n";
 import { formatDateWithYear } from "@/lib/utils";
 import { clickDialogButton, installDialogPolyfill } from "../ui/dialog-polyfill";
@@ -44,6 +44,7 @@ installDialogPolyfill();
 const ko = (key: Parameters<typeof translate>[1], values?: Record<string, string>) => translate("ko_KR", key, values);
 
 const CONTENTS: MailboxResponse = {
+  anonymousHandle: "Letter ABCDE",
   letters: 3,
   replies: 2,
   comments: 0,
@@ -95,6 +96,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  session.clear.mockReset();
+  session.setUser.mockReset();
   act(() => root?.unmount());
   root = undefined;
   container?.remove();
@@ -154,22 +157,76 @@ describe("deleting the letterbox", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
+  it("names the letterbox on the page, in the question and in the request", async () => {
+    await render();
+    const which = ko("mailbox.which", { handle: "Letter ABCDE" });
+    expect(container.textContent).toContain(which);
+    await act(async () => checkbox().click());
+    await act(async () => deleteButton().click());
+    expect(document.querySelector("dialog")!.textContent).toContain(which);
+    await act(async () => clickDialogButton(document.querySelector("dialog")!, "confirm"));
+    await settle();
+    expect(deleteMailbox).toHaveBeenCalledWith({ anonymousHandle: "Letter ABCDE" });
+  });
+
+  it("deletes nothing when another tab opened another letterbox, and shows that one", async () => {
+    vi.mocked(deleteMailbox).mockRejectedValue(
+      new ApiError(422, "VALIDATION_FAILED", [{ field: "anonymousHandle", code: "mismatch" }])
+    );
+    await render();
+    vi.mocked(getMailbox).mockResolvedValue({ ...CONTENTS, anonymousHandle: "Letter FGHIJ" });
+    await confirmDeletion();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(ko("mailbox.another"));
+    expect(container.textContent).toContain(ko("mailbox.which", { handle: "Letter FGHIJ" }));
+    expect(checkbox().checked).toBe(false);
+    expect(deleteButton().disabled).toBe(true);
+    expect(session.clear).not.toHaveBeenCalled();
+  });
+
   it("keeps the page and says so when the deletion fails", async () => {
     vi.mocked(deleteMailbox).mockRejectedValue(new ApiError(500, "INTERNAL"));
+    vi.mocked(getMe).mockResolvedValue({ user: USER } as unknown as MeResponse);
     await render();
     await confirmDeletion();
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(ko("error.INTERNAL"));
     expect(session.clear).not.toHaveBeenCalled();
     expect(deleteButton().getAttribute("aria-busy")).toBeNull();
+
+    // Offline: not even the session can be asked about.
+    vi.mocked(deleteMailbox).mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.mocked(getMe).mockRejectedValue(new TypeError("Failed to fetch"));
+    await act(async () => deleteButton().click());
+    await act(async () => clickDialogButton(document.querySelector("dialog")!, "confirm"));
+    await settle();
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(session.clear).not.toHaveBeenCalled();
   });
 
-  it("goes to the onboarding page when the session had already ended", async () => {
-    vi.mocked(deleteMailbox).mockRejectedValue(new ApiError(401, "UNAUTHENTICATED"));
+  it.each([
+    ["the session had already ended", new ApiError(401, "UNAUTHENTICATED")],
+    ["the answer was lost and the session is gone", new TypeError("Failed to fetch")]
+  ])("never looks like a deletion when %s", async (_, failure) => {
+    vi.mocked(deleteMailbox).mockRejectedValue(failure);
+    vi.mocked(getMe).mockResolvedValue({ user: null } as unknown as MeResponse);
+    session.clear.mockImplementation(() => {
+      session.user = null;
+    });
     await render();
     await confirmDeletion();
-    expect(router.replace).toHaveBeenCalledWith(ONBOARDING_PATH);
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain(ko("mailbox.deletedTitle"));
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toBe(ko("mailbox.sessionEnded"));
+    expect(document.activeElement).toBe(alert);
+    expect(container.querySelector("#migrationCodeInput")).not.toBeNull();
   });
 
+  it("asks for the code when the session had ended before the page was opened", async () => {
+    vi.mocked(getMailbox).mockRejectedValue(new ApiError(401, "UNAUTHENTICATED"));
+    await render();
+    expect(session.clear).toHaveBeenCalledWith("user");
+    expect(router.replace).not.toHaveBeenCalled();
+  });
   it("offers a retry when the summary cannot be read", async () => {
     vi.mocked(getMailbox).mockRejectedValueOnce(new ApiError(500, "INTERNAL"));
     await render();

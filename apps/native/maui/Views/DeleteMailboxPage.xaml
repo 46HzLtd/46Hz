@@ -12,14 +12,15 @@
         <VerticalStackLayout Style="{StaticResource PageStack}">
             <Label Text="{i18n:Translate Key=mailbox.delete}" Style="{StaticResource Title}" />
             <Label Text="{i18n:Translate Key=mailbox.subtitle}" Style="{StaticResource Muted}" />
-            <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+            <!-- Reading what goes failed; a failed deletion says so next to its button. -->
+            <Label Text="{Binding ErrorText}" IsVisible="{Binding CanRetryLoad}" Style="{StaticResource ErrorBanner}" />
             <Button Text="{i18n:Translate Key=records.retry}" Command="{Binding RefreshCommand}" IsVisible="{Binding CanRetryLoad}"
                     Style="{StaticResource SecondaryButton}" />
-            <HorizontalStackLayout Spacing="8" IsVisible="{Binding IsBusy}">
-                <ActivityIndicator IsRunning="{Binding IsBusy}" SemanticProperties.Description="{i18n:Translate Key=common.loadingAria}" />
-            </HorizontalStackLayout>
+            <ActivityIndicator IsRunning="{Binding IsLoading}" IsVisible="{Binding IsLoading}" HorizontalOptions="Start"
+                               SemanticProperties.Description="{i18n:Translate Key=mailbox.loading}" />
 
             <VerticalStackLayout Spacing="16" IsVisible="{Binding HasLoaded}">
+                <Label Text="{Binding WhichText}" Style="{StaticResource Strong}" />
                 <Border>
                     <VerticalStackLayout Spacing="6">
                         <Label Text="{i18n:Translate Key=mailbox.goesTitle}" Style="{StaticResource Heading}" />
@@ -53,6 +54,9 @@
                             </Label>
                         </Grid>
                         <Button Text="{i18n:Translate Key=mailbox.delete}" Command="{Binding DeleteCommand}" Style="{StaticResource DangerButton}" />
+                        <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" HorizontalOptions="Start"
+                                           SemanticProperties.Description="{i18n:Translate Key=mailbox.deleting}" />
+                        <Label Text="{Binding ErrorText}" IsVisible="{Binding HasDeleteError}" Style="{StaticResource ErrorBanner}" />
                     </VerticalStackLayout>
                 </Border>
             </VerticalStackLayout>

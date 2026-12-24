@@ -320,7 +320,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         await RunAsync(() => _api.LogoutAsync(everywhere: false));
         // The local token is gone either way (HzApiClient clears it even when the server is unreachable).
-        await _router.SignedOutAsync();
+        await _router.LeaveAsync();
     }
 
     [RelayCommand]
@@ -340,14 +340,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
             // other devices' sessions.
             return;
         }
-        try
-        {
-            await _vault.RemoveServerAsync(origin);
-        }
-        catch (KeepsakeVaultUnavailableException)
-        {
-        }
-        await _router.SignedOutAsync();
+        await _vault.TryRemoveServerAsync(origin);
+        await _router.LeaveAsync();
     }
 
     [RelayCommand]

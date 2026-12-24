@@ -10,18 +10,19 @@ namespace Hz46.Tests.ViewModels;
 public sealed class DeleteMailboxViewModelTests : IDisposable
 {
     private const string MailboxPath = "/api/v1/session/mailbox";
+    private const string DeletePath = "/api/v1/session/mailbox/delete";
 
     private readonly VmWorld _vm = new();
 
     public void Dispose() => _vm.Dispose();
 
-    private DeleteMailboxViewModel Create() => new(_vm.Api, _vm.Active, _vm.Vault, _vm.Privacy, _vm.Dialogs, _vm.Navigator,
-        _vm.Router, _vm.I18n);
+    private DeleteMailboxViewModel Create() => new(_vm.Api, _vm.Active, _vm.Sessions, _vm.Vault, _vm.Privacy, _vm.Dialogs,
+        _vm.Navigator, _vm.Router, _vm.I18n);
 
     private void Holds(long letters = 3, long replies = 2, long comments = 0, long retained = 0, DateTimeOffset? until = null,
         string? contact = null) => _vm.OnJson("GET", MailboxPath, new MailboxResponse
         {
-            Letters = letters, Replies = replies, Comments = comments, RetainedLetters = retained, RetainedUntil = until, Contact = contact,
+            AnonymousHandle = "Letter ABCDE", Letters = letters, Replies = replies, Comments = comments, RetainedLetters = retained, RetainedUntil = until, Contact = contact,
         }, HzJsonContext.Default.MailboxResponse);
 
     private async Task KeepSomethingOnTheDeviceAsync()
@@ -43,6 +44,8 @@ public sealed class DeleteMailboxViewModelTests : IDisposable
         await vm.OnAppearingAsync();
 
         Assert.True(vm.HasLoaded);
+        // Which one: its handle and its server, so nobody deletes another letterbox than they mean.
+        Assert.Equal(_vm.I18n.Format(LocaleKeys.MailboxWhich, ("handle", "Letter ABCDE")) + " (서울 1)", vm.WhichText);
         Assert.Equal(string.Join('\n',
             "• " + _vm.I18n.Format(LocaleKeys.MailboxGoesLetters, ("count", 3)),
             "• " + _vm.I18n.Format(LocaleKeys.MailboxGoesReplies, ("count", 2)),
@@ -84,7 +87,7 @@ public sealed class DeleteMailboxViewModelTests : IDisposable
     {
         await KeepSomethingOnTheDeviceAsync();
         Holds();
-        _vm.OnNoContent("DELETE", MailboxPath);
+        _vm.OnNoContent("POST", DeletePath);
         var vm = Create();
         await vm.OnAppearingAsync();
         vm.HasAccepted = true;
@@ -92,17 +95,61 @@ public sealed class DeleteMailboxViewModelTests : IDisposable
         _vm.Dialogs.ConfirmAnswer = false;
         await vm.DeleteCommand.ExecuteAsync(null);
         Assert.Equal(_vm.I18n[LocaleKeys.MailboxConfirmTitle], _vm.Dialogs.LastConfirm!.Value.Title);
-        Assert.Empty(_vm.Requests("DELETE", MailboxPath));
+        Assert.StartsWith(vm.WhichText, _vm.Dialogs.LastConfirm!.Value.Message, StringComparison.Ordinal);
+        Assert.Empty(_vm.Requests("POST", DeletePath));
 
         _vm.Dialogs.ConfirmAnswer = true;
         await vm.DeleteCommand.ExecuteAsync(null);
 
-        Assert.Equal("Bearer " + VmWorld.Token, Assert.Single(_vm.Requests("DELETE", MailboxPath)).Header("Authorization"));
+        var request = Assert.Single(_vm.Requests("POST", DeletePath));
+        Assert.Equal("Bearer " + VmWorld.Token, request.Header("Authorization"));
+        Assert.Equal("""{"anonymousHandle":"Letter ABCDE"}""", request.Body);
         Assert.Null(await _vm.Sessions.GetTokenAsync(VmWorld.Origin));
         Assert.Null(await _vm.Sessions.GetMigrationCodeAsync(VmWorld.Origin));
         Assert.Empty(await _vm.Vault.GetLettersAsync(VmWorld.Origin));
-        Assert.Equal(["signout"], _vm.Router.Calls);
-        Assert.Equal(LocaleKeys.MailboxDeleted, _vm.Router.SignedOutNotice);
+        Assert.Equal(["leave:" + LocaleKeys.MailboxDeleted], _vm.Router.Calls);
+    }
+
+    [Fact]
+    public async Task Says_so_when_only_the_vault_could_not_be_cleared()
+    {
+        await KeepSomethingOnTheDeviceAsync();
+        Holds();
+        _vm.OnNoContent("POST", DeletePath);
+        var vm = Create();
+        await vm.OnAppearingAsync();
+        vm.HasAccepted = true;
+        // The vault's connection is gone, so every use of it fails.
+        _vm.Vault.Dispose();
+
+        await vm.DeleteCommand.ExecuteAsync(null);
+
+        Assert.Null(await _vm.Sessions.GetTokenAsync(VmWorld.Origin));
+        Assert.Equal(["leave:" + LocaleKeys.MailboxDeletedVaultKept], _vm.Router.Calls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_ended_session_never_looks_like_a_deletion(bool answered)
+    {
+        await KeepSomethingOnTheDeviceAsync();
+        Holds();
+        _vm.OnJson("GET", "/api/v1/session/me", M.Me() with { User = null }, HzJsonContext.Default.MeResponse);
+        _vm.On("POST", DeletePath, _ => answered
+            ? Responses.Error(HttpStatusCode.Unauthorized, "UNAUTHENTICATED")
+            : throw new HttpRequestException("the answer was lost"));
+        var vm = Create();
+        await vm.OnAppearingAsync();
+        vm.HasAccepted = true;
+
+        await vm.DeleteCommand.ExecuteAsync(null);
+
+        Assert.Equal(["leave:" + LocaleKeys.MailboxSessionEnded], _vm.Router.Calls);
+        Assert.Null(await _vm.Sessions.GetTokenAsync(VmWorld.Origin));
+        // The code is how the user finds out, and the letterbox may still be there.
+        Assert.Equal("46HZ-CODE-KEPT", await _vm.Sessions.GetMigrationCodeAsync(VmWorld.Origin));
+        Assert.Single(await _vm.Vault.GetLettersAsync(VmWorld.Origin));
     }
 
     [Fact]
@@ -118,6 +165,7 @@ public sealed class DeleteMailboxViewModelTests : IDisposable
         await vm.DeleteCommand.ExecuteAsync(null);
 
         Assert.Equal(LocaleKeys.CommonOffline, vm.ErrorKey);
+        Assert.True(vm.HasDeleteError);
         Assert.False(vm.CanRetryLoad, "the button that deletes is still there");
         Assert.True(vm.DeleteCommand.CanExecute(null));
         Assert.Equal(VmWorld.Token, await _vm.Sessions.GetTokenAsync(VmWorld.Origin));
@@ -140,6 +188,13 @@ public sealed class DeleteMailboxViewModelTests : IDisposable
         Assert.Contains(nameof(DeleteMailboxViewModel.CanRetryLoad), changed);
         vm.HasAccepted = true;
         Assert.False(vm.DeleteCommand.CanExecute(null), "nothing is deleted before the user could read what goes");
+
+        _vm.Unreachable = true;
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal(LocaleKeys.CommonOffline, vm.ErrorKey);
+        Assert.True(vm.CanRetryLoad);
+        Assert.False(vm.HasDeleteError);
+        _vm.Unreachable = false;
 
         Holds();
         await vm.RefreshCommand.ExecuteAsync(null);

@@ -341,7 +341,7 @@ pub async fn overview(
     request_body = CreatePreservationHoldRequest,
     security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
     responses(
-        (status = 201, description = "The preservation request, recorded with its register entry. It opens nothing: until it ends (after the live `preservationHoldDays` from `receivedAt`, or released), the scheduled deletion skips what it names and a letter or comment deleted meanwhile leaves a sealed copy", body = PreservationHoldDto),
+        (status = 201, description = "The preservation request, recorded with its register entry. It opens nothing: until it ends (after the live `preservationHoldDays` from `receivedAt`, or released), the scheduled deletion skips what it names and a letter, reply or comment deleted meanwhile leaves a sealed copy", body = PreservationHoldDto),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (every account but the representative's)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`agency`, `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required`, `sha256`; `note`: `length_0_1000`, `control_characters`; `receivedAt`: `datetime`, `future`; `targets`: `required`, `type`, `too_many`; `targets[n]`: `type`, `invalid_id`, `duplicate`, `not_found`; `targets[n].targetType`: `type`, `enum`; `targets[n].targetId`: `type`, `required`)", body = ErrorBody)

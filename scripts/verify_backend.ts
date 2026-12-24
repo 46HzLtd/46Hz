@@ -3870,7 +3870,7 @@ async function verify(ctx: Context): Promise<void> {
 }
 
 /**
- * Step 7f: a mailbox is deleted for good, by its owner (`DELETE /session/mailbox`, after `GET` said what goes) and by an
+ * Step 7f: a mailbox is deleted for good, by its owner (`POST /session/mailbox/delete`, after `GET` said what goes) and by an
  * admin on the owner's request (`POST /admin/users/{id}/delete`, only with the handle typed again and a reason).
  */
 async function verifyMailboxDeletion(ctx: Context): Promise<void> {
@@ -3905,16 +3905,21 @@ async function verifyMailboxDeletion(ctx: Context): Promise<void> {
   );
 
   expectError(await get(MAILBOX_PATH), 401, "UNAUTHENTICATED", "the mailbox summary needs a session");
-  expectError(await http("DELETE", MAILBOX_PATH), 401, "UNAUTHENTICATED", "deleting a mailbox needs its session");
-  expectError(await http("DELETE", MAILBOX_PATH, { staff: ctx.admin }), 401, "UNAUTHENTICATED", "a staff token is not a mailbox");
+  const mine = { anonymousHandle: leaving.handle };
+  expectError(await post(`${MAILBOX_PATH}/delete`, { body: mine }), 401, "UNAUTHENTICATED", "deleting a mailbox needs its session");
+  expectError(await post(`${MAILBOX_PATH}/delete`, { staff: ctx.admin, body: mine }), 401, "UNAUTHENTICATED", "a staff token is not a mailbox");
   const contents = expectStatus(await get(MAILBOX_PATH, { user: leaving }), 200, "what deleting the mailbox would take");
+  equal(contents.anonymousHandle, leaving.handle, "it names the mailbox");
   equal(
     [contents.letters, contents.replies, contents.comments, contents.retainedLetters, contents.retainedUntil],
     [2, 1, 0, 0, null],
     "a sent letter, an unsent one and a reply; no copy stays"
   );
 
-  const gone = await http("DELETE", MAILBOX_PATH, { cookieUser: leaving });
+  const another = await post(`${MAILBOX_PATH}/delete`, { cookieUser: leaving, body: { anonymousHandle: other.handle } });
+  expectError(another, 422, "VALIDATION_FAILED", "another mailbox than the session's is not deleted");
+  equal(fieldCodes(another), ["anonymousHandle/mismatch"], "the refusal names the handle (owner)");
+  const gone = await post(`${MAILBOX_PATH}/delete`, { cookieUser: leaving, body: mine });
   equal(gone.status, 204, "the person deletes their mailbox (204)");
   check((gone.headers.get("clear-site-data") ?? "").includes('"cookies"'), "the browser is told to forget the site");
   expectError(await get("/api/v1/letters/inbox", { user: leaving }), 401, "UNAUTHENTICATED", "every session of the mailbox ended");

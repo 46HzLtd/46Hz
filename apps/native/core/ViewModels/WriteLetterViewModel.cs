@@ -18,7 +18,7 @@ public sealed record SparkItem(string Id, string Text, string Prompt);
 /// (hidden when the server disables them), the advisory on-device safety preview (PII and crisis lexicon,
 /// debounced) and <c>POST /letters/preview</c> → review screen.
 /// </summary>
-public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<LetterSubmittedMessage>
+public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<LetterSubmittedMessage>, IRecipient<LetterboxLeftMessage>
 {
     public static readonly TimeSpan SafetyDebounce = TimeSpan.FromMilliseconds(350);
 
@@ -52,6 +52,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
         _time = timeProvider ?? TimeProvider.System;
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<LetterSubmittedMessage>(this);
+        messenger.Register<LetterboxLeftMessage>(this);
         Moods = [.. MoodKeys.Select(m => new OptionItem<string>(i18n, m.Id, m.Key))];
         SelectedMood = Moods[0];
         Prompts = [.. new[] { LocaleKeys.WritePrompt1, LocaleKeys.WritePrompt2, LocaleKeys.WritePrompt3, LocaleKeys.WritePrompt4 }
@@ -307,9 +308,15 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     [RelayCommand]
     private Task OpenExitAsync() => _navigator.GoToAsync(AppRoutes.Exit);
 
-    public void Receive(LetterSubmittedMessage message)
+    public void Receive(LetterSubmittedMessage message) => Clear();
+
+    public void Receive(LetterboxLeftMessage message) => Clear();
+
+    private void Clear()
     {
         Text = string.Empty;
+        SpamNotice = null;
+        CopyStatus = null;
         Sparks.Clear();
         SuggestedTags = [];
         AssessNow();

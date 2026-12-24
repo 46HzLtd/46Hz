@@ -2182,8 +2182,8 @@ impl HoldItem {
 }
 
 /// A preservation request as received. It opens nothing: while it is active
-/// the purges skip what it names, and a letter or comment deleted meanwhile
-/// leaves a sealed copy.
+/// the purges skip what it names, and a letter, reply or comment deleted
+/// meanwhile leaves a sealed copy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewPreservationHold {
     /// The requesting agency, as the paper names it.
@@ -2867,8 +2867,9 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// passage comments they wrote on other people's letters (a sealed copy
     /// stays only of what an active preservation request covers), their leases,
     /// feedback and sessions, and the `users` row with its handle, transfer-code
-    /// digest, trust score and consent. Origin records, sealed copies, the
-    /// moderation log and the staff access log keep their own periods.
+    /// digest, trust score and consent. Origin records, sealed copies and the
+    /// staff access log go when their own periods end; the moderation log and
+    /// the disclosure register, which hold no text of theirs, stay.
     ///
     /// Audited `MAILBOX_DELETED` on the user and `DELETED_WITH_MAILBOX` on each
     /// sent letter and each reply. `NotFound` for an unknown user or a
@@ -3654,7 +3655,9 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// Refused with `Validation`, exporting and recording nothing:
     /// `ground` / `no_export` (a preservation request exports nothing);
     /// `targets[<n>]` / `origin_unavailable` (no sealed origin record),
-    /// `text_unavailable` (neither the text nor a sealed copy exists),
+    /// `text_unavailable` (neither the text nor a sealed copy exists; a
+    /// deleted letter answers with the copies made of it, a reply or comment
+    /// deleted on its own with its own copy),
     /// `outside_period`, `duplicate`, `nothing_selected`;
     /// `bundle` / `build_failed` or `invalid`.
     async fn export_disclosure(
@@ -3816,6 +3819,8 @@ pub trait StorageEngine: Send + Sync + 'static {
     ) -> StorageResult<Vec<ContentTranslation>>;
 
     /// Inserts or replaces the cached translation for `(target_type, target_id, target_locale)`.
+    /// `NotFound` when the letter or reply was deleted while the AI was asked:
+    /// nothing is stored then.
     async fn upsert_translation(
         &self,
         input: NewContentTranslation,

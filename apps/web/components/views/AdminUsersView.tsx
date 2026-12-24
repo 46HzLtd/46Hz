@@ -244,6 +244,7 @@ export function AdminUsersView() {
   const headingRef = usePageTitle(t("admin.usersTitle"));
   const canLoad = guard.status === "ready" && guard.isAdmin;
   const searchId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [handle, setHandle] = useState("");
   const [deletedHandle, setDeletedHandle] = useState<string | null>(null);
@@ -292,12 +293,9 @@ export function AdminUsersView() {
 
       {guard.adminRequired ? (
         <AdminRequiredPanel />
-      ) : list.error && !list.data ? (
-        <ErrorPanel error={list.error} onRetry={() => void list.refetch()} headingLevel={2} />
-      ) : !list.data ? (
-        <PageSkeleton />
       ) : (
         <div className="space-y-3">
+          {/* Outside the list's own states: a search keeps its field, and the focus in it, while its answer loads or fails. */}
           <form
             role="search"
             onSubmit={(event) => {
@@ -311,6 +309,7 @@ export function AdminUsersView() {
                 {t("admin.userSearchLabel")}
               </label>
               <input
+                ref={searchRef}
                 id={searchId}
                 name="handle"
                 type="search"
@@ -327,32 +326,54 @@ export function AdminUsersView() {
               <span>{t("admin.userSearchSubmit")}</span>
             </button>
             {handle ? (
-              <button type="button" onClick={() => showOnly("")} className={buttonVariants("ghost")}>
+              <button
+                type="button"
+                onClick={() => {
+                  showOnly("");
+                  // This button goes away with the filter.
+                  searchRef.current?.focus();
+                }}
+                className={buttonVariants("ghost")}
+              >
                 {t("admin.userSearchClear")}
               </button>
             ) : null}
           </form>
-          <p ref={deletedRef} tabIndex={-1} role="status" className={deletedHandle ? "text-sm font-semibold text-foreground" : "sr-only"}>
-            {deletedHandle ? t("admin.userDeleteDone", { handle: deletedHandle }) : ""}
+          <p
+            ref={deletedRef}
+            tabIndex={-1}
+            role="status"
+            className={deletedHandle ? "text-sm font-semibold text-foreground" : "text-sm text-muted-foreground empty:sr-only"}
+          >
+            {deletedHandle
+              ? t("admin.userDeleteDone", { handle: deletedHandle })
+              : handle && list.data
+                ? users.length > 0
+                  ? t("admin.userSearchResult", { count: String(users.length) })
+                  : t("admin.userSearchEmpty")
+                : ""}
           </p>
-          {/* Visible once per list: the OS family in each origin is self-reported. */}
-          <p className="text-2xs text-muted-foreground">{t("admin.originDeviceHint")}</p>
-          {users.length === 0 && handle ? (
-            <p className="rounded-xl border border-dashed border-border/80 p-4 text-center text-sm text-muted-foreground">
-              {t("admin.userSearchEmpty")}
-            </p>
-          ) : null}
-          {users.map((user) => (
-            <UserRow
-              key={user.id}
-              user={user}
-              onChanged={() => void list.refetch()}
-              onDeleted={(gone) => {
-                setDeletedHandle(gone);
-                void list.refetch();
-              }}
-            />
-          ))}
+          {list.error && !list.data ? (
+            <ErrorPanel error={list.error} onRetry={() => void list.refetch()} headingLevel={2} />
+          ) : !list.data ? (
+            <PageSkeleton />
+          ) : (
+            <>
+              {/* Visible once per list: the OS family in each origin is self-reported. */}
+              <p className="text-2xs text-muted-foreground">{t("admin.originDeviceHint")}</p>
+              {users.map((user) => (
+                <UserRow
+                  key={user.id}
+                  user={user}
+                  onChanged={() => void list.refetch()}
+                  onDeleted={(gone) => {
+                    setDeletedHandle(gone);
+                    void list.refetch();
+                  }}
+                />
+              ))}
+            </>
+          )}
         </div>
       )}
     </section>

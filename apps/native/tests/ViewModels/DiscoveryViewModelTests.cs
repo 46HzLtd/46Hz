@@ -83,7 +83,56 @@ public sealed class AppShellViewModelTests : IDisposable
     }
 
     private AppShellViewModel Shell(DiscoveryWorld discovery) => new(
-        discovery.Selection, _vm.Active, _vm.Sessions, _vm.Api, _vm.Config, _live, _vm.Navigator, _vm.MainThread, _vm.I18n);
+        discovery.Selection, _vm.Active, _vm.Sessions, _vm.Api, _vm.Config, _live, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n);
+
+    /// <summary>The user leaves on purpose: the screens both apps keep alive forget the person. A session that merely
+    /// expires leaves the unsent letter for its writer.</summary>
+    [Fact]
+    public async Task Leaving_clears_what_the_kept_screens_hold_and_an_expiry_does_not()
+    {
+        var shell = Shell(new DiscoveryWorld(_vm));
+        _vm.Active.Connect(VmWorld.Server);
+        _vm.OnJson("GET", "/api/v1/letters/inbox", M.Inbox(M.InboxLetter("l1", "편지")), HzJsonContext.Default.InboxResponse);
+        var write = new WriteLetterViewModel(_vm.Api, _vm.Config, _vm.Safety, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n, _vm.Clipboard);
+        var inbox = new InboxViewModel(_vm.Api, _vm.Active, _vm.Vault, _vm.Navigator, _vm.Messenger, _vm.I18n);
+        await inbox.OnAppearingAsync();
+        Assert.True(inbox.HasLetters);
+        write.Text = "아직 보내지 않은 이야기";
+
+        await shell.SignedOutAsync(LocaleKeys.ErrorUnauthenticated);
+        Assert.Equal("아직 보내지 않은 이야기", write.Text);
+
+        await shell.LeaveAsync(LocaleKeys.MailboxDeleted);
+        Assert.Empty(write.Text);
+        Assert.Empty(inbox.Letters);
+        Assert.Empty(inbox.SentReplies);
+        Assert.False(inbox.HasLetters);
+        Assert.Equal((AppRoutes.Onboarding, true), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Root));
+        Assert.Equal(LocaleKeys.MailboxDeleted, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+    }
+
+    /// <summary>The refused deletion raises the shell's own "session ended" first; what the deletion has to say about
+    /// the letterbox is the notice that stays.</summary>
+    [Fact]
+    public async Task The_notice_of_an_unconfirmed_deletion_wins_over_the_expired_session()
+    {
+        var shell = Shell(new DiscoveryWorld(_vm));
+        _vm.Active.Connect(VmWorld.Server);
+        await shell.CompleteSignInAsync(AppRoutes.Settings);
+        _vm.OnJson("GET", "/api/v1/session/mailbox", new MailboxResponse { AnonymousHandle = "Letter ABCDE", Letters = 1 },
+            HzJsonContext.Default.MailboxResponse);
+        _vm.OnError("POST", "/api/v1/session/mailbox/delete", HttpStatusCode.Unauthorized, "UNAUTHENTICATED");
+        var vm = new DeleteMailboxViewModel(_vm.Api, _vm.Active, _vm.Sessions, _vm.Vault, _vm.Privacy, _vm.Dialogs, _vm.Navigator,
+            shell, _vm.I18n);
+        await vm.OnAppearingAsync();
+        vm.HasAccepted = true;
+
+        await vm.DeleteCommand.ExecuteAsync(null);
+
+        Assert.False(shell.IsSignedIn);
+        Assert.Equal((AppRoutes.Onboarding, true), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Root));
+        Assert.Equal(LocaleKeys.MailboxSessionEnded, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+    }
 
     /// <summary>Waits (real time, at most 10 s) until <paramref name="condition"/> holds.</summary>
     private static async Task WaitUntilAsync(Func<bool> condition)

@@ -36,6 +36,7 @@ import type {
   CreateProvisionRequest,
   CreateStaffRequest,
   DashboardResponse,
+  DeleteMailboxRequest,
   DeleteUserMailboxRequest,
   OperationsReportResponse,
   DiagnosisPing,
@@ -151,8 +152,13 @@ export const getMyRecords = (o?: RequestOptions) => api<MyRecordsResponse>("/ses
  */
 export const getMailbox = (o?: RequestOptions) => api<MailboxResponse>("/session/mailbox", o);
 
-/** `DELETE /session/mailbox` → 204 — the letterbox and everything its owner wrote are gone for good; ends every session. */
-export const deleteMailbox = (o?: RequestOptions) => api<void>("/session/mailbox", { ...o, method: "DELETE" });
+/**
+ * `POST /session/mailbox/delete` → 204 — the letterbox and everything its owner wrote are gone for good; ends every
+ * session. It names the handle the person was shown: when another tab opened another letterbox since, hz-server refuses
+ * (`422`, `anonymousHandle` `mismatch`) and deletes nothing.
+ */
+export const deleteMailbox = (body: DeleteMailboxRequest, o?: RequestOptions) =>
+  api<void>("/session/mailbox/delete", { ...o, method: "POST", body });
 
 /** `POST /session/recover` — migration code → new device session (cookie). */
 export const recoverSession = (body: RecoverRequest, o?: RequestOptions) =>

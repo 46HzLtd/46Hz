@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::Duration;
 use common::*;
-use hz_core::crypto::sha256_hex;
+use hz_core::crypto::{generate_session_token, hash_session_token, sha256_hex};
 use hz_core::moderation::{action, reason, troubling_reason};
 use hz_core::{
     ActorRole, HoldTargetType, LetterStatus, ModerationTargetType, ReplyStatus, RiskLevel,
@@ -18,15 +18,17 @@ use hz_core::{
 };
 use hz_storage::{
     DeletedMailbox, HoldItem, MailboxContents, MailboxDeletion, NewComment, NewContentTranslation,
-    NewPreservationHold, NewStaffAccount, NewUser, OverrideLetterRisk, RegisterActor,
-    SealCopyFactory, SealCopyFn, SealedCopyInput, SealedCopyPayload, SqlStorage, StaffAccount,
-    StaffPassphrase, StorageEngine, StorageError, SubmitCounselorReply, SubmitFeedback, testing,
+    NewPreservationHold, NewStaffAccount, NewUser, OverrideLetterRisk, PreservationHold,
+    RegisterActor, SealCopyFactory, SealCopyFn, SealedCopyInput, SealedCopyPayload, SessionClient,
+    SqlStorage, StaffAccount, StaffPassphrase, StorageEngine, StorageError, SubmitCounselorReply,
+    SubmitFeedback, testing,
 };
 
 dual!(
     everything_the_person_wrote_goes_with_the_mailbox,
     a_troubling_letter_keeps_its_sealed_copy,
     held_writings_keep_a_silent_copy,
+    nothing_slips_in_while_the_mailbox_goes,
     without_a_seal_the_mailbox_still_goes,
     staff_delete_a_mailbox_under_their_own_account,
     only_a_persons_mailbox_can_be_deleted,
@@ -73,21 +75,22 @@ fn comment_input(letter_id: &str, author_id: &str, content: &str) -> NewComment 
     }
 }
 
+fn translation(target_type: TranslationTargetType, id: &str) -> NewContentTranslation {
+    NewContentTranslation {
+        target_type,
+        target_id: id.to_owned(),
+        target_locale: "en_US".into(),
+        source_locale: Some("ko_KR".into()),
+        source_hash: sha256_hex(id),
+        translated_text: format!("translation of {id}"),
+        model: "test-model".into(),
+    }
+}
+
 async fn translate(s: &SqlStorage, target_type: TranslationTargetType, id: &str) {
-    s.upsert_translation(
-        NewContentTranslation {
-            target_type,
-            target_id: id.to_owned(),
-            target_locale: "en_US".into(),
-            source_locale: Some("ko_KR".into()),
-            source_hash: sha256_hex(id),
-            translated_text: format!("translation of {id}"),
-            model: "test-model".into(),
-        },
-        t0(),
-    )
-    .await
-    .unwrap();
+    s.upsert_translation(translation(target_type, id), t0())
+        .await
+        .unwrap();
 }
 
 async fn staff(s: &SqlStorage, login_id: &str, role: StaffRole) -> StaffAccount {
@@ -110,7 +113,7 @@ async fn staff(s: &SqlStorage, login_id: &str, role: StaffRole) -> StaffAccount 
     .unwrap()
 }
 
-async fn hold(s: &SqlStorage, actor: &RegisterActor, targets: Vec<HoldItem>) {
+async fn hold(s: &SqlStorage, actor: &RegisterActor, targets: Vec<HoldItem>) -> PreservationHold {
     s.create_preservation_hold(
         NewPreservationHold {
             agency: "서울중앙지방검찰청".into(),
@@ -125,7 +128,7 @@ async fn hold(s: &SqlStorage, actor: &RegisterActor, targets: Vec<HoldItem>) {
         mins(4),
     )
     .await
-    .unwrap();
+    .unwrap()
 }
 
 async fn flag(s: &SqlStorage, letter_id: &str) {
@@ -370,7 +373,8 @@ async fn held_writings_keep_a_silent_copy(s: SqlStorage) {
         .register_actor();
     let author = user(&s).await;
     let named = user(&s).await; // everything they wrote is covered
-    let partly = user(&s).await; // one reply is covered
+    let partly = user(&s).await; // one reply is covered, their comment is not
+    let commenter = user(&s).await; // one comment is covered, their reply is not
     let letter = approved(&s, &author.id).await;
     let own = approved(&s, &named.id).await;
     let named_reply = reply_as(&s, &letter.id, &named.id, mins(1)).await;
@@ -385,12 +389,21 @@ async fn held_writings_keep_a_silent_copy(s: SqlStorage) {
     )
     .await
     .unwrap();
-    hold(
+    reply_as(&s, &letter.id, &commenter.id, mins(3)).await;
+    let held_comment = s
+        .add_comment(
+            comment_input(&letter.id, &commenter.id, "보전할 다른 댓글"),
+            mins(3),
+        )
+        .await
+        .unwrap();
+    let held = hold(
         &s,
         &rep,
         vec![
             HoldItem::new(HoldTargetType::User, named.id.clone()),
             HoldItem::new(HoldTargetType::Reply, partly_reply.id.clone()),
+            HoldItem::new(HoldTargetType::Comment, held_comment.id.clone()),
         ],
     )
     .await;
@@ -415,50 +428,39 @@ async fn held_writings_keep_a_silent_copy(s: SqlStorage) {
         .unwrap();
     assert_eq!(done.pool_letters, vec![own.id.clone()]);
     let copies = std::mem::take(&mut *seen.lock().unwrap());
-    assert_eq!(
-        copies.len(),
-        2,
-        "their letter, and what they wrote elsewhere"
-    );
+    assert_eq!(copies.len(), 3, "their letter, their reply, their comment");
     assert!(copies.iter().all(
         |c| c.troubling_reason == troubling_reason::PRESERVATION_HOLD && c.user_id == named.id
     ));
     assert_eq!(copies[0].letter_id, own.id);
     assert_eq!(copies[0].raw_text, own.raw_text);
-    let elsewhere = &copies[1];
-    assert_eq!(elsewhere.letter_id, letter.id);
-    assert_eq!(elsewhere.raw_text, "", "somebody else's letter is not kept");
-    assert_eq!(
-        elsewhere
-            .replies
-            .iter()
-            .map(|r| r.reply_id.as_str())
-            .collect::<Vec<_>>(),
-        vec![named_reply.id.as_str()],
-        "never another person's reply under the same letter"
-    );
-    assert_eq!(
-        elsewhere
-            .comments
-            .iter()
-            .map(|c| c.comment_id.as_str())
-            .collect::<Vec<_>>(),
-        vec![named_comment.id.as_str()]
-    );
+    // Each writing under somebody else's letter has a copy of its own, found
+    // by its own id, with nothing of the letter or of anyone else in it.
+    for (copy, id) in [
+        (&copies[1], &named_reply.id),
+        (&copies[2], &named_comment.id),
+    ] {
+        assert_eq!(&copy.item_id, id);
+        assert_eq!(copy.letter_id, letter.id);
+        assert_eq!(copy.raw_text, "", "somebody else's letter is not kept");
+        assert_eq!(copy.replies.len() + copy.comments.len(), 1);
+    }
+    assert_eq!(copies[1].replies[0].raw_text, named_reply.raw_text);
+    assert_eq!(copies[2].comments[0].content, named_comment.content);
 
-    s.delete_mailbox(
-        &partly.id,
-        MailboxDeletion::Owner,
-        mins(7),
-        Some(sealing(&seen)),
-    )
-    .await
-    .unwrap();
-    let copies = std::mem::take(&mut *seen.lock().unwrap());
-    assert_eq!(copies.len(), 1);
-    assert_eq!(copies[0].replies.len(), 1);
-    assert_eq!(copies[0].replies[0].reply_id, partly_reply.id);
-    assert!(copies[0].comments.is_empty(), "nobody named the comment");
+    for (person, kept) in [(&partly, &partly_reply.id), (&commenter, &held_comment.id)] {
+        s.delete_mailbox(
+            &person.id,
+            MailboxDeletion::Owner,
+            mins(7),
+            Some(sealing(&seen)),
+        )
+        .await
+        .unwrap();
+        let copies = std::mem::take(&mut *seen.lock().unwrap());
+        assert_eq!(copies.len(), 1, "only what a request names");
+        assert_eq!(&copies[0].item_id, kept);
+    }
 
     // Kept for the request only: in no staff list, and attached to it.
     assert!(s.list_sealed_items(0).await.unwrap().is_empty());
@@ -469,11 +471,98 @@ async fn held_writings_keep_a_silent_copy(s: SqlStorage) {
              (SELECT 1 FROM hold_items hi WHERE hi.target_type = 'SEALED_COPY' AND hi.target_id = si.id)",
         )
         .await,
-        3
+        5
     );
     assert_eq!(s.purge_sealed_items(mins(10_000_000)).await.unwrap(), 0);
+
+    // When the request ends, nothing of theirs is left.
+    s.release_preservation_hold(&held.id, &rep, mins(8))
+        .await
+        .unwrap();
+    assert_eq!(count(&s, "SELECT COUNT(*) AS n FROM sealed_items").await, 0);
 }
 
+/// Everything another request may do to the same rows at the same moment: the
+/// mailbox goes, nothing is left behind, and nobody gets a database error.
+async fn nothing_slips_in_while_the_mailbox_goes(s: SqlStorage) {
+    let other = user(&s).await;
+    for round in 0..12 {
+        let leaving = user(&s).await;
+        let first = approved(&s, &leaving.id).await;
+        let second = approved(&s, &leaving.id).await;
+        let theirs = approved(&s, &other.id).await;
+        let reply = reply_as(&s, &theirs.id, &leaving.id, mins(1)).await;
+        moderate_reply(&s, &reply.id, ReplyStatus::Approved, mins(2), 0).await;
+
+        let token_hash = hash_session_token(&generate_session_token());
+        let (gone, letter, draft, session, feedback, risk, late) = tokio::join!(
+            s.delete_mailbox(&leaving.id, MailboxDeletion::Owner, mins(3), None),
+            s.delete_letter(&leaving.id, &first.id, mins(3)),
+            s.create_draft(
+                testing::draft_input(&leaving.id, RiskLevel::Normal),
+                mins(3)
+            ),
+            s.create_session(&leaving.id, &token_hash, SessionClient::Web, mins(3),),
+            s.submit_feedback(
+                SubmitFeedback {
+                    reply_id: reply.id.clone(),
+                    from_user_id: other.id.clone(),
+                    felt_understood: true,
+                    helpful: true,
+                    too_judgmental: false,
+                    too_much_advice: false,
+                    report_reason: Some("reported meanwhile".into()),
+                },
+                mins(3),
+            ),
+            s.override_letter_risk(
+                OverrideLetterRisk {
+                    letter_id: second.id.clone(),
+                    risk_level: RiskLevel::High,
+                    reason: None,
+                    actor: testing::test_actor(StaffRole::Admin),
+                },
+                mins(3),
+            ),
+            s.upsert_translation(
+                translation(TranslationTargetType::Reply, &reply.id),
+                mins(3)
+            ),
+        );
+        gone.unwrap_or_else(|error| panic!("round {round}: {error:?}"));
+        for outcome in [
+            letter.map(|_| ()),
+            feedback.map(|_| ()),
+            risk.map(|_| ()),
+            late.map(|_| ()),
+        ] {
+            assert!(
+                matches!(outcome, Ok(()) | Err(StorageError::NotFound)),
+                "round {round}: {outcome:?}"
+            );
+        }
+        // These two only ever fail because the person is gone.
+        drop((draft, session));
+
+        assert!(s.get_user(&leaving.id).await.unwrap().is_none());
+        for sql in [
+            "SELECT COUNT(*) AS n FROM letters WHERE author_id = '{}'",
+            "SELECT COUNT(*) AS n FROM replies WHERE responder_id = '{}'",
+            "SELECT COUNT(*) AS n FROM user_sessions WHERE user_id = '{}'",
+        ] {
+            assert_eq!(
+                count(&s, &sql.replace("{}", &leaving.id)).await,
+                0,
+                "round {round}: {sql}"
+            );
+        }
+        assert_eq!(
+            count(&s, "SELECT COUNT(*) AS n FROM content_translations").await,
+            0,
+            "round {round}: a translation outlived its reply"
+        );
+    }
+}
 async fn without_a_seal_the_mailbox_still_goes(s: SqlStorage) {
     let leaving = user(&s).await;
     let letter = approved(&s, &leaving.id).await;

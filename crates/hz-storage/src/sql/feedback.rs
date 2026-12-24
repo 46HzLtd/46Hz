@@ -11,13 +11,13 @@ use hz_core::lease::ClaimError;
 use hz_core::moderation::{FeedbackSignals, action, next_responder_trust_score, troubling_reason};
 use hz_core::routing::should_mask_letter_content;
 use hz_core::{
-    LetterComment, MaskState, ModerationTargetType, OriginTargetType, ReplyStatus,
-    SealedCopyTargetType, UserKind, new_id,
+    HoldTargetType, LetterComment, MaskState, ModerationTargetType, OriginTargetType, ReplyStatus,
+    UserKind, new_id,
 };
 
-use super::disclosure::comment_hold_ids;
+use super::disclosure::writing_hold_ids;
 use super::lease::may_answer_peers;
-use super::letters::seal_and_store_copy;
+use super::letters::{held_writing_copy, seal_and_store_copy};
 use super::origins::{
     escalate_origin_to_troubling_tx, insert_origin, recipients_text,
     supersede_automatic_reply_reason_tx, whole_seconds,
@@ -417,20 +417,10 @@ async fn delete_comment_tx(
     // An active preservation request that names the comment, or everything
     // its author wrote, keeps a sealed copy of it. Nothing the caller gets
     // back shows whether that happened.
-    let hold_ids = comment_hold_ids(conn, comment_id, &comment_author).await?;
+    let hold_ids =
+        writing_hold_ids(conn, HoldTargetType::Comment, comment_id, &comment_author).await?;
     if !hold_ids.is_empty() {
         let input = SealedCopyInput {
-            item_id: new_id(),
-            target_type: SealedCopyTargetType::Letter,
-            letter_id,
-            user_id: comment_author,
-            troubling_since: whole_seconds(now),
-            troubling_reason: troubling_reason::PRESERVATION_HOLD.to_owned(),
-            // The letter stays where it is: only the comment is kept.
-            raw_text: String::new(),
-            processed_text: None,
-            report_reasons: Vec::new(),
-            replies: Vec::new(),
             comments: vec![SealedCopyComment {
                 comment_id: comment_id.to_owned(),
                 selected_text: row.text("selected_text")?,
@@ -438,8 +428,7 @@ async fn delete_comment_tx(
                 created_at: whole_seconds(row.ts("created_at")?),
                 raw_sealed: row.opt_text("raw_sealed")?,
             }],
-            raw_sealed: None,
-            edit_sealed: None,
+            ..held_writing_copy(comment_id, letter_id, comment_author, now)
         };
         seal_and_store_copy(conn, input, true, &hold_ids, seal_copy, now, false).await?;
     }

@@ -226,11 +226,11 @@ pub async fn unsuspend(
     request_body = DeleteUserMailboxRequest,
     security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
     responses(
-        (status = 204, description = "The person's mailbox is gone for good, exactly as if they had deleted it themselves (`DELETE /session/mailbox`); audit `MAILBOX_DELETED`"),
+        (status = 204, description = "The person's mailbox is gone for good, exactly as if they had deleted it themselves (`POST /session/mailbox/delete`); audit `MAILBOX_DELETED`"),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`anonymousHandle` required/mismatch, `reason` length_1_800)", body = ErrorBody)
+        (status = 422, description = "VALIDATION_FAILED (`anonymousHandle`: `type`, `mismatch`; `reason`: `type`, `length_1_800`)", body = ErrorBody)
     )
 )]
 pub async fn delete_mailbox(
@@ -258,15 +258,14 @@ pub async fn delete_mailbox(
     if !handle.trim().eq_ignore_ascii_case(&user.anonymous_handle) {
         return Err(ApiError::field("anonymousHandle", "mismatch"));
     }
-    erase_mailbox(
-        &state,
-        &user.id,
-        MailboxDeletion::Staff {
-            actor: &admin.actor(),
-            reason: &reason,
-        },
-    )
-    .await?;
+    let actor = admin.actor();
+    let by = MailboxDeletion::Staff {
+        actor: &actor,
+        reason: &reason,
+    };
+    if !erase_mailbox(&state, &user.id, by).await? {
+        return Err(ApiError::not_found());
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

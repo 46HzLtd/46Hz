@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Hz46.Core.Api;
 using Hz46.Core.Discovery;
 using Hz46.Core.Generated;
@@ -20,6 +21,10 @@ public interface ISessionRouter
 
     /// <summary>Signed out on this server (logout or expiry): stop live events, back to onboarding.</summary>
     Task SignedOutAsync(string? notice = null);
+
+    /// <summary>The user left this letterbox on purpose (logout, deletion): <see cref="SignedOutAsync"/>, and the screens
+    /// forget what they still hold of the person (<see cref="LetterboxLeftMessage"/>).</summary>
+    Task LeaveAsync(string? notice = null);
 
     /// <summary>The saved server failed its health check but this device holds a session for it: open the inbox from
     /// the keepsake vault (read-only). <paramref name="failure"/> is why the check failed: when the server only gave no
@@ -48,6 +53,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
     private readonly LiveEventsService _live;
     private readonly INavigator _navigator;
     private readonly IMainThread _mainThread;
+    private readonly IMessenger _messenger;
     private bool _recovering;
 
     /// <summary>A trigger arrived while a recovery check ran (see <see cref="RecoverAsync"/>).</summary>
@@ -66,6 +72,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         LiveEventsService live,
         INavigator navigator,
         IMainThread mainThread,
+        IMessenger messenger,
         I18nService i18n)
         : base(i18n)
     {
@@ -77,6 +84,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         _live = live ?? throw new ArgumentNullException(nameof(live));
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
         _mainThread = mainThread ?? throw new ArgumentNullException(nameof(mainThread));
+        _messenger = messenger ?? throw new ArgumentNullException(nameof(messenger));
 
         _sessions.SessionExpired += OnSessionExpired;
         _sessions.AccountSuspended += OnAccountSuspended;
@@ -175,6 +183,12 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         IsOffline = false;
         _live.Stop();
         await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(notice));
+    }
+
+    public Task LeaveAsync(string? notice = null)
+    {
+        _messenger.Send(new LetterboxLeftMessage());
+        return SignedOutAsync(notice);
     }
 
     public async Task OpenOfflineAsync(HealthFailure? failure)

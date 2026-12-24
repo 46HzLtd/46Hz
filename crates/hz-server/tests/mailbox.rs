@@ -1,5 +1,5 @@
 //! Deleting a whole mailbox over HTTP: the person themselves
-//! (`GET`/`DELETE /session/mailbox`, suspended people too) and an admin on
+//! (`GET /session/mailbox`, `POST /session/mailbox/delete`, suspended people too) and an admin on
 //! their request (`POST /admin/users/{id}/delete`). Scenarios run on the
 //! embedded engine and, with `HZ_TEST_DATABASE_URL`, on Postgres.
 //!
@@ -21,6 +21,7 @@ use hz_server::testing::{TestApp, TestUser};
 use serde_json::{Value, json};
 
 const MAILBOX: &str = "/api/v1/session/mailbox";
+const DELETE: &str = "/api/v1/session/mailbox/delete";
 const USERS: &str = "/api/v1/admin/users";
 
 /// A throwaway representative key and server signing key.
@@ -82,6 +83,7 @@ async fn a_person_deletes_their_mailbox_for_good() {
         assert_eq!(
             get_json(&app, &leaving, MAILBOX).await,
             json!({
+                "anonymousHandle": leaving.handle,
                 "letters": 2,
                 "replies": 1,
                 "comments": 0,
@@ -96,10 +98,22 @@ async fn a_person_deletes_their_mailbox_for_good() {
         );
 
         // Nobody deletes a mailbox without its session.
-        app.delete(MAILBOX)
+        app.post(DELETE)
+            .json(&json!({"anonymousHandle": leaving.handle}))
             .send()
             .await
             .assert_error(401, "UNAUTHENTICATED");
+        // Nor another one than they were shown: this browser may have opened
+        // it in another tab since.
+        for (sent, code) in [
+            (json!({"anonymousHandle": other.handle}), "mismatch"),
+            (json!({}), "type"),
+        ] {
+            let res = app.post(DELETE).user(&leaving).json(&sent).send().await;
+            res.assert_status(422);
+            assert_eq!(fields(&res), vec![field("anonymousHandle", code)]);
+        }
+        assert!(app.storage().get_user(&leaving.id).await.unwrap().is_some());
         app.get(MAILBOX)
             .send()
             .await
@@ -112,6 +126,10 @@ async fn a_person_deletes_their_mailbox_for_good() {
             .send()
             .await;
         recovered.assert_status(200);
+        let second_device = recovered.json()["sessionToken"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let mut stream = app
             .get("/api/v1/events/stream")
             .user(&leaving)
@@ -120,7 +138,12 @@ async fn a_person_deletes_their_mailbox_for_good() {
         assert_eq!(stream.status, 200);
         let mut peer = app.get("/api/v1/events/stream").user(&other).stream().await;
 
-        let res = app.delete(MAILBOX).user_cookie(&leaving).send().await;
+        let res = app
+            .post(DELETE)
+            .user_cookie(&leaving)
+            .json(&json!({"anonymousHandle": leaving.handle}))
+            .send()
+            .await;
         res.assert_status(204);
         assert_eq!(
             res.header("clear-site-data"),
@@ -140,12 +163,18 @@ async fn a_person_deletes_their_mailbox_for_good() {
 
         // The session, the code and every page of theirs are gone.
         app.get("/api/v1/letters/inbox")
+            .bearer(&second_device)
+            .send()
+            .await
+            .assert_error(401, "UNAUTHENTICATED");
+        app.get("/api/v1/letters/inbox")
             .user(&leaving)
             .send()
             .await
             .assert_error(401, "UNAUTHENTICATED");
-        app.delete(MAILBOX)
+        app.post(DELETE)
             .user(&leaving)
+            .json(&json!({"anonymousHandle": leaving.handle}))
             .send()
             .await
             .assert_error(401, "UNAUTHENTICATED");
@@ -173,6 +202,30 @@ async fn a_person_deletes_their_mailbox_for_good() {
     }
 }
 
+/// A double tap, or two devices at once: every answer is "gone" or "no
+/// session", never an error, and it is recorded once.
+#[tokio::test]
+async fn deleting_twice_at_once_is_no_error() {
+    for app in apps().await {
+        let leaving = app.onboard().await;
+        approved_letter(&app, &leaving).await;
+        let body = json!({"anonymousHandle": leaving.handle});
+        let send = || app.post(DELETE).user(&leaving).json(&body).send();
+        let (a, b, c) = tokio::join!(send(), send(), send());
+        let answers = [a.status, b.status, c.status];
+        assert!(
+            answers.iter().all(|s| [204, 401].contains(&s.as_u16())),
+            "{answers:?}"
+        );
+        assert!(answers.iter().any(|s| s.as_u16() == 204), "{answers:?}");
+        assert_eq!(
+            audit_actions(&app, &leaving.id).await,
+            vec!["MAILBOX_DELETED"]
+        );
+        app.close().await;
+    }
+}
+
 #[tokio::test]
 async fn a_suspended_person_may_still_leave() {
     for app in apps().await {
@@ -189,8 +242,9 @@ async fn a_suspended_person_may_still_leave() {
             contents["retainedLetters"], 1,
             "a suspension holds what they wrote for a safety review"
         );
-        app.delete(MAILBOX)
+        app.post(DELETE)
             .user(&leaving)
+            .json(&json!({"anonymousHandle": leaving.handle}))
             .send()
             .await
             .assert_status(204);

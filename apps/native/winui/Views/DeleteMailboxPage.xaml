@@ -16,25 +16,25 @@
 
             <InfoBar
                 IsClosable="False"
-                IsOpen="{x:Bind Vm.HasError, Mode=OneWay}"
+                IsOpen="{x:Bind Vm.CanRetryLoad, Mode=OneWay}"
                 Message="{x:Bind Vm.ErrorText, Mode=OneWay}"
                 Severity="Error"
-                Visibility="{x:Bind Vm.HasError, Mode=OneWay}">
+                Visibility="{x:Bind Vm.CanRetryLoad, Mode=OneWay}">
                 <InfoBar.ActionButton>
                     <Button
                         Click="Retry_Click"
                         Command="{x:Bind Vm.RefreshCommand}"
-                        Content="{x:Bind Strings.RecordsRetry, Mode=OneWay}"
-                        Visibility="{x:Bind Vm.CanRetryLoad, Mode=OneWay}" />
+                        Content="{x:Bind Strings.RecordsRetry, Mode=OneWay}" />
                 </InfoBar.ActionButton>
             </InfoBar>
             <ProgressBar
-                AutomationProperties.Name="{x:Bind Strings.CommonLoadingAria, Mode=OneWay}"
+                AutomationProperties.Name="{x:Bind Strings.MailboxLoading, Mode=OneWay}"
                 IsIndeterminate="True"
-                Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+                Visibility="{x:Bind Vm.IsLoading, Mode=OneWay}" />
 
             <!-- Shown once the server answered: nothing can be deleted before the user could read what goes. -->
             <StackPanel Spacing="16" Visibility="{x:Bind Vm.HasLoaded, Mode=OneWay}">
+                <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Vm.WhichText, Mode=OneWay}" />
                 <Border Style="{StaticResource HzCardStyle}">
                     <StackPanel Spacing="6">
                         <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.MailboxGoesTitle, Mode=OneWay}" />
@@ -53,6 +53,7 @@
                             Visibility="{x:Bind Vm.HasAppeal, Mode=OneWay}" />
                         <!-- This server's own page ({origin}/privacy), in the default browser. -->
                         <Button
+                            x:Name="PrivacyButton"
                             Margin="0,2,0,0"
                             Command="{x:Bind Vm.OpenPrivacyPolicyCommand}"
                             Content="{x:Bind Strings.PrivacyLink, Mode=OneWay}"
@@ -64,7 +65,6 @@
                     <StackPanel Spacing="8">
                         <!-- The sentence is the box's content, so it wraps and a click on it ticks the box. -->
                         <CheckBox
-                            x:Name="AcceptBox"
                             AutomationProperties.Name="{x:Bind Strings.MailboxAccept, Mode=OneWay}"
                             IsChecked="{x:Bind Vm.HasAccepted, Mode=TwoWay}">
                             <TextBlock Text="{x:Bind Strings.MailboxAccept, Mode=OneWay}" TextWrapping="Wrap" />
@@ -86,6 +86,17 @@
                                 <TextBlock Grid.Column="1" Text="{x:Bind Strings.MailboxDelete, Mode=OneWay}" TextWrapping="Wrap" />
                             </Grid>
                         </Button>
+                        <ProgressBar
+                            AutomationProperties.Name="{x:Bind Strings.MailboxDeleting, Mode=OneWay}"
+                            IsIndeterminate="True"
+                            Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+                        <!-- Next to the button it is about; opening announces it. -->
+                        <InfoBar
+                            IsClosable="False"
+                            IsOpen="{x:Bind Vm.HasDeleteError, Mode=OneWay}"
+                            Message="{x:Bind Vm.ErrorText, Mode=OneWay}"
+                            Severity="Error"
+                            Visibility="{x:Bind Vm.HasDeleteError, Mode=OneWay}" />
                     </StackPanel>
                 </Border>
             </StackPanel>

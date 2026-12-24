@@ -995,6 +995,34 @@ pub(super) async fn seal_and_store_copy(
     Ok(true)
 }
 
+/// The copy of one reply or passage comment that is deleted on its own while an
+/// active preservation request covers it; the letter stays where it is, so
+/// nothing of it is kept. The copy's id is `writing_id`, the reply's or
+/// comment's own: that is how a provision that names the writing finds it
+/// (`disclosure::kept_copies`). The caller adds the writing.
+pub(super) fn held_writing_copy(
+    writing_id: &str,
+    letter_id: String,
+    writer_id: String,
+    now: DateTime<Utc>,
+) -> SealedCopyInput {
+    SealedCopyInput {
+        item_id: writing_id.to_owned(),
+        target_type: SealedCopyTargetType::Letter,
+        letter_id,
+        user_id: writer_id,
+        troubling_since: whole_seconds(now),
+        troubling_reason: troubling_reason::PRESERVATION_HOLD.to_owned(),
+        raw_text: String::new(),
+        processed_text: None,
+        report_reasons: Vec::new(),
+        replies: Vec::new(),
+        comments: Vec::new(),
+        raw_sealed: None,
+        edit_sealed: None,
+    }
+}
+
 /// A letter of an expired mailbox, as one page of the daemon's run lists it.
 struct ExpiredCandidate {
     letter_id: String,

@@ -198,7 +198,7 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.Contains("all=true", _vm.Requests("POST", "/api/v1/session/logout").Single().Uri.Query, StringComparison.Ordinal);
         Assert.Null(await _vm.Sessions.GetTokenAsync(VmWorld.Origin));
         Assert.Empty(await _vm.Vault.GetLettersAsync(VmWorld.Origin));
-        Assert.Equal(["signout"], _vm.Router.Calls);
+        Assert.Equal(["leave"], _vm.Router.Calls);
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.Equal("Bearer " + VmWorld.Token, _vm.Requests("POST", "/api/v1/session/logout")[^1].Header("Authorization"));
         Assert.Null(await _vm.Sessions.GetTokenAsync(VmWorld.Origin));
         Assert.Empty(await _vm.Vault.GetLettersAsync(VmWorld.Origin));
-        Assert.Equal(["signout"], _vm.Router.Calls);
+        Assert.Equal(["leave"], _vm.Router.Calls);
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public sealed class SettingsViewModelTests : IDisposable
         await vm.LogoutCommand.ExecuteAsync(null);
 
         Assert.Null(await _vm.Sessions.GetTokenAsync(VmWorld.Origin));
-        Assert.Equal(["signout"], _vm.Router.Calls);
+        Assert.Equal(["leave"], _vm.Router.Calls);
     }
 
     [Fact]

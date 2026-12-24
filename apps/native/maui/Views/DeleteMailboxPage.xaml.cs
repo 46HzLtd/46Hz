@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Hz46.Core.ViewModels;
 
 namespace Hz46.Maui.Views;
@@ -12,7 +13,26 @@ public partial class DeleteMailboxPage : HzPage
     {
         _viewModel = viewModel;
         InitializeComponent();
+        // Page and view model are both transient and live together.
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
 
     private void OnAcceptLabelTapped(object? sender, TappedEventArgs e) => _viewModel.HasAccepted = !_viewModel.HasAccepted;
+
+    /// <summary>The errors are plain labels, which TalkBack does not read by itself: say each once, while this page
+    /// shows, after the current turn like a notice.</summary>
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(DeleteMailboxViewModel.ErrorText) || !_viewModel.HasError)
+        {
+            return;
+        }
+        Dispatcher.Dispatch(() =>
+        {
+            if (IsShowing && _viewModel.ErrorText is { Length: > 0 } text)
+            {
+                SemanticScreenReader.Default.Announce(text);
+            }
+        });
+    }
 }

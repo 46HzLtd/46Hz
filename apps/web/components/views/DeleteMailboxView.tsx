@@ -8,11 +8,11 @@ import { buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
-import { errorKey } from "@/lib/api/client";
-import { deleteMailbox, getMailbox } from "@/lib/api/endpoints";
+import { fieldErrorCode } from "@/components/staff-form-fields";
+import { ApiError, errorKey } from "@/lib/api/client";
+import { deleteMailbox, getMailbox, getMe } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
 import type { MailboxResponse } from "@/lib/api/types.gen";
-import { useAuthErrorHandler } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
 import { useSession } from "@/lib/session/provider";
 import { usePageTitle } from "@/lib/use-page-title";
@@ -21,15 +21,18 @@ import { cn, formatDateWithYear } from "@/lib/utils";
 const CARD = "mt-6 rounded-2xl border border-border/85 bg-surface p-6 shadow-soft";
 
 /**
- * `/settings/delete` — deletes the whole letterbox (`DELETE /session/mailbox`) after saying what goes and what stays
- * (`GET /session/mailbox`). Open to a suspended user, and to someone without a session: they open their letterbox with
- * the migration code right here, so the address also works as the one place an app store or a mail can point to.
+ * `/settings/delete` — deletes the whole letterbox (`POST /session/mailbox/delete`) after saying which one it is, what
+ * goes and what stays (`GET /session/mailbox`). Open to a suspended user, and to someone without a session: they open their letterbox with
+ * the migration code right here, so the address also works as the one place an app store or a mail can point to. A
+ * session that ended meanwhile never looks like a deletion: the page stays, says so and asks for the code.
  */
 export function DeleteMailboxView() {
   const { t } = useI18n();
   const headingRef = usePageTitle(t("mailbox.delete"));
   const { status, user, error, refresh } = useSession();
   const [deleted, setDeleted] = useState(false);
+  /** The deletion was asked for, but the session is gone and nothing says whether the letterbox is. */
+  const [uncertain, setUncertain] = useState(false);
   // The migration code opened the letterbox on this page: its form is gone, so the focus goes to the heading above
   // what replaced it.
   const sectionRef = useRef<HTMLElement>(null);
@@ -64,11 +67,13 @@ export function DeleteMailboxView() {
       </h1>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("mailbox.subtitle")}</p>
       {user ? (
-        <DeleteMailbox onDeleted={() => setDeleted(true)} />
+        <DeleteMailbox onDeleted={() => setDeleted(true)} onUncertain={() => setUncertain(true)} />
       ) : (
         <OpenFirst
+          uncertain={uncertain}
           onOpened={() => {
             openedHere.current = true;
+            setUncertain(false);
           }}
         />
       )}
@@ -117,11 +122,25 @@ function DeletedPanel() {
 }
 
 /** No session: the migration code opens the letterbox on this page, and the summary replaces this card. */
-function OpenFirst({ onOpened }: { onOpened: () => void }) {
+function OpenFirst({ uncertain, onOpened }: { uncertain: boolean; onOpened: () => void }) {
   const { t } = useI18n();
   const id = useId();
+  const uncertainRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (uncertain) uncertainRef.current?.focus();
+  }, [uncertain]);
   return (
     <div className={CARD}>
+      {uncertain ? (
+        <p
+          ref={uncertainRef}
+          role="alert"
+          tabIndex={-1}
+          className="mb-5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-sm font-medium leading-relaxed text-foreground"
+        >
+          {t("mailbox.sessionEnded")}
+        </p>
+      ) : null}
       <h2 id={`${id}-title`} className="text-base font-semibold tracking-tight text-foreground">
         {t("mailbox.openWithCode")}
       </h2>
@@ -140,31 +159,56 @@ function OpenFirst({ onOpened }: { onOpened: () => void }) {
   );
 }
 
-function DeleteMailbox({ onDeleted }: { onDeleted: () => void }) {
+/** Whether the session is gone: an answer that says so, or `/session/me` when no answer came. */
+async function sessionEnded(failure: unknown): Promise<boolean> {
+  if (failure instanceof ApiError && failure.status === 401) return true;
+  try {
+    return (await getMe()).user === null;
+  } catch {
+    return false;
+  }
+}
+
+function DeleteMailbox({ onDeleted, onUncertain }: { onDeleted: () => void; onUncertain: () => void }) {
   const { t } = useI18n();
   const { clear } = useSession();
-  const handleAuthError = useAuthErrorHandler();
-  const contents = useApiQuery("mailbox", (signal) => getMailbox({ signal }), { auth: "user" });
+  const contents = useApiQuery("mailbox", (signal) => getMailbox({ signal }));
+  const signedOut = contents.error instanceof ApiError && contents.error.status === 401;
+  useEffect(() => {
+    // The session had ended before anything was asked for: the page asks for the migration code.
+    if (signedOut) clear("user");
+  }, [signedOut, clear]);
   const [accepted, setAccepted] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  async function handleDelete() {
+  async function handleDelete(anonymousHandle: string) {
     setError(null);
     setDeleting(true);
     try {
-      await deleteMailbox();
+      await deleteMailbox({ anonymousHandle });
       // First the closing words, then the session: without them the page would ask for a migration code.
       onDeleted();
       clear("user");
     } catch (failure) {
+      if (fieldErrorCode(failure, "anonymousHandle") !== null) {
+        // Another tab opened another letterbox: show that one, and ask again from the start.
+        setAccepted(false);
+        setError("mailbox.another");
+        await contents.refetch();
+      } else if (await sessionEnded(failure)) {
+        onUncertain();
+        clear("user");
+        return;
+      } else {
+        setError(errorKey(failure));
+      }
       setDeleting(false);
-      if (!handleAuthError(failure, "user")) setError(failure);
     }
   }
 
-  if (contents.error && !contents.data) {
+  if (contents.error && !contents.data && !signedOut) {
     return (
       <div role="alert" className={CARD}>
         <p className="text-sm leading-relaxed text-foreground">{t("mailbox.loadError")}</p>
@@ -176,9 +220,12 @@ function DeleteMailbox({ onDeleted }: { onDeleted: () => void }) {
   }
   if (!contents.data) return <PageSkeleton label={t("mailbox.loading")} />;
   const busy = deleting || undefined;
+  const { anonymousHandle } = contents.data;
+  const which = t("mailbox.which", { handle: anonymousHandle });
 
   return (
     <>
+      <p className="mt-6 text-base font-semibold text-foreground">{which}</p>
       <Contents contents={contents.data} />
 
       <div className={CARD}>
@@ -212,17 +259,22 @@ function DeleteMailbox({ onDeleted }: { onDeleted: () => void }) {
         </button>
         {error ? (
           <p role="alert" className="mt-2 text-sm font-semibold text-danger">
-            {t(errorKey(error))}
+            {t(error)}
           </p>
         ) : null}
         <ConfirmDialog
           open={confirming}
           onClose={(confirmed) => {
             setConfirming(false);
-            if (confirmed) void handleDelete();
+            if (confirmed) void handleDelete(anonymousHandle);
           }}
           title={t("mailbox.confirmTitle")}
-          description={<p>{t("mailbox.confirmDesc")}</p>}
+          description={
+            <>
+              <p className="font-semibold text-foreground">{which}</p>
+              <p>{t("mailbox.confirmDesc")}</p>
+            </>
+          }
           confirmLabel={t("mailbox.delete")}
         />
       </div>

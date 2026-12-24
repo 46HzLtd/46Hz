@@ -126,6 +126,8 @@ describe("the staff user list", () => {
   it("sends nothing until both fields are filled", async () => {
     const form = await openForm();
     await submit(form);
+    await type(form.querySelector('input[name="anonymousHandle"]')!, "Letter ABCDE");
+    await submit(form);
     expect(deleteUserMailbox).not.toHaveBeenCalled();
   });
 
@@ -155,13 +157,35 @@ describe("the staff user list", () => {
 
   it("finds a letterbox by its handle and goes back to everyone", async () => {
     const search = container.querySelector<HTMLFormElement>('form[role="search"]')!;
-    vi.mocked(listAdminUsers).mockResolvedValue({ items: [] });
-    await type(search.querySelector("input")!, " zzzzz ");
+    const field = search.querySelector("input")!;
+    let answer: (value: { items: AdminUserItem[] }) => void = () => undefined;
+    vi.mocked(listAdminUsers).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    field.focus();
+    await type(field, " zzzzz ");
     await submit(search);
+    // The field, and the focus in it, stay while the answer loads.
+    expect(document.activeElement).toBe(field);
+    await act(async () => answer({ items: [] }));
+    await settle();
     expect(vi.mocked(listAdminUsers).mock.lastCall?.[0]).toEqual({ limit: 80, handle: "zzzzz" });
-    expect(container.textContent).toContain(ko("admin.userSearchEmpty"));
+    const said = () => [...container.querySelectorAll('[role="status"]')].map((status) => status.textContent);
+    expect(said()).toContain(ko("admin.userSearchEmpty"));
+
+    vi.mocked(listAdminUsers).mockResolvedValue({ items: [person("u1", "Letter ABCDE")] });
+    await type(field, "abcde");
+    await submit(search);
+    expect(said()).toContain(ko("admin.userSearchResult", { count: "1" }));
+
+    // A search that fails keeps the field too.
+    vi.mocked(listAdminUsers).mockRejectedValueOnce(new ApiError(500, "INTERNAL"));
+    await type(field, "fghij");
+    await submit(search);
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.querySelector('form[role="search"] input')).toBe(field);
+
     await act(async () => byText(ko("admin.userSearchClear")).click());
     await settle();
+    expect(document.activeElement).toBe(field);
     expect(vi.mocked(listAdminUsers).mock.lastCall?.[0]).toEqual({ limit: 80, handle: undefined });
   });
 });

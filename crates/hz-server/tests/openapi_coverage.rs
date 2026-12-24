@@ -149,7 +149,7 @@ fn spec_route_list() -> Vec<Operation> {
         // "My records" (compliance P11).
         op("GET", "/session/records"),
         op("GET", "/session/mailbox"),
-        op("DELETE", "/session/mailbox"),
+        op("POST", "/session/mailbox/delete"),
         op("POST", "/letters/preview"),
         op("GET", "/letters/{id}/draft"),
         op("DELETE", "/letters/{id}/draft"),

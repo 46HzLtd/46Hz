@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use hz_core::{ContentTranslation, TranslationTargetType, is_supported_locale, new_id};
 use sqlx::any::AnyRow;
 
-use super::{RowExt, SqlStorage, ms};
+use super::{Conn, Dialect, RowExt, SqlStorage, ms};
 use crate::engine::NewContentTranslation;
 use crate::error::{StorageError, StorageResult};
 
@@ -27,6 +27,41 @@ fn translation_from_row(row: &AnyRow) -> StorageResult<ContentTranslation> {
     })
 }
 
+/// Keeps the letter or reply a translation belongs to from being deleted until
+/// the caller's transaction ends; `NotFound` when it is gone. The AI answers
+/// seconds after it was asked, the text may have been deleted meanwhile, and
+/// nothing would ever delete a translation stored after that.
+///
+/// `FOR SHARE` waits for a deletion in progress, which locks what it deletes
+/// before it deletes the translations. A reply goes with its letter, or on its
+/// own when its writer's mailbox is deleted, so both rows are locked, the
+/// letter first like everywhere else.
+async fn hold_target(
+    conn: &mut Conn,
+    d: Dialect,
+    target_type: TranslationTargetType,
+    target_id: &str,
+) -> StorageResult<()> {
+    let lock = match d {
+        Dialect::Sqlite => "",
+        Dialect::Postgres => " FOR SHARE",
+    };
+    let steps: &[&str] = match target_type {
+        TranslationTargetType::Letter => &["SELECT id FROM letters WHERE id = $1"],
+        TranslationTargetType::Reply => &[
+            "SELECT id FROM letters WHERE id = (SELECT letter_id FROM replies WHERE id = $1)",
+            "SELECT id FROM replies WHERE id = $1",
+        ],
+    };
+    for sql in steps {
+        sqlx::query(&format!("{sql}{lock}"))
+            .bind(target_id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(StorageError::NotFound)?;
+    }
+    Ok(())
+}
 impl SqlStorage {
     pub(super) async fn get_translation_impl(
         &self,
@@ -103,7 +138,9 @@ impl SqlStorage {
         }
         let mut w = self.begin_write("upsert_translation").await?;
         let id = new_id();
+        let dialect = self.dialect;
         let result = async {
+            hold_target(w.conn(), dialect, input.target_type, &input.target_id).await?;
             sqlx::query(
                 "INSERT INTO content_translations \
                  (id, target_type, target_id, target_locale, source_locale, source_hash, \

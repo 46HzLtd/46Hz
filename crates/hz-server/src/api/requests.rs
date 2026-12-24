@@ -60,8 +60,8 @@ pub struct HoldTargetInput {
 }
 
 /// A preservation request. It opens nothing: while it is active the scheduled
-/// deletion skips what it names, and a letter or comment deleted meanwhile
-/// leaves a sealed copy. No answer to a user ever shows that it exists.
+/// deletion skips what it names, and a letter, reply or comment deleted
+/// meanwhile leaves a sealed copy. No answer to a user ever shows that it exists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PreservationHoldDto {

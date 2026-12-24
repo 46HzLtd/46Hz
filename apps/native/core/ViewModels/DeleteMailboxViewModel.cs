@@ -11,27 +11,30 @@ using Hz46.Core.Vault;
 namespace Hz46.Core.ViewModels;
 
 /// <summary>
-/// Deletes the whole letterbox (<c>DELETE /session/mailbox</c>, pushed from Settings). First it says what goes and what
-/// stays (<c>GET /session/mailbox</c>); the button works once the user has ticked that it cannot be undone, and asks
-/// once more. With the letterbox go this server's vault entries, the migration code saved on this device and the session.
-/// Nothing is removed from the device while the server still has the letterbox.
+/// Deletes the whole letterbox (<c>POST /session/mailbox/delete</c>, pushed from Settings). First it says which one it is,
+/// what goes and what stays (<c>GET /session/mailbox</c>); the button works once the user has ticked that it cannot be
+/// undone, and asks once more. With the letterbox go this server's vault entries, the migration code saved on this device
+/// and the session. Nothing is removed from the device while the server still has the letterbox, or may have it: when the
+/// answer was lost and the session is gone, the saved code is how the user finds out.
 /// </summary>
 public sealed partial class DeleteMailboxViewModel : ViewModelBase
 {
     private readonly HzApiClient _api;
     private readonly ActiveServerContext _active;
+    private readonly SessionStore _sessions;
     private readonly KeepsakeVaultService _vault;
     private readonly PrivacyPolicyLink _privacy;
     private readonly IDialogs _dialogs;
     private readonly INavigator _navigator;
     private readonly ISessionRouter _router;
 
-    public DeleteMailboxViewModel(HzApiClient api, ActiveServerContext active, KeepsakeVaultService vault, PrivacyPolicyLink privacy,
-        IDialogs dialogs, INavigator navigator, ISessionRouter router, I18nService i18n)
+    public DeleteMailboxViewModel(HzApiClient api, ActiveServerContext active, SessionStore sessions, KeepsakeVaultService vault,
+        PrivacyPolicyLink privacy, IDialogs dialogs, INavigator navigator, ISessionRouter router, I18nService i18n)
         : base(i18n)
     {
         _api = api ?? throw new ArgumentNullException(nameof(api));
         _active = active ?? throw new ArgumentNullException(nameof(active));
+        _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _vault = vault ?? throw new ArgumentNullException(nameof(vault));
         _privacy = privacy ?? throw new ArgumentNullException(nameof(privacy));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
@@ -41,23 +44,34 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
 
     /// <summary>The server's answer; <c>null</c> until it arrived (nothing can be deleted before that).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasLoaded), nameof(GoesText), nameof(StaysText), nameof(AppealText), nameof(HasAppeal))]
+    [NotifyPropertyChangedFor(nameof(HasLoaded), nameof(WhichText), nameof(GoesText), nameof(StaysText), nameof(AppealText), nameof(HasAppeal))]
     [NotifyCanExecuteChangedFor(nameof(DeleteCommand))]
     public partial MailboxResponse? Contents { get; private set; }
 
     public bool HasLoaded => Contents is not null;
 
-    /// <summary>Reading what goes failed. A failed deletion offers no "try again" next to its error: the button that
-    /// deletes, and asks again, is still there.</summary>
+    /// <summary>Busy reading what goes (later, busy means deleting).</summary>
+    public bool IsLoading => IsBusy && !HasLoaded;
+
+    /// <summary>Which letterbox: its handle, and the server it is on.</summary>
+    public string WhichText => F(LocaleKeys.MailboxWhich, ("handle", Contents?.AnonymousHandle))
+        + (_active.Current?.NameFor(I18n.CurrentLocale) is { Length: > 0 } server ? $" ({server})" : string.Empty);
+
+    /// <summary>Reading what goes failed: the error stands at the top, with a "try again".</summary>
     public bool CanRetryLoad => HasError && !HasLoaded;
+
+    /// <summary>Deleting failed: the error stands next to the button that deletes, which is still there.</summary>
+    public bool HasDeleteError => HasError && HasLoaded;
 
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
         base.OnPropertyChanged(e);
-        if (e.PropertyName is nameof(HasError) or nameof(HasLoaded))
+        if (e.PropertyName is nameof(HasError) or nameof(HasLoaded) or nameof(IsBusy))
         {
+            OnPropertyChanged(nameof(IsLoading));
             OnPropertyChanged(nameof(CanRetryLoad));
+            OnPropertyChanged(nameof(HasDeleteError));
         }
     }
 
@@ -129,27 +143,54 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanDelete))]
     private async Task DeleteAsync()
     {
-        var confirmed = await _dialogs.ConfirmAsync(T(LocaleKeys.MailboxConfirmTitle), T(LocaleKeys.MailboxConfirmDesc),
-            T(LocaleKeys.MailboxDelete), T(LocaleKeys.CommonCancel));
-        if (!confirmed || _active.Origin is not { } origin)
+        if (Contents?.AnonymousHandle is not { } handle || _active.Origin is not { } origin)
         {
             return;
         }
-        if (!await RunAsync(() => _api.DeleteMailboxAsync()))
+        var confirmed = await _dialogs.ConfirmAsync(T(LocaleKeys.MailboxConfirmTitle),
+            WhichText + "\n" + T(LocaleKeys.MailboxConfirmDesc), T(LocaleKeys.MailboxDelete), T(LocaleKeys.CommonCancel));
+        if (!confirmed)
         {
-            // The error shows and everything on this device stays, so trying again works.
             return;
+        }
+        ApiException? failure = null;
+        var deleted = await RunAsync(() => _api.DeleteMailboxAsync(handle), ex =>
+        {
+            failure = ex;
+            return false;
+        });
+        if (deleted)
+        {
+            var cleared = await _vault.TryRemoveServerAsync(origin);
+            await _router.LeaveAsync(cleared ? LocaleKeys.MailboxDeleted : LocaleKeys.MailboxDeletedVaultKept);
+            return;
+        }
+        if (failure is not null && await IsSessionGoneAsync(failure))
+        {
+            // Nothing says whether the letterbox is gone (the answer may have been lost): the vault and the saved code
+            // stay on this device, and the notice says how to find out.
+            await _sessions.ClearTokenAsync(origin);
+            await _router.LeaveAsync(LocaleKeys.MailboxSessionEnded);
+        }
+        // Otherwise the error shows and everything on this device stays, so trying again works.
+    }
+
+    /// <summary>An answer that says so, or <c>GET /session/me</c> when no usable answer came.</summary>
+    private async Task<bool> IsSessionGoneAsync(ApiException failure)
+    {
+        if (failure.Code == ErrorCode.Unauthenticated)
+        {
+            return true;
         }
         try
         {
-            await _vault.RemoveServerAsync(origin);
+            return (await _api.GetMeAsync()).User is null;
         }
-        catch (KeepsakeVaultUnavailableException)
+        catch (ApiException ex)
         {
+            return ex.Code == ErrorCode.Unauthenticated;
         }
-        await _router.SignedOutAsync(LocaleKeys.MailboxDeleted);
     }
-
     /// <summary>The server's privacy policy in the system browser. Asks the API nothing.</summary>
     [RelayCommand]
     private async Task OpenPrivacyPolicyAsync()
