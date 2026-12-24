@@ -21,9 +21,10 @@ use hz_core::{
 };
 use hz_storage::{
     BuildBundleFn, BundleDraft, DeleteLetterOutcome, Dialect, DisclosureTarget, HoldItem,
-    NewComment, NewDisclosure, NewPreservationHold, NewStaffAccount, PreservationHold,
-    RegisterActor, SealCopyFn, SealedCopyInput, SealedCopyPayload, SealedTextValue, SqlStorage,
-    StaffAccount, StaffAccountUpdate, StaffPassphrase, StorageEngine, StorageError, testing,
+    MailboxDeletion, NewComment, NewDisclosure, NewPreservationHold, NewStaffAccount,
+    PreservationHold, RegisterActor, SealCopyFactory, SealCopyFn, SealedCopyInput,
+    SealedCopyPayload, SealedTextValue, SqlStorage, StaffAccount, StaffAccountUpdate,
+    StaffPassphrase, StorageEngine, StorageError, testing,
 };
 
 dual!(
@@ -32,6 +33,11 @@ dual!(
     preservation_blocks_the_purges_until_it_ends,
     a_letter_deleted_under_a_hold_keeps_a_silent_copy,
     a_comment_deleted_under_a_hold_keeps_a_silent_copy,
+    a_kept_reply_or_comment_can_still_be_provided,
+    a_deleted_letter_keeps_one_copy_for_each_covered_writing,
+    a_request_about_the_letter_does_not_keep_the_comment,
+    a_kept_copy_stays_until_every_request_about_it_ends,
+    deleting_a_comment_twice_never_shows_a_request,
     export_carries_only_the_named_items,
     an_emergency_provision_may_carry_the_text,
     provisions_show_in_my_records_only_when_marked_visible,
@@ -674,9 +680,18 @@ async fn a_letter_deleted_under_a_hold_keeps_a_silent_copy(s: SqlStorage) {
         "the author must not be able to tell"
     );
     let input = seen.lock().unwrap().pop().expect("the callback was called");
-    assert_eq!(input.troubling_reason, troubling_reason::PRESERVATION_HOLD);
-    assert_eq!(input.troubling_since, mins(5));
+    assert!(seen.lock().unwrap().is_empty(), "one copy, of the reply");
+    assert_eq!(
+        input.troubling_reason,
+        troubling_reason::PRESERVATION_HOLD_REPLY
+    );
+    assert_eq!(input.troubling_since, mins(1), "when the reply was written");
     assert_eq!(input.letter_id, letter.id);
+    assert_eq!(
+        (&input.item_id, &input.user_id),
+        (&reply.id, &responder.id),
+        "the copy is the responder's"
+    );
     assert_eq!(input.raw_text, "", "the letter itself was not named");
     assert_eq!(input.processed_text, None);
     assert_eq!(input.replies.len(), 1);
@@ -841,7 +856,15 @@ async fn a_comment_deleted_under_a_hold_keeps_a_silent_copy(s: SqlStorage) {
     .await
     .unwrap();
     let input = seen.lock().unwrap().pop().expect("the callback was called");
-    assert_eq!(input.troubling_reason, troubling_reason::PRESERVATION_HOLD);
+    assert_eq!(
+        input.troubling_reason,
+        troubling_reason::PRESERVATION_HOLD_COMMENT
+    );
+    assert_eq!(
+        input.troubling_since,
+        mins(2),
+        "when the comment was written"
+    );
     assert_eq!(input.user_id, responder.id, "the copy is the commenter's");
     assert_eq!(input.letter_id, letter.id);
     assert_eq!(input.raw_text, "");
@@ -886,6 +909,416 @@ async fn a_comment_deleted_under_a_hold_keeps_a_silent_copy(s: SqlStorage) {
     );
     // The letter is still there: only the comment was kept.
     assert!(s.get_letter(&letter.id).await.unwrap().is_some());
+}
+
+/// A reply and a comment go with their writer's mailbox while the letter they
+/// stand under stays: the copies the request kept can still be provided, by
+/// the name the paper gives, and never along with the letter.
+async fn a_kept_reply_or_comment_can_still_be_provided(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let leaving = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &letter.id, &leaving.id, mins(1)).await;
+    let comment = s
+        .add_comment(comment_input(&letter.id, &leaving.id, 2), mins(2))
+        .await
+        .unwrap();
+    hold(
+        &s,
+        &rep,
+        vec![
+            HoldItem::new(HoldTargetType::Reply, reply.id.clone()),
+            HoldItem::new(HoldTargetType::Comment, comment.id.clone()),
+            HoldItem::new(HoldTargetType::Letter, letter.id.clone()),
+        ],
+    )
+    .await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let factory: SealCopyFactory = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move || Some(capturing_seal(&seen)))
+    };
+    s.delete_mailbox(
+        &leaving.id,
+        MailboxDeletion::Owner,
+        mins(3),
+        Some(factory.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    // The copies are told apart by what they say themselves: the origin
+    // records go when their own period ends.
+    sqlx::query("DELETE FROM origin_records")
+        .execute(s.pool())
+        .await
+        .unwrap();
+
+    let provide = async |kind: OriginTargetType, id: &str, minute: i64| {
+        let export = s
+            .export_disclosure(
+                disclosure(
+                    &rep,
+                    DisclosureGround::Warrant,
+                    vec![target(kind, id, false, true)],
+                ),
+                builder(),
+                mins(minute),
+            )
+            .await
+            .unwrap();
+        let manifest = DisclosureBundle::from_bytes(&export.bundle)
+            .unwrap()
+            .check()
+            .unwrap();
+        (export, manifest)
+    };
+    for (kind, id, minute) in [
+        (OriginTargetType::Reply, &reply.id, 4),
+        (OriginTargetType::Comment, &comment.id, 5),
+    ] {
+        let (export, manifest) = provide(kind, id, minute).await;
+        assert_eq!(manifest.items.len(), 1);
+        let entry = &manifest.items[0];
+        assert_eq!(entry.kind, DisclosureItemKind::SealedCopy);
+        // A copy is bound to the letter it was written under; its own id is
+        // the writing's.
+        assert_eq!(
+            (entry.target_type, &entry.target_id, &entry.record_id),
+            (OriginTargetType::Letter, &letter.id, id)
+        );
+        // The case and the register say what the paper named.
+        assert_eq!(
+            (export.items[0].target_type, &export.items[0].target_id),
+            (kind, id)
+        );
+        assert_eq!(export.items[0].user_id, leaving.id);
+        let payload = export.entry.parsed_payload().unwrap();
+        assert_eq!(
+            (payload.items[0].target_type, &payload.items[0].target_id),
+            (HoldTargetType::from(kind), id)
+        );
+    }
+
+    // The letter is still there: naming it provides its text, nothing else.
+    let (_, manifest) = provide(OriginTargetType::Letter, &letter.id, 6).await;
+    assert_eq!(
+        manifest.items.iter().map(|i| i.kind).collect::<Vec<_>>(),
+        [DisclosureItemKind::Text]
+    );
+    // Deleted by its author: its own copy, and still not the other person's.
+    s.delete_letter_with_seal(&author.id, &letter.id, mins(7), factory())
+        .await
+        .unwrap();
+    let (_, manifest) = provide(OriginTargetType::Letter, &letter.id, 8).await;
+    assert_eq!(manifest.items.len(), 1);
+    assert_ne!(manifest.items[0].record_id, reply.id);
+    assert_ne!(manifest.items[0].record_id, comment.id);
+    assert_eq!(count(&s, "SELECT COUNT(*) AS n FROM sealed_items").await, 3);
+
+    // The period of the paper covers these copies too: both were written in
+    // the first two minutes.
+    for (kind, id) in [
+        (OriginTargetType::Reply, &reply.id),
+        (OriginTargetType::Comment, &comment.id),
+    ] {
+        let mut late = disclosure(
+            &rep,
+            DisclosureGround::Warrant,
+            vec![target(kind, id, false, true)],
+        );
+        late.period_from = Some(mins(3));
+        let refused = s
+            .export_disclosure(late, builder(), mins(9))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&refused, StorageError::Validation { code, .. } if *code == "outside_period"),
+            "{refused:?}"
+        );
+        // Neither is the other kind of writing.
+        let other = if kind == OriginTargetType::Reply {
+            OriginTargetType::Comment
+        } else {
+            OriginTargetType::Reply
+        };
+        assert!(
+            s.export_disclosure(
+                disclosure(
+                    &rep,
+                    DisclosureGround::Warrant,
+                    vec![target(other, id, false, true)],
+                ),
+                builder(),
+                mins(9),
+            )
+            .await
+            .is_err()
+        );
+    }
+}
+
+/// A letter goes with a reply and a comment somebody else wrote under it: each
+/// covered writing keeps a copy of its own, held and provided on its own.
+async fn a_deleted_letter_keeps_one_copy_for_each_covered_writing(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let writer = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &letter.id, &writer.id, mins(1)).await;
+    let comment = s
+        .add_comment(comment_input(&letter.id, &writer.id, 2), mins(2))
+        .await
+        .unwrap();
+    let one = |kind: HoldTargetType, id: &str| vec![HoldItem::new(kind, id.to_owned())];
+    let about_letter = hold(&s, &rep, one(HoldTargetType::Letter, &letter.id)).await;
+    let about_reply = hold(&s, &rep, one(HoldTargetType::Reply, &reply.id)).await;
+    let about_comment = hold(&s, &rep, one(HoldTargetType::Comment, &comment.id)).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    s.delete_letter_with_seal(&author.id, &letter.id, mins(3), Some(capturing_seal(&seen)))
+        .await
+        .unwrap();
+    let copies = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(
+        copies
+            .iter()
+            .map(|c| (
+                c.troubling_reason.as_str(),
+                c.user_id.as_str(),
+                c.raw_text.is_empty(),
+                c.replies.len(),
+                c.comments.len()
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (
+                troubling_reason::PRESERVATION_HOLD,
+                author.id.as_str(),
+                false,
+                0,
+                0
+            ),
+            (
+                troubling_reason::PRESERVATION_HOLD_REPLY,
+                writer.id.as_str(),
+                true,
+                1,
+                0
+            ),
+            (
+                troubling_reason::PRESERVATION_HOLD_COMMENT,
+                writer.id.as_str(),
+                true,
+                0,
+                1
+            ),
+        ]
+    );
+
+    // What a paper names is what it gets.
+    for (kind, id, user_id) in [
+        (OriginTargetType::Letter, &letter.id, &author.id),
+        (OriginTargetType::Reply, &reply.id, &writer.id),
+        (OriginTargetType::Comment, &comment.id, &writer.id),
+    ] {
+        let export = s
+            .export_disclosure(
+                disclosure(
+                    &rep,
+                    DisclosureGround::Warrant,
+                    vec![target(kind, id, false, true)],
+                ),
+                builder(),
+                mins(4),
+            )
+            .await
+            .unwrap();
+        assert_eq!(export.items.len(), 1);
+        assert_eq!(
+            (&export.items[0].target_id, &export.items[0].user_id),
+            (id, user_id)
+        );
+    }
+
+    // A later request about everything the writer wrote covers their two
+    // copies, not the letter's.
+    let about_writer = hold(&s, &rep, one(HoldTargetType::User, &writer.id)).await;
+    let left = async || {
+        let rows = sqlx::query("SELECT user_id FROM sealed_items ORDER BY user_id")
+            .fetch_all(s.pool())
+            .await
+            .unwrap();
+        rows.iter()
+            .map(|row| sqlx::Row::get::<String, _>(row, "user_id") == author.id)
+            .collect::<Vec<_>>()
+    };
+    for ended in [&about_reply, &about_comment] {
+        s.release_preservation_hold(&ended.id, &rep, mins(5))
+            .await
+            .unwrap();
+        assert_eq!(left().await.len(), 3);
+    }
+    s.release_preservation_hold(&about_letter.id, &rep, mins(6))
+        .await
+        .unwrap();
+    assert_eq!(left().await, [false, false]);
+    s.release_preservation_hold(&about_writer.id, &rep, mins(7))
+        .await
+        .unwrap();
+    assert!(left().await.is_empty());
+}
+
+/// The letter a comment stood under is somebody else's: a request about the
+/// letter does not keep the comment once the request about it has ended.
+async fn a_request_about_the_letter_does_not_keep_the_comment(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let writer = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    reply_as(&s, &letter.id, &writer.id, mins(1)).await;
+    let comment = s
+        .add_comment(comment_input(&letter.id, &writer.id, 2), mins(2))
+        .await
+        .unwrap();
+    let about_comment = hold(
+        &s,
+        &rep,
+        vec![HoldItem::new(HoldTargetType::Comment, comment.id.clone())],
+    )
+    .await;
+    hold(
+        &s,
+        &rep,
+        vec![HoldItem::new(HoldTargetType::Letter, letter.id.clone())],
+    )
+    .await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    s.delete_comment_with_seal(
+        &comment.id,
+        &writer.id,
+        mins(3),
+        Some(capturing_seal(&seen)),
+    )
+    .await
+    .unwrap();
+    let copies = "SELECT COUNT(*) AS n FROM sealed_items";
+    assert_eq!(count(&s, copies).await, 1);
+    s.release_preservation_hold(&about_comment.id, &rep, mins(4))
+        .await
+        .unwrap();
+    assert_eq!(count(&s, copies).await, 0);
+}
+
+/// A second request may name a reply or comment that is already gone but kept:
+/// its copy then stays until both requests have ended.
+async fn a_kept_copy_stays_until_every_request_about_it_ends(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let leaving = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &letter.id, &leaving.id, mins(1)).await;
+    let comment = s
+        .add_comment(comment_input(&letter.id, &leaving.id, 2), mins(2))
+        .await
+        .unwrap();
+    let named = || {
+        vec![
+            HoldItem::new(HoldTargetType::Reply, reply.id.clone()),
+            HoldItem::new(HoldTargetType::Comment, comment.id.clone()),
+        ]
+    };
+    let first = hold(&s, &rep, named()).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let factory: SealCopyFactory = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move || Some(capturing_seal(&seen)))
+    };
+    s.delete_mailbox(&leaving.id, MailboxDeletion::Owner, mins(3), Some(factory))
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM origin_records")
+        .execute(s.pool())
+        .await
+        .unwrap();
+
+    // So may one that names everything the person wrote.
+    let second = hold(&s, &rep, named()).await;
+    let third = hold(
+        &s,
+        &rep,
+        vec![HoldItem::new(HoldTargetType::User, leaving.id.clone())],
+    )
+    .await;
+    // Once the letter is gone too, without a copy of its own, a request about
+    // it would preserve nothing: it is refused, not registered.
+    s.delete_letter(&author.id, &letter.id, mins(4))
+        .await
+        .unwrap();
+    let refused = s
+        .create_preservation_hold(
+            hold_input(
+                &rep,
+                vec![HoldItem::new(HoldTargetType::Letter, letter.id.clone())],
+            ),
+            mins(4),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        is_validation(&refused, "targets[0]", "not_found"),
+        "{refused:?}"
+    );
+    let copies = "SELECT COUNT(*) AS n FROM sealed_items";
+    for (ended, left) in [(&first, 2), (&second, 2), (&third, 0)] {
+        s.release_preservation_hold(&ended.id, &rep, mins(5))
+            .await
+            .unwrap();
+        assert_eq!(count(&s, copies).await, left);
+    }
+}
+
+/// Two taps on "delete" at once: the second finds the comment gone, and the
+/// answers are the same whether or not a request made the first keep a copy.
+async fn deleting_a_comment_twice_never_shows_a_request(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let writer = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    reply_as(&s, &letter.id, &writer.id, mins(1)).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    for round in 0..8 {
+        let mut kept = 0;
+        for held in [false, true] {
+            let comment = s
+                .add_comment(comment_input(&letter.id, &writer.id, 2), mins(2))
+                .await
+                .unwrap();
+            if held {
+                hold(
+                    &s,
+                    &rep,
+                    vec![HoldItem::new(HoldTargetType::Comment, comment.id.clone())],
+                )
+                .await;
+                kept = 1;
+            }
+            let delete = async |by: &str| {
+                s.delete_comment_with_seal(&comment.id, by, mins(5), Some(capturing_seal(&seen)))
+                    .await
+            };
+            let (one, two) = tokio::join!(delete(&writer.id), delete(&author.id));
+            let gone = [&one, &two]
+                .iter()
+                .filter(|outcome| matches!(outcome, Err(StorageError::NotFound)))
+                .count();
+            assert!(
+                gone == 1 && (one.is_ok() || two.is_ok()),
+                "round {round}, held {held}: {one:?} {two:?}"
+            );
+        }
+        assert_eq!(seen.lock().unwrap().drain(..).count(), kept);
+    }
 }
 
 async fn export_carries_only_the_named_items(s: SqlStorage) {

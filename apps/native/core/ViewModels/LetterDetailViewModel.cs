@@ -143,7 +143,7 @@ public enum LetterViewMode
 /// automatically), delete, and an offline read from the vault. A letter of the counselor pool (14 to 17) has no
 /// resonance meter or expansion, says that a counselor answers it, and its counselors' replies carry their own badge.
 /// </summary>
-public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<HzEventMessage>
+public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<HzEventMessage>, IRecipient<LetterboxLeftMessage>
 {
     private readonly HzApiClient _api;
     private readonly ActiveServerContext _active;
@@ -169,6 +169,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         _clipboard = clipboard ?? throw new ArgumentNullException(nameof(clipboard));
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<HzEventMessage>(this);
+        messenger.Register<LetterboxLeftMessage>(this);
         ReplyTypeOptions = [.. LabelKeys.ReplyTypes.Select(t => new OptionItem<ReplyType>(i18n, t, LabelKeys.Of(t)))];
     }
 
@@ -431,6 +432,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         base.ApplyParameters(parameters);
         if (parameters.TryGetValue(NavParams.LetterId, out var value) && value is string id)
         {
+            IsAbandoned = false;
             if (id != LetterId)
             {
                 _detail = null;
@@ -446,6 +448,11 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
 
     public override async Task OnAppearingAsync()
     {
+        if (IsAbandoned)
+        {
+            await _navigator.GoBackAsync();
+            return;
+        }
         // The server's config (the months in the comment form's notice) is asked for beside the letter, not ahead of
         // it: an unreachable server must not hold back the vault copy. It is nearly always cached already.
         var config = RefreshOriginNoticeAsync();
@@ -483,6 +490,11 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
             offline = IsOfflineError(ex);
             return offline;
         });
+        if (LetterId != letterId)
+        {
+            // The letterbox was left, or another letter opened, while this one was asked for.
+            return;
+        }
         if (detail is not null)
         {
             await ShowAsync(origin, detail);
@@ -495,6 +507,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
 
     private async Task ShowAsync(ServerOrigin origin, LetterDetailResponse detail)
     {
+        var asked = LetterId;
         var sameLetter = string.Equals(_detail?.Id, detail.Id, StringComparison.Ordinal);
         _detail = detail;
         IsOffline = false;
@@ -548,6 +561,11 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
                 CanGiveFeedback = detail.IsAuthor && !reply.IsMine,
                 IsKept = await SafeContainsReplyAsync(origin, reply.Id),
             };
+            if (LetterId != asked)
+            {
+                // Left while the vault was asked.
+                return;
+            }
             Replies.Add(item);
         }
         HasReplies = Replies.Count > 0;
@@ -555,9 +573,14 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         Comments.Clear();
         foreach (var comment in detail.Comments)
         {
+            var kept = await SafeContainsCommentAsync(origin, comment.Id);
+            if (LetterId != asked)
+            {
+                return;
+            }
             Comments.Add(new CommentItemViewModel(I18n, comment.Id, comment.SelectedText, comment.Content, comment.CreatedAt, comment.CanDelete)
             {
-                IsKept = await SafeContainsCommentAsync(origin, comment.Id),
+                IsKept = kept,
             });
         }
         HasComments = Comments.Count > 0;
@@ -565,16 +588,16 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         if (detail.IsAuthor)
         {
             // The vault follows the server: a letter it hides leaves the vault until it is shown again.
-            if (VaultLetter.FromDetail(origin, detail) is { } kept)
+            if (VaultLetter.FromDetail(origin, detail) is { } copy)
             {
-                await _vault.TrySaveLetterAsync(kept);
+                await _vault.TrySaveLetterAsync(copy);
             }
             else if (detail.Masked)
             {
                 await _vault.TryHideLetterAsync(origin, detail.Id);
             }
         }
-        IsLoaded = true;
+        IsLoaded = LetterId == asked;
     }
 
     private void ShowResonance(ResonanceState resonance)
@@ -604,6 +627,10 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         catch (KeepsakeVaultUnavailableException)
         {
             entry = null;
+        }
+        if (LetterId != letterId)
+        {
+            return;
         }
         if (entry is null)
         {
@@ -950,6 +977,33 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
 
     [RelayCommand]
     private Task BackAsync() => _navigator.GoBackAsync();
+
+    /// <summary>On Android this page can stay on its tab's stack after its person has left: nothing of the letter stays
+    /// on it.</summary>
+    public void Receive(LetterboxLeftMessage message)
+    {
+        IsAbandoned = true;
+        LetterId = null;
+        _detail = null;
+        IsLoaded = false;
+        IsNotFound = false;
+        IsAuthor = false;
+        IsOffline = false;
+        IsConfirmingRetainedDelete = false;
+        ApplyRetention(null);
+        ProcessedText = string.Empty;
+        RawText = null;
+        OnPropertyChanged(nameof(HasRawText));
+        RawSegments = ProcessedSegments = [];
+        Translation = null;
+        Tags = [];
+        Replies.Clear();
+        HasReplies = false;
+        Comments.Clear();
+        HasComments = false;
+        NoticeKey = null;
+        ErrorKey = null;
+    }
 
     public void Receive(HzEventMessage message)
     {

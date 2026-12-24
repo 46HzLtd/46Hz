@@ -14,6 +14,7 @@
 //! | `rotate_code:<userId>` | [`RateRule::AdminLogin`] | `POST /session/rotate-code` |
 //! | `diagnosis:<ip>` | [`RateRule::WriteLetter`] | `GET /diagnosis` |
 //! | `my_records:<userId>` | [`RateRule::WriteLetter`] | `GET /session/records` |
+//! | `mailbox:<userId>` | [`RateRule::WriteLetter`] | `GET /session/mailbox` (its deletion is never refused) |
 //! | `write_letter:<userId>` | [`RateRule::WriteLetter`] | `POST /letters/preview` |
 //! | `confirm_letter:<userId>` | [`RateRule::WriteLetter`] | `POST /letters` |
 //! | `comment:<userId>` | [`RateRule::WriteLetter`] | `POST /letters/{id}/comments` |
@@ -118,6 +119,9 @@ pub mod keys {
     }
     pub fn my_records(user_id: &str) -> String {
         format!("my_records:{user_id}")
+    }
+    pub fn mailbox(user_id: &str) -> String {
+        format!("mailbox:{user_id}")
     }
     pub fn write_letter(user_id: &str) -> String {
         format!("write_letter:{user_id}")
@@ -634,6 +638,7 @@ mod tests {
         assert_eq!(keys::comment("u1"), "comment:u1");
         assert_eq!(keys::rotate_code("u1"), "rotate_code:u1");
         assert_eq!(keys::my_records("u1"), "my_records:u1");
+        assert_eq!(keys::mailbox("u1"), "mailbox:u1");
         assert_eq!(keys::confirm_letter("u1"), "confirm_letter:u1");
     }
 }

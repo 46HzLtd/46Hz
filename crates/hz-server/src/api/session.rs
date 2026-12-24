@@ -4,7 +4,7 @@ use hz_core::{
     AgeRange, DisclosureItemKind, OnboardAgeRange, OriginTargetType, OriginTier, OsFamily,
     Redacted, ReplyType, SealState, StaffRole, User, redacted_presence,
 };
-use hz_storage::{UserDisclosure, UserOriginRecord, UserRecords, UserSealedCopy};
+use hz_storage::{MailboxContents, UserDisclosure, UserOriginRecord, UserRecords, UserSealedCopy};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -410,6 +410,59 @@ pub struct MeResponse {
     pub locale: String,
     pub theme: String,
     pub available_locales: Vec<LocaleOption>,
+}
+
+/// `GET /session/mailbox`: what deleting the caller's mailbox would take, and
+/// what of it stays. It never says that a preservation request covers
+/// something.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MailboxResponse {
+    /// Which mailbox this is: its display handle, so that nobody deletes
+    /// another one than they mean.
+    pub anonymous_handle: String,
+    /// The caller's letters, unsent drafts included.
+    pub letters: i64,
+    /// Replies the caller wrote to other people's letters: they disappear for
+    /// the people who received them too.
+    pub replies: i64,
+    /// Passage comments the caller wrote.
+    pub comments: i64,
+    /// Letters held for a safety review: a sealed copy of each stays after the
+    /// deletion (what `retainedOnDelete` says on the letter's own page).
+    pub retained_letters: i64,
+    /// When the last of those copies is deleted; `null` when none stays.
+    #[schema(required = true, format = DateTime)]
+    pub retained_until: Option<String>,
+    /// Live `retentionAppealContact`: where to object to a kept copy; `null`
+    /// when the operator set none (clients point to the privacy policy).
+    #[schema(required = true)]
+    pub contact: Option<String>,
+}
+
+/// `POST /session/mailbox/delete`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteMailboxRequest {
+    /// The handle `GET /session/mailbox` answered with, as the person saw it.
+    /// It must be the handle of the mailbox the session belongs to: in a
+    /// browser another tab may have opened another mailbox since.
+    pub anonymous_handle: String,
+}
+
+impl MailboxResponse {
+    pub fn new(anonymous_handle: &str, contents: &MailboxContents, contact: &str) -> Self {
+        let contact = contact.trim();
+        Self {
+            anonymous_handle: anonymous_handle.to_owned(),
+            letters: contents.letters,
+            replies: contents.replies,
+            comments: contents.comments,
+            retained_letters: contents.retained_letters,
+            retained_until: contents.retained_until.map(rfc3339),
+            contact: (!contact.is_empty()).then(|| contact.to_owned()),
+        }
+    }
 }
 
 /// `POST /session/logout` body (optional).

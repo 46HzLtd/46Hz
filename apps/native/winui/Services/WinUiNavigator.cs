@@ -80,6 +80,7 @@ public sealed class WinUiNavigator : INavigator
         AppRoutes.Exit => typeof(ExitSupportPage),
         AppRoutes.Settings => typeof(SettingsPage),
         AppRoutes.Records => typeof(MyRecordsPage),
+        AppRoutes.DeleteMailbox => typeof(DeleteMailboxPage),
         _ => null,
     };
 
@@ -90,7 +91,7 @@ public sealed class WinUiNavigator : INavigator
         nameof(WriteLetterPage) or nameof(ReviewDiffPage) => AppRoutes.Write,
         nameof(ReplyPoolPage) or nameof(ReplyComposerPage) => AppRoutes.Pool,
         nameof(ExitSupportPage) => AppRoutes.Exit,
-        nameof(SettingsPage) or nameof(MyRecordsPage) => AppRoutes.Settings,
+        nameof(SettingsPage) or nameof(MyRecordsPage) or nameof(DeleteMailboxPage) => AppRoutes.Settings,
         _ => null,
     };
 

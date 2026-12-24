@@ -18,7 +18,7 @@ public sealed record SparkItem(string Id, string Text, string Prompt);
 /// (hidden when the server disables them), the advisory on-device safety preview (PII and crisis lexicon,
 /// debounced) and <c>POST /letters/preview</c> → review screen.
 /// </summary>
-public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<LetterSubmittedMessage>
+public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<LetterSubmittedMessage>, IRecipient<LetterboxLeftMessage>
 {
     public static readonly TimeSpan SafetyDebounce = TimeSpan.FromMilliseconds(350);
 
@@ -39,6 +39,9 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     private readonly TimeProvider _time;
     private ITimer? _debounce;
 
+    /// <summary>Counts the letterboxes left: a preview asked for in one never opens in the next.</summary>
+    private int _left;
+
     public WriteLetterViewModel(HzApiClient api, ServerConfigService config, OfflineSafetyPreview safety, INavigator navigator,
         IMainThread mainThread, IMessenger messenger, I18nService i18n, IClipboard clipboard, TimeProvider? timeProvider = null)
         : base(i18n)
@@ -52,6 +55,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
         _time = timeProvider ?? TimeProvider.System;
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<LetterSubmittedMessage>(this);
+        messenger.Register<LetterboxLeftMessage>(this);
         Moods = [.. MoodKeys.Select(m => new OptionItem<string>(i18n, m.Id, m.Key))];
         SelectedMood = Moods[0];
         Prompts = [.. new[] { LocaleKeys.WritePrompt1, LocaleKeys.WritePrompt2, LocaleKeys.WritePrompt3, LocaleKeys.WritePrompt4 }
@@ -277,6 +281,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     {
         if (!CanReview) return;
         var submitted = Text;
+        var left = _left;
         SpamNotice = null;
         AssessNow();
         LetterDraft? draft = null;
@@ -298,7 +303,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
             return true;
         });
         if (HasSpamNotice && Text == submitted) await CopyOriginalAsync();
-        if (draft is not null)
+        if (draft is not null && left == _left)
         {
             await _navigator.GoToAsync(AppRoutes.Review, new Dictionary<string, object> { [NavParams.Draft] = draft });
         }
@@ -307,9 +312,19 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     [RelayCommand]
     private Task OpenExitAsync() => _navigator.GoToAsync(AppRoutes.Exit);
 
-    public void Receive(LetterSubmittedMessage message)
+    public void Receive(LetterSubmittedMessage message) => Clear();
+
+    public void Receive(LetterboxLeftMessage message)
+    {
+        _left++;
+        Clear();
+    }
+
+    private void Clear()
     {
         Text = string.Empty;
+        SpamNotice = null;
+        CopyStatus = null;
         Sparks.Clear();
         SuggestedTags = [];
         AssessNow();

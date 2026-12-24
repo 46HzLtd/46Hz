@@ -198,7 +198,7 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.Contains("all=true", _vm.Requests("POST", "/api/v1/session/logout").Single().Uri.Query, StringComparison.Ordinal);
         Assert.Null(await _vm.Sessions.GetTokenAsync(VmWorld.Origin));
         Assert.Empty(await _vm.Vault.GetLettersAsync(VmWorld.Origin));
-        Assert.Equal(["signout"], _vm.Router.Calls);
+        Assert.Equal(["forget", "leave"], _vm.Router.Calls);
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.Equal("Bearer " + VmWorld.Token, _vm.Requests("POST", "/api/v1/session/logout")[^1].Header("Authorization"));
         Assert.Null(await _vm.Sessions.GetTokenAsync(VmWorld.Origin));
         Assert.Empty(await _vm.Vault.GetLettersAsync(VmWorld.Origin));
-        Assert.Equal(["signout"], _vm.Router.Calls);
+        Assert.Equal(["forget", "leave"], _vm.Router.Calls);
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public sealed class SettingsViewModelTests : IDisposable
         await vm.LogoutCommand.ExecuteAsync(null);
 
         Assert.Null(await _vm.Sessions.GetTokenAsync(VmWorld.Origin));
-        Assert.Equal(["signout"], _vm.Router.Calls);
+        Assert.Equal(["leave"], _vm.Router.Calls);
     }
 
     [Fact]
@@ -285,6 +285,18 @@ public sealed class SettingsViewModelTests : IDisposable
 
         Assert.Equal((AppRoutes.Records, false), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Root));
         Assert.Null(_vm.Navigator.Last.Parameters);
+        Assert.Empty(_vm.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task Deleting_the_letterbox_opens_a_screen_of_its_own_and_deletes_nothing_here()
+    {
+        var vm = Create();
+
+        await vm.OpenDeleteMailboxCommand.ExecuteAsync(null);
+
+        Assert.Equal((AppRoutes.DeleteMailbox, false), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Root));
+        Assert.Empty(_vm.Dialogs.Shown);
         Assert.Empty(_vm.Handler.Requests);
     }
 

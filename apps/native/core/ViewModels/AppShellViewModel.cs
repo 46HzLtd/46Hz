@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Hz46.Core.Api;
 using Hz46.Core.Discovery;
 using Hz46.Core.Generated;
@@ -20,6 +21,14 @@ public interface ISessionRouter
 
     /// <summary>Signed out on this server (logout or expiry): stop live events, back to onboarding.</summary>
     Task SignedOutAsync(string? notice = null);
+
+    /// <summary>The user leaves this letterbox on purpose (logout, deletion): the screens forget what they still hold of
+    /// the person (<see cref="LetterboxLeftMessage"/>). Comes before the device's vault is cleared, so that a screen still
+    /// loading does not write into it again.</summary>
+    void ForgetLetterbox();
+
+    /// <summary><see cref="ForgetLetterbox"/>, then <see cref="SignedOutAsync"/>.</summary>
+    Task LeaveAsync(string? notice = null);
 
     /// <summary>The saved server failed its health check but this device holds a session for it: open the inbox from
     /// the keepsake vault (read-only). <paramref name="failure"/> is why the check failed: when the server only gave no
@@ -48,6 +57,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
     private readonly LiveEventsService _live;
     private readonly INavigator _navigator;
     private readonly IMainThread _mainThread;
+    private readonly IMessenger _messenger;
     private bool _recovering;
 
     /// <summary>A trigger arrived while a recovery check ran (see <see cref="RecoverAsync"/>).</summary>
@@ -66,6 +76,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         LiveEventsService live,
         INavigator navigator,
         IMainThread mainThread,
+        IMessenger messenger,
         I18nService i18n)
         : base(i18n)
     {
@@ -77,6 +88,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         _live = live ?? throw new ArgumentNullException(nameof(live));
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
         _mainThread = mainThread ?? throw new ArgumentNullException(nameof(mainThread));
+        _messenger = messenger ?? throw new ArgumentNullException(nameof(messenger));
 
         _sessions.SessionExpired += OnSessionExpired;
         _sessions.AccountSuspended += OnAccountSuspended;
@@ -136,17 +148,18 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         await _config.GetAsync(refresh: true);
         if (!await _sessions.HasTokenAsync(origin))
         {
-            await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(notice));
+            await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(await EndedNoticeAsync(origin, notice)));
             return;
         }
         switch (await CheckSessionAsync())
         {
             case SessionCheck.NoUser:
-                await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(notice));
+                await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(await EndedNoticeAsync(origin, notice)));
                 return;
             case SessionCheck.Expired:
                 // The client already cleared the token for this origin.
-                await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(LocaleKeys.ErrorUnauthenticated));
+                await _navigator.GoToRootAsync(AppRoutes.Onboarding,
+                    Notice(await EndedNoticeAsync(origin, LocaleKeys.ErrorUnauthenticated)));
                 return;
             case SessionCheck.Suspended:
                 await _navigator.GoToRootAsync(AppRoutes.Exit, Notice(LocaleKeys.ErrorSuspended));
@@ -157,6 +170,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
                 EnterSession(offline: true, reconnects: true);
                 break;
             default:
+                await _sessions.SettleDeletionAsync(origin);
                 EnterSession(offline: false, reconnects: true);
                 break;
         }
@@ -174,7 +188,37 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         IsSignedIn = false;
         IsOffline = false;
         _live.Stop();
+        if (notice is null or LocaleKeys.ErrorUnauthenticated && _active.Origin is { } origin)
+        {
+            notice = await EndedNoticeAsync(origin, notice);
+        }
         await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(notice));
+    }
+
+    /// <summary>What onboarding says when the session on <paramref name="origin"/> is gone: <paramref name="notice"/>, or,
+    /// after a deletion whose answer was lost, that the letterbox may be gone too (once). The screens then forget the
+    /// person, as after leaving.</summary>
+    private async Task<string?> EndedNoticeAsync(ServerOrigin origin, string? notice)
+    {
+        if (!await _sessions.SettleDeletionAsync(origin))
+        {
+            return notice;
+        }
+        ForgetLetterbox();
+        return LocaleKeys.MailboxSessionEndedDevice;
+    }
+
+    public void ForgetLetterbox() => _messenger.Send(new LetterboxLeftMessage());
+
+    public async Task LeaveAsync(string? notice = null)
+    {
+        ForgetLetterbox();
+        if (_active.Origin is { } origin)
+        {
+            // Leaving on purpose is no ended session: nothing is said about an earlier deletion but `notice`.
+            await _sessions.SettleDeletionAsync(origin);
+        }
+        await SignedOutAsync(notice);
     }
 
     public async Task OpenOfflineAsync(HealthFailure? failure)
@@ -248,8 +292,18 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         }
     }
 
-    /// <summary>The event stream connected: the server answers.</summary>
-    private void OnServerAnswered(object? sender, EventArgs e) => _mainThread.BeginInvoke(() => _ = RecoverAsync());
+    /// <summary>The event stream connected: the server answers, and it knows this session.</summary>
+    private void OnServerAnswered(object? sender, EventArgs e) => _mainThread.BeginInvoke(() => _ = StreamConnectedAsync());
+
+    private async Task StreamConnectedAsync()
+    {
+        if (_active.Origin is { } origin)
+        {
+            // The letterbox is there: a deletion whose answer was lost did not happen.
+            await _sessions.SettleDeletionAsync(origin);
+        }
+        await RecoverAsync();
+    }
 
     /// <summary>A request to the active server succeeded (a screen's own refresh, say): the server answers.</summary>
     private void OnRequestSucceeded(object? sender, SessionEventArgs e)
@@ -337,6 +391,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         switch (check)
         {
             case SessionCheck.Valid:
+                await _sessions.SettleDeletionAsync(origin);
                 IsOffline = false;
                 await _config.GetAsync(refresh: true);
                 if (!IsSignedIn || IsOffline || _active.Origin != origin)

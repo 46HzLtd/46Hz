@@ -102,6 +102,10 @@ async fn a_kept_letter_never_holds_back_the_ones_after_it(s: SqlStorage) {
 async fn a_letter_under_a_preservation_request_keeps_a_silent_copy(s: SqlStorage) {
     let author = user(&s).await;
     let letter = approved(&s, &author.id).await;
+    // A second letter that no request covers, with a reply that one does.
+    let responder = user(&s).await;
+    let answered = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &answered.id, &responder.id, mins(1)).await;
     let account = s
         .create_staff_account(
             NewStaffAccount {
@@ -133,7 +137,10 @@ async fn a_letter_under_a_preservation_request_keeps_a_silent_copy(s: SqlStorage
             note: None,
             received_at: t0(),
             hold_days: 60,
-            targets: vec![HoldItem::new(HoldTargetType::Letter, letter.id.clone())],
+            targets: vec![
+                HoldItem::new(HoldTargetType::Letter, letter.id.clone()),
+                HoldItem::new(HoldTargetType::Reply, reply.id.clone()),
+            ],
             actor: rep,
         },
         mins(1),
@@ -150,8 +157,9 @@ async fn a_letter_under_a_preservation_request_keeps_a_silent_copy(s: SqlStorage
             .await
             .unwrap();
         assert!(run.deleted.is_empty(), "{run:?}");
-        assert_eq!(run.kept_for_seal, 1);
+        assert_eq!(run.kept_for_seal, 2);
         assert!(s.get_letter(&letter.id).await.unwrap().is_some());
+        assert!(s.get_reply(&reply.id).await.unwrap().is_some());
     }
 
     // With the seal: deleted, and a copy only the request sees is kept.
@@ -160,21 +168,27 @@ async fn a_letter_under_a_preservation_request_keeps_a_silent_copy(s: SqlStorage
         .delete_expired_mailbox_letters(mins(10), mins(21), Some(sealing(&calls)), 100)
         .await
         .unwrap();
-    assert_eq!(run.deleted.len(), 1);
+    assert_eq!(run.deleted.len(), 2);
     assert!(
-        !run.deleted[0].troubling_copy_kept,
+        run.deleted.iter().all(|d| !d.troubling_copy_kept),
         "a held copy is never reported"
     );
-    assert!(s.get_letter(&letter.id).await.unwrap().is_none());
-    let held_copies = count(
-        &s,
-        &format!(
-            "SELECT COUNT(*) AS n FROM sealed_items WHERE letter_id = '{}' AND hold_only",
-            letter.id
-        ),
-    )
-    .await;
-    assert_eq!(held_copies, 1);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "the letter and the reply that are covered, nothing else"
+    );
+    for id in [&letter.id, &answered.id] {
+        assert!(s.get_letter(id).await.unwrap().is_none());
+        let held_copies = count(
+            &s,
+            &format!(
+                "SELECT COUNT(*) AS n FROM sealed_items WHERE letter_id = '{id}' AND hold_only"
+            ),
+        )
+        .await;
+        assert_eq!(held_copies, 1);
+    }
 }
 
 async fn stamp_of(s: &SqlStorage, user_id: &str) -> Option<i64> {

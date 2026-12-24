@@ -1441,13 +1441,13 @@ impl std::fmt::Debug for SealedCopyReportReason {
     }
 }
 
-/// Plaintext payload handed to `SealCopyFn` inside `delete_letter_with_seal`
-/// (and `delete_comment_with_seal`) ONLY when the deleted letter (or any of
-/// its replies or comments) is `TROUBLING`, or an active preservation request
-/// covers something that is being deleted. In the second case alone,
-/// `troubling_reason` is `hz_core::moderation::troubling_reason::PRESERVATION_HOLD`
-/// and `raw_text` is empty unless the request covers the letter itself.
-/// Storage never retains this input.
+/// Plaintext payload handed to `SealCopyFn` by a deletion ONLY for a letter
+/// that is `TROUBLING` (or has a reply or comment that is), and for each
+/// letter, reply and passage comment an active preservation request covers.
+/// In the second case alone, `troubling_reason` is
+/// `hz_core::moderation::troubling_reason::PRESERVATION_HOLD` for a letter and
+/// `…_REPLY` or `…_COMMENT` for a reply or comment, whose copy has its own id
+/// and an empty `raw_text`. Storage never retains this input.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SealedCopyInput {
     pub item_id: String,
@@ -1459,12 +1459,9 @@ pub struct SealedCopyInput {
     pub raw_text: String,
     pub processed_text: Option<String>,
     pub report_reasons: Vec<SealedCopyReportReason>,
-    /// Replies deleted with the letter that an active preservation request
-    /// covers (empty otherwise): the callback seals them into the same copy
-    /// (`hz_seal::SealedCopy::with_thread`).
+    /// The reply this is the copy of (empty otherwise).
     pub replies: Vec<SealedCopyReply>,
-    /// Passage comments deleted with the letter (or the one comment being
-    /// deleted) that an active preservation request covers.
+    /// The passage comment this is the copy of (empty otherwise).
     pub comments: Vec<SealedCopyComment>,
     /// Receipt-time `46hz-raw-v1` seal of the letter's original text, carried
     /// verbatim into both `sealed_items.raw_sealed` and the `46hz-copy-v4` payload.
@@ -1569,11 +1566,11 @@ impl std::fmt::Debug for SealedCopyPayload {
     }
 }
 
-/// Caller-provided sealing callback invoked only for deleted `TROUBLING` letters.
-/// Returning `Ok(None)` (keys absent) or `Err(_)` causes a warning log and
-/// deletion without writing any `sealed_items` row.
+/// Caller-provided sealing callback, invoked once for each copy a deletion has
+/// to keep. Returning `Ok(None)` (keys absent) or `Err(_)` causes a warning log
+/// and deletion without writing that `sealed_items` row.
 pub type SealCopyFn =
-    Box<dyn FnOnce(SealedCopyInput) -> Result<Option<SealedCopyPayload>, String> + Send>;
+    Box<dyn Fn(SealedCopyInput) -> Result<Option<SealedCopyPayload>, String> + Send + Sync>;
 
 /// Makes a fresh [`SealCopyFn`] for each letter a daemon deletes (`None`
 /// when the server has no seal keys). The server builds it from its origin
@@ -1600,6 +1597,45 @@ pub struct ExpiredMailboxDeletion {
     /// Letters that needed a sealed copy that could not be made (no seal keys,
     /// or sealing failed): left in place for a later run.
     pub kept_for_seal: u64,
+}
+
+/// What deleting a mailbox would take, and what of it stays as a sealed copy
+/// ([`StorageEngine::mailbox_contents`]). Never says that a preservation
+/// request covers something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MailboxContents {
+    /// Letters of the person, unsent drafts included.
+    pub letters: i64,
+    /// Replies they wrote to other people's letters.
+    pub replies: i64,
+    /// Passage comments they wrote.
+    pub comments: i64,
+    /// Letters whose sealed copy stays after the deletion: the ones
+    /// [`StorageEngine::letter_retention_info`] calls retained.
+    pub retained_letters: i64,
+    /// When the last of those copies is deleted.
+    pub retained_until: Option<DateTime<Utc>>,
+}
+
+/// Who deletes a mailbox ([`StorageEngine::delete_mailbox`]).
+#[derive(Debug, Clone, Copy)]
+pub enum MailboxDeletion<'a> {
+    /// The person themselves.
+    Owner,
+    /// An admin, on the person's request; `reason` goes into the audit log.
+    Staff {
+        actor: &'a StaffActor,
+        reason: &'a str,
+    },
+}
+
+/// What [`StorageEngine::delete_mailbox`] did, for the event bus.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeletedMailbox {
+    /// Deleted letters that were in a peer's pool (`APPROVED`, `pool = PEER`).
+    pub pool_letters: Vec<String>,
+    /// Other people's letters the person held a lease on: free again.
+    pub released_letters: Vec<String>,
 }
 
 /// Staff-safe metadata view of a `sealed_items` row (no ciphertext payload).
@@ -2143,8 +2179,8 @@ impl HoldItem {
 }
 
 /// A preservation request as received. It opens nothing: while it is active
-/// the purges skip what it names, and a letter or comment deleted meanwhile
-/// leaves a sealed copy.
+/// the purges skip what it names, and a letter, reply or comment deleted
+/// meanwhile leaves a sealed copy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewPreservationHold {
     /// The requesting agency, as the paper names it.
@@ -2808,6 +2844,41 @@ pub trait StorageEngine: Send + Sync + 'static {
     ) -> StorageResult<User>;
     /// Newest first.
     async fn list_users(&self, limit: u32) -> StorageResult<Vec<AdminUserRow>>;
+    /// [`Self::list_users`] with only the people whose display handle contains
+    /// `handle` (case-insensitive; blank finds nobody).
+    async fn find_users_by_handle(
+        &self,
+        handle: &str,
+        limit: u32,
+    ) -> StorageResult<Vec<AdminUserRow>>;
+    /// What [`Self::delete_mailbox`] would delete and what would stay as a
+    /// sealed copy. `NotFound` for an unknown user or a counselor's row.
+    async fn mailbox_contents(
+        &self,
+        user_id: &str,
+        troubling_retention_months: u32,
+    ) -> StorageResult<MailboxContents>;
+    /// Deletes a mailbox for good, in one transaction: every letter of the
+    /// person (each the way its author deletes it, so a troubling or held one
+    /// keeps its sealed copy; unsent drafts without a trace), the replies and
+    /// passage comments they wrote on other people's letters (a sealed copy
+    /// stays only of what an active preservation request covers), their leases,
+    /// feedback and sessions, and the `users` row with its handle, transfer-code
+    /// digest, trust score and consent. Origin records, sealed copies and the
+    /// staff access log go when their own periods end; the moderation log and
+    /// the disclosure register, which hold no text of theirs, stay.
+    ///
+    /// Audited `MAILBOX_DELETED` on the user and `DELETED_WITH_MAILBOX` on each
+    /// sent letter and each reply. `NotFound` for an unknown user or a
+    /// counselor's row. A copy that cannot be sealed is logged and skipped, as
+    /// for [`Self::delete_letter_with_seal`].
+    async fn delete_mailbox(
+        &self,
+        user_id: &str,
+        by: MailboxDeletion<'_>,
+        now: DateTime<Utc>,
+        seal_copy: Option<SealCopyFactory>,
+    ) -> StorageResult<DeletedMailbox>;
     /// Daemon 3: deletes the `ORDINARY` origin records collected before
     /// `collected_before`, in short batches (each its own write transaction).
     /// `TROUBLING` records are never touched here, and neither is a record an
@@ -3434,7 +3505,8 @@ pub trait StorageEngine: Send + Sync + 'static {
     async fn purge_sealed_items(&self, troubling_before: DateTime<Utc>) -> StorageResult<u64>;
 
     /// Hard delete (cascade) + `DELETED_BY_AUTHOR`, first invoking `seal_copy`
-    /// if the letter or any of its replies/comments has a `TROUBLING` origin record.
+    /// if the letter or any of its replies/comments has a `TROUBLING` origin record,
+    /// and for whatever here an active preservation request covers.
     /// If sealing is skipped or fails, logs a warning and still deletes without
     /// storing plaintext.
     async fn delete_letter_with_seal(
@@ -3581,7 +3653,9 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// Refused with `Validation`, exporting and recording nothing:
     /// `ground` / `no_export` (a preservation request exports nothing);
     /// `targets[<n>]` / `origin_unavailable` (no sealed origin record),
-    /// `text_unavailable` (neither the text nor a sealed copy exists),
+    /// `text_unavailable` (neither the text nor a sealed copy exists; a
+    /// deleted letter answers with the copies made of it, whose period cannot
+    /// be checked; a reply or comment deleted on its own with its own copy),
     /// `outside_period`, `duplicate`, `nothing_selected`;
     /// `bundle` / `build_failed` or `invalid`.
     async fn export_disclosure(
@@ -3743,6 +3817,8 @@ pub trait StorageEngine: Send + Sync + 'static {
     ) -> StorageResult<Vec<ContentTranslation>>;
 
     /// Inserts or replaces the cached translation for `(target_type, target_id, target_locale)`.
+    /// `NotFound` when the letter or reply was deleted while the AI was asked:
+    /// nothing is stored then.
     async fn upsert_translation(
         &self,
         input: NewContentTranslation,

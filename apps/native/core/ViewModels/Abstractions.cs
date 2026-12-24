@@ -18,6 +18,9 @@ public static class AppRoutes
 
     /// <summary>"My records", pushed from Settings.</summary>
     public const string Records = "records";
+
+    /// <summary>Deleting the whole letterbox, pushed from Settings and "My records".</summary>
+    public const string DeleteMailbox = "delete-mailbox";
 }
 
 /// <summary>Navigation parameter names.</summary>

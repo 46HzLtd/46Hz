@@ -100,7 +100,7 @@ internal sealed class E2EDevice : IDisposable
         I18n.SetLocale("ko_KR");
         Config = new ServerConfigService(Api, Active, Store);
         Live = new LiveEventsService(new HzSseClient(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, Active, Sessions), Messenger, MainThread);
-        Shell = new AppShellViewModel(Selection, Active, Sessions, Api, Config, Live, Navigator, MainThread, I18n);
+        Shell = new AppShellViewModel(Selection, Active, Sessions, Api, Config, Live, Navigator, MainThread, Messenger, I18n);
         Vault = new KeepsakeVaultService(Path.Combine(stateDir, name + ".vault.db"), Store, I18n.Catalog);
         Messenger.Register<HzEventMessage>(this, (_, message) => Events.Enqueue(message.Event));
     }
@@ -189,7 +189,9 @@ internal sealed class E2EDevice : IDisposable
     public LetterDetailViewModel Detail() => new(Api, Active, Config, Vault, Navigator, new ScriptedDialogs(), Clipboard, Messenger, I18n);
 
 
-    public MyRecordsViewModel Records() => new(Api, Config, Privacy, Navigator, I18n);
+    public MyRecordsViewModel Records() => new(Api, Config, Privacy, Navigator, Messenger, I18n);
+
+    public DeleteMailboxViewModel DeleteMailbox() => new(Api, Active, Sessions, Vault, Privacy, new ScriptedDialogs(), Navigator, Shell, Messenger, I18n);
 
     public void Save() => Store.Save();
 
@@ -233,7 +235,7 @@ public sealed class MauiEndToEndTests
     /// app opens the staff console in the browser; the run approves through the staff API with the development
     /// moderator's three words) → a
     /// second device claims, coaches and submits → approval → the author's live stream receives reply.delivered → keep
-    /// the reply in the vault → the next launch reconnects straight to the saved server without contacting the indexer.
+    /// the reply in the vault → the responder deletes their letterbox → the next launch reconnects straight to the saved server without contacting the indexer.
     /// </summary>
     [E2EFact("online")]
     public async Task Online_discovery_onboarding_letter_reply_delivery_and_reconnect()
@@ -349,6 +351,7 @@ public sealed class MauiEndToEndTests
         responderOnboarding.HasConsented = true;
         await responderOnboarding.StartCommand.ExecuteAsync(null);
         Assert.Null(responderOnboarding.ErrorKey);
+        var responderCode = responderOnboarding.MigrationCode!;
         await responderOnboarding.ContinueCommand.ExecuteAsync(null);
         var pool = responder.Pool();
         await pool.OnAppearingAsync();
@@ -396,10 +399,30 @@ public sealed class MauiEndToEndTests
         var kept = await author.Vault.GetLetterAsync(origin, letterId);
         Assert.Single(kept!.Replies);
 
+        // 9. The responder deletes their letterbox while its live stream is open: signed out with the words for it, the
+        //    device forgets the session, the code opens nothing, and the reply is gone from the author's letterbox. The
+        //    copy the author kept in their vault stays theirs.
+        var leaving = responder.DeleteMailbox();
+        await leaving.OnAppearingAsync();
+        Assert.Null(leaving.ErrorKey);
+        Assert.Equal((0, 1), (leaving.Contents!.Letters, leaving.Contents.Replies));
+        leaving.HasAccepted = true;
+        await leaving.DeleteCommand.ExecuteAsync(null);
+        Assert.Null(leaving.ErrorKey);
+        Assert.False(responder.Shell.IsSignedIn);
+        Assert.False(responder.Live.IsRunning);
+        Assert.Equal(AppRoutes.Onboarding, responder.Navigator.Last.Route);
+        Assert.Equal(LocaleKeys.MailboxDeleted, responder.Navigator.Last.Parameters![NavParams.Notice]);
+        Assert.Null(await responder.Sessions.GetTokenAsync(origin));
+        var refused = await Assert.ThrowsAsync<ApiException>(() => responder.Api.RecoverAsync(new RecoverRequest { MigrationCode = responderCode }));
+        Assert.Equal(ErrorCode.InvalidCode, refused.Code);
+        Assert.Empty((await author.Api.GetLetterAsync(letterId)).Replies);
+        Assert.Single((await author.Vault.GetLetterAsync(origin, letterId))!.Replies);
+
         // The device itself never held a staff credential.
         Assert.DoesNotContain(author.ApiRequests, r => r.Path.StartsWith("/api/v1/admin/", StringComparison.Ordinal));
 
-        // 9. Next launch: straight to the saved server; the indexer is not contacted.
+        // 10. Next launch: straight to the saved server; the indexer is not contacted.
         author.Save();
         using (var relaunch = new E2EDevice(stateDir, "author", discovery))
         {

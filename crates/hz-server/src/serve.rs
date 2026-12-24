@@ -586,13 +586,9 @@ async fn run_inner(
     .await?;
     let scheduler = Scheduler::new(storage.clone(), state.settings.clone(), state.bus.clone())
         .with_clock(state.clock.clone())
-        .with_seal_copy(state.seal.clone().map(|seal| {
-            // A fresh sealing callback per letter the purge daemon deletes
-            // from an expired mailbox (troubling or held letters keep a copy).
-            let factory: hz_storage::SealCopyFactory =
-                std::sync::Arc::new(move || crate::origin::build_seal_copy_fn(Some(seal.clone())));
-            factory
-        }));
+        // For the letters the purge daemon deletes from an expired mailbox
+        // (troubling or held letters keep a copy).
+        .with_seal_copy(crate::origin::seal_copy_factory(state.seal.clone()));
     // Before the port is bound: the newest activity in the database was then
     // written before this start (see hz_scheduler::kept_time). A failure is
     // logged and retried by the purge daemon's first pass.

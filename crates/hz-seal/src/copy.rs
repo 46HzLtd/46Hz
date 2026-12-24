@@ -12,11 +12,14 @@
 //! copy was sealed under the v4 pure post-quantum seal system. Copies tagged
 //! `46hz-copy-v1` or `46hz-copy-v2` are refused.
 //!
-//! The same format carries what a preservation request kept (plan P9): when
-//! a letter or comment is deleted while an active request covers it, the
-//! copy also holds the covered replies and comments (`replies`, `comments`).
-//! A copy kept only for such a request has the reason `PRESERVATION_HOLD`,
-//! and an empty `rawText` unless the request covers the letter itself.
+//! The same format carries what a preservation request kept (plan P9): each
+//! letter, reply and comment that is deleted while an active request covers it
+//! gets a copy of its own. A letter kept only for a request has the reason
+//! `PRESERVATION_HOLD`. The copy of a reply or comment has an empty `rawText`,
+//! that one writing in `replies` or `comments`, the reason
+//! `PRESERVATION_HOLD_REPLY` or `PRESERVATION_HOLD_COMMENT`, and in
+//! `troublingSince` when it was written. (Servers up to 1.3 put the covered
+//! replies and comments of a deleted letter into the letter's own copy.)
 
 use std::fmt;
 

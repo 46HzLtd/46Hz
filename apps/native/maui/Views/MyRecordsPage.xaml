@@ -123,6 +123,8 @@
                         <Label Text="{i18n:Translate Key=records.eraseDesc}" />
                         <Button Text="{i18n:Translate Key=records.eraseLink}" Command="{Binding OpenLetterboxCommand}"
                                 Style="{StaticResource SecondaryButton}" />
+                        <Button Text="{i18n:Translate Key=mailbox.delete}" Command="{Binding OpenDeleteMailboxCommand}"
+                                Style="{StaticResource SecondaryButton}" />
                     </VerticalStackLayout>
                 </Border>
             </VerticalStackLayout>

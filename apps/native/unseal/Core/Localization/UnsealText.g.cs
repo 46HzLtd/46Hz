@@ -434,7 +434,7 @@ public static class UnsealKeys
     /// <summary>접속 기록</summary>
     public const string ItemKindOrigin = "unseal.item.kind.ORIGIN";
 
-    /// <summary>삭제된 편지의 사본</summary>
+    /// <summary>삭제된 글의 사본</summary>
     public const string ItemKindSealedCopy = "unseal.item.kind.SEALED_COPY";
 
     /// <summary>글</summary>
@@ -1234,7 +1234,7 @@ public sealed partial class UnsealText
     /// <summary>접속 기록</summary>
     public string ItemKindOrigin => Get(UnsealKeys.ItemKindOrigin);
 
-    /// <summary>삭제된 편지의 사본</summary>
+    /// <summary>삭제된 글의 사본</summary>
     public string ItemKindSealedCopy => Get(UnsealKeys.ItemKindSealedCopy);
 
     /// <summary>글</summary>

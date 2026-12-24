@@ -83,7 +83,254 @@ public sealed class AppShellViewModelTests : IDisposable
     }
 
     private AppShellViewModel Shell(DiscoveryWorld discovery) => new(
-        discovery.Selection, _vm.Active, _vm.Sessions, _vm.Api, _vm.Config, _live, _vm.Navigator, _vm.MainThread, _vm.I18n);
+        discovery.Selection, _vm.Active, _vm.Sessions, _vm.Api, _vm.Config, _live, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n);
+
+    /// <summary>The user leaves on purpose: the screens both apps keep alive forget the person. A session that merely
+    /// expires leaves the unsent letter for its writer.</summary>
+    [Fact]
+    public async Task Leaving_clears_what_the_kept_screens_hold_and_an_expiry_does_not()
+    {
+        var shell = Shell(new DiscoveryWorld(_vm));
+        _vm.Active.Connect(VmWorld.Server);
+        _vm.OnJson("GET", "/api/v1/letters/inbox", M.Inbox(M.InboxLetter("l1", "편지")), HzJsonContext.Default.InboxResponse);
+        var write = new WriteLetterViewModel(_vm.Api, _vm.Config, _vm.Safety, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n, _vm.Clipboard);
+        var inbox = new InboxViewModel(_vm.Api, _vm.Active, _vm.Vault, _vm.Navigator, _vm.Messenger, _vm.I18n);
+        await inbox.OnAppearingAsync();
+        Assert.True(inbox.HasLetters);
+        write.Text = "아직 보내지 않은 이야기";
+
+        await shell.SignedOutAsync(LocaleKeys.ErrorUnauthenticated);
+        Assert.Equal("아직 보내지 않은 이야기", write.Text);
+
+        await shell.LeaveAsync(LocaleKeys.MailboxDeleted);
+        Assert.Empty(write.Text);
+        Assert.Empty(inbox.Letters);
+        Assert.Empty(inbox.SentReplies);
+        Assert.False(inbox.HasLetters);
+        Assert.Equal((AppRoutes.Onboarding, true), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Root));
+        Assert.Equal(LocaleKeys.MailboxDeleted, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+    }
+
+    /// <summary>The refused deletion raises the shell's own "session ended" first; what the deletion has to say about
+    /// the letterbox is the notice that stays.</summary>
+    [Fact]
+    public async Task The_notice_of_an_unconfirmed_deletion_wins_over_the_expired_session()
+    {
+        var shell = Shell(new DiscoveryWorld(_vm));
+        _vm.Active.Connect(VmWorld.Server);
+        await shell.CompleteSignInAsync(AppRoutes.Settings);
+        _vm.OnJson("GET", "/api/v1/session/mailbox", new MailboxResponse { AnonymousHandle = "Letter ABCDE", Letters = 1 },
+            HzJsonContext.Default.MailboxResponse);
+        _vm.OnError("POST", "/api/v1/session/mailbox/delete", HttpStatusCode.Unauthorized, "UNAUTHENTICATED");
+        var vm = new DeleteMailboxViewModel(_vm.Api, _vm.Active, _vm.Sessions, _vm.Vault, _vm.Privacy, _vm.Dialogs, _vm.Navigator,
+            shell, _vm.Messenger, _vm.I18n);
+        await vm.OnAppearingAsync();
+        vm.HasAccepted = true;
+
+        await vm.DeleteCommand.ExecuteAsync(null);
+
+        Assert.False(shell.IsSignedIn);
+        Assert.Equal((AppRoutes.Onboarding, true), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Root));
+        Assert.Equal(LocaleKeys.MailboxSessionEndedDevice, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+    }
+
+    /// <summary>The answer to the deletion was lost while offline: when the session turns out to be gone later, the
+    /// letterbox may be deleted, which is more than "your session has ended".</summary>
+    [Fact]
+    public async Task A_session_gone_after_an_unanswered_deletion_says_what_may_have_happened()
+    {
+        var shell = Shell(new DiscoveryWorld(_vm));
+        _vm.Active.Connect(VmWorld.Server);
+        var write = new WriteLetterViewModel(_vm.Api, _vm.Config, _vm.Safety, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n, _vm.Clipboard);
+        write.Text = "아직 보내지 않은 이야기";
+        await _vm.Sessions.MarkDeletionUnconfirmedAsync(VmWorld.Origin);
+
+        await shell.SignedOutAsync(LocaleKeys.ErrorUnauthenticated);
+        Assert.Equal(LocaleKeys.MailboxSessionEndedDevice, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+        Assert.Empty(write.Text);
+
+        // Said once, and never about the next letterbox.
+        await shell.SignedOutAsync(LocaleKeys.ErrorUnauthenticated);
+        Assert.Equal(LocaleKeys.ErrorUnauthenticated, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+        await _vm.Sessions.MarkDeletionUnconfirmedAsync(VmWorld.Origin);
+        await _vm.Sessions.SetTokenAsync(VmWorld.Origin, "tok-of-another-letterbox");
+        Assert.False(await _vm.Sessions.SettleDeletionAsync(VmWorld.Origin));
+
+        // Signing out on purpose is not a session that ended.
+        await _vm.Sessions.MarkDeletionUnconfirmedAsync(VmWorld.Origin);
+        await shell.LeaveAsync();
+        Assert.Equal(AppRoutes.Onboarding, _vm.Navigator.Last.Route);
+        Assert.Null(_vm.Navigator.Last.Parameters);
+        Assert.False(await _vm.Sessions.SettleDeletionAsync(VmWorld.Origin));
+    }
+
+    /// <summary>The app was closed, or the user went to another server, before anything said what became of the deletion:
+    /// the next time this server is asked, the notice still comes, whatever tells that the session is gone.</summary>
+    [Theory]
+    [InlineData("no user")]
+    [InlineData("expired")]
+    [InlineData("no token")]
+    [InlineData("offline first")]
+    public async Task An_unanswered_deletion_is_remembered_until_the_session_is_asked_for(string how)
+    {
+        await _vm.Sessions.MarkDeletionUnconfirmedAsync(VmWorld.Origin);
+        _vm.OnJson("GET", "/api/v1/config/public", M.Config(), HzJsonContext.Default.PublicConfig);
+        _vm.OnJson("GET", "/api/v1/session/me", M.Me() with { User = null }, HzJsonContext.Default.MeResponse);
+        if (how == "expired")
+        {
+            _vm.OnError("GET", "/api/v1/session/me", HttpStatusCode.Unauthorized, "UNAUTHENTICATED");
+        }
+        else if (how == "no token")
+        {
+            await _vm.Sessions.ClearTokenAsync(VmWorld.Origin);
+        }
+        // A new shell, as after a restart.
+        var discovery = new DiscoveryWorld(_vm);
+        discovery.Health["https://seoul.46hz.kr"] = "kr-seoul-1";
+        var shell = Shell(discovery);
+        _vm.Active.Connect(VmWorld.Server);
+
+        if (how == "offline first")
+        {
+            _vm.Unreachable = true;
+            await shell.OpenOfflineAsync(HealthFailure.Unreachable);
+            await StreamWaitsOutItsBackoffAsync();
+            Assert.Equal(LocaleKeys.VaultOfflineNotice, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+            _vm.Unreachable = false;
+            await _vm.Config.GetAsync(refresh: true);
+        }
+        else
+        {
+            await shell.RouteAfterConnectAsync();
+        }
+
+        Assert.Equal(AppRoutes.Onboarding, _vm.Navigator.Last.Route);
+        Assert.Equal(LocaleKeys.MailboxSessionEndedDevice, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+        Assert.False(await _vm.Sessions.SettleDeletionAsync(VmWorld.Origin), "said once");
+    }
+
+    /// <summary>The event stream needs a session: once it connects the letterbox is known to be there, and a session that
+    /// ends much later is an ordinary one.</summary>
+    [Fact]
+    public async Task A_stream_that_connects_settles_an_unanswered_deletion()
+    {
+        _vm.Active.Connect(VmWorld.Server);
+        var shell = Shell(new DiscoveryWorld(_vm));
+        _vm.Unreachable = true;
+        await shell.CompleteSignInAsync(AppRoutes.Inbox);
+        await StreamWaitsOutItsBackoffAsync();
+        await _vm.Sessions.MarkDeletionUnconfirmedAsync(VmWorld.Origin);
+
+        _vm.Unreachable = false;
+        var stream = new ChannelStream();
+        _vm.On("GET", HzSseClient.StreamPath, _ => EventStream(stream));
+        _vm.Clock.Advance(TimeSpan.FromSeconds(1));
+        await WaitUntilAsync(() => _vm.Secure.GetAsync("hz46.deletion." + VmWorld.Origin.StorageId).GetAwaiter().GetResult() is null);
+
+        Assert.False(shell.IsOffline);
+        await shell.SignedOutAsync(LocaleKeys.ErrorUnauthenticated);
+        Assert.Equal(LocaleKeys.ErrorUnauthenticated, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+    }
+
+    /// <summary>Android keeps the pages opened on every tab: after leaving they hold nothing of the person, and one that
+    /// shows again only goes back.</summary>
+    [Fact]
+    public async Task Leaving_clears_the_opened_pages_too()
+    {
+        var shell = Shell(new DiscoveryWorld(_vm));
+        _vm.Active.Connect(VmWorld.Server);
+        _vm.OnJson("GET", "/api/v1/letters/l1", M.Detail("l1", replies: [M.Reply("r1")]), HzJsonContext.Default.LetterDetailResponse);
+        _vm.OnJson("POST", "/api/v1/letters/l2/claim", M.Claim("l2"), HzJsonContext.Default.ClaimResponse);
+        var letter = new LetterDetailViewModel(_vm.Api, _vm.Active, _vm.Config, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Clipboard,
+            _vm.Messenger, _vm.I18n);
+        letter.ApplyParameters(new Dictionary<string, object> { [NavParams.LetterId] = "l1" });
+        await letter.OnAppearingAsync();
+        var review = new ReviewDiffViewModel(_vm.Api, _vm.Active, _vm.Config, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Messenger,
+            _vm.Haptics, _vm.I18n);
+        review.ApplyParameters(new Dictionary<string, object> { [NavParams.Draft] = M.Draft() });
+        var reply = new ReplyComposerViewModel(_vm.Api, _vm.Config, _vm.Navigator, _vm.Accessibility, _vm.Haptics, _vm.MainThread,
+            _vm.Messenger, _vm.I18n, _vm.Clock);
+        reply.ApplyParameters(new Dictionary<string, object> { [NavParams.LetterId] = "l2" });
+        await reply.OnAppearingAsync();
+        reply.ReplyText = "아직 보내지 않은 답장";
+        _vm.OnJson("GET", "/api/v1/session/records", M.Records(origins: [M.OriginRecord("o1")]), HzJsonContext.Default.MyRecordsResponse);
+        _vm.OnJson("GET", "/api/v1/session/mailbox", new MailboxResponse { AnonymousHandle = "Letter ABCDE", Letters = 1 },
+            HzJsonContext.Default.MailboxResponse);
+        var records = new MyRecordsViewModel(_vm.Api, _vm.Config, _vm.Privacy, _vm.Navigator, _vm.Messenger, _vm.I18n);
+        await records.OnAppearingAsync();
+        var mailbox = new DeleteMailboxViewModel(_vm.Api, _vm.Active, _vm.Sessions, _vm.Vault, _vm.Privacy, _vm.Dialogs, _vm.Navigator,
+            shell, _vm.Messenger, _vm.I18n);
+        await mailbox.OnAppearingAsync();
+        mailbox.HasAccepted = true;
+        Assert.True(records.HasOrigins && mailbox.HasLoaded);
+        Assert.True(letter.IsLoaded && letter.HasReplies && review.HasDraft && reply.IsWriting);
+
+        await shell.LeaveAsync(LocaleKeys.MailboxDeleted);
+
+        Assert.Null(letter.LetterId);
+        Assert.False(letter.IsLoaded);
+        Assert.Empty(letter.ProcessedText);
+        Assert.Null(letter.RawText);
+        Assert.Empty(letter.RawSegments);
+        Assert.Empty(letter.Replies);
+        Assert.False(review.HasDraft);
+        Assert.Empty(review.RawText);
+        Assert.Empty(review.ProcessedText);
+        Assert.Empty(review.RawSegments);
+        Assert.Empty(reply.LetterText);
+        Assert.Empty(reply.ReplyText);
+        Assert.False(reply.IsWriting);
+        Assert.Equal(0, _vm.Clock.ActiveTimers);
+        Assert.False(records.HasLoaded);
+        Assert.Empty(records.Origins);
+        Assert.False(mailbox.HasLoaded);
+        Assert.False(mailbox.HasAccepted);
+        Assert.DoesNotContain("ABCDE", mailbox.WhichText, StringComparison.Ordinal);
+
+        var before = _vm.Navigator.BackCount;
+        foreach (var page in new ViewModelBase[] { letter, review, reply, records, mailbox })
+        {
+            await page.OnAppearingAsync();
+        }
+        Assert.Equal(before + 5, _vm.Navigator.BackCount);
+        Assert.False(mailbox.HasLoaded);
+    }
+
+    /// <summary>Whatever was asked for before leaving and answered after it is nobody's: it opens no page, fills no list
+    /// and writes nothing into the vault that was just cleared.</summary>
+    [Fact]
+    public async Task An_answer_that_comes_after_leaving_is_dropped()
+    {
+        _vm.Active.Connect(VmWorld.Server);
+        HttpResponseMessage AfterLeaving<T>(T body, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
+        {
+            _vm.Messenger.Send(new LetterboxLeftMessage());
+            return Responses.Json(HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(body, info));
+        }
+        _vm.On("GET", "/api/v1/letters/inbox", _ => AfterLeaving(M.Inbox(M.InboxLetter("l1", "편지")), HzJsonContext.Default.InboxResponse));
+        _vm.On("GET", "/api/v1/letters/l1", _ => AfterLeaving(M.Detail("l1"), HzJsonContext.Default.LetterDetailResponse));
+        _vm.On("POST", "/api/v1/letters/preview", _ => AfterLeaving(M.Draft(), HzJsonContext.Default.LetterDraft));
+
+        var inbox = new InboxViewModel(_vm.Api, _vm.Active, _vm.Vault, _vm.Navigator, _vm.Messenger, _vm.I18n);
+        await inbox.OnAppearingAsync();
+        Assert.False(inbox.HasLetters);
+        Assert.Empty(inbox.Letters);
+
+        var letter = new LetterDetailViewModel(_vm.Api, _vm.Active, _vm.Config, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Clipboard,
+            _vm.Messenger, _vm.I18n);
+        letter.ApplyParameters(new Dictionary<string, object> { [NavParams.LetterId] = "l1" });
+        await letter.OnAppearingAsync();
+        Assert.False(letter.IsLoaded);
+        Assert.Empty(letter.ProcessedText);
+
+        var write = new WriteLetterViewModel(_vm.Api, _vm.Config, _vm.Safety, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n, _vm.Clipboard);
+        write.Text = new string('가', 60);
+        await write.ReviewCommand.ExecuteAsync(null);
+        Assert.Single(_vm.Requests("POST", "/api/v1/letters/preview"));
+        Assert.DoesNotContain(_vm.Navigator.Calls, call => call.Route == AppRoutes.Review);
+
+        Assert.Empty(await _vm.Vault.GetLettersAsync(VmWorld.Origin));
+    }
 
     /// <summary>Waits (real time, at most 10 s) until <paramref name="condition"/> holds.</summary>
     private static async Task WaitUntilAsync(Func<bool> condition)

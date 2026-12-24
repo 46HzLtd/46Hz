@@ -3,9 +3,8 @@
 //!
 //! - A **preservation request** (`preservation_holds`, `hold_items`) opens
 //!   nothing. While it is active (`released_at IS NULL`) the purges skip what
-//!   it names ([`ORIGIN_HELD`], [`SEALED_ITEM_HELD`]), and deleting a letter
-//!   or comment it covers keeps a sealed copy silently (the helpers at the
-//!   end of this file, called by the letter and comment deletions).
+//!   it names ([`ORIGIN_HELD`], [`SEALED_ITEM_HELD`]), and deleting a letter,
+//!   reply or comment it covers keeps a sealed copy silently (`held.rs`).
 //! - A **provision** (`disclosure_cases`, `disclosure_items`) is one bundle
 //!   that left the server. Storage reads exactly the named rows inside the
 //!   write transaction, a callback seals the texts and builds the signed
@@ -43,7 +42,7 @@ use crate::engine::{
     BuildBundleFn, BundleDraft, BundleStoredItem, BundleTextInput, DisclosureCase,
     DisclosureCaseDetail, DisclosureExport, DisclosureItem, DisclosureReport, DisclosureTarget,
     HoldItem, NewDisclosure, NewPreservationHold, PreservationHold, RegisterActor, RegisterEntry,
-    RegisterVerification, SealedCopyComment, SealedCopyReply, UserDisclosure, UserDisclosureItem,
+    RegisterVerification, UserDisclosure, UserDisclosureItem,
 };
 use crate::error::{StorageError, StorageResult};
 use crate::migrate::{RETIRED_REGISTER_KINDS, SealResetPlan};
@@ -72,12 +71,16 @@ pub(crate) const ORIGIN_HELD: &str = "EXISTS (SELECT 1 FROM hold_items hi \
      OR (hi.target_type = 'USER' AND hi.target_id = o.user_id)))";
 
 /// `EXISTS` predicate: an active preservation request covers the sealed copy
-/// aliased `s` (the copy itself, its deleted letter, or everything its user
-/// wrote).
+/// aliased `s` (the copy itself, the letter, reply or comment it is the copy
+/// of, or everything its user wrote). The copy of a reply or comment has that
+/// writing's id; the letter it stood under does not cover it.
 pub(crate) const SEALED_ITEM_HELD: &str = "EXISTS (SELECT 1 FROM hold_items hi \
      JOIN preservation_holds ph ON ph.id = hi.hold_id WHERE ph.released_at IS NULL \
      AND ((hi.target_type = 'SEALED_COPY' AND hi.target_id = s.id) \
-     OR (hi.target_type = 'LETTER' AND hi.target_id = s.letter_id) \
+     OR (hi.target_type = 'LETTER' AND hi.target_id = s.letter_id AND s.troubling_reason \
+         NOT IN ('PRESERVATION_HOLD_REPLY', 'PRESERVATION_HOLD_COMMENT')) \
+     OR (hi.target_type = 'REPLY' AND hi.target_id = s.id) \
+     OR (hi.target_type = 'COMMENT' AND hi.target_id = s.id) \
      OR (hi.target_type = 'USER' AND hi.target_id = s.user_id)))";
 
 const HOLD_COLS: &str = "h.id, h.agency, h.document_number, h.request_sha256, h.note, h.received_at, \
@@ -410,27 +413,32 @@ async fn fetch_hold(
 }
 
 /// Whether something a preservation request names exists: the letter, reply
-/// or comment itself, an origin record written for it, a sealed copy of the
-/// letter, the user, or the sealed copy. A letter never sent (a `DRAFT`) is
+/// or comment itself, an origin record written for it, a sealed copy of it,
+/// the user or something of theirs, or the sealed copy. It accepts exactly
+/// what [`ORIGIN_HELD`] and [`SEALED_ITEM_HELD`] then keep. A letter never sent (a `DRAFT`) is
 /// never provided, so no request keeps one.
 async fn hold_target_exists(conn: &mut Conn, item: &HoldItem) -> StorageResult<bool> {
     let sql = match item.target_type {
         HoldTargetType::Letter => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM letters WHERE id = $1 AND status <> 'DRAFT') \
              OR EXISTS (SELECT 1 FROM origin_records WHERE target_type = 'LETTER' AND target_id = $1) \
-             OR EXISTS (SELECT 1 FROM sealed_items WHERE letter_id = $1)"
+             OR EXISTS (SELECT 1 FROM sealed_items WHERE letter_id = $1 AND troubling_reason \
+                 NOT IN ('PRESERVATION_HOLD_REPLY', 'PRESERVATION_HOLD_COMMENT'))"
         }
         HoldTargetType::Reply => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM replies WHERE id = $1) \
-             OR EXISTS (SELECT 1 FROM origin_records WHERE target_type = 'REPLY' AND target_id = $1)"
+             OR EXISTS (SELECT 1 FROM origin_records WHERE target_type = 'REPLY' AND target_id = $1) \
+             OR EXISTS (SELECT 1 FROM sealed_items WHERE id = $1 AND troubling_reason = 'PRESERVATION_HOLD_REPLY')"
         }
         HoldTargetType::Comment => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM letter_comments WHERE id = $1) \
-             OR EXISTS (SELECT 1 FROM origin_records WHERE target_type = 'COMMENT' AND target_id = $1)"
+             OR EXISTS (SELECT 1 FROM origin_records WHERE target_type = 'COMMENT' AND target_id = $1) \
+             OR EXISTS (SELECT 1 FROM sealed_items WHERE id = $1 AND troubling_reason = 'PRESERVATION_HOLD_COMMENT')"
         }
         HoldTargetType::User => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM users WHERE id = $1) \
-             OR EXISTS (SELECT 1 FROM origin_records WHERE user_id = $1)"
+             OR EXISTS (SELECT 1 FROM origin_records WHERE user_id = $1) \
+             OR EXISTS (SELECT 1 FROM sealed_items WHERE user_id = $1)"
         }
         HoldTargetType::SealedCopy => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM sealed_items WHERE id = $1)"
@@ -713,6 +721,11 @@ struct ExpectedItem {
     target_id: String,
     user_id: String,
     record_id: String,
+    /// The kind the paper named, when the bundle's entry names another: a
+    /// kept reply or comment leaves as a sealed copy, a copy is bound to the
+    /// letter it was written under, and its record id is the reply's or
+    /// comment's own.
+    named: Option<OriginTargetType>,
     /// A stored sealed value: the bundle must carry it byte for byte.
     stored: Option<String>,
     /// A text sealed for the bundle: SHA-256 of the text.
@@ -721,6 +734,16 @@ struct ExpectedItem {
     raw_sealed: Option<String>,
     /// Confirm-time `46hz-raw-v1` seal of an edited letter: byte for byte.
     edit_sealed: Option<String>,
+}
+
+impl ExpectedItem {
+    /// What the request named, for the register and the case's own list.
+    fn named_target(&self) -> (OriginTargetType, &str) {
+        match self.named {
+            Some(kind) => (kind, &self.record_id),
+            None => (self.target_type, &self.target_id),
+        }
+    }
 }
 
 /// The sealed origin records of one target, oldest first.
@@ -795,6 +818,39 @@ async fn live_text(
         edit_sealed: row.opt_text("edit_sealed")?,
     };
     Ok(Some((input, row.ts("created_at")?)))
+}
+
+/// The sealed copies a target without a live text left behind, as they are
+/// stored, oldest first.
+///
+/// A letter has the copies made when it was deleted. A reply or comment that
+/// went while a request covered it has one copy, whose id is its own and whose
+/// reason says which kind it is (`held::keep_held_writings`). Such a copy
+/// stands under the letter too, but it is another person's writing: naming the
+/// letter never brings it along.
+async fn kept_copies(
+    conn: &mut Conn,
+    target_type: OriginTargetType,
+    target_id: &str,
+) -> StorageResult<Vec<AnyRow>> {
+    let which = match target_type {
+        OriginTargetType::Letter => {
+            "s.letter_id = $1 AND s.troubling_reason NOT IN \
+             ('PRESERVATION_HOLD_REPLY', 'PRESERVATION_HOLD_COMMENT')"
+        }
+        OriginTargetType::Reply => "s.id = $1 AND s.troubling_reason = 'PRESERVATION_HOLD_REPLY'",
+        OriginTargetType::Comment => {
+            "s.id = $1 AND s.troubling_reason = 'PRESERVATION_HOLD_COMMENT'"
+        }
+    };
+    Ok(sqlx::query(&format!(
+        "SELECT s.id, s.letter_id, s.user_id, s.troubling_since, s.troubling_reason, s.sealed, \
+         s.content_sha256, s.raw_sealed FROM sealed_items s WHERE {which} \
+         ORDER BY s.created_at, s.id"
+    ))
+    .bind(target_id)
+    .fetch_all(&mut *conn)
+    .await?)
 }
 
 /// Checks the bundle the callback built against what was handed to it: the
@@ -947,6 +1003,7 @@ async fn export_tx(
                     target_id: item.target_id.clone(),
                     user_id: item.user_id.clone(),
                     record_id: item.record_id.clone(),
+                    named: None,
                     stored: Some(item.sealed.clone()),
                     text_sha256: None,
                     raw_sealed: None,
@@ -970,37 +1027,40 @@ async fn export_tx(
                     target_id: text.target_id.clone(),
                     user_id: text.user_id.clone(),
                     record_id: text.item_id.clone(),
+                    named: None,
                     stored: None,
                     text_sha256: Some(sha256_hex(text.text.as_bytes())),
                     raw_sealed: text.raw_sealed.clone(),
                     edit_sealed: text.edit_sealed.clone(),
                 });
                 texts.push(text);
-            } else if target.target_type == OriginTargetType::Letter {
-                // The letter was deleted: what was kept of it is sealed
-                // already, and leaves as it is stored.
-                let rows = sqlx::query(
-                    "SELECT s.id, s.user_id, s.troubling_since, s.troubling_reason, s.sealed, \
-                     s.content_sha256, s.raw_sealed FROM sealed_items s WHERE s.letter_id = $1 \
-                     ORDER BY s.created_at, s.id",
-                )
-                .bind(target_id.as_str())
-                .fetch_all(&mut *conn)
-                .await?;
+            } else {
+                // Deleted: what was kept of it is sealed already, and leaves
+                // as it is stored.
+                let rows = kept_copies(conn, target.target_type, &target_id).await?;
                 if rows.is_empty() {
                     return Err(StorageError::validation(&field, "text_unavailable"));
                 }
                 for row in &rows {
+                    let bound_at = row.ts("troubling_since")?;
+                    // The copy of one reply or comment carries when it was
+                    // written; a letter's carries when it became troubling or
+                    // was deleted, which says nothing about the period.
+                    if target.target_type != OriginTargetType::Letter
+                        && !in_period(bound_at, period_from, period_to)
+                    {
+                        return Err(StorageError::validation(&field, "outside_period"));
+                    }
                     let raw_sealed = row.opt_text("raw_sealed")?;
                     let item = BundleStoredItem {
                         item_id: new_id(),
                         ordinal: u32::try_from(expected.len()).unwrap_or(u32::MAX),
                         kind: DisclosureItemKind::SealedCopy,
                         target_type: OriginTargetType::Letter,
-                        target_id: target_id.clone(),
+                        target_id: row.text("letter_id")?,
                         user_id: row.text("user_id")?,
                         record_id: row.text("id")?,
-                        bound_at: whole_seconds(row.ts("troubling_since")?),
+                        bound_at: whole_seconds(bound_at),
                         content_sha256: row.text("content_sha256")?,
                         reason: Some(row.text("troubling_reason")?),
                         sealed: row.text("sealed")?,
@@ -1014,6 +1074,8 @@ async fn export_tx(
                         target_id: item.target_id.clone(),
                         user_id: item.user_id.clone(),
                         record_id: item.record_id.clone(),
+                        named: (target.target_type != OriginTargetType::Letter)
+                            .then_some(target.target_type),
                         stored: Some(item.sealed.clone()),
                         text_sha256: None,
                         raw_sealed,
@@ -1021,8 +1083,6 @@ async fn export_tx(
                     });
                     stored.push(item);
                 }
-            } else {
-                return Err(StorageError::validation(&field, "text_unavailable"));
             }
         }
     }
@@ -1085,6 +1145,7 @@ async fn export_tx(
     let mut items = Vec::with_capacity(expected.len());
     for (ordinal, (want, entry)) in expected.iter().zip(&manifest.items).enumerate() {
         let ordinal = i64::try_from(ordinal).unwrap_or(i64::MAX);
+        let (target_type, target_id) = want.named_target();
         sqlx::query(
             "INSERT INTO disclosure_items (id, case_id, ordinal, kind, target_type, target_id, \
              user_id, record_id, sealed_sha256) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
@@ -1093,8 +1154,8 @@ async fn export_tx(
         .bind(case_id.as_str())
         .bind(ordinal)
         .bind(want.kind.as_str())
-        .bind(want.target_type.as_str())
-        .bind(want.target_id.as_str())
+        .bind(target_type.as_str())
+        .bind(target_id)
         .bind(want.user_id.as_str())
         .bind(want.record_id.as_str())
         .bind(entry.sealed_sha256.as_str())
@@ -1105,8 +1166,8 @@ async fn export_tx(
             case_id: case_id.clone(),
             ordinal,
             kind: want.kind,
-            target_type: want.target_type,
-            target_id: want.target_id.clone(),
+            target_type,
+            target_id: target_id.to_owned(),
             user_id: want.user_id.clone(),
             record_id: want.record_id.clone(),
             sealed_sha256: entry.sealed_sha256.clone(),
@@ -1122,10 +1183,13 @@ async fn export_tx(
         period_to: period_to.map(iso_secs),
         items: expected
             .iter()
-            .map(|item| RegisterItem {
-                kind: Some(item.kind),
-                target_type: item.target_type.into(),
-                target_id: item.target_id.clone(),
+            .map(|item| {
+                let (target_type, target_id) = item.named_target();
+                RegisterItem {
+                    kind: Some(item.kind),
+                    target_type: target_type.into(),
+                    target_id: target_id.to_owned(),
+                }
             })
             .collect(),
         bundle_sha256: Some(bundle_sha256),
@@ -1775,160 +1839,6 @@ impl SqlStorage {
 
 // ─────────────────── deleting what a request covers ───────────────────
 
-/// What the active preservation requests cover of one letter and what would
-/// be deleted with it.
-pub(crate) struct LetterHoldCover {
-    /// The active requests that cover something here.
-    pub hold_ids: Vec<String>,
-    /// The letter itself is covered (named, or its author is).
-    pub letter: bool,
-    reply_ids: HashSet<String>,
-    comment_ids: HashSet<String>,
-    user_ids: HashSet<String>,
-}
-
-/// `None` when no active request covers the letter, its replies, its
-/// comments or anyone who wrote one of them.
-pub(crate) async fn letter_hold_cover(
-    conn: &mut Conn,
-    letter_id: &str,
-    author_id: &str,
-) -> StorageResult<Option<LetterHoldCover>> {
-    let rows = sqlx::query(
-        "SELECT hi.hold_id, hi.target_type, hi.target_id FROM hold_items hi \
-         JOIN preservation_holds ph ON ph.id = hi.hold_id WHERE ph.released_at IS NULL AND ( \
-             (hi.target_type = 'LETTER' AND hi.target_id = $1) \
-             OR (hi.target_type = 'REPLY' AND hi.target_id IN (SELECT id FROM replies WHERE letter_id = $1)) \
-             OR (hi.target_type = 'COMMENT' AND hi.target_id IN (SELECT id FROM letter_comments WHERE letter_id = $1)) \
-             OR (hi.target_type = 'USER' AND (hi.target_id = $2 \
-                 OR hi.target_id IN (SELECT responder_id FROM replies WHERE letter_id = $1) \
-                 OR hi.target_id IN (SELECT author_id FROM letter_comments WHERE letter_id = $1))) \
-         ) ORDER BY hi.hold_id",
-    )
-    .bind(letter_id)
-    .bind(author_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    if rows.is_empty() {
-        return Ok(None);
-    }
-    let mut cover = LetterHoldCover {
-        hold_ids: Vec::new(),
-        letter: false,
-        reply_ids: HashSet::new(),
-        comment_ids: HashSet::new(),
-        user_ids: HashSet::new(),
-    };
-    for row in &rows {
-        let hold_id = row.text("hold_id")?;
-        if !cover.hold_ids.contains(&hold_id) {
-            cover.hold_ids.push(hold_id);
-        }
-        let target_id = row.text("target_id")?;
-        match row.wire::<HoldTargetType>("target_type")? {
-            HoldTargetType::Letter => cover.letter = true,
-            HoldTargetType::Reply => {
-                cover.reply_ids.insert(target_id);
-            }
-            HoldTargetType::Comment => {
-                cover.comment_ids.insert(target_id);
-            }
-            HoldTargetType::User => {
-                if target_id == author_id {
-                    cover.letter = true;
-                }
-                cover.user_ids.insert(target_id);
-            }
-            HoldTargetType::SealedCopy => {}
-        }
-    }
-    Ok(Some(cover))
-}
-
-/// The replies of the letter that `cover` covers, oldest first.
-pub(crate) async fn held_replies(
-    conn: &mut Conn,
-    letter_id: &str,
-    cover: &LetterHoldCover,
-) -> StorageResult<Vec<SealedCopyReply>> {
-    if cover.reply_ids.is_empty() && cover.user_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let rows = sqlx::query(
-        "SELECT r.id, r.responder_id, r.raw_text, r.coached_text, r.raw_sealed, r.created_at \
-         FROM replies r WHERE r.letter_id = $1 ORDER BY r.created_at, r.id",
-    )
-    .bind(letter_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    let mut held = Vec::new();
-    for row in &rows {
-        let id = row.text("id")?;
-        if cover.reply_ids.contains(&id) || cover.user_ids.contains(&row.text("responder_id")?) {
-            held.push(SealedCopyReply {
-                reply_id: id,
-                raw_text: row.text("raw_text")?,
-                coached_text: row.text("coached_text")?,
-                created_at: whole_seconds(row.ts("created_at")?),
-                raw_sealed: row.opt_text("raw_sealed")?,
-            });
-        }
-    }
-    Ok(held)
-}
-
-/// The passage comments of the letter that `cover` covers, oldest first.
-pub(crate) async fn held_comments(
-    conn: &mut Conn,
-    letter_id: &str,
-    cover: &LetterHoldCover,
-) -> StorageResult<Vec<SealedCopyComment>> {
-    if cover.comment_ids.is_empty() && cover.user_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let rows = sqlx::query(
-        "SELECT c.id, c.author_id, c.selected_text, c.content, c.raw_sealed, c.created_at \
-         FROM letter_comments c WHERE c.letter_id = $1 ORDER BY c.created_at, c.id",
-    )
-    .bind(letter_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    let mut held = Vec::new();
-    for row in &rows {
-        let id = row.text("id")?;
-        if cover.comment_ids.contains(&id) || cover.user_ids.contains(&row.text("author_id")?) {
-            held.push(SealedCopyComment {
-                comment_id: id,
-                selected_text: row.text("selected_text")?,
-                content: row.text("content")?,
-                created_at: whole_seconds(row.ts("created_at")?),
-                raw_sealed: row.opt_text("raw_sealed")?,
-            });
-        }
-    }
-    Ok(held)
-}
-
-/// The active requests that cover one passage comment: it is named, or
-/// everything its author wrote is.
-pub(crate) async fn comment_hold_ids(
-    conn: &mut Conn,
-    comment_id: &str,
-    comment_author: &str,
-) -> StorageResult<Vec<String>> {
-    let rows = sqlx::query(
-        "SELECT DISTINCT hi.hold_id FROM hold_items hi \
-         JOIN preservation_holds ph ON ph.id = hi.hold_id WHERE ph.released_at IS NULL AND ( \
-             (hi.target_type = 'COMMENT' AND hi.target_id = $1) \
-             OR (hi.target_type = 'USER' AND hi.target_id = $2)) ORDER BY hi.hold_id",
-    )
-    .bind(comment_id)
-    .bind(comment_author)
-    .fetch_all(&mut *conn)
-    .await?;
-    rows.iter().map(|row| row.text("hold_id")).collect()
-}
-
 /// Names a sealed copy in each of `hold_ids`, so the copy is kept until the
 /// last of those requests ends.
 pub(crate) async fn attach_copy_to_holds(
@@ -1945,6 +1855,8 @@ pub(crate) async fn attach_copy_to_holds(
 
 #[cfg(test)]
 mod tests {
+    use hz_core::moderation::troubling_reason;
+
     use super::*;
 
     #[test]
@@ -1957,6 +1869,8 @@ mod tests {
                 vec![
                     HoldTargetType::SealedCopy,
                     HoldTargetType::Letter,
+                    HoldTargetType::Reply,
+                    HoldTargetType::Comment,
                     HoldTargetType::User,
                 ],
             ),
@@ -1972,6 +1886,14 @@ mod tests {
                 "only active requests"
             );
         }
+        // The reasons `kept_copies` and `hold_target_exists` tell copies apart by.
+        assert_eq!(
+            (
+                troubling_reason::PRESERVATION_HOLD_REPLY,
+                troubling_reason::PRESERVATION_HOLD_COMMENT
+            ),
+            ("PRESERVATION_HOLD_REPLY", "PRESERVATION_HOLD_COMMENT")
+        );
         // An origin record is matched by its own target type, which shares
         // the wire values of the three content kinds.
         for kind in OriginTargetType::ALL {

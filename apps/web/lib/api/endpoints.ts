@@ -36,6 +36,8 @@ import type {
   CreateProvisionRequest,
   CreateStaffRequest,
   DashboardResponse,
+  DeleteMailboxRequest,
+  DeleteUserMailboxRequest,
   OperationsReportResponse,
   DiagnosisPing,
   DiagnosisResponse,
@@ -48,6 +50,7 @@ import type {
   InboxResponse,
   LetterDetailResponse,
   LetterDraft,
+  MailboxResponse,
   MeResponse,
   ModerateRequest,
   ModerateResponse,
@@ -142,6 +145,20 @@ export const onboard = (body: OnboardRequest, o?: RequestOptions) =>
  * provisions. What is sealed never leaves the server.
  */
 export const getMyRecords = (o?: RequestOptions) => api<MyRecordsResponse>("/session/records", o);
+
+/**
+ * `GET /session/mailbox` — how much the caller's letterbox holds and how many of its letters leave a sealed copy when it
+ * is deleted (answered for a suspended user too).
+ */
+export const getMailbox = (o?: RequestOptions) => api<MailboxResponse>("/session/mailbox", o);
+
+/**
+ * `POST /session/mailbox/delete` → 204 — the letterbox and everything its owner wrote are gone for good; ends every
+ * session. It names the handle the person was shown: when another tab opened another letterbox since, hz-server refuses
+ * (`422`, `anonymousHandle` `mismatch`) and deletes nothing.
+ */
+export const deleteMailbox = (body: DeleteMailboxRequest, o?: RequestOptions) =>
+  api<void>("/session/mailbox/delete", { ...o, method: "POST", body });
 
 /** `POST /session/recover` — migration code → new device session (cookie). */
 export const recoverSession = (body: RecoverRequest, o?: RequestOptions) =>
@@ -377,8 +394,8 @@ export const submitCounselReply = (body: CounselReplyRequest, o?: RequestOptions
 export const listReports = (query: { limit?: number } = {}, o?: RequestOptions) =>
   api<ReportListResponse>("/admin/reports", { ...o, query });
 
-/** `GET /admin/users` (ADMIN) */
-export const listAdminUsers = (query: { limit?: number } = {}, o?: RequestOptions) =>
+/** `GET /admin/users` (ADMIN) — `handle`: only people whose display handle contains it. */
+export const listAdminUsers = (query: { limit?: number; handle?: string } = {}, o?: RequestOptions) =>
   api<AdminUserListResponse>("/admin/users", { ...o, query });
 
 /** `POST /admin/users/{id}/suspend` (ADMIN) */
@@ -388,6 +405,10 @@ export const suspendUser = (id: string, body: SuspensionRequest, o?: RequestOpti
 /** `POST /admin/users/{id}/unsuspend` (ADMIN) */
 export const unsuspendUser = (id: string, body: SuspensionRequest, o?: RequestOptions) =>
   api<SuspensionResponse>(`/admin/users/${seg(id)}/unsuspend`, { ...o, method: "POST", body });
+
+/** `POST /admin/users/{id}/delete` → 204 (ADMIN) — the whole letterbox, for good; the handle must be typed again. */
+export const deleteUserMailbox = (id: string, body: DeleteUserMailboxRequest, o?: RequestOptions) =>
+  api<void>(`/admin/users/${seg(id)}/delete`, { ...o, method: "POST", body });
 
 /** `GET /admin/support-resources` (ADMIN) */
 export const listAdminSupportResources = (o?: RequestOptions) =>

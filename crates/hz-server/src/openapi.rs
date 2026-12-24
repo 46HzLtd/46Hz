@@ -347,6 +347,8 @@ mod tests {
             "/api/v1/session/me",
             "/api/v1/session/logout",
             "/api/v1/session/records",
+            "/api/v1/session/mailbox",
+            "/api/v1/session/mailbox/delete",
             "/api/v1/events/stream",
             "/api/v1/events/letters/{id}",
         ] {
@@ -377,6 +379,7 @@ mod tests {
             "MyOriginRecord",
             "MySealedCopy",
             "MyProvision",
+            "MailboxResponse",
             "MeResponse",
             "LeaseUpdated",
             "HeartbeatEvent",

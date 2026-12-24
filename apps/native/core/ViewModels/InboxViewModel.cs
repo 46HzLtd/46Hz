@@ -125,12 +125,15 @@ public sealed class SentReplyItemViewModel : LocalizedObject
 /// Inbox (spec §4.5): the user's letters and sent replies; own letters are mirrored into the keepsake vault, and
 /// while the server is unreachable the vault copy is shown. <c>reply.delivered</c> refreshes and announces.
 /// </summary>
-public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMessage>
+public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMessage>, IRecipient<LetterboxLeftMessage>
 {
     private readonly HzApiClient _api;
     private readonly ActiveServerContext _active;
     private readonly KeepsakeVaultService _vault;
     private readonly INavigator _navigator;
+
+    /// <summary>Counts the letterboxes left: an answer asked for in one fills neither the list nor the vault after it.</summary>
+    private int _left;
 
     public InboxViewModel(HzApiClient api, ActiveServerContext active, KeepsakeVaultService vault, INavigator navigator,
         IMessenger messenger, I18nService i18n)
@@ -142,6 +145,7 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<HzEventMessage>(this);
+        messenger.Register<LetterboxLeftMessage>(this);
     }
 
     public ObservableCollection<InboxLetterItemViewModel> Letters { get; } = [];
@@ -172,6 +176,7 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
         {
             return;
         }
+        var left = _left;
         InboxResponse? inbox = null;
         var offline = false;
         await RunAsync(async () => inbox = await _api.GetInboxAsync(), ex =>
@@ -179,6 +184,11 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
             offline = IsOfflineError(ex);
             return offline;
         });
+        if (left != _left)
+        {
+            ErrorKey = null;
+            return;
+        }
         if (inbox is not null)
         {
             IsOffline = false;
@@ -195,6 +205,10 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
                 reply => new SentReplyItemViewModel(I18n, reply), (item, reply) => item.Reply == reply);
             foreach (var letter in inbox.Letters)
             {
+                if (left != _left)
+                {
+                    return;
+                }
                 // The vault follows the server: a letter it hides leaves the vault until it is shown again.
                 if (VaultLetter.FromInbox(origin, letter) is { } kept)
                 {
@@ -209,17 +223,25 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
         else if (offline)
         {
             IsOffline = true;
-            await LoadFromVaultAsync(origin);
+            await LoadFromVaultAsync(origin, left);
+        }
+        if (left != _left)
+        {
+            return;
         }
         HasLetters = Letters.Count > 0;
         HasSentReplies = SentReplies.Count > 0;
     }
 
-    private async Task LoadFromVaultAsync(ServerOrigin origin)
+    private async Task LoadFromVaultAsync(ServerOrigin origin, int left)
     {
         try
         {
             var entries = await _vault.GetEntriesAsync();
+            if (left != _left)
+            {
+                return;
+            }
             ListSync.Sync(Letters, entries.Where(e => e.Letter.Server == origin.Value).OrderByDescending(e => e.Letter.CreatedAt).ToList(),
                 item => item.Id, entry => entry.Letter.Id, entry => new InboxLetterItemViewModel(I18n, entry.Letter, entry.Replies.Count),
                 (item, entry) => item.Shows(entry.Letter, entry.Replies.Count));
@@ -247,6 +269,18 @@ public sealed partial class InboxViewModel : ViewModelBase, IRecipient<HzEventMe
 
     private Task OpenAsync(string letterId) =>
         _navigator.GoToAsync(AppRoutes.Letter, new Dictionary<string, object> { [NavParams.LetterId] = letterId });
+
+    public void Receive(LetterboxLeftMessage message)
+    {
+        _left++;
+        Letters.Clear();
+        SentReplies.Clear();
+        HasLetters = false;
+        HasSentReplies = false;
+        IsOffline = false;
+        NoticeKey = null;
+        ErrorKey = null;
+    }
 
     public void Receive(HzEventMessage message)
     {

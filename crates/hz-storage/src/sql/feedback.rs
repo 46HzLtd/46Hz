@@ -11,22 +11,18 @@ use hz_core::lease::ClaimError;
 use hz_core::moderation::{FeedbackSignals, action, next_responder_trust_score, troubling_reason};
 use hz_core::routing::should_mask_letter_content;
 use hz_core::{
-    LetterComment, MaskState, ModerationTargetType, OriginTargetType, ReplyStatus,
-    SealedCopyTargetType, UserKind, new_id,
+    LetterComment, MaskState, ModerationTargetType, OriginTargetType, ReplyStatus, UserKind, new_id,
 };
 
-use super::disclosure::comment_hold_ids;
+use super::held::{Going, Writing, keep_held_writings};
 use super::lease::may_answer_peers;
-use super::letters::seal_and_store_copy;
 use super::origins::{
     escalate_origin_to_troubling_tx, insert_origin, recipients_text,
-    supersede_automatic_reply_reason_tx, whole_seconds,
+    supersede_automatic_reply_reason_tx,
 };
 use super::raw_seal::validate_raw_seal;
 use super::{Audit, AuditActor, Conn, Dialect, RowExt, SqlStorage, clean_reason, insert_event, ms};
-use crate::engine::{
-    FeedbackOutcome, NewComment, SealCopyFn, SealedCopyComment, SealedCopyInput, SubmitFeedback,
-};
+use crate::engine::{FeedbackOutcome, NewComment, SealCopyFn, SubmitFeedback};
 use crate::error::{StorageError, StorageResult};
 
 impl SqlStorage {
@@ -80,7 +76,8 @@ impl SqlStorage {
         seal_copy: Option<SealCopyFn>,
     ) -> StorageResult<()> {
         let mut w = self.begin_write("delete_comment").await?;
-        let result = delete_comment_tx(w.conn(), comment_id, user_id, now, seal_copy).await;
+        let result =
+            delete_comment_tx(w.conn(), self.dialect, comment_id, user_id, now, seal_copy).await;
         w.finish(result).await
     }
 }
@@ -395,16 +392,19 @@ async fn refusal(conn: &mut Conn, letter_id: &str, user_id: &str) -> StorageResu
 
 async fn delete_comment_tx(
     conn: &mut Conn,
+    d: Dialect,
     comment_id: &str,
     user_id: &str,
     now: DateTime<Utc>,
     seal_copy: Option<SealCopyFn>,
 ) -> StorageResult<()> {
-    let row = sqlx::query(
-        "SELECT c.letter_id, c.author_id AS comment_author, l.author_id AS letter_author, \
-         c.selected_text, c.content, c.raw_sealed, c.created_at \
-         FROM letter_comments c JOIN letters l ON l.id = c.letter_id WHERE c.id = $1",
-    )
+    // Locked: of two deletions at once the second finds it gone, whether or not
+    // a preservation request made the first one keep a copy.
+    let row = sqlx::query(&format!(
+        "SELECT c.letter_id, c.author_id AS comment_author, l.author_id AS letter_author \
+         FROM letter_comments c JOIN letters l ON l.id = c.letter_id WHERE c.id = $1{}",
+        d.lock_of("c")
+    ))
     .bind(comment_id)
     .fetch_optional(&mut *conn)
     .await?
@@ -417,32 +417,17 @@ async fn delete_comment_tx(
     // An active preservation request that names the comment, or everything
     // its author wrote, keeps a sealed copy of it. Nothing the caller gets
     // back shows whether that happened.
-    let hold_ids = comment_hold_ids(conn, comment_id, &comment_author).await?;
-    if !hold_ids.is_empty() {
-        let input = SealedCopyInput {
-            item_id: new_id(),
-            target_type: SealedCopyTargetType::Letter,
-            letter_id,
-            user_id: comment_author,
-            troubling_since: whole_seconds(now),
-            troubling_reason: troubling_reason::PRESERVATION_HOLD.to_owned(),
-            // The letter stays where it is: only the comment is kept.
-            raw_text: String::new(),
-            processed_text: None,
-            report_reasons: Vec::new(),
-            replies: Vec::new(),
-            comments: vec![SealedCopyComment {
-                comment_id: comment_id.to_owned(),
-                selected_text: row.text("selected_text")?,
-                content: row.text("content")?,
-                created_at: whole_seconds(row.ts("created_at")?),
-                raw_sealed: row.opt_text("raw_sealed")?,
-            }],
-            raw_sealed: None,
-            edit_sealed: None,
-        };
-        seal_and_store_copy(conn, input, true, &hold_ids, seal_copy, now, false).await?;
-    }
+    let going = Going::One(comment_id);
+    keep_held_writings(
+        conn,
+        d,
+        Writing::Comment,
+        going,
+        now,
+        seal_copy.as_ref(),
+        false,
+    )
+    .await?;
     sqlx::query("DELETE FROM letter_comments WHERE id = $1")
         .bind(comment_id)
         .execute(&mut *conn)

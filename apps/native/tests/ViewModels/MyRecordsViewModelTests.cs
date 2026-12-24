@@ -16,7 +16,7 @@ public sealed class MyRecordsViewModelTests : IDisposable
 
     public void Dispose() => _vm.Dispose();
 
-    private MyRecordsViewModel Create() => new(_vm.Api, _vm.Config, _vm.Privacy, _vm.Navigator, _vm.I18n);
+    private MyRecordsViewModel Create() => new(_vm.Api, _vm.Config, _vm.Privacy, _vm.Navigator, _vm.Messenger, _vm.I18n);
 
     private void RecordsReturn(MyRecordsResponse records) =>
         _vm.OnJson("GET", RecordsPath, records, HzJsonContext.Default.MyRecordsResponse);

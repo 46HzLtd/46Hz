@@ -134,6 +134,26 @@ public sealed class HzApiClient
     public Task<MyRecordsResponse> GetMyRecordsAsync(CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, "/api/v1/session/records", Auth.User, HzJsonContext.Default.MyRecordsResponse, ct);
 
+    /// <summary><c>GET /session/mailbox</c>: how much the letterbox holds and what of it stays as a sealed copy when it is
+    /// deleted. A suspended account is served too. Servers from before the route answer <c>404</c>.</summary>
+    public Task<MailboxResponse> GetMailboxAsync(CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "/api/v1/session/mailbox", Auth.User, HzJsonContext.Default.MailboxResponse, ct);
+
+    /// <summary>
+    /// <c>POST /session/mailbox/delete</c>: the letterbox and everything written in it are gone for good, on every device.
+    /// <paramref name="anonymousHandle"/> is the one the user was shown; the server refuses another one. Only once the
+    /// server has said so are the local token and the saved migration code for this server removed: after a
+    /// failure (no answer, 5xx, …) both stay, so the user can try again.
+    /// </summary>
+    public async Task DeleteMailboxAsync(string anonymousHandle, CancellationToken ct = default)
+    {
+        var origin = _active.RequireOrigin();
+        var body = Content(new DeleteMailboxRequest { AnonymousHandle = anonymousHandle }, HzJsonContext.Default.DeleteMailboxRequest);
+        await SendNoContentAsync(HttpMethod.Post, "/api/v1/session/mailbox/delete", body, Auth.User, ct).ConfigureAwait(false);
+        await _sessions.ClearTokenAsync(origin, CancellationToken.None).ConfigureAwait(false);
+        await _sessions.RemoveMigrationCodeAsync(origin, CancellationToken.None).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// <c>POST /session/logout</c> (<paramref name="everywhere"/>: every device). Logging out this device removes the
     /// local token for the active origin whatever the outcome, so the device stops holding the credential. Logging out

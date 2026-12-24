@@ -6,14 +6,15 @@ use hz_core::lease::ClaimError;
 use hz_core::moderation::{action, reason, troubling_reason};
 use hz_core::routing::{letter_routing, should_mask_letter_content};
 use hz_core::{
-    AgeRange, Letter, LetterPool, LetterRetentionInfo, LetterStatus, MaskState,
+    AgeRange, HoldTargetType, Letter, LetterPool, LetterRetentionInfo, LetterStatus, MaskState,
     ModerationTargetType, OriginTargetType, OriginTier, ReplyType, RiskLevel, SealedCopyTargetType,
     UserKind, new_id,
 };
 use sqlx::Row;
 use sqlx::any::AnyRow;
 
-use super::disclosure::{attach_copy_to_holds, held_comments, held_replies, letter_hold_cover};
+use super::disclosure::attach_copy_to_holds;
+use super::held::{Going, Writing, keep_held_writings, writing_hold_ids};
 use super::origins::{
     escalate_origin_to_troubling_tx, insert_origin, recipients_text, whole_seconds,
 };
@@ -34,7 +35,7 @@ const DEFAULT_SENT_REPLIES: u32 = 10;
 const MAX_SENT_REPLIES: u32 = 200;
 const DEFAULT_RECEIVED_REPLIES: u32 = 50;
 const MAX_RECEIVED_REPLIES: u32 = 500;
-const DELETED: &str = "DELETED";
+pub(super) const DELETED: &str = "DELETED";
 
 /// Preview projection (never `raw_text` / `author_id`).
 pub(super) const PREVIEW_COLS: &str = "l.id, l.processed_text, l.emotion_tags, l.situation_tags, l.desired_reply_type, \
@@ -134,28 +135,30 @@ impl SqlStorage {
         created_before: DateTime<Utc>,
     ) -> StorageResult<u64> {
         const BATCH: i64 = 500;
-        const STALE: &str = "SELECT id FROM letters WHERE status = 'DRAFT' AND created_at < $1 \
-                             ORDER BY created_at ASC, id ASC LIMIT $2";
         let mut total = 0u64;
         loop {
             let mut w = self.begin_write("purge_unsent_drafts").await?;
+            // The drafts are locked before their translations go, as every
+            // deletion does it (`translations::hold_target`). One its writer
+            // is sending or deleting right now is left to them.
+            let stale = format!(
+                "SELECT l.id FROM letters l WHERE l.status = 'DRAFT' AND l.created_at < $1 \
+                 ORDER BY l.created_at ASC, l.id ASC LIMIT $2{}",
+                self.dialect.skip_locked_of("l")
+            );
             let result = async {
-                sqlx::query(&format!(
-                    "DELETE FROM content_translations WHERE target_type = 'LETTER' AND target_id IN ({STALE})"
-                ))
-                .bind(ms(created_before))
-                .bind(BATCH)
-                .execute(w.conn())
-                .await?;
-                // The status again: a writer may send the letter meanwhile.
-                Ok(sqlx::query(&format!(
-                    "DELETE FROM letters WHERE status = 'DRAFT' AND id IN ({STALE})"
-                ))
-                .bind(ms(created_before))
-                .bind(BATCH)
-                .execute(w.conn())
-                .await?
-                .rows_affected())
+                let ids = sqlx::query(&stale)
+                    .bind(ms(created_before))
+                    .bind(BATCH)
+                    .fetch_all(w.conn())
+                    .await?
+                    .iter()
+                    .map(|row| row.text("id"))
+                    .collect::<StorageResult<Vec<_>>>()?;
+                for id in &ids {
+                    delete_draft(w.conn(), id).await?;
+                }
+                Ok(ids.len() as u64)
             }
             .await;
             let removed = w.finish(result).await?;
@@ -221,7 +224,7 @@ impl SqlStorage {
             author_id,
             letter_id,
             now,
-            seal_copy,
+            seal_copy.as_ref(),
             DeleteBy::Author,
         )
         .await;
@@ -840,9 +843,9 @@ async fn own_letter(
     Ok(letter)
 }
 
-struct LetterTroublingOrigin {
-    collected_at: DateTime<Utc>,
-    troubling_since: DateTime<Utc>,
+pub(super) struct LetterTroublingOrigin {
+    pub collected_at: DateTime<Utc>,
+    pub troubling_since: DateTime<Utc>,
     troubling_reason: String,
 }
 
@@ -853,7 +856,7 @@ struct LetterTroublingOrigin {
 /// submission ([`troubling_reason::AUTOMATIC_REPLY_REASONS`]) is a third
 /// party's text screened by a machine, and never lengthens the letter
 /// author's retention.
-async fn earliest_troubling_origin_for_letter(
+pub(super) async fn earliest_troubling_origin_for_letter(
     conn: &mut Conn,
     letter_id: &str,
 ) -> StorageResult<Option<LetterTroublingOrigin>> {
@@ -913,7 +916,7 @@ pub(super) async fn seal_and_store_copy(
     input: SealedCopyInput,
     hold_only: bool,
     hold_ids: &[String],
-    seal_copy: Option<SealCopyFn>,
+    seal_copy: Option<&SealCopyFn>,
     now: DateTime<Utc>,
     keep_on_failure: bool,
 ) -> StorageResult<bool> {
@@ -974,7 +977,8 @@ pub(super) async fn seal_and_store_copy(
         "INSERT INTO sealed_items \
          (id, target_type, letter_id, user_id, troubling_since, troubling_reason, \
           sealed, seal_signer, seal_recipients, content_sha256, created_at, hold_only, raw_sealed) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+         ON CONFLICT (id) DO NOTHING",
     )
     .bind(item_id.as_str())
     .bind(SealedCopyTargetType::Letter.as_str())
@@ -993,6 +997,18 @@ pub(super) async fn seal_and_store_copy(
     .await?;
     attach_copy_to_holds(conn, hold_ids, &item_id).await?;
     Ok(true)
+}
+
+/// An unsent letter is its writer's alone: it goes without an audit event.
+/// The caller has locked it.
+pub(super) async fn delete_draft(conn: &mut Conn, letter_id: &str) -> StorageResult<()> {
+    for sql in [
+        "DELETE FROM content_translations WHERE target_type = 'LETTER' AND target_id = $1",
+        "DELETE FROM letters WHERE id = $1 AND status = 'DRAFT'",
+    ] {
+        sqlx::query(sql).bind(letter_id).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 /// A letter of an expired mailbox, as one page of the daemon's run lists it.
@@ -1037,7 +1053,7 @@ async fn delete_expired_letter_tx(
         &candidate.author_id,
         &candidate.letter_id,
         now,
-        seal_copy,
+        seal_copy.as_ref(),
         DeleteBy::MailboxExpired,
     )
     .await?;
@@ -1069,9 +1085,12 @@ fn finish_expired_run(
 
 /// Who deletes a letter in [`delete_letter_tx`].
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum DeleteBy {
+pub(super) enum DeleteBy {
     /// Its author: a copy that cannot be sealed is logged and skipped.
     Author,
+    /// Its author's whole mailbox is being deleted (`mailbox.rs`): the same
+    /// rules as [`Self::Author`].
+    Mailbox,
     /// The purge daemon, for a mailbox without a session: a copy that is
     /// needed but cannot be sealed rolls the deletion back
     /// ([`SEALED_COPY_REQUIRED`]), so the letter stays for a later run.
@@ -1080,24 +1099,25 @@ enum DeleteBy {
 
 /// `StorageError::Conflict` message of a daemon deletion that needed a sealed
 /// copy it could not store.
-const SEALED_COPY_REQUIRED: &str = "a sealed copy is required and could not be stored";
+pub(super) const SEALED_COPY_REQUIRED: &str = "a sealed copy is required and could not be stored";
 
-async fn delete_letter_tx(
+pub(super) async fn delete_letter_tx(
     conn: &mut Conn,
     d: Dialect,
     author_id: &str,
     letter_id: &str,
     now: DateTime<Utc>,
-    seal_copy: Option<SealCopyFn>,
+    seal_copy: Option<&SealCopyFn>,
     by: DeleteBy,
 ) -> StorageResult<DeleteLetterOutcome> {
     let letter = own_letter(conn, d, author_id, letter_id).await?;
     let troubling = earliest_troubling_origin_for_letter(conn, letter_id).await?;
-    // An active preservation request that covers the letter, one of its
-    // replies or comments, or someone who wrote one of them. The outcome
-    // below never reflects it: the author sees the same answer either way.
-    let cover = letter_hold_cover(conn, letter_id, &letter.author_id).await?;
-    let outcome = if troubling.is_none() && cover.is_none() {
+    // The active preservation requests that cover the letter. The outcome
+    // below never reflects them: the author sees the same answer either way.
+    let hold_ids =
+        writing_hold_ids(conn, HoldTargetType::Letter, letter_id, &letter.author_id).await?;
+    let required = by == DeleteBy::MailboxExpired;
+    let outcome = if troubling.is_none() && hold_ids.is_empty() {
         DeleteLetterOutcome::Ordinary
     } else {
         let mut report_reasons = Vec::new();
@@ -1124,18 +1144,6 @@ async fn delete_letter_tx(
                 }
             }
         }
-        let (replies, comments, hold_ids) = match &cover {
-            Some(cover) => (
-                held_replies(conn, letter_id, cover).await?,
-                held_comments(conn, letter_id, cover).await?,
-                cover.hold_ids.clone(),
-            ),
-            None => (Vec::new(), Vec::new(), Vec::new()),
-        };
-        // The letter's own text is kept when the letter is troubling or a
-        // request covers the letter itself; a request that covers only a
-        // reply or comment keeps only that.
-        let keep_letter_text = troubling.is_some() || cover.as_ref().is_some_and(|c| c.letter);
         let (troubling_since, troubling_reason, hold_only) = match &troubling {
             Some(t) => (
                 whole_seconds(t.troubling_since),
@@ -1148,18 +1156,15 @@ async fn delete_letter_tx(
                 true,
             ),
         };
-        let (letter_raw_sealed, letter_edit_sealed) = if keep_letter_text {
-            let seal_row = sqlx::query("SELECT raw_sealed, edit_sealed FROM letters WHERE id = $1")
+        let (raw_sealed, edit_sealed) =
+            match sqlx::query("SELECT raw_sealed, edit_sealed FROM letters WHERE id = $1")
                 .bind(letter_id)
                 .fetch_optional(&mut *conn)
-                .await?;
-            match seal_row {
+                .await?
+            {
                 Some(row) => (row.opt_text("raw_sealed")?, row.opt_text("edit_sealed")?),
                 None => (None, None),
-            }
-        } else {
-            (None, None)
-        };
+            };
         let item_id = new_id();
         let input = SealedCopyInput {
             item_id: item_id.clone(),
@@ -1168,30 +1173,20 @@ async fn delete_letter_tx(
             user_id: letter.author_id.clone(),
             troubling_since,
             troubling_reason,
-            raw_text: if keep_letter_text {
-                letter.raw_text.clone()
-            } else {
-                String::new()
-            },
-            processed_text: (keep_letter_text && !letter.processed_text.trim().is_empty())
+            raw_text: letter.raw_text.clone(),
+            processed_text: (!letter.processed_text.trim().is_empty())
                 .then(|| letter.processed_text.clone()),
             report_reasons,
-            replies,
-            comments,
-            raw_sealed: letter_raw_sealed,
-            edit_sealed: letter_edit_sealed,
+            // What others wrote under it has copies of its own (below).
+            replies: Vec::new(),
+            comments: Vec::new(),
+            raw_sealed,
+            edit_sealed,
         };
-        let stored = seal_and_store_copy(
-            conn,
-            input,
-            hold_only,
-            &hold_ids,
-            seal_copy,
-            now,
-            by == DeleteBy::MailboxExpired,
-        )
-        .await?;
-        if !stored && by == DeleteBy::MailboxExpired {
+        let stored =
+            seal_and_store_copy(conn, input, hold_only, &hold_ids, seal_copy, now, required)
+                .await?;
+        if !stored && required {
             return Err(StorageError::Conflict(SEALED_COPY_REQUIRED.to_owned()));
         }
         match (troubling.is_some(), stored) {
@@ -1202,6 +1197,10 @@ async fn delete_letter_tx(
             (false, _) => DeleteLetterOutcome::Ordinary,
         }
     };
+    for writing in [Writing::Reply, Writing::Comment] {
+        let going = Going::WithLetter(letter_id);
+        keep_held_writings(conn, d, writing, going, now, seal_copy, required).await?;
+    }
     // `moderation_events` has no FK and outlives the cascade. Keep the audit
     // rows, but drop the author's free-text report reasons on the replies
     // being deleted (the report itself lives in `feedback`, which cascades).
@@ -1228,6 +1227,7 @@ async fn delete_letter_tx(
         .await?;
     let (audit_action, audit_reason) = match by {
         DeleteBy::Author => (action::DELETED_BY_AUTHOR, reason::LETTER_DELETED_BY_AUTHOR),
+        DeleteBy::Mailbox => (action::DELETED_WITH_MAILBOX, reason::DELETED_WITH_MAILBOX),
         DeleteBy::MailboxExpired => (
             action::DELETED_MAILBOX_EXPIRED,
             reason::LETTER_DELETED_MAILBOX_EXPIRED,

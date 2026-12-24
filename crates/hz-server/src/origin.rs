@@ -39,8 +39,8 @@ use hz_seal::{
     SealKeys, SealSigner, SealedCopy, SealedOrigin, SealedRaw, SealedText, ServerEndpoint,
 };
 use hz_storage::{
-    BuildBundleFn, BundleDraft, NewOriginRecord, RawSealData, SealCopyFn, SealedCopyInput,
-    SealedCopyPayload, SealedTextValue, SessionClient,
+    BuildBundleFn, BundleDraft, NewOriginRecord, RawSealData, SealCopyFactory, SealCopyFn,
+    SealedCopyInput, SealedCopyPayload, SealedTextValue, SessionClient,
 };
 use ring::digest::{SHA256, digest};
 
@@ -281,6 +281,13 @@ pub fn build_seal_copy_fn(seal: Option<Arc<OriginSeal>>) -> Option<SealCopyFn> {
         };
         Ok(sealed)
     }))
+}
+
+/// [`build_seal_copy_fn`] for a deletion of many letters: a fresh callback for
+/// each. `None` when no seal keys are configured (development only).
+pub fn seal_copy_factory(seal: Option<Arc<OriginSeal>>) -> Option<SealCopyFactory> {
+    let seal = seal?;
+    Some(Arc::new(move || build_seal_copy_fn(Some(seal.clone()))))
 }
 
 fn origin_kind(target_type: OriginTargetType) -> OriginKind {

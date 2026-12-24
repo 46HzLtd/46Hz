@@ -158,6 +158,15 @@
             <Button Text="{i18n:Translate Key=settings.leave}" Command="{Binding LogoutCommand}" Style="{StaticResource SecondaryButton}" />
             <Button Text="{i18n:Translate Key=settings.logoutEverywhere}" Command="{Binding LogoutEverywhereCommand}" Style="{StaticResource DangerButton}" />
 
+            <!-- Deleting the whole letterbox: a screen of its own says first what goes and what stays -->
+            <Border>
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=mailbox.delete}" Style="{StaticResource Heading}" />
+                    <Label Text="{i18n:Translate Key=mailbox.settingsDesc}" Style="{StaticResource Muted}" />
+                    <Button Text="{i18n:Translate Key=mailbox.settingsLink}" Command="{Binding OpenDeleteMailboxCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
+
             <!-- Staff: this server's staff console ({origin}/admin) in the system browser, where staff sign in with
                  their three words (the app holds no staff sign-in) -->
             <Border IsVisible="{Binding HasStaffConsole}">

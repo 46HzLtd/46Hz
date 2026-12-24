@@ -497,6 +497,29 @@ public sealed class HzApiClientTests
     }
 
     [Fact]
+    public async Task Deleting_the_mailbox_drops_the_token_and_the_saved_code_only_once_the_server_did_it()
+    {
+        var offline = new Harness(_ => throw new HttpRequestException("offline"));
+        await offline.Sessions.SetTokenAsync(A, "tok-a");
+        await offline.Sessions.SaveMigrationCodeAsync(A, "46HZ-CODE-KEPT");
+        await Assert.ThrowsAsync<ApiException>(() => offline.Client.DeleteMailboxAsync("Letter ABCDE"));
+        Assert.Equal("tok-a", await offline.Sessions.GetTokenAsync(A));
+        Assert.Equal("46HZ-CODE-KEPT", await offline.Sessions.GetMigrationCodeAsync(A));
+
+        var done = new Harness(_ => Responses.NoContent());
+        await done.Sessions.SetTokenAsync(A, "tok-a");
+        await done.Sessions.SaveMigrationCodeAsync(A, "46HZ-CODE-KEPT");
+        await done.Client.DeleteMailboxAsync("Letter ABCDE");
+        var request = Assert.Single(done.Handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("https://a.example.com/api/v1/session/mailbox/delete", request.Uri.ToString());
+        Assert.Equal("Bearer tok-a", request.Header("Authorization"));
+        Assert.Equal("""{"anonymousHandle":"Letter ABCDE"}""", request.Body);
+        Assert.Null(await done.Sessions.GetTokenAsync(A));
+        Assert.Null(await done.Sessions.GetMigrationCodeAsync(A));
+    }
+
+    [Fact]
     public void The_client_has_no_staff_routes()
     {
         // Staff sign in with their three words in the server's web console, which the app opens in the system browser: no

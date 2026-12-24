@@ -224,6 +224,7 @@
                             x:Name="LetterboxButton"
                             Command="{x:Bind Vm.OpenLetterboxCommand}"
                             Content="{x:Bind Strings.RecordsEraseLink, Mode=OneWay}" />
+                        <Button Command="{x:Bind Vm.OpenDeleteMailboxCommand}" Content="{x:Bind Strings.MailboxDelete, Mode=OneWay}" />
                     </StackPanel>
                 </Border>
             </StackPanel>

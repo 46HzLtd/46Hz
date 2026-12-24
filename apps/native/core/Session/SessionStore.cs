@@ -16,6 +16,7 @@ public sealed class SessionStore(ISecureStore secureStore)
 {
     private const string TokenKeyPrefix = "hz46.session.";
     private const string MigrationCodeKeyPrefix = "hz46.migration.";
+    private const string DeletionKeyPrefix = "hz46.deletion.";
 
     private readonly ISecureStore _secureStore = secureStore ?? throw new ArgumentNullException(nameof(secureStore));
     private readonly SemaphoreSlim _tokenGate = new(1, 1);
@@ -63,6 +64,8 @@ public sealed class SessionStore(ISecureStore secureStore)
         {
             _tokenGate.Release();
         }
+        // Another session, or another letterbox: what was asked of the one before says nothing about it.
+        await SettleDeletionAsync(origin, cancellationToken).ConfigureAwait(false);
         SessionChanged?.Invoke(this, new SessionEventArgs(origin));
     }
 
@@ -125,6 +128,31 @@ public sealed class SessionStore(ISecureStore secureStore)
     {
         ArgumentNullException.ThrowIfNull(origin);
         AccountSuspended?.Invoke(this, new SessionEventArgs(origin));
+    }
+
+    // ---- a deletion of the letterbox that nothing has confirmed ----
+
+    /// <summary>The deletion of the letterbox on this server is asked for. Until its answer, or a session that turns out to
+    /// be alive (<see cref="SettleDeletionAsync"/>), nobody here knows whether the letterbox still exists. It outlives the
+    /// app, which may be closed while it waits.</summary>
+    public Task MarkDeletionUnconfirmedAsync(ServerOrigin origin, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+        return _secureStore.SetAsync(DeletionKeyPrefix + origin.StorageId, "1", cancellationToken);
+    }
+
+    /// <summary>What <see cref="MarkDeletionUnconfirmedAsync"/> noted is settled, or has just been said; <c>true</c> when
+    /// something was noted.</summary>
+    public async Task<bool> SettleDeletionAsync(ServerOrigin origin, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+        var key = DeletionKeyPrefix + origin.StorageId;
+        if (await _secureStore.GetAsync(key, cancellationToken).ConfigureAwait(false) is null)
+        {
+            return false;
+        }
+        await _secureStore.RemoveAsync(key, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     // ---- Migration code (opt-in "save to secure storage", per server) ----

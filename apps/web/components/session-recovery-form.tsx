@@ -4,7 +4,7 @@ import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ClipboardPaste, AlertCircle, Loader2 } from "lucide-react";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, errorKey } from "@/lib/api/client";
 import { recoverSession } from "@/lib/api/endpoints";
 import { useConfig } from "@/lib/config/provider";
 import { isStandardLocale } from "@/lib/i18n/config";
@@ -53,20 +53,24 @@ export function formatMigrationCodePart(raw: string, prefix: string = LEGACY_PRE
 /**
  * The migration-code form. `labelledBy` names the code field with the visible heading above it (the fixed prefix is
  * added to its name), `describedBy` links the help text; a refused or malformed code marks the field invalid, links the
- * error to it and puts the focus back in it.
+ * error to it and puts the focus back in it. A request that failed for another reason does the same without calling the
+ * code invalid. `destination` is where the reopened letterbox leads (the inbox); null stays
+ * on the page, which then shows what it has for a signed-in person.
  */
 export function SessionRecoveryForm({
   onRestored,
   labelledBy,
-  describedBy
-}: { onRestored?: () => void; labelledBy?: string; describedBy?: string } = {}) {
+  describedBy,
+  destination = "/inbox?restored=1"
+}: { onRestored?: () => void; labelledBy?: string; describedBy?: string; destination?: string | null } = {}) {
   const { t, setLocale } = useI18n();
   const id = useId();
   const prefixId = `${id}-prefix`;
   const errorId = `${id}-error`;
   const inputRef = useRef<HTMLInputElement>(null);
-  // Which control the current error is about: the code field (invalid or refused code) or the paste button.
-  const [errorSource, setErrorSource] = useState<"input" | "clipboard">("input");
+  // What the current error is about: the code (invalid or refused), the request (nothing said about the code) or the
+  // paste button.
+  const [errorSource, setErrorSource] = useState<"input" | "request" | "clipboard">("input");
   const { config } = useConfig();
   const { setUser, refresh } = useSession();
   const router = useRouter();
@@ -88,8 +92,8 @@ export function SessionRecoveryForm({
   }
 
   /** A code error: shown, linked to the field (aria-invalid, aria-describedby) and the field focused again. */
-  function showCodeError(message: string) {
-    setErrorSource("input");
+  function showCodeError(message: string, source: "input" | "request" = "input") {
+    setErrorSource(source);
     setErrorMessage(message);
     inputRef.current?.focus();
   }
@@ -111,11 +115,12 @@ export function SessionRecoveryForm({
       onRestored?.();
       setUser(result.user);
       void refresh();
-      router.replace("/inbox?restored=1");
+      if (destination) router.replace(destination);
     } catch (failure) {
-      showCodeError(
-        failure instanceof ApiError && failure.code === "RATE_LIMITED" ? t("error.RATE_LIMITED") : invalidCodeMessage
-      );
+      // Only the server's own word makes a code wrong: a bad connection or a server error says nothing about it.
+      const refused = failure instanceof ApiError && (failure.code === "INVALID_CODE" || failure.code === "EMPTY_CODE");
+      if (refused) showCodeError(invalidCodeMessage);
+      else showCodeError(t(errorKey(failure)), "request");
     }
   }
 
@@ -210,7 +215,7 @@ export function SessionRecoveryForm({
             aria-labelledby={labelledBy ? `${labelledBy} ${prefixId}` : undefined}
             aria-label={labelledBy ? undefined : t("onboarding.restoreInputAriaLabel")}
             aria-describedby={
-              [describedBy, codeError ? errorId : null].filter(Boolean).join(" ") || undefined
+              [describedBy, errorMessage && errorSource !== "clipboard" ? errorId : null].filter(Boolean).join(" ") || undefined
             }
             aria-invalid={codeError}
             className="w-full min-h-[44px] bg-transparent px-3 py-2 text-xs sm:text-sm font-mono tracking-wider outline-none uppercase text-foreground placeholder:font-sans placeholder:tracking-normal"

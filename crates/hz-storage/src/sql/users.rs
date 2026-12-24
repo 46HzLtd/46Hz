@@ -25,8 +25,8 @@ const MAX_HANDLE_ATTEMPTS: usize = 16;
 const DEFAULT_USER_LIST: u32 = 80;
 const MAX_USER_LIST: u32 = 500;
 
-const SUSPENDED: &str = "SUSPENDED";
-const ACTIVE: &str = "ACTIVE";
+pub(super) const SUSPENDED: &str = "SUSPENDED";
+pub(super) const ACTIVE: &str = "ACTIVE";
 const ROTATED: &str = "ROTATED";
 
 fn validate_language(language: &str) -> StorageResult<()> {
@@ -61,6 +61,19 @@ fn validate_consent_version(version: Option<&str>) -> StorageResult<()> {
 fn non_empty(value: &str) -> Option<&str> {
     let trimmed = value.trim();
     (!trimmed.is_empty()).then_some(trimmed)
+}
+
+/// `LIKE` pattern (escape `!`) of a handle that contains `text`, in upper case.
+fn contains_pattern(text: &str) -> String {
+    let mut pattern = String::from("%");
+    for c in text.to_uppercase().chars() {
+        if matches!(c, '%' | '_' | '!') {
+            pattern.push('!');
+        }
+        pattern.push(c);
+    }
+    pattern.push('%');
+    pattern
 }
 
 impl SqlStorage {
@@ -186,17 +199,30 @@ impl SqlStorage {
         w.finish(result).await
     }
 
-    pub(super) async fn list_users_impl(&self, limit: u32) -> StorageResult<Vec<AdminUserRow>> {
+    /// Newest first; with `handle`, only the people whose handle contains it.
+    pub(super) async fn list_users_impl(
+        &self,
+        handle: Option<&str>,
+        limit: u32,
+    ) -> StorageResult<Vec<AdminUserRow>> {
+        let pattern = match handle.map(str::trim) {
+            None => None,
+            Some("") => return Ok(Vec::new()),
+            Some(handle) => Some(contains_pattern(handle)),
+        };
         let latest = |col: &str| latest_for_user(self.dialect, col, "u.id");
         let rows = sqlx::query(&format!(
             "SELECT u.id, u.anonymous_handle, u.trust_score, u.suspended_at, u.created_at, \
              (SELECT COUNT(*) FROM letters l WHERE l.author_id = u.id AND l.status <> 'DRAFT') AS letter_count, \
              (SELECT COUNT(*) FROM replies r WHERE r.responder_id = u.id) AS reply_count, \
              {} \
-             FROM users u WHERE u.kind = 'PERSON' ORDER BY u.created_at DESC, u.id DESC LIMIT $1",
+             FROM users u WHERE u.kind = 'PERSON' \
+             AND ($2 = '' OR UPPER(u.anonymous_handle) LIKE $2 ESCAPE '!') \
+             ORDER BY u.created_at DESC, u.id DESC LIMIT $1",
             summary_columns("origin_", latest),
         ))
         .bind(limit_or(limit, DEFAULT_USER_LIST, MAX_USER_LIST))
+        .bind(pattern.as_deref().unwrap_or_default())
         .fetch_all(&self.pool)
         .await?;
         rows.iter()
