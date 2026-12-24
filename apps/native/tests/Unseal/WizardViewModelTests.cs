@@ -412,6 +412,20 @@ public class WizardViewModelTests
         Assert.Equal(pc.Text.CheckAnswerNextSteps, check.NextSteps);
     }
 
+    /// <summary>A paper that names a letter does not name what others wrote under it: the representative is told which item
+    /// to compare with the paper.</summary>
+    [Fact]
+    public async Task An_agencys_bundle_says_which_copy_holds_other_peoples_writing()
+    {
+        using var pc = new FakeKeyPc();
+        pc.OthersWriting.Add(2);
+        await pc.ReachCheckAsync();
+        var check = pc.Wizard.Check;
+        await check.RunCommand.ExecuteAsync(Right());
+        Assert.Equal(NoticeSeverity.Warning, check.Notice!.Severity);
+        Assert.Equal(pc.Text.Format("unseal.check.othersWritingAgency", ("positions", "2")) + "\n" + pc.Text.CheckRecordsWarning, check.Notice.Message);
+    }
+
     [Fact]
     public async Task A_wrong_passphrase_writes_nothing_and_can_be_typed_again()
     {

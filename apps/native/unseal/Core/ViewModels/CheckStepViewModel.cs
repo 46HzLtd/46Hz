@@ -257,10 +257,13 @@ public sealed partial class CheckStepViewModel : ObservableObject
             OnPropertyChanged(nameof(NextSteps));
             var title = _text.Format(UnsealKeys.CheckSuccess, ("count", written.Items.Count));
             var others = written.Items.Where(item => item.OthersWriting).Select(item => item.Position.ToString(_text.Culture)).ToList();
-            Notice = ownRecords && others.Count > 0
-                ? new Notice(NoticeSeverity.Warning, title,
-                    _text.Format(UnsealKeys.CheckOthersWriting, ("positions", string.Join(", ", others))) + "\n" + _text.CheckAnswerWarning)
-                : new Notice(NoticeSeverity.Success, title, ownRecords ? _text.CheckAnswerWarning : _text.CheckRecordsWarning);
+            // An old copy of a deleted letter may hold what others wrote under it: left out for the person, but an authority's
+            // paper that names the letter does not name that either.
+            var keep = ownRecords ? _text.CheckAnswerWarning : _text.CheckRecordsWarning;
+            var othersKey = ownRecords ? UnsealKeys.CheckOthersWriting : UnsealKeys.CheckOthersWritingAgency;
+            Notice = others.Count > 0
+                ? new Notice(NoticeSeverity.Warning, title, _text.Format(othersKey, ("positions", string.Join(", ", others))) + "\n" + keep)
+                : new Notice(NoticeSeverity.Success, title, keep);
         }
         finally
         {

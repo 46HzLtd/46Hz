@@ -2200,6 +2200,7 @@
   "unseal.check.nextSteps": "다음 할 일: 문서를 인쇄해 기관에 보내고, 서명받은 수령 확인서를 스캔해 그 SHA-256을 요청 화면에 넣어 주세요.",
   "unseal.check.openFolder": "폴더 열기",
   "unseal.check.othersWriting": "{positions}번 항목의 봉인 사본에 있던 다른 사람의 답장이나 구절 댓글은 빼고 저장했어요. 그런 글이 있었다는 것도 본인에게 말하지 마세요.",
+  "unseal.check.othersWritingAgency": "{positions}번 항목의 봉인 사본에는 다른 사람이 쓴 답장이나 구절 댓글도 들어 있어요. 문서에 그 글이 적혀 있을 때만 함께 제공하고, 아니면 빼 주세요.",
   "unseal.check.provision": "제공 확인서",
   "unseal.check.receipt": "수령 확인서",
   "unseal.check.records": "확인된 기록 {count}건",

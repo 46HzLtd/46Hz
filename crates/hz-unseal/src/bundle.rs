@@ -420,7 +420,7 @@ fn unopened_edits(manifest: &BundleManifest, items: &[CheckedItem]) -> Vec<Strin
 }
 
 /// Whether an opened copy of a deleted letter holds the replies or passage
-/// comments other people wrote on it (copies made by servers before 2026-12
+/// comments other people wrote on it (copies made by servers up to 1.3
 /// may). They are not the letter writer's own records.
 fn holds_others_writing(item: &CheckedItem) -> bool {
     SealedCopy::from_json(&item.json)
@@ -449,6 +449,24 @@ fn leave_out_others_writing(items: &mut [CheckedItem]) -> Result<Vec<usize>, Fai
     Ok(positions)
 }
 
+/// The copies that hold other people's writing (positions from 1). In an
+/// answer to a person it is taken out; an authority's record stays as it was
+/// sealed, and the report says so: a paper that names the letter does not
+/// name what others wrote under it.
+fn others_writing(
+    ground: DisclosureGround,
+    items: &mut [CheckedItem],
+) -> Result<Vec<usize>, Failure> {
+    if ground.is_subject_request() {
+        return leave_out_others_writing(items);
+    }
+    Ok((1..)
+        .zip(items.iter())
+        .filter(|(_, item)| holds_others_writing(item))
+        .map(|(position, _)| position)
+        .collect())
+}
+
 /// The names of the documents that go with a bundle on `ground`: what was
 /// provided, and for an authority the request and the receipt.
 fn document_names(
@@ -473,20 +491,28 @@ fn written_json(ground: DisclosureGround, records: &[String]) -> Value {
 }
 
 /// The end of the text a person reads: which files were written, and what to
-/// do with them. `left_out`: [`leave_out_others_writing`].
-fn written_text(ground: DisclosureGround, left_out: &[usize], out: &Path) -> String {
+/// do with them. `others`: [`others_writing`].
+fn written_text(ground: DisclosureGround, others: &[usize], out: &Path) -> String {
     let (provision, papers) = document_names(ground);
     match papers {
-        Some((request, receipt)) => format!(
-            "wrote the verified records, {provision}, {request} and {receipt} into {}\nfile the signed receipt's scan and enter its SHA-256 on the requests screen",
-            out.display()
-        ),
+        Some((request, receipt)) => {
+            let mut text = format!(
+                "wrote the verified records, {provision}, {request} and {receipt} into {}\nfile the signed receipt's scan and enter its SHA-256 on the requests screen",
+                out.display()
+            );
+            for position in others {
+                text.push_str(&format!(
+                    "\nitem {position} also holds replies or comments other people wrote: hand them over only if the paper names them",
+                ));
+            }
+            text
+        }
         None => {
             let mut text = format!(
                 "wrote the verified records and {provision} into {}\nsend them only to the person who asked, at the address the request came from",
                 out.display()
             );
-            for position in left_out {
+            for position in others {
                 text.push_str(&format!(
                     "\nitem {position} also held replies or comments other people wrote: they were left out of the file, do not mention them to the person",
                 ));
@@ -595,11 +621,7 @@ pub fn run_open_bundle(args: &OpenBundleArgs) -> Result<Report, Failure> {
             .with_result(summary(opened.statuses, Value::Null)));
     }
 
-    let left_out = if ground.is_subject_request() {
-        leave_out_others_writing(&mut opened.items)?
-    } else {
-        Vec::new()
-    };
+    let others = others_writing(ground, &mut opened.items)?;
     let documents = disclosure_documents(&checked, &opened.items, locale, Utc::now());
     let (record_names, to_write) = provision_files(ground, &opened.items, &documents, &args.out);
     let mut warnings = files::create_dir(&args.out)?;
@@ -614,7 +636,7 @@ pub fn run_open_bundle(args: &OpenBundleArgs) -> Result<Report, Failure> {
         checked.manifest.ground,
         checked.bundle_sha256,
         checked.signer_fingerprint,
-        written_text(ground, &left_out, &args.out),
+        written_text(ground, &others, &args.out),
     );
     let written = written_json(ground, &record_names);
     Ok(Report::new(text, summary(opened.statuses, written)).with_warnings(warnings))
@@ -924,11 +946,7 @@ pub fn run_check_bundle(args: &BundleCheckArgs) -> Result<Report, Failure> {
         return Err(failure.with_result(summary(statuses, Value::Null)));
     }
     let ground = checked.manifest.ground;
-    let left_out = if ground.is_subject_request() {
-        leave_out_others_writing(&mut items)?
-    } else {
-        Vec::new()
-    };
+    let others = others_writing(ground, &mut items)?;
     let documents = disclosure_documents(&checked, &items, locale, Utc::now());
     let (record_names, to_write) = provision_files(ground, &items, &documents, &args.out);
     files::ensure_absent(to_write.iter().map(|(path, _)| path.as_path()))?;
@@ -943,7 +961,7 @@ pub fn run_check_bundle(args: &BundleCheckArgs) -> Result<Report, Failure> {
         checked.manifest.ground,
         checked.bundle_sha256,
         checked.signer_fingerprint,
-        written_text(ground, &left_out, &args.out),
+        written_text(ground, &others, &args.out),
     );
     let written = written_json(ground, &record_names);
     Ok(Report::new(text, summary(statuses, written)).with_warnings(warnings))
@@ -952,6 +970,15 @@ pub fn run_check_bundle(args: &BundleCheckArgs) -> Result<Report, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_report_names_the_copies_with_other_peoples_writing() {
+        let said = |ground| written_text(ground, &[3], Path::new("out"));
+        assert!(said(DisclosureGround::Warrant).ends_with("only if the paper names them"));
+        assert!(said(DisclosureGround::SubjectRequest).contains("item 3 also held"));
+        let nothing = written_text(DisclosureGround::Warrant, &[], Path::new("out"));
+        assert!(!nothing.contains("other people"));
+    }
 
     #[test]
     fn bundle_commands_refuse_an_unknown_locale_before_reading_anything() {

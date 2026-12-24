@@ -2200,6 +2200,7 @@
   "unseal.check.nextSteps": "下一步：打印文件交给机关，然后扫描签字的接收确认书，并在请求页面输入其 SHA-256。",
   "unseal.check.openFolder": "打开文件夹",
   "unseal.check.othersWriting": "第 {positions} 项的封存副本中含有他人所写的回信或段落批注，保存时已将其去除。请勿告知本人曾有此类内容。",
+  "unseal.check.othersWritingAgency": "第 {positions} 项的封存副本中还包含他人所写的回信或段落批注。仅在文书载明这些内容时才可一并提供，否则请将其移除。",
   "unseal.check.provision": "提供确认书",
   "unseal.check.receipt": "接收确认书",
   "unseal.check.records": "已核对记录 {count} 份",

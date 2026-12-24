@@ -2200,6 +2200,7 @@
   "unseal.check.nextSteps": "Next: print the documents for the agency, then scan the signed receipt and enter its SHA-256 on the requests screen.",
   "unseal.check.openFolder": "Open the folder",
   "unseal.check.othersWriting": "The sealed copy of item {positions} also held replies or passage comments other people wrote. They were left out of the file. Do not tell the person that they were there.",
+  "unseal.check.othersWritingAgency": "The sealed copy of item {positions} also holds replies or passage comments other people wrote. Hand them over only if the document names them; otherwise take them out.",
   "unseal.check.provision": "Provision record",
   "unseal.check.receipt": "Receipt",
   "unseal.check.records": "{count} verified records",

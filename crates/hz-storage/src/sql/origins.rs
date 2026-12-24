@@ -24,7 +24,9 @@ use crate::engine::{
 use crate::error::{StorageError, StorageResult};
 
 /// Review history `e` that outlives its period, for as long as each reason
-/// lasts ([`crate::StorageEngine::purge_moderation_events`]).
+/// lasts ([`crate::StorageEngine::purge_moderation_events`]). A record that
+/// only a preservation request keeps is no reason of its own: the last branch
+/// keeps the history of what the request covers.
 const EVENT_NEEDED: &str = "( \
      (e.target_type = 'LETTER' AND EXISTS (SELECT 1 FROM letters l WHERE l.id = e.target_id \
          AND (l.risk_level IN ('HIGH', 'BLOCKED') OR l.status = 'REJECTED'))) \
@@ -32,12 +34,12 @@ const EVENT_NEEDED: &str = "( \
          AND r.status = 'REJECTED')) \
      OR (e.target_type = 'USER' AND EXISTS (SELECT 1 FROM users u WHERE u.id = e.target_id \
          AND u.suspended_at IS NOT NULL)) \
-     OR EXISTS (SELECT 1 FROM origin_records o WHERE o.tier = 'TROUBLING' \
+     OR EXISTS (SELECT 1 FROM origin_records o WHERE o.tier = 'TROUBLING' AND o.hold_only = FALSE \
          AND o.target_type = e.target_type AND o.target_id = e.target_id) \
      OR (e.target_type = 'USER' AND EXISTS (SELECT 1 FROM origin_records o \
-         WHERE o.tier = 'TROUBLING' AND o.user_id = e.target_id)) \
+         WHERE o.tier = 'TROUBLING' AND o.hold_only = FALSE AND o.user_id = e.target_id)) \
      OR EXISTS (SELECT 1 FROM sealed_items s \
-         WHERE e.target_id IN (s.id, s.letter_id, s.user_id)) \
+         WHERE s.hold_only = FALSE AND e.target_id IN (s.id, s.letter_id, s.user_id)) \
      OR EXISTS (SELECT 1 FROM hold_items hi JOIN preservation_holds ph ON ph.id = hi.hold_id \
          WHERE ph.released_at IS NULL AND ( \
              (hi.target_type = e.target_type AND hi.target_id = e.target_id) \
