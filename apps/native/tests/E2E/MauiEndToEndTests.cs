@@ -189,9 +189,9 @@ internal sealed class E2EDevice : IDisposable
     public LetterDetailViewModel Detail() => new(Api, Active, Config, Vault, Navigator, new ScriptedDialogs(), Clipboard, Messenger, I18n);
 
 
-    public MyRecordsViewModel Records() => new(Api, Config, Privacy, Navigator, I18n);
+    public MyRecordsViewModel Records() => new(Api, Config, Privacy, Navigator, Messenger, I18n);
 
-    public DeleteMailboxViewModel DeleteMailbox() => new(Api, Active, Sessions, Vault, Privacy, new ScriptedDialogs(), Navigator, Shell, I18n);
+    public DeleteMailboxViewModel DeleteMailbox() => new(Api, Active, Sessions, Vault, Privacy, new ScriptedDialogs(), Navigator, Shell, Messenger, I18n);
 
     public void Save() => Store.Save();
 

@@ -309,8 +309,6 @@ internal sealed class RecordingRouter : ISessionRouter
         return Task.CompletedTask;
     }
 
-    public string? UnconfirmedDeletionNotice { get; set; }
-
     /// <summary>What a kept screen does when told to forget (runs before the vault is cleared).</summary>
     public Action? OnForget { get; set; }
 

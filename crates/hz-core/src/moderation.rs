@@ -280,9 +280,8 @@ pub mod troubling_reason {
     /// (`sealed_items.hold_only`). Such a copy is shown to nobody and goes
     /// when the request ends; no origin record ever carries this reason.
     pub const PRESERVATION_HOLD: &str = "PRESERVATION_HOLD";
-    /// The same for the copy of one reply that was deleted on its own while its
-    /// letter stayed: the copy's id is the reply's, and its time is when the
-    /// reply was written.
+    /// The same for the copy of one reply: the copy's id is the reply's, and its
+    /// time is when the reply was written.
     pub const PRESERVATION_HOLD_REPLY: &str = "PRESERVATION_HOLD_REPLY";
     /// The same for one passage comment.
     pub const PRESERVATION_HOLD_COMMENT: &str = "PRESERVATION_HOLD_COMMENT";

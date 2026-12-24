@@ -222,10 +222,10 @@ describe("deleting the letterbox", () => {
     session.user = null;
     await render();
     const input = container.querySelector<HTMLInputElement>("#migrationCodeInput")!;
-    for (const [failure, said] of [
-      [new ApiError(0, "INTERNAL"), ko("error.INTERNAL")],
-      [new ApiError(429, "RATE_LIMITED"), ko("error.RATE_LIMITED")],
-      [new ApiError(401, "INVALID_CODE"), ko("onboarding.errorInvalidCode")]
+    for (const [failure, said, invalid] of [
+      [new ApiError(0, "INTERNAL"), ko("error.INTERNAL"), "false"],
+      [new ApiError(429, "RATE_LIMITED"), ko("error.RATE_LIMITED"), "false"],
+      [new ApiError(401, "INVALID_CODE"), ko("onboarding.errorInvalidCode"), "true"]
     ] as const) {
       vi.mocked(recoverSession).mockRejectedValue(failure);
       await act(async () => {
@@ -234,7 +234,10 @@ describe("deleting the letterbox", () => {
       });
       await act(async () => input.form!.requestSubmit());
       await settle();
-      expect(container.querySelector('[role="alert"]')?.textContent).toBe(said);
+      const alert = container.querySelector('[role="alert"]');
+      expect(alert?.textContent).toBe(said);
+      expect(input.getAttribute("aria-invalid")).toBe(invalid);
+      expect(input.getAttribute("aria-describedby")).toContain(alert!.id);
     }
   });
 

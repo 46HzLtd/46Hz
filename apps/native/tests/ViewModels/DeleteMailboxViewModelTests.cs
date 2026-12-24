@@ -17,7 +17,7 @@ public sealed class DeleteMailboxViewModelTests : IDisposable
     public void Dispose() => _vm.Dispose();
 
     private DeleteMailboxViewModel Create() => new(_vm.Api, _vm.Active, _vm.Sessions, _vm.Vault, _vm.Privacy, _vm.Dialogs,
-        _vm.Navigator, _vm.Router, _vm.I18n);
+        _vm.Navigator, _vm.Router, _vm.Messenger, _vm.I18n);
 
     private void Holds(long letters = 3, long replies = 2, long comments = 0, long retained = 0, DateTimeOffset? until = null,
         string? contact = null, string handle = "Letter ABCDE") => _vm.OnJson("GET", MailboxPath, new MailboxResponse
@@ -178,7 +178,7 @@ public sealed class DeleteMailboxViewModelTests : IDisposable
         Assert.Single(await _vm.Vault.GetLettersAsync(VmWorld.Origin));
         Assert.Empty(_vm.Router.Calls);
         // Nobody knows whether the server got it: if the session is gone later, that is what will be said.
-        Assert.Equal(LocaleKeys.MailboxSessionEndedDevice, _vm.Router.UnconfirmedDeletionNotice);
+        Assert.True(await _vm.Sessions.SettleDeletionAsync(VmWorld.Origin));
 
         // The server answers again and still knows the session: nothing was deleted.
         _vm.Unreachable = false;
@@ -186,7 +186,47 @@ public sealed class DeleteMailboxViewModelTests : IDisposable
         _vm.OnError("POST", DeletePath, HttpStatusCode.InternalServerError, "INTERNAL");
         await vm.DeleteCommand.ExecuteAsync(null);
         Assert.Equal(LocaleKeys.ErrorInternal, vm.ErrorKey);
-        Assert.Null(_vm.Router.UnconfirmedDeletionNotice);
+        Assert.False(await _vm.Sessions.SettleDeletionAsync(VmWorld.Origin));
+    }
+
+    /// <summary>The answer comes when the user is already on another server: it is about the first one only.</summary>
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("ended")]
+    [InlineData("lost")]
+    [InlineData("refused")]
+    public async Task An_answer_after_a_change_of_server_touches_only_the_server_it_came_from(string answer)
+    {
+        await KeepSomethingOnTheDeviceAsync();
+        Holds();
+        var elsewhere = VmWorld.Server with { Id = "kr-busan-1", Origin = Core.Session.ServerOrigin.Parse("https://busan.46hz.kr") };
+        await _vm.Sessions.SetTokenAsync(elsewhere.Origin, "tok-busan");
+        _vm.OnJson("GET", "/api/v1/session/me", M.Me() with { User = null }, HzJsonContext.Default.MeResponse);
+        _vm.On("POST", DeletePath, _ =>
+        {
+            _vm.Active.Connect(elsewhere);
+            return answer switch
+            {
+                "deleted" => Responses.NoContent(),
+                "ended" => Responses.Error(HttpStatusCode.Unauthorized, "UNAUTHENTICATED"),
+                "refused" => Responses.Error(HttpStatusCode.TooManyRequests, "RATE_LIMITED"),
+                _ => throw new HttpRequestException("the answer was lost"),
+            };
+        });
+        var vm = Create();
+        await vm.OnAppearingAsync();
+        vm.HasAccepted = true;
+
+        await vm.DeleteCommand.ExecuteAsync(null);
+
+        Assert.Empty(_vm.Router.Calls);
+        Assert.Empty(_vm.Requests("GET", "/api/v1/session/me"));
+        Assert.Equal("tok-busan", await _vm.Sessions.GetTokenAsync(elsewhere.Origin));
+        Assert.False(await _vm.Sessions.SettleDeletionAsync(elsewhere.Origin));
+        Assert.Equal(answer is "ended" or "lost", await _vm.Sessions.SettleDeletionAsync(VmWorld.Origin));
+        Assert.Equal(answer is "lost" or "refused", await _vm.Sessions.HasTokenAsync(VmWorld.Origin));
+        Assert.Equal(answer == "deleted" ? 0 : 1, (await _vm.Vault.GetLettersAsync(VmWorld.Origin)).Count);
+        Assert.Equal(answer == "deleted" ? null : "46HZ-CODE-KEPT", await _vm.Sessions.GetMigrationCodeAsync(VmWorld.Origin));
     }
 
     [Fact]

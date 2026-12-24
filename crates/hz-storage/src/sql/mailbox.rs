@@ -8,21 +8,16 @@
 
 use chrono::{DateTime, Utc};
 use hz_core::moderation::{action, reason};
-use hz_core::{
-    HoldTargetType, LetterPool, LetterStatus, MatchStatus, ModerationTargetType, OriginTier,
-};
+use hz_core::{LetterPool, LetterStatus, MatchStatus, ModerationTargetType, OriginTier};
 
-use super::disclosure::writing_hold_ids;
+use super::held::{Going, Writing, keep_held_writings};
 use super::letters::{
     DELETED, DeleteBy, delete_draft, delete_letter_tx, earliest_troubling_origin_for_letter,
-    held_writing_copy, seal_and_store_copy,
 };
-use super::origins::whole_seconds;
 use super::users::{ACTIVE, SUSPENDED};
 use super::{Audit, AuditActor, Conn, Dialect, RowExt, SqlStorage, insert_event};
 use crate::engine::{
-    DeletedMailbox, MailboxContents, MailboxDeletion, SealCopyFactory, SealedCopyComment,
-    SealedCopyInput, SealedCopyReply,
+    DeletedMailbox, MailboxContents, MailboxDeletion, SealCopyFactory, SealCopyFn,
 };
 use crate::error::{StorageError, StorageResult};
 
@@ -82,8 +77,9 @@ impl SqlStorage {
         seal_copy: Option<SealCopyFactory>,
     ) -> StorageResult<DeletedMailbox> {
         let mut w = self.begin_write("delete_mailbox").await?;
+        let seal = seal_copy.and_then(|make| make());
         let result =
-            delete_mailbox_tx(w.conn(), self.dialect, user_id, by, now, seal_copy.as_ref()).await;
+            delete_mailbox_tx(w.conn(), self.dialect, user_id, by, now, seal.as_ref()).await;
         w.finish(result).await
     }
 }
@@ -94,7 +90,7 @@ async fn delete_mailbox_tx(
     user_id: &str,
     by: MailboxDeletion<'_>,
     now: DateTime<Utc>,
-    seal_copy: Option<&SealCopyFactory>,
+    seal_copy: Option<&SealCopyFn>,
 ) -> StorageResult<DeletedMailbox> {
     if d == Dialect::Postgres {
         // The table first: the daemon that empties expired mailboxes takes it
@@ -147,7 +143,7 @@ async fn delete_mailbox_tx(
             user_id,
             &letter_id,
             now,
-            seal_copy.and_then(|make| make()),
+            seal_copy,
             DeleteBy::Mailbox,
         )
         .await?;
@@ -159,8 +155,11 @@ async fn delete_mailbox_tx(
     }
 
     // Only what stands under other people's letters is left.
-    delete_replies(conn, d, user_id, now, seal_copy).await?;
-    keep_held_comments(conn, d, user_id, now, seal_copy).await?;
+    for writing in [Writing::Reply, Writing::Comment] {
+        let going = Going::WithWriter(user_id);
+        keep_held_writings(conn, d, writing, going, now, seal_copy, false).await?;
+    }
+    delete_replies(conn, d, user_id, now).await?;
     done.released_letters =
         sqlx::query("SELECT letter_id FROM matches WHERE responder_id = $1 AND status = $2")
             .bind(user_id)
@@ -224,66 +223,6 @@ async fn lock_writings(conn: &mut Conn, d: Dialect, user_id: &str) -> StorageRes
     Ok(())
 }
 
-/// Seals the copy of one reply or comment that is about to be deleted, for the
-/// active preservation requests that cover it. Without one nothing is kept,
-/// and nothing the caller gets back shows whether one was.
-async fn keep_if_held(
-    conn: &mut Conn,
-    kind: HoldTargetType,
-    input: SealedCopyInput,
-    now: DateTime<Utc>,
-    seal_copy: Option<&SealCopyFactory>,
-) -> StorageResult<()> {
-    let hold_ids = writing_hold_ids(conn, kind, &input.item_id, &input.user_id).await?;
-    if hold_ids.is_empty() {
-        return Ok(());
-    }
-    let seal = seal_copy.and_then(|make| make());
-    seal_and_store_copy(conn, input, true, &hold_ids, seal, now, false).await?;
-    Ok(())
-}
-
-/// The comments themselves go with the `users` row.
-async fn keep_held_comments(
-    conn: &mut Conn,
-    d: Dialect,
-    user_id: &str,
-    now: DateTime<Utc>,
-    seal_copy: Option<&SealCopyFactory>,
-) -> StorageResult<()> {
-    // Locked: a letter's author may be deleting one of them right now.
-    let comments = sqlx::query(&format!(
-        "SELECT id, letter_id, selected_text, content, raw_sealed, created_at \
-         FROM letter_comments WHERE author_id = $1 ORDER BY id{}",
-        d.lock()
-    ))
-    .bind(user_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    for row in &comments {
-        let id = row.text("id")?;
-        let written_at = row.ts("created_at")?;
-        let input = SealedCopyInput {
-            comments: vec![SealedCopyComment {
-                comment_id: id.clone(),
-                selected_text: row.text("selected_text")?,
-                content: row.text("content")?,
-                created_at: whole_seconds(written_at),
-                raw_sealed: row.opt_text("raw_sealed")?,
-            }],
-            ..held_writing_copy(
-                HoldTargetType::Comment,
-                &id,
-                row.text("letter_id")?,
-                user_id.to_owned(),
-                written_at,
-            )
-        };
-        keep_if_held(conn, HoldTargetType::Comment, input, now, seal_copy).await?;
-    }
-    Ok(())
-}
-
 /// The replies of `user_id` with what hangs on them outside the cascade: their
 /// translations and the free-text reasons of reports about them. The letter
 /// stays, so each deleted reply is audited.
@@ -292,39 +231,16 @@ async fn delete_replies(
     d: Dialect,
     user_id: &str,
     now: DateTime<Utc>,
-    seal_copy: Option<&SealCopyFactory>,
 ) -> StorageResult<()> {
     // Locked before their translations go: one that is being stored right now
     // is either deleted here or refused (`translations::hold_target`).
     let replies = sqlx::query(&format!(
-        "SELECT id, letter_id, status, raw_text, coached_text, raw_sealed, created_at \
-         FROM replies WHERE responder_id = $1 ORDER BY id{}",
+        "SELECT id, status FROM replies WHERE responder_id = $1 ORDER BY id{}",
         d.lock()
     ))
     .bind(user_id)
     .fetch_all(&mut *conn)
     .await?;
-    for row in &replies {
-        let id = row.text("id")?;
-        let written_at = row.ts("created_at")?;
-        let input = SealedCopyInput {
-            replies: vec![SealedCopyReply {
-                reply_id: id.clone(),
-                raw_text: row.text("raw_text")?,
-                coached_text: row.text("coached_text")?,
-                created_at: whole_seconds(written_at),
-                raw_sealed: row.opt_text("raw_sealed")?,
-            }],
-            ..held_writing_copy(
-                HoldTargetType::Reply,
-                &id,
-                row.text("letter_id")?,
-                user_id.to_owned(),
-                written_at,
-            )
-        };
-        keep_if_held(conn, HoldTargetType::Reply, input, now, seal_copy).await?;
-    }
     sqlx::query(
         "UPDATE moderation_events SET reason = NULL WHERE target_type = $1 AND action = $2 \
          AND target_id IN (SELECT id FROM replies WHERE responder_id = $3)",

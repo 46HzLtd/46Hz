@@ -13,7 +13,8 @@ use hz_core::{
 use sqlx::Row;
 use sqlx::any::AnyRow;
 
-use super::disclosure::{attach_copy_to_holds, held_comments, held_replies, letter_hold_cover};
+use super::disclosure::attach_copy_to_holds;
+use super::held::{Going, Writing, keep_held_writings, writing_hold_ids};
 use super::origins::{
     escalate_origin_to_troubling_tx, insert_origin, recipients_text, whole_seconds,
 };
@@ -223,7 +224,7 @@ impl SqlStorage {
             author_id,
             letter_id,
             now,
-            seal_copy,
+            seal_copy.as_ref(),
             DeleteBy::Author,
         )
         .await;
@@ -915,7 +916,7 @@ pub(super) async fn seal_and_store_copy(
     input: SealedCopyInput,
     hold_only: bool,
     hold_ids: &[String],
-    seal_copy: Option<SealCopyFn>,
+    seal_copy: Option<&SealCopyFn>,
     now: DateTime<Utc>,
     keep_on_failure: bool,
 ) -> StorageResult<bool> {
@@ -998,43 +999,6 @@ pub(super) async fn seal_and_store_copy(
     Ok(true)
 }
 
-/// The copy of one reply or passage comment that is deleted on its own while an
-/// active preservation request covers it; the letter stays where it is, so
-/// nothing of it is kept. The copy's id is the writing's own and its reason
-/// says which kind it is: that is how a provision that names the writing finds
-/// it, and how one that names the letter does not (`disclosure::kept_copies`).
-/// `troubling_since` carries when it was written, so that the period a paper
-/// names can still be checked; such a copy is never purged by age. The caller
-/// adds the writing.
-pub(super) fn held_writing_copy(
-    kind: HoldTargetType,
-    writing_id: &str,
-    letter_id: String,
-    writer_id: String,
-    written_at: DateTime<Utc>,
-) -> SealedCopyInput {
-    let reason = if kind == HoldTargetType::Reply {
-        troubling_reason::PRESERVATION_HOLD_REPLY
-    } else {
-        troubling_reason::PRESERVATION_HOLD_COMMENT
-    };
-    SealedCopyInput {
-        item_id: writing_id.to_owned(),
-        target_type: SealedCopyTargetType::Letter,
-        letter_id,
-        user_id: writer_id,
-        troubling_since: whole_seconds(written_at),
-        troubling_reason: reason.to_owned(),
-        raw_text: String::new(),
-        processed_text: None,
-        report_reasons: Vec::new(),
-        replies: Vec::new(),
-        comments: Vec::new(),
-        raw_sealed: None,
-        edit_sealed: None,
-    }
-}
-
 /// An unsent letter is its writer's alone: it goes without an audit event.
 /// The caller has locked it.
 pub(super) async fn delete_draft(conn: &mut Conn, letter_id: &str) -> StorageResult<()> {
@@ -1089,7 +1053,7 @@ async fn delete_expired_letter_tx(
         &candidate.author_id,
         &candidate.letter_id,
         now,
-        seal_copy,
+        seal_copy.as_ref(),
         DeleteBy::MailboxExpired,
     )
     .await?;
@@ -1135,7 +1099,7 @@ pub(super) enum DeleteBy {
 
 /// `StorageError::Conflict` message of a daemon deletion that needed a sealed
 /// copy it could not store.
-const SEALED_COPY_REQUIRED: &str = "a sealed copy is required and could not be stored";
+pub(super) const SEALED_COPY_REQUIRED: &str = "a sealed copy is required and could not be stored";
 
 pub(super) async fn delete_letter_tx(
     conn: &mut Conn,
@@ -1143,16 +1107,17 @@ pub(super) async fn delete_letter_tx(
     author_id: &str,
     letter_id: &str,
     now: DateTime<Utc>,
-    seal_copy: Option<SealCopyFn>,
+    seal_copy: Option<&SealCopyFn>,
     by: DeleteBy,
 ) -> StorageResult<DeleteLetterOutcome> {
     let letter = own_letter(conn, d, author_id, letter_id).await?;
     let troubling = earliest_troubling_origin_for_letter(conn, letter_id).await?;
-    // An active preservation request that covers the letter, one of its
-    // replies or comments, or someone who wrote one of them. The outcome
-    // below never reflects it: the author sees the same answer either way.
-    let cover = letter_hold_cover(conn, letter_id, &letter.author_id).await?;
-    let outcome = if troubling.is_none() && cover.is_none() {
+    // The active preservation requests that cover the letter. The outcome
+    // below never reflects them: the author sees the same answer either way.
+    let hold_ids =
+        writing_hold_ids(conn, HoldTargetType::Letter, letter_id, &letter.author_id).await?;
+    let required = by == DeleteBy::MailboxExpired;
+    let outcome = if troubling.is_none() && hold_ids.is_empty() {
         DeleteLetterOutcome::Ordinary
     } else {
         let mut report_reasons = Vec::new();
@@ -1179,18 +1144,6 @@ pub(super) async fn delete_letter_tx(
                 }
             }
         }
-        let (replies, comments, hold_ids) = match &cover {
-            Some(cover) => (
-                held_replies(conn, letter_id, cover).await?,
-                held_comments(conn, letter_id, cover).await?,
-                cover.hold_ids.clone(),
-            ),
-            None => (Vec::new(), Vec::new(), Vec::new()),
-        };
-        // The letter's own text is kept when the letter is troubling or a
-        // request covers the letter itself; a request that covers only a
-        // reply or comment keeps only that.
-        let keep_letter_text = troubling.is_some() || cover.as_ref().is_some_and(|c| c.letter);
         let (troubling_since, troubling_reason, hold_only) = match &troubling {
             Some(t) => (
                 whole_seconds(t.troubling_since),
@@ -1203,18 +1156,15 @@ pub(super) async fn delete_letter_tx(
                 true,
             ),
         };
-        let (letter_raw_sealed, letter_edit_sealed) = if keep_letter_text {
-            let seal_row = sqlx::query("SELECT raw_sealed, edit_sealed FROM letters WHERE id = $1")
+        let (raw_sealed, edit_sealed) =
+            match sqlx::query("SELECT raw_sealed, edit_sealed FROM letters WHERE id = $1")
                 .bind(letter_id)
                 .fetch_optional(&mut *conn)
-                .await?;
-            match seal_row {
+                .await?
+            {
                 Some(row) => (row.opt_text("raw_sealed")?, row.opt_text("edit_sealed")?),
                 None => (None, None),
-            }
-        } else {
-            (None, None)
-        };
+            };
         let item_id = new_id();
         let input = SealedCopyInput {
             item_id: item_id.clone(),
@@ -1223,30 +1173,20 @@ pub(super) async fn delete_letter_tx(
             user_id: letter.author_id.clone(),
             troubling_since,
             troubling_reason,
-            raw_text: if keep_letter_text {
-                letter.raw_text.clone()
-            } else {
-                String::new()
-            },
-            processed_text: (keep_letter_text && !letter.processed_text.trim().is_empty())
+            raw_text: letter.raw_text.clone(),
+            processed_text: (!letter.processed_text.trim().is_empty())
                 .then(|| letter.processed_text.clone()),
             report_reasons,
-            replies,
-            comments,
-            raw_sealed: letter_raw_sealed,
-            edit_sealed: letter_edit_sealed,
+            // What others wrote under it has copies of its own (below).
+            replies: Vec::new(),
+            comments: Vec::new(),
+            raw_sealed,
+            edit_sealed,
         };
-        let stored = seal_and_store_copy(
-            conn,
-            input,
-            hold_only,
-            &hold_ids,
-            seal_copy,
-            now,
-            by == DeleteBy::MailboxExpired,
-        )
-        .await?;
-        if !stored && by == DeleteBy::MailboxExpired {
+        let stored =
+            seal_and_store_copy(conn, input, hold_only, &hold_ids, seal_copy, now, required)
+                .await?;
+        if !stored && required {
             return Err(StorageError::Conflict(SEALED_COPY_REQUIRED.to_owned()));
         }
         match (troubling.is_some(), stored) {
@@ -1257,6 +1197,10 @@ pub(super) async fn delete_letter_tx(
             (false, _) => DeleteLetterOutcome::Ordinary,
         }
     };
+    for writing in [Writing::Reply, Writing::Comment] {
+        let going = Going::WithLetter(letter_id);
+        keep_held_writings(conn, d, writing, going, now, seal_copy, required).await?;
+    }
     // `moderation_events` has no FK and outlives the cascade. Keep the audit
     // rows, but drop the author's free-text report reasons on the replies
     // being deleted (the report itself lives in `feedback`, which cascades).

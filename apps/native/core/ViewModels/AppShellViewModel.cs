@@ -30,10 +30,6 @@ public interface ISessionRouter
     /// <summary><see cref="ForgetLetterbox"/>, then <see cref="SignedOutAsync"/>.</summary>
     Task LeaveAsync(string? notice = null);
 
-    /// <summary>A deletion was asked for and no answer came: what to say, in place of "your session has ended", if this
-    /// session turns out to be gone. Forgotten once the session is known to be alive, or another one starts.</summary>
-    string? UnconfirmedDeletionNotice { get; set; }
-
     /// <summary>The saved server failed its health check but this device holds a session for it: open the inbox from
     /// the keepsake vault (read-only). <paramref name="failure"/> is why the check failed: when the server only gave no
     /// answer (unreachable, timed out) the session goes back online by itself once the server answers and passes the
@@ -152,17 +148,18 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         await _config.GetAsync(refresh: true);
         if (!await _sessions.HasTokenAsync(origin))
         {
-            await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(notice));
+            await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(await EndedNoticeAsync(origin, notice)));
             return;
         }
         switch (await CheckSessionAsync())
         {
             case SessionCheck.NoUser:
-                await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(notice));
+                await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(await EndedNoticeAsync(origin, notice)));
                 return;
             case SessionCheck.Expired:
                 // The client already cleared the token for this origin.
-                await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(LocaleKeys.ErrorUnauthenticated));
+                await _navigator.GoToRootAsync(AppRoutes.Onboarding,
+                    Notice(await EndedNoticeAsync(origin, LocaleKeys.ErrorUnauthenticated)));
                 return;
             case SessionCheck.Suspended:
                 await _navigator.GoToRootAsync(AppRoutes.Exit, Notice(LocaleKeys.ErrorSuspended));
@@ -173,6 +170,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
                 EnterSession(offline: true, reconnects: true);
                 break;
             default:
+                await _sessions.SettleDeletionAsync(origin);
                 EnterSession(offline: false, reconnects: true);
                 break;
         }
@@ -185,28 +183,35 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         await _navigator.GoToRootAsync(route, Notice(notice));
     }
 
-    public string? UnconfirmedDeletionNotice { get; set; }
-
     public async Task SignedOutAsync(string? notice = null)
     {
-        if (UnconfirmedDeletionNotice is { } unconfirmed && notice is null or LocaleKeys.ErrorUnauthenticated)
-        {
-            // The answer that got lost may have been "deleted".
-            notice = unconfirmed;
-            ForgetLetterbox();
-        }
-        UnconfirmedDeletionNotice = null;
         IsSignedIn = false;
         IsOffline = false;
         _live.Stop();
+        if (notice is null or LocaleKeys.ErrorUnauthenticated && _active.Origin is { } origin)
+        {
+            notice = await EndedNoticeAsync(origin, notice);
+        }
         await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(notice));
+    }
+
+    /// <summary>What onboarding says when the session on <paramref name="origin"/> is gone: <paramref name="notice"/>, or,
+    /// after a deletion whose answer was lost, that the letterbox may be gone too (once). The screens then forget the
+    /// person, as after leaving.</summary>
+    private async Task<string?> EndedNoticeAsync(ServerOrigin origin, string? notice)
+    {
+        if (!await _sessions.SettleDeletionAsync(origin))
+        {
+            return notice;
+        }
+        ForgetLetterbox();
+        return LocaleKeys.MailboxSessionEndedDevice;
     }
 
     public void ForgetLetterbox() => _messenger.Send(new LetterboxLeftMessage());
 
     public Task LeaveAsync(string? notice = null)
     {
-        UnconfirmedDeletionNotice = null;
         ForgetLetterbox();
         return SignedOutAsync(notice);
     }
@@ -271,7 +276,6 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
     {
         IsSignedIn = true;
         IsOffline = offline;
-        UnconfirmedDeletionNotice = null;
         _reconnects = reconnects;
         if (reconnects)
         {
@@ -283,8 +287,18 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         }
     }
 
-    /// <summary>The event stream connected: the server answers.</summary>
-    private void OnServerAnswered(object? sender, EventArgs e) => _mainThread.BeginInvoke(() => _ = RecoverAsync());
+    /// <summary>The event stream connected: the server answers, and it knows this session.</summary>
+    private void OnServerAnswered(object? sender, EventArgs e) => _mainThread.BeginInvoke(() => _ = StreamConnectedAsync());
+
+    private async Task StreamConnectedAsync()
+    {
+        if (_active.Origin is { } origin)
+        {
+            // The letterbox is there: a deletion whose answer was lost did not happen.
+            await _sessions.SettleDeletionAsync(origin);
+        }
+        await RecoverAsync();
+    }
 
     /// <summary>A request to the active server succeeded (a screen's own refresh, say): the server answers.</summary>
     private void OnRequestSucceeded(object? sender, SessionEventArgs e)
@@ -372,7 +386,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         switch (check)
         {
             case SessionCheck.Valid:
-                UnconfirmedDeletionNotice = null;
+                await _sessions.SettleDeletionAsync(origin);
                 IsOffline = false;
                 await _config.GetAsync(refresh: true);
                 if (!IsSignedIn || IsOffline || _active.Origin != origin)

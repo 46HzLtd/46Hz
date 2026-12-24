@@ -1441,14 +1441,13 @@ impl std::fmt::Debug for SealedCopyReportReason {
     }
 }
 
-/// Plaintext payload handed to `SealCopyFn` inside `delete_letter_with_seal`
-/// (and `delete_comment_with_seal`) ONLY when the deleted letter (or any of
-/// its replies or comments) is `TROUBLING`, or an active preservation request
-/// covers something that is being deleted. In the second case alone,
-/// `troubling_reason` is `hz_core::moderation::troubling_reason::PRESERVATION_HOLD`
-/// (`…_REPLY` or `…_COMMENT` for one reply or comment deleted on its own) and
-/// `raw_text` is empty unless the request covers the letter itself.
-/// Storage never retains this input.
+/// Plaintext payload handed to `SealCopyFn` by a deletion ONLY for a letter
+/// that is `TROUBLING` (or has a reply or comment that is), and for each
+/// letter, reply and passage comment an active preservation request covers.
+/// In the second case alone, `troubling_reason` is
+/// `hz_core::moderation::troubling_reason::PRESERVATION_HOLD` for a letter and
+/// `…_REPLY` or `…_COMMENT` for a reply or comment, whose copy has its own id
+/// and an empty `raw_text`. Storage never retains this input.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SealedCopyInput {
     pub item_id: String,
@@ -1460,12 +1459,9 @@ pub struct SealedCopyInput {
     pub raw_text: String,
     pub processed_text: Option<String>,
     pub report_reasons: Vec<SealedCopyReportReason>,
-    /// Replies deleted with the letter that an active preservation request
-    /// covers (empty otherwise): the callback seals them into the same copy
-    /// (`hz_seal::SealedCopy::with_thread`).
+    /// The reply this is the copy of (empty otherwise).
     pub replies: Vec<SealedCopyReply>,
-    /// Passage comments deleted with the letter (or the one comment being
-    /// deleted) that an active preservation request covers.
+    /// The passage comment this is the copy of (empty otherwise).
     pub comments: Vec<SealedCopyComment>,
     /// Receipt-time `46hz-raw-v1` seal of the letter's original text, carried
     /// verbatim into both `sealed_items.raw_sealed` and the `46hz-copy-v4` payload.
@@ -1570,11 +1566,11 @@ impl std::fmt::Debug for SealedCopyPayload {
     }
 }
 
-/// Caller-provided sealing callback invoked only for deleted `TROUBLING` letters.
-/// Returning `Ok(None)` (keys absent) or `Err(_)` causes a warning log and
-/// deletion without writing any `sealed_items` row.
+/// Caller-provided sealing callback, invoked once for each copy a deletion has
+/// to keep. Returning `Ok(None)` (keys absent) or `Err(_)` causes a warning log
+/// and deletion without writing that `sealed_items` row.
 pub type SealCopyFn =
-    Box<dyn FnOnce(SealedCopyInput) -> Result<Option<SealedCopyPayload>, String> + Send>;
+    Box<dyn Fn(SealedCopyInput) -> Result<Option<SealedCopyPayload>, String> + Send + Sync>;
 
 /// Makes a fresh [`SealCopyFn`] for each letter a daemon deletes (`None`
 /// when the server has no seal keys). The server builds it from its origin
@@ -3509,7 +3505,8 @@ pub trait StorageEngine: Send + Sync + 'static {
     async fn purge_sealed_items(&self, troubling_before: DateTime<Utc>) -> StorageResult<u64>;
 
     /// Hard delete (cascade) + `DELETED_BY_AUTHOR`, first invoking `seal_copy`
-    /// if the letter or any of its replies/comments has a `TROUBLING` origin record.
+    /// if the letter or any of its replies/comments has a `TROUBLING` origin record,
+    /// and for whatever here an active preservation request covers.
     /// If sealing is skipped or fails, logs a warning and still deletes without
     /// storing plaintext.
     async fn delete_letter_with_seal(

@@ -11,22 +11,18 @@ use hz_core::lease::ClaimError;
 use hz_core::moderation::{FeedbackSignals, action, next_responder_trust_score, troubling_reason};
 use hz_core::routing::should_mask_letter_content;
 use hz_core::{
-    HoldTargetType, LetterComment, MaskState, ModerationTargetType, OriginTargetType, ReplyStatus,
-    UserKind, new_id,
+    LetterComment, MaskState, ModerationTargetType, OriginTargetType, ReplyStatus, UserKind, new_id,
 };
 
-use super::disclosure::writing_hold_ids;
+use super::held::{Going, Writing, keep_held_writings};
 use super::lease::may_answer_peers;
-use super::letters::{held_writing_copy, seal_and_store_copy};
 use super::origins::{
     escalate_origin_to_troubling_tx, insert_origin, recipients_text,
-    supersede_automatic_reply_reason_tx, whole_seconds,
+    supersede_automatic_reply_reason_tx,
 };
 use super::raw_seal::validate_raw_seal;
 use super::{Audit, AuditActor, Conn, Dialect, RowExt, SqlStorage, clean_reason, insert_event, ms};
-use crate::engine::{
-    FeedbackOutcome, NewComment, SealCopyFn, SealedCopyComment, SealedCopyInput, SubmitFeedback,
-};
+use crate::engine::{FeedbackOutcome, NewComment, SealCopyFn, SubmitFeedback};
 use crate::error::{StorageError, StorageResult};
 
 impl SqlStorage {
@@ -405,8 +401,7 @@ async fn delete_comment_tx(
     // Locked: of two deletions at once the second finds it gone, whether or not
     // a preservation request made the first one keep a copy.
     let row = sqlx::query(&format!(
-        "SELECT c.letter_id, c.author_id AS comment_author, l.author_id AS letter_author, \
-         c.selected_text, c.content, c.raw_sealed, c.created_at \
+        "SELECT c.letter_id, c.author_id AS comment_author, l.author_id AS letter_author \
          FROM letter_comments c JOIN letters l ON l.id = c.letter_id WHERE c.id = $1{}",
         d.lock_of("c")
     ))
@@ -422,28 +417,17 @@ async fn delete_comment_tx(
     // An active preservation request that names the comment, or everything
     // its author wrote, keeps a sealed copy of it. Nothing the caller gets
     // back shows whether that happened.
-    let hold_ids =
-        writing_hold_ids(conn, HoldTargetType::Comment, comment_id, &comment_author).await?;
-    if !hold_ids.is_empty() {
-        let written_at = row.ts("created_at")?;
-        let input = SealedCopyInput {
-            comments: vec![SealedCopyComment {
-                comment_id: comment_id.to_owned(),
-                selected_text: row.text("selected_text")?,
-                content: row.text("content")?,
-                created_at: whole_seconds(written_at),
-                raw_sealed: row.opt_text("raw_sealed")?,
-            }],
-            ..held_writing_copy(
-                HoldTargetType::Comment,
-                comment_id,
-                letter_id,
-                comment_author,
-                written_at,
-            )
-        };
-        seal_and_store_copy(conn, input, true, &hold_ids, seal_copy, now, false).await?;
-    }
+    let going = Going::One(comment_id);
+    keep_held_writings(
+        conn,
+        d,
+        Writing::Comment,
+        going,
+        now,
+        seal_copy.as_ref(),
+        false,
+    )
+    .await?;
     sqlx::query("DELETE FROM letter_comments WHERE id = $1")
         .bind(comment_id)
         .execute(&mut *conn)

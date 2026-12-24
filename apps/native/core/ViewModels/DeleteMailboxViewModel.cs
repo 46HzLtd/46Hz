@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Hz46.Core.Api;
 using Hz46.Core.Generated;
 using Hz46.Core.I18n;
@@ -17,7 +18,7 @@ namespace Hz46.Core.ViewModels;
 /// and the session. Nothing is removed from the device while the server still has the letterbox, or may have it: when the
 /// answer was lost and the session is gone, the saved code is how the user finds out.
 /// </summary>
-public sealed partial class DeleteMailboxViewModel : ViewModelBase
+public sealed partial class DeleteMailboxViewModel : ViewModelBase, IRecipient<LetterboxLeftMessage>
 {
     private readonly HzApiClient _api;
     private readonly ActiveServerContext _active;
@@ -29,7 +30,7 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
     private readonly ISessionRouter _router;
 
     public DeleteMailboxViewModel(HzApiClient api, ActiveServerContext active, SessionStore sessions, KeepsakeVaultService vault,
-        PrivacyPolicyLink privacy, IDialogs dialogs, INavigator navigator, ISessionRouter router, I18nService i18n)
+        PrivacyPolicyLink privacy, IDialogs dialogs, INavigator navigator, ISessionRouter router, IMessenger messenger, I18nService i18n)
         : base(i18n)
     {
         _api = api ?? throw new ArgumentNullException(nameof(api));
@@ -40,6 +41,8 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
         _router = router ?? throw new ArgumentNullException(nameof(router));
+        ArgumentNullException.ThrowIfNull(messenger);
+        messenger.Register<LetterboxLeftMessage>(this);
     }
 
     /// <summary>The server's answer; <c>null</c> until it arrived (nothing can be deleted before that).</summary>
@@ -116,7 +119,7 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
     /// <summary>A server is selected, so its privacy policy can be opened.</summary>
     public bool HasPrivacyPolicy => _privacy.IsAvailable;
 
-    public override Task OnAppearingAsync() => RefreshAsync();
+    public override Task OnAppearingAsync() => IsAbandoned ? _navigator.GoBackAsync() : RefreshAsync();
 
     [RelayCommand]
     private async Task RefreshAsync()
@@ -137,7 +140,7 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
             ErrorKey = LocaleKeys.MailboxLoadError;
             return true;
         });
-        if (loaded is not null)
+        if (loaded is not null && !IsAbandoned)
         {
             if (Contents is not null && Contents.AnonymousHandle != loaded.AnonymousHandle)
             {
@@ -171,23 +174,37 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
         finally
         {
             IsDeleting = false;
+            if (IsAbandoned)
+            {
+                Forget();
+            }
         }
     }
 
     private async Task DeleteAsync(ServerOrigin origin, string handle)
     {
+        // Noted first: the app may be closed before the answer comes.
+        await _sessions.MarkDeletionUnconfirmedAsync(origin);
         ApiException? failure = null;
         var deleted = await RunAsync(() => _api.DeleteMailboxAsync(handle), ex =>
         {
             failure = ex;
             return false;
         });
+        // The user may have gone to another server meanwhile: whatever follows is about this one only.
         if (deleted)
         {
-            // First the screens, then the vault: one that is still loading must not write into it again.
-            _router.ForgetLetterbox();
+            await _sessions.SettleDeletionAsync(origin);
+            if (IsHere(origin))
+            {
+                // First the screens, then the vault: one that is still loading must not write into it again.
+                _router.ForgetLetterbox();
+            }
             var cleared = await _vault.TryRemoveServerAsync(origin);
-            await _router.LeaveAsync(cleared ? LocaleKeys.MailboxDeleted : LocaleKeys.MailboxDeletedVaultKept);
+            if (IsHere(origin))
+            {
+                await _router.LeaveAsync(cleared ? LocaleKeys.MailboxDeleted : LocaleKeys.MailboxDeletedVaultKept);
+            }
             return;
         }
         if (failure is null)
@@ -197,37 +214,52 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
         if (failure.Code == ErrorCode.ValidationFailed && failure.Fields.Any(f => f.Field == "anonymousHandle"))
         {
             // Another letterbox was opened since this page was read: show that one, and ask again from the start.
+            await _sessions.SettleDeletionAsync(origin);
             HasAccepted = false;
-            await RefreshAsync();
+            if (IsHere(origin))
+            {
+                await RefreshAsync();
+            }
             ErrorKey = LocaleKeys.MailboxAnother;
             return;
         }
-        switch (await IsSessionAliveAsync(failure))
+        switch (await IsSessionAliveAsync(origin, failure))
         {
-            case false:
+            case true:
+                // Nothing was deleted: the error shows and everything on this device stays, so trying again works.
+                await _sessions.SettleDeletionAsync(origin);
+                break;
+            case false when IsHere(origin):
                 // Nothing says whether the letterbox is gone (the answer may have been lost): the vault and the saved
                 // code stay on this device, and the notice says how to find out.
+                await _sessions.SettleDeletionAsync(origin);
                 await _sessions.ClearTokenAsync(origin);
                 await _router.LeaveAsync(LocaleKeys.MailboxSessionEndedDevice);
                 break;
-            case null:
-                // No answer to anything. If the session turns out to be gone once there is one, that is what to say.
-                _router.UnconfirmedDeletionNotice = LocaleKeys.MailboxSessionEndedDevice;
-                break;
             default:
-                // Nothing was deleted: the error shows and everything on this device stays, so trying again works.
-                _router.UnconfirmedDeletionNotice = null;
+                // No answer to anything, or the user is elsewhere: the session router says it once this server's session
+                // turns out to be gone. Noted again, since the event stream may have settled it before the answer was lost.
+                await _sessions.MarkDeletionUnconfirmedAsync(origin);
                 break;
         }
     }
 
+    /// <summary>The server the deletion was sent to is still the one the user is on.</summary>
+    private bool IsHere(ServerOrigin origin) => _active.Origin == origin;
+
     /// <summary>What a failed deletion says about the session: an answer that names it, else <c>GET /session/me</c>;
     /// <c>null</c> when nothing answers.</summary>
-    private async Task<bool?> IsSessionAliveAsync(ApiException failure)
+    private async Task<bool?> IsSessionAliveAsync(ServerOrigin origin, ApiException failure)
     {
         if (failure.Code == ErrorCode.Unauthenticated)
         {
             return false;
+        }
+        // Refused with an answer of its own (4xx): nothing was deleted.
+        bool? unanswered = failure is { IsTransportFailure: false, Status: >= 400 and < 500 } ? true : null;
+        if (!IsHere(origin))
+        {
+            return unanswered;
         }
         try
         {
@@ -239,9 +271,26 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
         }
         catch (ApiException)
         {
-            // Refused with an answer of its own (4xx): nothing was deleted.
-            return failure is { IsTransportFailure: false, Status: >= 400 and < 500 } ? true : null;
+            return unanswered;
         }
+    }
+
+    /// <summary>On Android this page can stay on the Settings tab after its person has left: nothing of the letterbox
+    /// stays on it. While it is itself deleting, that waits until it is done.</summary>
+    public void Receive(LetterboxLeftMessage message)
+    {
+        IsAbandoned = true;
+        if (!IsDeleting)
+        {
+            Forget();
+        }
+    }
+
+    private void Forget()
+    {
+        Contents = null;
+        HasAccepted = false;
+        ErrorKey = null;
     }
     /// <summary>The server's privacy policy in the system browser. Asks the API nothing.</summary>
     [RelayCommand]

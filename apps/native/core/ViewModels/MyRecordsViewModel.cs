@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Hz46.Core.Api;
 using Hz46.Core.Generated;
 using Hz46.Core.I18n;
@@ -168,7 +169,7 @@ public sealed class MyProvisionItemViewModel : LocalizedObject
 /// and the ways to the letterbox, where a letter is deleted, and to deleting the whole letterbox. Read-only: nothing here changes anything, and no sealed
 /// value ever reaches the app.
 /// </summary>
-public sealed partial class MyRecordsViewModel : ViewModelBase
+public sealed partial class MyRecordsViewModel : ViewModelBase, IRecipient<LetterboxLeftMessage>
 {
     private readonly HzApiClient _api;
     private readonly ServerConfigService _config;
@@ -176,13 +177,15 @@ public sealed partial class MyRecordsViewModel : ViewModelBase
     private readonly INavigator _navigator;
 
     public MyRecordsViewModel(HzApiClient api, ServerConfigService config, PrivacyPolicyLink privacy, INavigator navigator,
-        I18nService i18n)
+        IMessenger messenger, I18nService i18n)
         : base(i18n)
     {
         _api = api ?? throw new ArgumentNullException(nameof(api));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _privacy = privacy ?? throw new ArgumentNullException(nameof(privacy));
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
+        ArgumentNullException.ThrowIfNull(messenger);
+        messenger.Register<LetterboxLeftMessage>(this);
     }
 
     /// <summary>The server's answer; <c>null</c> until the first one arrived.</summary>
@@ -280,7 +283,17 @@ public sealed partial class MyRecordsViewModel : ViewModelBase
     public bool HasPrivacyPolicy => _privacy.IsAvailable;
 
     // Every visit reloads: a record made or a letter deleted since the last visit shows.
-    public override Task OnAppearingAsync() => RefreshAsync();
+    public override Task OnAppearingAsync() => IsAbandoned ? _navigator.GoBackAsync() : RefreshAsync();
+
+    /// <summary>On Android this page can stay on the Settings tab after its person has left: none of the records stays on
+    /// it.</summary>
+    public void Receive(LetterboxLeftMessage message)
+    {
+        IsAbandoned = true;
+        Show(new MyRecordsResponse());
+        Records = null;
+        ErrorKey = null;
+    }
 
     [RelayCommand]
     private async Task RefreshAsync()
@@ -303,7 +316,7 @@ public sealed partial class MyRecordsViewModel : ViewModelBase
             ErrorKey = LocaleKeys.RecordsLoadError;
             return true;
         });
-        if (loaded is not null)
+        if (loaded is not null && !IsAbandoned)
         {
             Show(loaded);
         }

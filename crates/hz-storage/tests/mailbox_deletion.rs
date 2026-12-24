@@ -495,19 +495,11 @@ async fn held_writings_keep_a_silent_copy(s: SqlStorage) {
 /// mailbox goes, nothing is left behind, and nobody gets a database error.
 async fn nothing_slips_in_while_the_mailbox_goes(s: SqlStorage) {
     let other = user(&s).await;
-    s.create_session(
-        &other.id,
-        &hash_session_token(&generate_session_token()),
-        SessionClient::Web,
-        t0(),
-    )
-    .await
-    .unwrap();
     for round in 0..12 {
         let leaving = user(&s).await;
-        // Nobody but `other` has a session: the daemon counts this mailbox as
-        // one to empty.
-        s.mark_sessionless_mailboxes(t0()).await.unwrap();
+        // Signed out everywhere for long enough: a mailbox for the daemon.
+        s.revoke_all_sessions(&leaving.id).await.unwrap();
+        assert_eq!(s.mark_sessionless_mailboxes(t0()).await.unwrap(), 1);
         let first = approved(&s, &leaving.id).await;
         let second = approved(&s, &leaving.id).await;
         let theirs = approved(&s, &other.id).await;

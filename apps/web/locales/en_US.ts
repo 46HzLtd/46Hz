@@ -1380,7 +1380,7 @@ export const enUS: Translations = {
   "mailbox.loading": "Checking your letterbox...",
   "mailbox.openWithCode": "Open my letterbox with the code",
   "mailbox.sessionEnded": "Your sign-in had ended, so we could not confirm that the letterbox was deleted. Please try to open it again with your migration code. If the right code no longer opens it, it may already be gone, or its use may be paused. To be sure, write to the contact named in the privacy policy.",
-  "mailbox.sessionEndedDevice": "Your sign-in had ended, so we could not confirm that the letterbox was deleted. Please try to open it again with your migration code. If the right code no longer opens it, it may already be gone, or its use may be paused. To be sure, write to the contact named in the privacy policy. The letters in this device's vault and the saved migration code are still here.",
+  "mailbox.sessionEndedDevice": "Your sign-in had ended, so we could not confirm that the letterbox was deleted. Please try to open it again with your migration code. If the right code no longer opens it, it may already be gone, or its use may be paused. To be sure, write to the contact named in the privacy policy. The letters in this device's vault are still here, and so is the migration code if you saved it on this device.",
   "mailbox.settingsDesc": "You can delete this letterbox and everything you wrote in it. Once deleted, it cannot be brought back.",
   "mailbox.settingsLink": "See what would be deleted",
   "mailbox.signedOut": "To delete a letterbox, open it first with your migration code. If you can't open it, please write to the contact named in the privacy policy.",
