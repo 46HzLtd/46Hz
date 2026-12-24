@@ -242,6 +242,8 @@ export function ProvisionForm({
       const response = await createProvision(built.body);
       setConfirming(false);
       setForm(emptyProvisionForm());
+      // Emptied, not refused: without this the required fields would turn red (:user-invalid).
+      formRef.current?.reset();
       onMade(response);
     } catch (error) {
       if (handleAuthError(error, "staff")) return;

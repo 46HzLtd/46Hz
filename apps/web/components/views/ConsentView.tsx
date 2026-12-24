@@ -27,7 +27,9 @@ import { usePageTitle } from "@/lib/use-page-title";
 export function ConsentView() {
   const guard = useRequireUser();
   const { t, locale } = useI18n();
-  const headingRef = usePageTitle(t("consent.renewTitle"));
+  const needed = guard.user?.consentRenewal ?? null;
+  const title = t(needed === null ? "onboarding.consentTitle" : "consent.renewTitle");
+  const headingRef = usePageTitle(title);
   const { publicConfig } = useConfig();
   const { setUser } = useSession();
   const handleAuthError = useAuthErrorHandler();
@@ -44,7 +46,6 @@ export function ConsentView() {
   const [outdated, setOutdated] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const needed = guard.user?.consentRenewal ?? null;
   useEffect(() => {
     if (needed === null && agreedHere.current) {
       agreedHere.current = false;
@@ -83,7 +84,7 @@ export function ConsentView() {
   return (
     <section ref={sectionRef} className="mx-auto max-w-xl py-2">
       <h1 ref={headingRef} tabIndex={-1} className="text-3xl font-bold tracking-tight text-foreground">
-        {t("consent.renewTitle")}
+        {title}
       </h1>
       {needed === null ? (
         <div className="mt-6 rounded-2xl border border-border/85 bg-surface p-6 shadow-soft">

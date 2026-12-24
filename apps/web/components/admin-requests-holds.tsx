@@ -80,6 +80,8 @@ export function HoldForm({ limits, onCreated }: { limits: RequestsLimits; onCrea
     try {
       const hold = await createPreservationHold(built.body);
       setForm(emptyHoldForm());
+      // Emptied, not refused: without this the required fields would turn red (:user-invalid).
+      formRef.current?.reset();
       setDone(t("admin.requestsHoldSaved"));
       onCreated(hold);
     } catch (error) {

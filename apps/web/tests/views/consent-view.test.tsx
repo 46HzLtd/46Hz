@@ -119,6 +119,8 @@ describe("the consent asked again", () => {
     expect(container.querySelector("form")).toBeNull();
     expect(container.querySelector('[role="status"]')?.textContent).toContain(en("consent.renewDone"));
     expect(document.activeElement).toBe(container.querySelector("h1"));
+    // Nothing is asked any more, and the heading says so too.
+    expect(container.querySelector("h1")?.textContent).toBe(en("onboarding.consentTitle"));
   });
 
   it("asks an older page to load again instead of showing its wording", async () => {
