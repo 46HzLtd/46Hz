@@ -51,7 +51,7 @@ use crate::api::letters::{
     ReplyTypeResponse, ReplyView, ResonanceState, SentReplyDto,
 };
 use crate::api::{limits, rfc3339, rfc3339_opt};
-use crate::auth::{AuthUser, MaybeStaff, StaffSession};
+use crate::auth::{AuthUser, ConsentedUser, MaybeStaff, StaffSession};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiPath, Fields, JsonBody, query_pairs};
 use crate::locale::resolve_request_locale;
@@ -186,14 +186,14 @@ fn count(n: usize) -> i64 {
     responses(
         (status = 201, description = "DRAFT created from the AI-processed text (with the screening analysis)", body = LetterDraft),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`rawText` length_40_4000, `language` enum) | SPAM_DETECTED (`rawText` `spam_repetitive` / `spam_links` / `spam_duplicate` / `spam_ai`; never emitted when crisis risk is HIGH or BLOCKED)", body = ErrorBody),
         (status = 429, description = "RATE_LIMITED (write_letter)", body = ErrorBody)
     )
 )]
 pub async fn preview(
     State(state): State<AppState>,
-    AuthUser(ctx): AuthUser,
+    ConsentedUser(ctx): ConsentedUser,
     MaybeStaff(staff): MaybeStaff,
     headers: HeaderMap,
     JsonBody(body): JsonBody,
@@ -476,7 +476,7 @@ pub async fn cancel_draft(
     responses(
         (status = 200, description = "Submitted: PENDING, or ROUTED_TO_SUPPORT with `routedToSupport` (nothing automatic rejects a letter; servers before 2026-12 also answered REJECTED); `pool` COUNSELOR for someone aged 14 to 17 (a counselor answers; `counsel.letter` to counselors)", body = ConfirmResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "DRAFT_NOT_FOUND", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`processedText` length_20_4000)", body = ErrorBody),
         (status = 429, description = "RATE_LIMITED (confirm_letter, writeLetter limits)", body = ErrorBody)
@@ -484,7 +484,7 @@ pub async fn cancel_draft(
 )]
 pub async fn confirm(
     State(state): State<AppState>,
-    AuthUser(ctx): AuthUser,
+    ConsentedUser(ctx): ConsentedUser,
     client: ClientIp,
     headers: HeaderMap,
     JsonBody(body): JsonBody,

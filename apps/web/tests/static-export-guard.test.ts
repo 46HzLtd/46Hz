@@ -69,8 +69,8 @@ describe("static export guard", () => {
     // 22 + the staff account & access-log pages (/admin/account, /admin/staff, /admin/access-log) + "My records"
     // (/settings/records) + the requests screen (/admin/requests) + the privacy policy (/privacy) + connection
     // diagnosis (/diagnosis) + the counselor console (/admin/counsel, one letter by `?letter=`) + the deletion of the
-    // whole letterbox (/settings/delete): all static, no dynamic segment.
-    expect(pages.length).toBe(31);
+    // whole letterbox (/settings/delete) + the consent asked again (/settings/consent): all static, no dynamic segment.
+    expect(pages.length).toBe(32);
     for (const page of pages) {
       const text = readFileSync(page, "utf8");
       expect(text, rel(page)).not.toMatch(/^\s*["']use client["']/m);

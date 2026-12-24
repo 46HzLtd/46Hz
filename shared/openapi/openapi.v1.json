@@ -4227,7 +4227,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED",
+            "description": "SUSPENDED | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4305,7 +4305,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED",
+            "description": "SUSPENDED | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4713,7 +4713,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED",
+            "description": "SUSPENDED | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4883,7 +4883,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED",
+            "description": "SUSPENDED | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5091,7 +5091,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)",
+            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`) | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5200,7 +5200,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED | MINOR_PEER_REPLY (someone aged 14 to 17 on a peer letter they answered before the counselor pool existed; carries the localized `message`)",
+            "description": "SUSPENDED | MINOR_PEER_REPLY (someone aged 14 to 17 on a peer letter they answered before the counselor pool existed; carries the localized `message`) | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5916,7 +5916,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)",
+            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`) | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6024,7 +6024,7 @@
             }
           },
           "403": {
-            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)",
+            "description": "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`) | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6415,6 +6415,64 @@
           },
           "422": {
             "description": "VALIDATION_FAILED (`limit` range_1_20, `language` enum)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/session/consent": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "operationId": "renewConsent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenewConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The caller's profile with the consent they just gave (`consentRenewal` absent); the earlier one stays in the audit log. Repeating it changes nothing. Suspended users may do it too, which does not lift the suspension",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`sensitiveConsent`: `required`, `type`; `consentVersion`: `type`, `invalid`, `outdated` when the client's wording is older than the one this server asks for)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11052,6 +11110,7 @@
           "COMMENT_BLOCKED",
           "SPAM_DETECTED",
           "TRUST_RESTRICTED",
+          "CONSENT_REQUIRED",
           "DRAFT_NOT_FOUND",
           "FEEDBACK_EXISTS",
           "AI_UNAVAILABLE",
@@ -14105,6 +14164,24 @@
           }
         }
       },
+      "RenewConsentRequest": {
+        "type": "object",
+        "description": "`POST /session/consent`: the person agreed to the wording the client shows.",
+        "required": [
+          "sensitiveConsent",
+          "consentVersion"
+        ],
+        "properties": {
+          "consentVersion": {
+            "type": "string",
+            "description": "The version of the wording the client showed\n(`onboarding.consentVersion` in its own texts)."
+          },
+          "sensitiveConsent": {
+            "type": "boolean",
+            "description": "Must be `true`."
+          }
+        }
+      },
       "ReplyContextResponse": {
         "type": "object",
         "description": "`GET /letters/{id}/reply-context`: the composer snapshot without touching the lease.",
@@ -16175,6 +16252,13 @@
           },
           "anonymousHandle": {
             "type": "string"
+          },
+          "consentRenewal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version of the consent to the processing of sensitive information\nthe caller has to agree to before they can write anything new\n(`POST /session/consent`; until then `403 CONSENT_REQUIRED`). Absent\nwhen their consent is good, and from older servers. A client whose own\nwording is older than this asks the person to update it."
           },
           "counselorOnly": {
             "type": "boolean",

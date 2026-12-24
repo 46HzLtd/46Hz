@@ -34,7 +34,7 @@ use crate::api::common::ErrorBody;
 use crate::api::letters::CommentView;
 use crate::api::replies::CreateCommentRequest;
 use crate::api::{limits, rfc3339};
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, ConsentedUser};
 use crate::client_ip::ClientIp;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiPath, Fields, JsonBody};
@@ -63,7 +63,7 @@ pub fn routes() -> Router<AppState> {
     responses(
         (status = 201, description = "Comment stored with personal details masked by the offline scrubber (the response carries the stored, masked text), with one sealed origin record like a letter or a reply", body = CommentView),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED | MINOR_PEER_REPLY (someone aged 14 to 17 on a peer letter they answered before the counselor pool existed; carries the localized `message`)", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | MINOR_PEER_REPLY (someone aged 14 to 17 on a peer letter they answered before the counselor pool existed; carries the localized `message`) | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND (unknown or not visible to the caller; a counselor-pool letter to anyone but its writer)", body = ErrorBody),
         (status = 409, description = "LETTER_MASKED (the letter's content is masked) | COMMENT_LIMIT_REACHED (the caller already holds `commentMaxPerUser` comments on this letter; deleting one of them frees its place)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`content` length_1_1000, `selectedText` length_0_500) | COMMENT_CRISIS_SIGNAL (the offline crisis screen found a crisis signal: not posted; show the writer the support resources) | COMMENT_BLOCKED (the screen found a threat of harm: not posted)", body = ErrorBody),
@@ -72,7 +72,7 @@ pub fn routes() -> Router<AppState> {
 )]
 pub async fn create_comment(
     State(state): State<AppState>,
-    AuthUser(ctx): AuthUser,
+    ConsentedUser(ctx): ConsentedUser,
     client: ClientIp,
     headers: HeaderMap,
     ApiPath(letter_id): ApiPath<String>,

@@ -30,7 +30,7 @@ use crate::api::pool::{
     ClaimLetter, ClaimResponse, LeaseState, PoolLetterDto, PoolQuery, PoolResponse,
     ReplyContextResponse,
 };
-use crate::auth::{AuthUser, MaybeStaff, UserContext};
+use crate::auth::{AuthUser, ConsentedUser, MaybeStaff, UserContext};
 use crate::client_ip::ClientIp;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiPath, query_pairs};
@@ -273,7 +273,7 @@ pub async fn reply_pool(
     responses(
         (status = 200, description = "Lease acquired or refreshed", body = ClaimResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`) | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "INELIGIBLE_LETTER (also a counselor-pool letter, and one whose reply the caller deleted) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED | CONFLICT with field `claim` / `too_many_active` (already holding `claimMaxActivePerResponder` leases on other letters)", body = ErrorBody),
         (status = 423, description = "LOCKED_BY_ANOTHER", body = ErrorBody),
@@ -282,7 +282,7 @@ pub async fn reply_pool(
 )]
 pub async fn claim(
     State(state): State<AppState>,
-    AuthUser(ctx): AuthUser,
+    ConsentedUser(ctx): ConsentedUser,
     client: ClientIp,
     headers: HeaderMap,
     ApiPath(id): ApiPath<String>,

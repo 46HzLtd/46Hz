@@ -14,6 +14,14 @@
             <Label Text="{Binding NoticeText}" IsVisible="{Binding HasNotice}" Style="{StaticResource NoticeBanner}" />
             <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
 
+            <!-- The consent is asked again: nothing new can be written until then. -->
+            <Border IsVisible="{Binding AsksConsent}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=consent.banner}" />
+                    <Button Text="{i18n:Translate Key=consent.bannerLink}" Command="{Binding OpenConsentCommand}" />
+                </VerticalStackLayout>
+            </Border>
+
             <!-- Profile -->
             <Border>
                 <VerticalStackLayout Spacing="6">

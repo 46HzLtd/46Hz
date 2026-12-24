@@ -109,6 +109,15 @@ public abstract partial class ViewModelBase : LocalizedObject, INavigationTarget
     /// view model has forgotten them. Android keeps a pushed page on its tab: when it shows again, it only goes back.</summary>
     protected bool IsAbandoned { get; set; }
 
+    /// <summary>The consent was given meanwhile: the error that asked for it no longer holds.</summary>
+    protected void DropConsentError()
+    {
+        if (ErrorKey == LocaleKeys.ErrorConsentRequired)
+        {
+            ErrorKey = null;
+        }
+    }
+
     /// <summary>The locale key for an API failure (transport problems get the offline copy).</summary>
     public static string ErrorKeyFor(ApiException error)
     {

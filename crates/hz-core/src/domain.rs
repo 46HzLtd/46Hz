@@ -99,6 +99,34 @@ impl From<AgeRange> for OnboardAgeRange {
 /// (`users.consent_version`).
 pub const SENSITIVE_CONSENT_VERSION: &str = "2026-12-03";
 
+/// The oldest consent this build still accepts, or `None` while every consent
+/// ever given is still good. `Some` only in the commit that changes what the
+/// consent covers: the text, `onboarding.consentVersion`,
+/// [`SENSITIVE_CONSENT_VERSION`] and this then say the same version. A person
+/// whose stored consent is older is asked again
+/// ([`needs_consent_renewal`]); until they agree they send nothing new, and
+/// still read, delete, report and get help.
+pub const REQUIRED_CONSENT_VERSION: Option<&str> = None;
+
+/// Whether a person has to be asked again: their consent is missing, is not a
+/// dated version (a draft's), or is older than `required`. A later one (given
+/// in a newer app) is enough.
+pub fn needs_consent_renewal(stored: Option<&str>, required: Option<&str>) -> bool {
+    let Some(required) = required else {
+        return false;
+    };
+    stored.is_none_or(|stored| !is_dated_version(stored) || stored < required)
+}
+
+/// `YYYY-MM-DD`: versions of this shape compare as text.
+fn is_dated_version(value: &str) -> bool {
+    value.len() == 10
+        && value.bytes().enumerate().all(|(at, b)| match at {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        })
+}
+
 /// Longest consent version storage accepts.
 pub const CONSENT_VERSION_MAX_LEN: usize = 32;
 
@@ -917,6 +945,22 @@ mod tests {
     use chrono::TimeZone;
 
     use super::*;
+
+    #[test]
+    fn an_older_missing_or_undated_consent_is_asked_again() {
+        let required = Some("2027-01-15");
+        for stored in [None, Some("2026-12-03"), Some("2026-11-draft"), Some("")] {
+            assert!(needs_consent_renewal(stored, required), "{stored:?}");
+            assert!(!needs_consent_renewal(stored, None), "{stored:?}");
+        }
+        for stored in ["2027-01-15", "2027-01-16", "2028-01-01"] {
+            assert!(!needs_consent_renewal(Some(stored), required), "{stored}");
+        }
+        if let Some(required) = REQUIRED_CONSENT_VERSION {
+            assert!(is_dated_version(required));
+        }
+        assert!(is_dated_version(SENSITIVE_CONSENT_VERSION));
+    }
 
     #[test]
     fn staff_events_keep_their_retired_values_readable() {

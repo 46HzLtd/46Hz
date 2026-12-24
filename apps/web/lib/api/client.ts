@@ -8,6 +8,12 @@ import { ErrorCodeValues, type ErrorCode, type FieldError } from "./types.gen";
 
 export type { ErrorCode, FieldError };
 
+/**
+ * Raised in the window when a call was refused with `CONSENT_REQUIRED`: the profile this page read may be older than
+ * what the server asks for now, and only the profile brings up the way to the consent (components/consent-banner.tsx).
+ */
+export const CONSENT_REQUIRED_EVENT = "hz46:consent-required";
+
 export const CLIENT_HEADER = "X-Hz-Client";
 export const CLIENT_KIND = "web";
 
@@ -122,8 +128,10 @@ export async function api<T>(path: string, options: ApiRequest = {}): Promise<T>
     }
   }
   if (!response.ok) {
+    const code = errorCodeOf(response.status, json);
+    if (code === "CONSENT_REQUIRED" && typeof window !== "undefined") window.dispatchEvent(new Event(CONSENT_REQUIRED_EVENT));
     const fields = (json as { error?: { fields?: FieldError[] | null } } | null)?.error?.fields ?? undefined;
-    throw new ApiError(response.status, errorCodeOf(response.status, json), fields ?? undefined, retryAfterOf(response));
+    throw new ApiError(response.status, code, fields ?? undefined, retryAfterOf(response));
   }
   if (json === null && text) throw new ApiError(response.status, "INTERNAL");
   return (json ?? undefined) as T;

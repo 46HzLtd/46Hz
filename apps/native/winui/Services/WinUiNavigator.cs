@@ -29,6 +29,7 @@ public sealed class WinUiNavigator : INavigator
     private static readonly IReadOnlyDictionary<string, object> NoParameters = new Dictionary<string, object>();
 
     private DispatcherQueue? _queue;
+    private bool _asksConsent;
     private Frame? _root;
 
     /// <summary>After every navigation in either frame (the window updates its back button and EXIT button).</summary>
@@ -121,6 +122,11 @@ public sealed class WinUiNavigator : INavigator
         {
             return;
         }
+        if (route == AppRoutes.Consent)
+        {
+            _ = AskConsentAsync();
+            return;
+        }
         if (PageFor(route) is not { } page)
         {
             AppTrace.Write("route-missing " + route);
@@ -141,8 +147,35 @@ public sealed class WinUiNavigator : INavigator
         }
     }
 
-    private void Back()
+    /// <summary>
+    /// The consent is a dialog here, not a screen: the content frame makes a page anew when it comes back, and what was
+    /// typed on it would be gone. Whatever the server refused asks for it, which can be two requests at once, or a late
+    /// answer after the person went to the support resources: one dialog is enough, and nothing covers the helplines.
+    /// </summary>
+    private async Task AskConsentAsync()
     {
+        if (_asksConsent || CurrentPageType == typeof(ExitSupportPage))
+        {
+            return;
+        }
+        _asksConsent = true;
+        try
+        {
+            var strings = App.Strings;
+            var exit = await App.GetService<DialogService>().ShowConsentAsync(App.GetService<ConsentViewModel>(),
+                strings.ConsentRenewTitle, strings.ConsentRenewSubmit, strings.ConsentRenewClose);
+            if (exit)
+            {
+                await GoToAsync(AppRoutes.Exit);
+            }
+        }
+        finally
+        {
+            _asksConsent = false;
+        }
+    }
+
+    private void Back()    {
         if (Shell is { ContentFrame.CanGoBack: true } shell)
         {
             shell.ContentFrame.GoBack();

@@ -14,6 +14,7 @@ import { createComment, deleteComment } from "@/lib/api/endpoints";
 import type { CommentView } from "@/lib/api/types.gen";
 import { useConfig } from "@/lib/config/provider";
 import { formatDate } from "@/lib/utils";
+import { useConsentGiven, withoutConsentError } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
 
 /** A comment as the API returns it (`isMine` / `canDelete` instead of user ids). */
@@ -44,6 +45,7 @@ export function LetterPassageComments({
   const t = customT ?? contextT;
   const { validation } = useConfig().config;
   const [error, setError] = useState<unknown>(null);
+  useConsentGiven(() => setError(withoutConsentError));
   const [isAdding, setIsAdding] = useState(Boolean(prefilledSelectedText));
   const [selectedQuote, setSelectedQuote] = useState(prefilledSelectedText);
   // Controlled: React resets a form after its action runs, and a refused comment (the per-person cap, a dropped

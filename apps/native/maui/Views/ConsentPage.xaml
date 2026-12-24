@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:HzPage x:Class="Hz46.Maui.Views.ConsentPage"
+              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:i18n="clr-namespace:Hz46.Maui.Localization"
+              xmlns:views="clr-namespace:Hz46.Maui.Views"
+              xmlns:vm="clr-namespace:Hz46.Core.ViewModels;assembly=Hz46.Core"
+              x:DataType="vm:ConsentViewModel"
+              Title="{i18n:Translate Key=onboarding.consentTitle}">
+    <!-- The consent asked again (pushed when the server refuses something new, and from Settings). The page under it keeps
+         what was typed. -->
+    <ScrollView>
+        <VerticalStackLayout Style="{StaticResource PageStack}">
+            <Label Text="{i18n:Translate Key=consent.renewTitle}" Style="{StaticResource Title}" />
+
+            <Label Text="{Binding ErrorText}" IsVisible="{Binding CanRetryLoad}" Style="{StaticResource ErrorBanner}" />
+            <Button Text="{i18n:Translate Key=records.retry}" Command="{Binding RefreshCommand}" IsVisible="{Binding CanRetryLoad}"
+                    Style="{StaticResource SecondaryButton}" />
+
+            <VerticalStackLayout Spacing="14" IsVisible="{Binding IsAsking}">
+                <Border>
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="{i18n:Translate Key=onboarding.consentTitle}" Style="{StaticResource Heading}" />
+                        <Label Text="{i18n:Translate Key=consent.renewIntro}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentPurposeLabel}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentPurpose}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentItemsLabel}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentItems}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentRetentionLabel}" Style="{StaticResource Strong}" />
+                        <Label Text="{Binding ConsentRetentionText}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentProvideLabel}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentProvide}" />
+                        <Label Text="{i18n:Translate Key=onboarding.consentRefuseLabel}" Style="{StaticResource Strong}" />
+                        <Label Text="{i18n:Translate Key=consent.renewRefuse}" />
+                        <Label Text="{i18n:Translate Key=consent.renewPolicyNote}" IsVisible="{Binding HasPrivacyPolicy}" Style="{StaticResource Muted}" />
+                        <Button Text="{i18n:Translate Key=privacy.link}" Command="{Binding OpenPrivacyPolicyCommand}" IsVisible="{Binding HasPrivacyPolicy}"
+                                Style="{StaticResource SecondaryButton}" />
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <CheckBox IsChecked="{Binding HasConsented}" VerticalOptions="Center"
+                                      MinimumHeightRequest="44" MinimumWidthRequest="44"
+                                      SemanticProperties.Description="{i18n:Translate Key=onboarding.consentCheckbox}" />
+                            <!-- Tapping the sentence ticks the box too; TalkBack reads the box, which carries the sentence. -->
+                            <Label Grid.Column="1" Text="{i18n:Translate Key=onboarding.consentCheckbox}" VerticalOptions="Center"
+                                   Style="{StaticResource Strong}" AutomationProperties.IsInAccessibleTree="False">
+                                <Label.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnConsentLabelTapped" />
+                                </Label.GestureRecognizers>
+                            </Label>
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+                <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" Style="{StaticResource ErrorBanner}" />
+                <Button Text="{i18n:Translate Key=consent.renewSubmit}" Command="{Binding AgreeCommand}" />
+            </VerticalStackLayout>
+
+            <Label Text="{i18n:Translate Key=consent.renewUpdate}" IsVisible="{Binding IsOutdated}" />
+            <Label Text="{i18n:Translate Key=consent.renewDone}" IsVisible="{Binding IsDone}" Style="{StaticResource NoticeBanner}" />
+
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" HorizontalOptions="Start"
+                               SemanticProperties.Description="{i18n:Translate Key=common.processingSrOnly}" />
+            <Button Text="{i18n:Translate Key=consent.renewClose}" Command="{Binding CloseCommand}" Style="{StaticResource SecondaryButton}" />
+
+            <!-- Helplines need no consent. -->
+            <Label Text="{i18n:Translate Key=consent.renewOpen}" IsVisible="{Binding IsRefusable}" Style="{StaticResource Muted}" />
+            <Button Text="{i18n:Translate Key=resources.title}" Command="{Binding OpenExitCommand}" Style="{StaticResource SecondaryButton}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</views:HzPage>

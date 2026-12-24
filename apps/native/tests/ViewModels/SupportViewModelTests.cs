@@ -100,7 +100,7 @@ public sealed class SettingsViewModelTests : IDisposable
     public void Dispose() => _vm.Dispose();
 
     private SettingsViewModel Create() => new(_vm.Api, _vm.Sessions, _vm.Active, _vm.Config, _vm.Vault, _vm.FileSaver, _vm.Theme,
-        _vm.Clipboard, _vm.Dialogs, _vm.Navigator, _vm.Router, _vm.Privacy, _vm.StaffConsole, _vm.I18n);
+        _vm.Clipboard, _vm.Dialogs, _vm.Navigator, _vm.Router, _vm.Privacy, _vm.StaffConsole, _vm.Messenger, _vm.I18n);
 
     private void Prefs() => _vm.OnJson("PATCH", "/api/v1/session/preferences",
         new PreferencesResponse { Locale = "ko_KR", Theme = "dark", User = M.User(ReplyType.Advice) }, HzJsonContext.Default.PreferencesResponse);
@@ -332,7 +332,7 @@ public sealed class SettingsViewModelTests : IDisposable
     {
         using var world = new VmWorld(connected: false);
         var vm = new SettingsViewModel(world.Api, world.Sessions, world.Active, world.Config, world.Vault, world.FileSaver,
-            world.Theme, world.Clipboard, world.Dialogs, world.Navigator, world.Router, world.Privacy, world.StaffConsole, world.I18n);
+            world.Theme, world.Clipboard, world.Dialogs, world.Navigator, world.Router, world.Privacy, world.StaffConsole, world.Messenger, world.I18n);
         Assert.False(vm.HasPrivacyPolicy);
         Assert.False(vm.HasStaffConsole);
 

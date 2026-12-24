@@ -1,10 +1,12 @@
 "use client";
 
 // Client auth guards — UX only. hz-server stays the authority (401/403 on every call).
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError } from "@/lib/api/client";
 import type { StaffCapabilities, StaffRole, StaffSessionAccount, UserProfile } from "@/lib/api/types.gen";
+import { CONSENT_PATH } from "@/lib/consent";
+import { normalizePathname } from "@/lib/routing";
 import { useSession } from "@/lib/session/provider";
 import { staffCanCounsel, staffCanModerate } from "@/lib/staff-roles";
 
@@ -66,12 +68,16 @@ export interface UserGuard {
  * unless `status === "ready"` (`error` = `/session/me` failed: show an error panel with `retry`).
  * `allowSuspended` keeps a suspended user on the page: only for views whose API calls hz-server answers for a
  * suspended user as well ("My records").
+ * `writes`: the page is for writing something new, which needs the consent the server asks for now: someone who still
+ * has to renew it goes to `/settings/consent` first, and comes back. Asked only on the way in: a page that is open
+ * already keeps what is being written (the server's `CONSENT_REQUIRED` is shown there instead).
  */
-export function useRequireUser(options: { allowSuspended?: boolean } = {}): UserGuard {
+export function useRequireUser(options: { allowSuspended?: boolean; writes?: boolean } = {}): UserGuard {
   const router = useRouter();
   const session = useSession();
   const { status, user, refresh, error } = session;
   const allowSuspended = options.allowSuspended === true;
+  const entered = useRef(false);
   const target =
     status !== "ready"
       ? null
@@ -79,11 +85,15 @@ export function useRequireUser(options: { allowSuspended?: boolean } = {}): User
         ? ONBOARDING_PATH
         : user.suspended && !allowSuspended
           ? SUSPENDED_PATH
-          : null;
+          : options.writes === true && user.consentRenewal && !entered.current
+            ? CONSENT_PATH
+            : null;
 
   useEffect(() => {
-    if (target) router.replace(target);
-  }, [target, router]);
+    if (target === CONSENT_PATH) router.replace(`${target}?next=${encodeURIComponent(normalizePathname(window.location.pathname))}`);
+    else if (target) router.replace(target);
+    else if (status === "ready") entered.current = true;
+  }, [target, status, router]);
 
   const retry = useCallback(() => void refresh(), [refresh]);
   if (status === "loading") return { status: "loading", user: null, error: null, retry };
@@ -92,8 +102,30 @@ export function useRequireUser(options: { allowSuspended?: boolean } = {}): User
   return { status: "ready", user, error: null, retry };
 }
 
-export interface StaffGuard {
-  status: GuardStatus;
+/**
+ * Runs `then` when the consent that was asked for again has been given, here or in another tab: what was refused for
+ * want of it can go on, and an error that still says so is out of date.
+ */
+export function useConsentGiven(then: () => void): void {
+  const { user } = useSession();
+  const asked = Boolean(user?.consentRenewal);
+  const known = user !== null;
+  const wasAsked = useRef(asked);
+  const latest = useRef(then);
+  useEffect(() => {
+    latest.current = then;
+  });
+  useEffect(() => {
+    if (wasAsked.current && !asked && known) latest.current();
+    wasAsked.current = asked;
+  }, [asked, known]);
+}
+
+/** For `useState<unknown>` errors: drops a refusal for want of the consent, keeps any other. */
+export const withoutConsentError = (error: unknown): unknown =>
+  error instanceof ApiError && error.code === "CONSENT_REQUIRED" ? null : error;
+
+export interface StaffGuard {  status: GuardStatus;
   role: StaffRole | null;
   /** The signed-in staff account (null when unknown: the role alone still decides what the view shows). */
   account: StaffSessionAccount | null;

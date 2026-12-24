@@ -31,6 +31,10 @@ public sealed class SessionStore(ISecureStore secureStore)
     /// <summary>The server answered <c>SUSPENDED</c>; the app shows the support page.</summary>
     public event EventHandler<SessionEventArgs>? AccountSuspended;
 
+    /// <summary>The server answered <c>CONSENT_REQUIRED</c>: nothing new can be written before the person has consented to the
+    /// wording it asks for now. The app shows the consent page on top of what they were writing.</summary>
+    public event EventHandler<SessionEventArgs>? ConsentRequired;
+
     public static string TokenKey(ServerOrigin origin) => TokenKeyPrefix + origin.StorageId;
 
     public static string MigrationCodeKey(ServerOrigin origin) => MigrationCodeKeyPrefix + origin.StorageId;
@@ -128,6 +132,13 @@ public sealed class SessionStore(ISecureStore secureStore)
     {
         ArgumentNullException.ThrowIfNull(origin);
         AccountSuspended?.Invoke(this, new SessionEventArgs(origin));
+    }
+
+    /// <summary>The server asks for the consent again before anything new is written.</summary>
+    public void NotifyConsentRequired(ServerOrigin origin)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+        ConsentRequired?.Invoke(this, new SessionEventArgs(origin));
     }
 
     // ---- a deletion of the letterbox that nothing has confirmed ----

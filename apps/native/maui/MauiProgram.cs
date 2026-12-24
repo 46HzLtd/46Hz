@@ -83,6 +83,7 @@ public static class MauiProgram
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<MyRecordsViewModel>();
         services.AddTransient<DeleteMailboxViewModel>();
+        services.AddTransient<ConsentViewModel>();
 
         services.AddSingleton<AppShell>();
         services.AddTransient<StartupPage>();
@@ -99,6 +100,7 @@ public static class MauiProgram
         services.AddTransient<SettingsPage>();
         services.AddTransient<MyRecordsPage>();
         services.AddTransient<DeleteMailboxPage>();
+        services.AddTransient<ConsentPage>();
 
 #if ANDROID
         ChoiceChipAccessibility.Register();

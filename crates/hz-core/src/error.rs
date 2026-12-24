@@ -98,6 +98,12 @@ error_codes! {
     // score fell below `trustReplyBlockThreshold`. Own letters, inbox and
     // EXIT support remain available.
     TrustRestricted => "TRUST_RESTRICTED", 403;
+    // The consent to the processing of sensitive information changed and the
+    // person has not agreed to the new wording yet
+    // (`REQUIRED_CONSENT_VERSION`). Reading, deleting, reporting and support
+    // stay open. An app older than this code shows its general error only, so
+    // the apps that can ask have to reach people before a server requires it.
+    ConsentRequired => "CONSENT_REQUIRED", 403;
     DraftNotFound => "DRAFT_NOT_FOUND", 404;
     FeedbackExists => "FEEDBACK_EXISTS", 409;
     AiUnavailable => "AI_UNAVAILABLE", 503;
@@ -166,6 +172,7 @@ mod tests {
             (ErrorCode::MinorPeerReply, "MINOR_PEER_REPLY", 403),
             (ErrorCode::SpamDetected, "SPAM_DETECTED", 422),
             (ErrorCode::TrustRestricted, "TRUST_RESTRICTED", 403),
+            (ErrorCode::ConsentRequired, "CONSENT_REQUIRED", 403),
         ] {
             assert_eq!((code.as_str(), code.http_status()), (wire, status));
         }

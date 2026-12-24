@@ -34,10 +34,17 @@ pub struct UserProfile {
     /// (and older servers let everyone answer peers).
     #[serde(default)]
     pub counselor_only: bool,
+    /// The version of the consent to the processing of sensitive information
+    /// the caller has to agree to before they can write anything new
+    /// (`POST /session/consent`; until then `403 CONSENT_REQUIRED`). Absent
+    /// when their consent is good, and from older servers. A client whose own
+    /// wording is older than this asks the person to update it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent_renewal: Option<String>,
 }
 
 impl UserProfile {
-    pub fn from_user(user: &User) -> Self {
+    pub fn from_user(user: &User, consent_renewal: Option<String>) -> Self {
         Self {
             id: user.id.clone(),
             anonymous_handle: user.anonymous_handle.clone(),
@@ -51,6 +58,7 @@ impl UserProfile {
             created_at: rfc3339(user.created_at),
             has_migration_code: user.migration_code_hash.is_some(),
             counselor_only: user.age_range == AgeRange::Under18,
+            consent_renewal,
         }
     }
 }
@@ -61,6 +69,17 @@ pub struct LocaleOption {
     /// `ko_KR` | `en_US` | `zh_CN` | `debug` (admins only).
     pub value: String,
     pub label: String,
+}
+
+/// `POST /session/consent`: the person agreed to the wording the client shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RenewConsentRequest {
+    /// Must be `true`.
+    pub sensitive_consent: bool,
+    /// The version of the wording the client showed
+    /// (`onboarding.consentVersion` in its own texts).
+    pub consent_version: String,
 }
 
 /// `POST /session/onboard`.
@@ -509,6 +528,7 @@ mod tests {
             created_at: "2026-11-03T00:00:00.000Z".into(),
             has_migration_code: true,
             counselor_only: false,
+            consent_renewal: None,
         }
     }
 

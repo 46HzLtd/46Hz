@@ -146,6 +146,7 @@ fn spec_route_list() -> Vec<Operation> {
         op("POST", "/session/logout"),
         op("POST", "/session/rotate-code"),
         op("PATCH", "/session/preferences"),
+        op("POST", "/session/consent"),
         // "My records" (compliance P11).
         op("GET", "/session/records"),
         op("GET", "/session/mailbox"),

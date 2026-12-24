@@ -51,7 +51,8 @@ public sealed class ReframingItem : LocalizedObject
 /// server with the counselor pool (<c>MINOR_PEER_REPLY</c> on the claim, coach, reply context or submit): the letter
 /// shows as unavailable with that error's text.
 /// </summary>
-public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<HzEventMessage>, IRecipient<LetterboxLeftMessage>, IDisposable
+public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<HzEventMessage>, IRecipient<LetterboxLeftMessage>,
+    IRecipient<ConsentRenewedMessage>, IDisposable
 {
     public static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
 
@@ -73,6 +74,13 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
     /// ("the reservation ended" said to the user) right before the reply showed as sent.</summary>
     private bool _submitting;
 
+    /// <summary>The claim was refused for want of the consent the server asks for now: it is made again once that is given
+    /// (<see cref="ConsentRenewedMessage"/>), not on every return to the page, which would ask for the consent again.</summary>
+    private bool _waitsForConsent;
+
+    /// <summary>The page is in front, or under a dialog: only then is a letter reserved for its reader.</summary>
+    private bool _showing;
+
     public ReplyComposerViewModel(HzApiClient api, ServerConfigService config, INavigator navigator, IAccessibility accessibility,
         IHaptics haptics, IMainThread mainThread, IMessenger messenger, I18nService i18n,
         TimeProvider? timeProvider = null)
@@ -88,6 +96,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<HzEventMessage>(this);
         messenger.Register<LetterboxLeftMessage>(this);
+        messenger.Register<ConsentRenewedMessage>(this);
     }
 
     public string? LetterId { get; private set; }
@@ -211,12 +220,16 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         {
             IsAbandoned = false;
             LetterId = id;
+            _waitsForConsent = false;
             State = ComposerState.Loading;
         }
     }
 
+    public override void OnDisappearing() => _showing = false;
+
     public override async Task OnAppearingAsync()
     {
+        _showing = true;
         if (IsAbandoned)
         {
             await _navigator.GoBackAsync();
@@ -278,6 +291,15 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
             case ErrorCode.ResonanceLimitReached:
                 StopTimer();
                 State = ComposerState.ResonanceFull;
+                return true;
+            case ErrorCode.ConsentRequired when State != ComposerState.Writing:
+                _waitsForConsent = true;
+                if (State != ComposerState.LeaseEnded)
+                {
+                    // An ended reservation keeps its draft and the button that asks for the letter again.
+                    State = ComposerState.Unavailable;
+                }
+                ErrorKey = ex.LocaleKey;
                 return true;
             // MINOR_PEER_REPLY: someone aged 14 to 17 answers no peer letter (counselors answer theirs); its text says so.
             case ErrorCode.IneligibleLetter or ErrorCode.NotFound or ErrorCode.CannotReplyOwnLetter or ErrorCode.MinorPeerReply or ErrorCode.TrustRestricted:
@@ -378,6 +400,25 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
     {
         _timer?.Dispose();
         _timer = null;
+    }
+
+    public void Receive(ConsentRenewedMessage message)
+    {
+        DropConsentError();
+        if (!_waitsForConsent)
+        {
+            return;
+        }
+        _waitsForConsent = false;
+        if (State == ComposerState.Unavailable)
+        {
+            // Covered by the consent page (Android), the claim is made when this one appears again.
+            State = ComposerState.Loading;
+        }
+        if (_showing)
+        {
+            _ = ClaimAsync();
+        }
     }
 
     /// <summary>On Android this page can stay on its tab's stack after its person has left: neither the letter nor the
@@ -653,7 +694,12 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
     [RelayCommand]
     private Task BackToPoolAsync() => _navigator.GoBackAsync();
 
-    public void Dispose() => StopTimer();
+    public void Dispose()
+    {
+        StopTimer();
+        _showing = false;
+        _waitsForConsent = false;
+    }
 
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
     {

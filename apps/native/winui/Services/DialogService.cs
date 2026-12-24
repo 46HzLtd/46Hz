@@ -1,4 +1,5 @@
 using Hz46.Core.ViewModels;
+using Hz46.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -40,9 +41,43 @@ public sealed class DialogService : IDialogs
             },
         }, primary: null, close: close);
 
+    /// <summary>
+    /// The consent asked again, over the page something was being written on: the page and what was typed stay as they are
+    /// (a screen pushed over it would make the frame drop them). "Consent" waits for the server's answer and closes the
+    /// dialog only when it was taken. Returns whether the person asked for the support resources instead.
+    /// </summary>
+    public async Task<bool> ShowConsentAsync(ConsentViewModel viewModel, string title, string agree, string close)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        var panel = new ConsentPanel(viewModel);
+        var exit = false;
+        void Prepare(ContentDialog dialog)
+        {
+            void Follow() => dialog.IsPrimaryButtonEnabled = viewModel is { IsAsking: true, IsBusy: false };
+            Follow();
+            viewModel.PropertyChanged += (_, _) => Follow();
+            panel.ExitRequested += (_, _) =>
+            {
+                exit = true;
+                dialog.Hide();
+            };
+            dialog.PrimaryButtonClick += async (_, e) =>
+            {
+                var deferral = e.GetDeferral();
+                await viewModel.AgreeCommand.ExecuteAsync(null);
+                e.Cancel = !viewModel.IsDone;
+                deferral.Complete();
+            };
+            dialog.Opened += async (_, _) => await viewModel.OnAppearingAsync();
+        }
+        await ShowAsync(title, panel, primary: agree, close: close, Prepare);
+        return exit;
+    }
+
     private static TextBlock Message(string message) => new() { Text = message, TextWrapping = TextWrapping.Wrap };
 
-    private async Task<ContentDialogResult> ShowAsync(string title, UIElement content, string? primary, string close)
+    private async Task<ContentDialogResult> ShowAsync(string title, UIElement content, string? primary, string close,
+        Action<ContentDialog>? prepare = null)
     {
         if (App.MainWindow?.Content is not FrameworkElement { XamlRoot: { } xamlRoot } root)
         {
@@ -67,6 +102,7 @@ public sealed class DialogService : IDialogs
                 dialog.PrimaryButtonText = primary;
             }
             dialog.Opened += (_, _) => RaiseButtonHeights(dialog);
+            prepare?.Invoke(dialog);
             // A closing dialog gives focus back to the control that opened it, but a command button is disabled while
             // its command waits on the dialog, so focus fell to the title bar instead: it comes back once the command
             // finishes.

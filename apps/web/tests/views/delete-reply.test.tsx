@@ -14,6 +14,7 @@ vi.mock("@/lib/route-param", () => ({ useRouteParam: () => ({ status: "ready", v
 vi.mock("@/lib/events/provider", () => ({ useHzEvent: () => {} }));
 vi.mock("@/lib/guards", () => ({
   useRequireUser: () => ({ status: "ready", user: { counselorOnly: false } }),
+  useConsentGiven: () => undefined,
   useAuthErrorHandler: () => () => false
 }));
 vi.mock("@/lib/api/endpoints", () => ({

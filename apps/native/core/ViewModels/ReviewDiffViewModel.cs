@@ -129,7 +129,7 @@ public enum ReviewViewMode
 /// (<c>deliveryDelaySeconds</c> from <c>/config/public</c>, generic copy when it is 0 or unknown). Own letters are
 /// kept in the vault automatically.
 /// </summary>
-public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<LetterboxLeftMessage>
+public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<LetterboxLeftMessage>, IRecipient<ConsentRenewedMessage>
 {
     private readonly HzApiClient _api;
     private readonly ActiveServerContext _active;
@@ -156,6 +156,7 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
         _messenger = messenger ?? throw new ArgumentNullException(nameof(messenger));
         _haptics = haptics ?? throw new ArgumentNullException(nameof(haptics));
         _messenger.Register<LetterboxLeftMessage>(this);
+        _messenger.Register<ConsentRenewedMessage>(this);
     }
 
     [ObservableProperty]
@@ -276,6 +277,8 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
         ArgumentNullException.ThrowIfNull(draft);
         Show(draft);
     }
+
+    public void Receive(ConsentRenewedMessage message) => DropConsentError();
 
     /// <summary>On Android this page can stay on its tab's stack after its person has left: the unsent letter does not
     /// stay on it.</summary>

@@ -153,6 +153,10 @@ pub mod action {
     pub const MAILBOX_DELETED: &str = "MAILBOX_DELETED";
     pub const DESIRED_REPLY_TYPE_UPDATED: &str = "DESIRED_REPLY_TYPE_UPDATED";
     pub const MIGRATION_CODE_REGENERATED: &str = "MIGRATION_CODE_REGENERATED";
+    /// The person agreed to a newer wording of the consent to the processing
+    /// of sensitive information (target `USER`; the statuses are the versions
+    /// before and after).
+    pub const CONSENT_RENEWED: &str = "CONSENT_RENEWED";
     pub const REPORTED: &str = "REPORTED";
     /// The writer of a reported reply deleted it (target: the writer, a
     /// `USER`). The report leaves the staff list with the reply, so this is
@@ -199,6 +203,8 @@ pub mod reason {
     pub const COUNSELOR_APPROVED_LETTER: &str =
         "A counselor's reply approved the pending counselor-pool letter.";
     pub const MIGRATION_CODE_REGENERATED: &str = "User regenerated migration code to prevent credential leakage or unauthorized account transfer.";
+    pub const CONSENT_RENEWED: &str =
+        "The person agreed to the new wording of the consent to process sensitive information.";
     pub const RISK_OVERRIDE_DEFAULT: &str = "Risk override";
     pub const ADMIN_SUSPENSION_DEFAULT: &str = "Admin suspension";
     pub const SPAM_REJECTION_DEFAULT: &str = "Rejected as spam";

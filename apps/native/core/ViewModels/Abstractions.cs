@@ -21,6 +21,9 @@ public static class AppRoutes
 
     /// <summary>Deleting the whole letterbox, pushed from Settings and "My records".</summary>
     public const string DeleteMailbox = "delete-mailbox";
+
+    /// <summary>The consent to the processing of sensitive information, asked again: pushed on top of whatever shows.</summary>
+    public const string Consent = "consent";
 }
 
 /// <summary>Navigation parameter names.</summary>

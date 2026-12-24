@@ -110,6 +110,7 @@ public partial class App : Application
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<MyRecordsViewModel>();
         services.AddTransient<DeleteMailboxViewModel>();
+        services.AddTransient<ConsentViewModel>();
 
         return services.BuildServiceProvider();
     }
