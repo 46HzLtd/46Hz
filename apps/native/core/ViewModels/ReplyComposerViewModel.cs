@@ -51,7 +51,7 @@ public sealed class ReframingItem : LocalizedObject
 /// server with the counselor pool (<c>MINOR_PEER_REPLY</c> on the claim, coach, reply context or submit): the letter
 /// shows as unavailable with that error's text.
 /// </summary>
-public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<HzEventMessage>, IDisposable
+public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<HzEventMessage>, IRecipient<LetterboxLeftMessage>, IDisposable
 {
     public static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
 
@@ -87,6 +87,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         _time = timeProvider ?? TimeProvider.System;
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<HzEventMessage>(this);
+        messenger.Register<LetterboxLeftMessage>(this);
     }
 
     public string? LetterId { get; private set; }
@@ -208,6 +209,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         base.ApplyParameters(parameters);
         if (parameters.TryGetValue(NavParams.LetterId, out var value) && value is string id && id != LetterId)
         {
+            IsAbandoned = false;
             LetterId = id;
             State = ComposerState.Loading;
         }
@@ -215,6 +217,11 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
 
     public override async Task OnAppearingAsync()
     {
+        if (IsAbandoned)
+        {
+            await _navigator.GoBackAsync();
+            return;
+        }
         await _config.GetAsync();
         OnPropertyChanged(nameof(MinLength));
         OnPropertyChanged(nameof(CounterText));
@@ -236,6 +243,10 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         }
         ClaimResponse? claim = null;
         await RunAsync(async () => claim = await _api.ClaimLetterAsync(letterId), HandleClaimError);
+        if (LetterId != letterId)
+        {
+            return;
+        }
         if (claim is not null)
         {
             Letter = claim.Letter;
@@ -369,6 +380,36 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         _timer = null;
     }
 
+    /// <summary>On Android this page can stay on its tab's stack after its person has left: neither the letter nor the
+    /// unsent reply stays on it.</summary>
+    public void Receive(LetterboxLeftMessage message)
+    {
+        IsAbandoned = true;
+        StopTimer();
+        LetterId = null;
+        Letter = null;
+        Translation = null;
+        OnPropertyChanged(nameof(LetterText));
+        OnPropertyChanged(nameof(DesiredReplyTypeText));
+        OnPropertyChanged(nameof(Tags));
+        ReplyText = string.Empty;
+        CoachedText = string.Empty;
+        IsCoachOpen = false;
+        CoachNoticeKey = null;
+        Reframings.Clear();
+        Suggestions = [];
+        FlagTexts = [];
+        Metrics = null;
+        OnPropertyChanged(nameof(EmpathyText));
+        OnPropertyChanged(nameof(GentlenessText));
+        OnPropertyChanged(nameof(NonJudgmentalText));
+        LeaseAnnouncement = null;
+        RemainingSeconds = 0;
+        NoticeKey = null;
+        ErrorKey = null;
+        State = ComposerState.Unavailable;
+    }
+
     public void Receive(HzEventMessage message)
     {
         if (Volatile.Read(ref _submitting))
@@ -459,7 +500,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
             ReplyText = ReplyText,
             Language = I18n.CurrentLocale,
         }), ex => HandleLeaseError(ex) || HandlePeerRefusal(ex));
-        if (coach is null)
+        if (coach is null || LetterId != letterId)
         {
             return;
         }
@@ -544,6 +585,11 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
                 }
                 return false;
             });
+            if (LetterId != letterId)
+            {
+                // The letterbox was left meanwhile: the reply was sent, and this screen is nobody's now.
+                return;
+            }
             if (submitted is not null)
             {
                 // Routed or not, the lease is used up and the reply is stored: the timer stops and the state is set

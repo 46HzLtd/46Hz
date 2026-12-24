@@ -6,7 +6,7 @@ use hz_core::lease::ClaimError;
 use hz_core::moderation::{action, reason, troubling_reason};
 use hz_core::routing::{letter_routing, should_mask_letter_content};
 use hz_core::{
-    AgeRange, Letter, LetterPool, LetterRetentionInfo, LetterStatus, MaskState,
+    AgeRange, HoldTargetType, Letter, LetterPool, LetterRetentionInfo, LetterStatus, MaskState,
     ModerationTargetType, OriginTargetType, OriginTier, ReplyType, RiskLevel, SealedCopyTargetType,
     UserKind, new_id,
 };
@@ -134,28 +134,30 @@ impl SqlStorage {
         created_before: DateTime<Utc>,
     ) -> StorageResult<u64> {
         const BATCH: i64 = 500;
-        const STALE: &str = "SELECT id FROM letters WHERE status = 'DRAFT' AND created_at < $1 \
-                             ORDER BY created_at ASC, id ASC LIMIT $2";
         let mut total = 0u64;
         loop {
             let mut w = self.begin_write("purge_unsent_drafts").await?;
+            // The drafts are locked before their translations go, as every
+            // deletion does it (`translations::hold_target`). One its writer
+            // is sending or deleting right now is left to them.
+            let stale = format!(
+                "SELECT l.id FROM letters l WHERE l.status = 'DRAFT' AND l.created_at < $1 \
+                 ORDER BY l.created_at ASC, l.id ASC LIMIT $2{}",
+                self.dialect.skip_locked_of("l")
+            );
             let result = async {
-                sqlx::query(&format!(
-                    "DELETE FROM content_translations WHERE target_type = 'LETTER' AND target_id IN ({STALE})"
-                ))
-                .bind(ms(created_before))
-                .bind(BATCH)
-                .execute(w.conn())
-                .await?;
-                // The status again: a writer may send the letter meanwhile.
-                Ok(sqlx::query(&format!(
-                    "DELETE FROM letters WHERE status = 'DRAFT' AND id IN ({STALE})"
-                ))
-                .bind(ms(created_before))
-                .bind(BATCH)
-                .execute(w.conn())
-                .await?
-                .rows_affected())
+                let ids = sqlx::query(&stale)
+                    .bind(ms(created_before))
+                    .bind(BATCH)
+                    .fetch_all(w.conn())
+                    .await?
+                    .iter()
+                    .map(|row| row.text("id"))
+                    .collect::<StorageResult<Vec<_>>>()?;
+                for id in &ids {
+                    delete_draft(w.conn(), id).await?;
+                }
+                Ok(ids.len() as u64)
             }
             .await;
             let removed = w.finish(result).await?;
@@ -974,7 +976,8 @@ pub(super) async fn seal_and_store_copy(
         "INSERT INTO sealed_items \
          (id, target_type, letter_id, user_id, troubling_since, troubling_reason, \
           sealed, seal_signer, seal_recipients, content_sha256, created_at, hold_only, raw_sealed) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+         ON CONFLICT (id) DO NOTHING",
     )
     .bind(item_id.as_str())
     .bind(SealedCopyTargetType::Letter.as_str())
@@ -997,22 +1000,31 @@ pub(super) async fn seal_and_store_copy(
 
 /// The copy of one reply or passage comment that is deleted on its own while an
 /// active preservation request covers it; the letter stays where it is, so
-/// nothing of it is kept. The copy's id is `writing_id`, the reply's or
-/// comment's own: that is how a provision that names the writing finds it
-/// (`disclosure::kept_copies`). The caller adds the writing.
+/// nothing of it is kept. The copy's id is the writing's own and its reason
+/// says which kind it is: that is how a provision that names the writing finds
+/// it, and how one that names the letter does not (`disclosure::kept_copies`).
+/// `troubling_since` carries when it was written, so that the period a paper
+/// names can still be checked; such a copy is never purged by age. The caller
+/// adds the writing.
 pub(super) fn held_writing_copy(
+    kind: HoldTargetType,
     writing_id: &str,
     letter_id: String,
     writer_id: String,
-    now: DateTime<Utc>,
+    written_at: DateTime<Utc>,
 ) -> SealedCopyInput {
+    let reason = if kind == HoldTargetType::Reply {
+        troubling_reason::PRESERVATION_HOLD_REPLY
+    } else {
+        troubling_reason::PRESERVATION_HOLD_COMMENT
+    };
     SealedCopyInput {
         item_id: writing_id.to_owned(),
         target_type: SealedCopyTargetType::Letter,
         letter_id,
         user_id: writer_id,
-        troubling_since: whole_seconds(now),
-        troubling_reason: troubling_reason::PRESERVATION_HOLD.to_owned(),
+        troubling_since: whole_seconds(written_at),
+        troubling_reason: reason.to_owned(),
         raw_text: String::new(),
         processed_text: None,
         report_reasons: Vec::new(),
@@ -1021,6 +1033,18 @@ pub(super) fn held_writing_copy(
         raw_sealed: None,
         edit_sealed: None,
     }
+}
+
+/// An unsent letter is its writer's alone: it goes without an audit event.
+/// The caller has locked it.
+pub(super) async fn delete_draft(conn: &mut Conn, letter_id: &str) -> StorageResult<()> {
+    for sql in [
+        "DELETE FROM content_translations WHERE target_type = 'LETTER' AND target_id = $1",
+        "DELETE FROM letters WHERE id = $1 AND status = 'DRAFT'",
+    ] {
+        sqlx::query(sql).bind(letter_id).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 /// A letter of an expired mailbox, as one page of the daemon's run lists it.

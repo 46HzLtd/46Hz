@@ -340,6 +340,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             // other devices' sessions.
             return;
         }
+        _router.ForgetLetterbox();
         await _vault.TryRemoveServerAsync(origin);
         await _router.LeaveAsync();
     }

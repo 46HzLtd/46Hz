@@ -14,8 +14,8 @@ use hz_core::{
 
 use super::disclosure::writing_hold_ids;
 use super::letters::{
-    DELETED, DeleteBy, delete_letter_tx, earliest_troubling_origin_for_letter, held_writing_copy,
-    seal_and_store_copy,
+    DELETED, DeleteBy, delete_draft, delete_letter_tx, earliest_troubling_origin_for_letter,
+    held_writing_copy, seal_and_store_copy,
 };
 use super::origins::whole_seconds;
 use super::users::{ACTIVE, SUSPENDED};
@@ -96,6 +96,14 @@ async fn delete_mailbox_tx(
     now: DateTime<Utc>,
     seal_copy: Option<&SealCopyFactory>,
 ) -> StorageResult<DeletedMailbox> {
+    if d == Dialect::Postgres {
+        // The table first: the daemon that empties expired mailboxes takes it
+        // before a letter (`sessions::hold_sessions_steady`), and the cascade
+        // at the end needs it. Other sessions come and go as before.
+        sqlx::query("LOCK TABLE user_sessions IN ROW EXCLUSIVE MODE")
+            .execute(&mut *conn)
+            .await?;
+    }
     lock_writings(conn, d, user_id).await?;
     // `FOR UPDATE`, not the weaker lock other writes take: an insert that
     // names the person (a letter, a reply, a session) waits for this
@@ -152,7 +160,7 @@ async fn delete_mailbox_tx(
 
     // Only what stands under other people's letters is left.
     delete_replies(conn, d, user_id, now, seal_copy).await?;
-    keep_held_comments(conn, user_id, now, seal_copy).await?;
+    keep_held_comments(conn, d, user_id, now, seal_copy).await?;
     done.released_letters =
         sqlx::query("SELECT letter_id FROM matches WHERE responder_id = $1 AND status = $2")
             .bind(user_id)
@@ -189,10 +197,12 @@ async fn delete_mailbox_tx(
     Ok(done)
 }
 
-/// Takes the person's letters and replies before their `users` row: every
-/// other write (moderation, feedback, a claim) locks in that order, so none of
-/// them can wait for this deletion while it waits for them (PostgreSQL; the
-/// embedded writer lock already serializes them).
+/// Takes every letter and reply this deletion touches (the person's own, the
+/// replies under their letters, and what they answered, commented on or hold)
+/// before their `users` row: moderation, feedback, claims and the deletion of
+/// a letter lock in that order, so none of them can wait for this deletion
+/// while it waits for them (PostgreSQL; the embedded writer lock already
+/// serializes them).
 async fn lock_writings(conn: &mut Conn, d: Dialect, user_id: &str) -> StorageResult<()> {
     if d == Dialect::Sqlite {
         return Ok(());
@@ -200,25 +210,16 @@ async fn lock_writings(conn: &mut Conn, d: Dialect, user_id: &str) -> StorageRes
     for sql in [
         "SELECT l.id FROM letters l WHERE l.author_id = $1 \
          OR l.id IN (SELECT m.letter_id FROM matches m WHERE m.responder_id = $1) \
-         OR l.id IN (SELECT r.letter_id FROM replies r WHERE r.responder_id = $1) ORDER BY l.id",
-        "SELECT r.id FROM replies r WHERE r.responder_id = $1 ORDER BY r.id",
+         OR l.id IN (SELECT r.letter_id FROM replies r WHERE r.responder_id = $1) \
+         OR l.id IN (SELECT c.letter_id FROM letter_comments c WHERE c.author_id = $1) \
+         ORDER BY l.id",
+        "SELECT r.id FROM replies r WHERE r.responder_id = $1 \
+         OR r.letter_id IN (SELECT l.id FROM letters l WHERE l.author_id = $1) ORDER BY r.id",
     ] {
         sqlx::query(&format!("{sql}{}", d.lock()))
             .bind(user_id)
             .fetch_all(&mut *conn)
             .await?;
-    }
-    Ok(())
-}
-
-/// An unsent letter is its writer's alone: it goes without an audit event, as
-/// a cancelled draft does.
-async fn delete_draft(conn: &mut Conn, letter_id: &str) -> StorageResult<()> {
-    for sql in [
-        "DELETE FROM content_translations WHERE target_type = 'LETTER' AND target_id = $1",
-        "DELETE FROM letters WHERE id = $1",
-    ] {
-        sqlx::query(sql).bind(letter_id).execute(&mut *conn).await?;
     }
     Ok(())
 }
@@ -245,28 +246,38 @@ async fn keep_if_held(
 /// The comments themselves go with the `users` row.
 async fn keep_held_comments(
     conn: &mut Conn,
+    d: Dialect,
     user_id: &str,
     now: DateTime<Utc>,
     seal_copy: Option<&SealCopyFactory>,
 ) -> StorageResult<()> {
-    let comments = sqlx::query(
+    // Locked: a letter's author may be deleting one of them right now.
+    let comments = sqlx::query(&format!(
         "SELECT id, letter_id, selected_text, content, raw_sealed, created_at \
-         FROM letter_comments WHERE author_id = $1 ORDER BY created_at, id",
-    )
+         FROM letter_comments WHERE author_id = $1 ORDER BY id{}",
+        d.lock()
+    ))
     .bind(user_id)
     .fetch_all(&mut *conn)
     .await?;
     for row in &comments {
         let id = row.text("id")?;
+        let written_at = row.ts("created_at")?;
         let input = SealedCopyInput {
             comments: vec![SealedCopyComment {
                 comment_id: id.clone(),
                 selected_text: row.text("selected_text")?,
                 content: row.text("content")?,
-                created_at: whole_seconds(row.ts("created_at")?),
+                created_at: whole_seconds(written_at),
                 raw_sealed: row.opt_text("raw_sealed")?,
             }],
-            ..held_writing_copy(&id, row.text("letter_id")?, user_id.to_owned(), now)
+            ..held_writing_copy(
+                HoldTargetType::Comment,
+                &id,
+                row.text("letter_id")?,
+                user_id.to_owned(),
+                written_at,
+            )
         };
         keep_if_held(conn, HoldTargetType::Comment, input, now, seal_copy).await?;
     }
@@ -295,15 +306,22 @@ async fn delete_replies(
     .await?;
     for row in &replies {
         let id = row.text("id")?;
+        let written_at = row.ts("created_at")?;
         let input = SealedCopyInput {
             replies: vec![SealedCopyReply {
                 reply_id: id.clone(),
                 raw_text: row.text("raw_text")?,
                 coached_text: row.text("coached_text")?,
-                created_at: whole_seconds(row.ts("created_at")?),
+                created_at: whole_seconds(written_at),
                 raw_sealed: row.opt_text("raw_sealed")?,
             }],
-            ..held_writing_copy(&id, row.text("letter_id")?, user_id.to_owned(), now)
+            ..held_writing_copy(
+                HoldTargetType::Reply,
+                &id,
+                row.text("letter_id")?,
+                user_id.to_owned(),
+                written_at,
+            )
         };
         keep_if_held(conn, HoldTargetType::Reply, input, now, seal_copy).await?;
     }

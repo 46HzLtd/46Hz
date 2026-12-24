@@ -1446,7 +1446,8 @@ impl std::fmt::Debug for SealedCopyReportReason {
 /// its replies or comments) is `TROUBLING`, or an active preservation request
 /// covers something that is being deleted. In the second case alone,
 /// `troubling_reason` is `hz_core::moderation::troubling_reason::PRESERVATION_HOLD`
-/// and `raw_text` is empty unless the request covers the letter itself.
+/// (`…_REPLY` or `…_COMMENT` for one reply or comment deleted on its own) and
+/// `raw_text` is empty unless the request covers the letter itself.
 /// Storage never retains this input.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SealedCopyInput {
@@ -3656,8 +3657,8 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// `ground` / `no_export` (a preservation request exports nothing);
     /// `targets[<n>]` / `origin_unavailable` (no sealed origin record),
     /// `text_unavailable` (neither the text nor a sealed copy exists; a
-    /// deleted letter answers with the copies made of it, a reply or comment
-    /// deleted on its own with its own copy),
+    /// deleted letter answers with the copies made of it, whose period cannot
+    /// be checked; a reply or comment deleted on its own with its own copy),
     /// `outside_period`, `duplicate`, `nothing_selected`;
     /// `bundle` / `build_failed` or `invalid`.
     async fn export_disclosure(

@@ -54,7 +54,7 @@
                             </Label>
                         </Grid>
                         <Button Text="{i18n:Translate Key=mailbox.delete}" Command="{Binding DeleteCommand}" Style="{StaticResource DangerButton}" />
-                        <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" HorizontalOptions="Start"
+                        <ActivityIndicator IsRunning="{Binding IsDeleting}" IsVisible="{Binding IsDeleting}" HorizontalOptions="Start"
                                            SemanticProperties.Description="{i18n:Translate Key=mailbox.deleting}" />
                         <Label Text="{Binding ErrorText}" IsVisible="{Binding HasDeleteError}" Style="{StaticResource ErrorBanner}" />
                     </VerticalStackLayout>

@@ -16,7 +16,10 @@
 //! a letter or comment is deleted while an active request covers it, the
 //! copy also holds the covered replies and comments (`replies`, `comments`).
 //! A copy kept only for such a request has the reason `PRESERVATION_HOLD`,
-//! and an empty `rawText` unless the request covers the letter itself.
+//! and an empty `rawText` unless the request covers the letter itself. The copy
+//! of one reply or comment deleted on its own has the reason
+//! `PRESERVATION_HOLD_REPLY` or `PRESERVATION_HOLD_COMMENT`, and its
+//! `troublingSince` is when that was written.
 
 use std::fmt;
 

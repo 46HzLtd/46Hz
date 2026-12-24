@@ -50,8 +50,13 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
 
     public bool HasLoaded => Contents is not null;
 
-    /// <summary>Busy reading what goes (later, busy means deleting).</summary>
+    /// <summary>Reading what goes, for the first time.</summary>
     public bool IsLoading => IsBusy && !HasLoaded;
+
+    /// <summary>The letterbox is being deleted (never a mere reload when the page shows again).</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeleteCommand))]
+    public partial bool IsDeleting { get; private set; }
 
     /// <summary>Which letterbox: its handle, and the server it is on.</summary>
     public string WhichText => F(LocaleKeys.MailboxWhich, ("handle", Contents?.AnonymousHandle))
@@ -134,11 +139,16 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
         });
         if (loaded is not null)
         {
+            if (Contents is not null && Contents.AnonymousHandle != loaded.AnonymousHandle)
+            {
+                // Another letterbox than the one the box was ticked for.
+                HasAccepted = false;
+            }
             Contents = loaded;
         }
     }
 
-    private bool CanDelete => HasLoaded && HasAccepted;
+    private bool CanDelete => HasLoaded && HasAccepted && !IsDeleting;
 
     [RelayCommand(CanExecute = nameof(CanDelete))]
     private async Task DeleteAsync()
@@ -153,6 +163,19 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
         {
             return;
         }
+        IsDeleting = true;
+        try
+        {
+            await DeleteAsync(origin, handle);
+        }
+        finally
+        {
+            IsDeleting = false;
+        }
+    }
+
+    private async Task DeleteAsync(ServerOrigin origin, string handle)
+    {
         ApiException? failure = null;
         var deleted = await RunAsync(() => _api.DeleteMailboxAsync(handle), ex =>
         {
@@ -161,34 +184,63 @@ public sealed partial class DeleteMailboxViewModel : ViewModelBase
         });
         if (deleted)
         {
+            // First the screens, then the vault: one that is still loading must not write into it again.
+            _router.ForgetLetterbox();
             var cleared = await _vault.TryRemoveServerAsync(origin);
             await _router.LeaveAsync(cleared ? LocaleKeys.MailboxDeleted : LocaleKeys.MailboxDeletedVaultKept);
             return;
         }
-        if (failure is not null && await IsSessionGoneAsync(failure))
+        if (failure is null)
         {
-            // Nothing says whether the letterbox is gone (the answer may have been lost): the vault and the saved code
-            // stay on this device, and the notice says how to find out.
-            await _sessions.ClearTokenAsync(origin);
-            await _router.LeaveAsync(LocaleKeys.MailboxSessionEnded);
+            return;
         }
-        // Otherwise the error shows and everything on this device stays, so trying again works.
+        if (failure.Code == ErrorCode.ValidationFailed && failure.Fields.Any(f => f.Field == "anonymousHandle"))
+        {
+            // Another letterbox was opened since this page was read: show that one, and ask again from the start.
+            HasAccepted = false;
+            await RefreshAsync();
+            ErrorKey = LocaleKeys.MailboxAnother;
+            return;
+        }
+        switch (await IsSessionAliveAsync(failure))
+        {
+            case false:
+                // Nothing says whether the letterbox is gone (the answer may have been lost): the vault and the saved
+                // code stay on this device, and the notice says how to find out.
+                await _sessions.ClearTokenAsync(origin);
+                await _router.LeaveAsync(LocaleKeys.MailboxSessionEndedDevice);
+                break;
+            case null:
+                // No answer to anything. If the session turns out to be gone once there is one, that is what to say.
+                _router.UnconfirmedDeletionNotice = LocaleKeys.MailboxSessionEndedDevice;
+                break;
+            default:
+                // Nothing was deleted: the error shows and everything on this device stays, so trying again works.
+                _router.UnconfirmedDeletionNotice = null;
+                break;
+        }
     }
 
-    /// <summary>An answer that says so, or <c>GET /session/me</c> when no usable answer came.</summary>
-    private async Task<bool> IsSessionGoneAsync(ApiException failure)
+    /// <summary>What a failed deletion says about the session: an answer that names it, else <c>GET /session/me</c>;
+    /// <c>null</c> when nothing answers.</summary>
+    private async Task<bool?> IsSessionAliveAsync(ApiException failure)
     {
         if (failure.Code == ErrorCode.Unauthenticated)
         {
-            return true;
+            return false;
         }
         try
         {
-            return (await _api.GetMeAsync()).User is null;
+            return (await _api.GetMeAsync()).User is not null;
         }
-        catch (ApiException ex)
+        catch (ApiException ex) when (ex.Code == ErrorCode.Unauthenticated)
         {
-            return ex.Code == ErrorCode.Unauthenticated;
+            return false;
+        }
+        catch (ApiException)
+        {
+            // Refused with an answer of its own (4xx): nothing was deleted.
+            return failure is { IsTransportFailure: false, Status: >= 400 and < 500 } ? true : null;
         }
     }
     /// <summary>The server's privacy policy in the system browser. Asks the API nothing.</summary>

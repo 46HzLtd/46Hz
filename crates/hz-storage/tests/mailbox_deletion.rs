@@ -429,9 +429,18 @@ async fn held_writings_keep_a_silent_copy(s: SqlStorage) {
     assert_eq!(done.pool_letters, vec![own.id.clone()]);
     let copies = std::mem::take(&mut *seen.lock().unwrap());
     assert_eq!(copies.len(), 3, "their letter, their reply, their comment");
-    assert!(copies.iter().all(
-        |c| c.troubling_reason == troubling_reason::PRESERVATION_HOLD && c.user_id == named.id
-    ));
+    assert!(copies.iter().all(|c| c.user_id == named.id));
+    assert_eq!(
+        copies
+            .iter()
+            .map(|c| c.troubling_reason.as_str())
+            .collect::<Vec<_>>(),
+        [
+            troubling_reason::PRESERVATION_HOLD,
+            troubling_reason::PRESERVATION_HOLD_REPLY,
+            troubling_reason::PRESERVATION_HOLD_COMMENT,
+        ]
+    );
     assert_eq!(copies[0].letter_id, own.id);
     assert_eq!(copies[0].raw_text, own.raw_text);
     // Each writing under somebody else's letter has a copy of its own, found
@@ -486,16 +495,51 @@ async fn held_writings_keep_a_silent_copy(s: SqlStorage) {
 /// mailbox goes, nothing is left behind, and nobody gets a database error.
 async fn nothing_slips_in_while_the_mailbox_goes(s: SqlStorage) {
     let other = user(&s).await;
+    s.create_session(
+        &other.id,
+        &hash_session_token(&generate_session_token()),
+        SessionClient::Web,
+        t0(),
+    )
+    .await
+    .unwrap();
     for round in 0..12 {
         let leaving = user(&s).await;
+        // Nobody but `other` has a session: the daemon counts this mailbox as
+        // one to empty.
+        s.mark_sessionless_mailboxes(t0()).await.unwrap();
         let first = approved(&s, &leaving.id).await;
         let second = approved(&s, &leaving.id).await;
         let theirs = approved(&s, &other.id).await;
         let reply = reply_as(&s, &theirs.id, &leaving.id, mins(1)).await;
         moderate_reply(&s, &reply.id, ReplyStatus::Approved, mins(2), 0).await;
+        // Somebody else's reply and comments, under a letter of theirs.
+        let answer = reply_as(&s, &second.id, &other.id, mins(1)).await;
+        moderate_reply(&s, &answer.id, ReplyStatus::Approved, mins(2), 0).await;
+        let mut comments = Vec::new();
+        for (letter, author) in [
+            (&second.id, &other.id),
+            (&second.id, &other.id),
+            (&theirs.id, &leaving.id),
+        ] {
+            comments.push(
+                s.add_comment(comment_input(letter, author, "댓글"), mins(2))
+                    .await
+                    .unwrap(),
+            );
+        }
+        let feedback = |reply_id: &str, from: &str| SubmitFeedback {
+            reply_id: reply_id.to_owned(),
+            from_user_id: from.to_owned(),
+            felt_understood: true,
+            helpful: true,
+            too_judgmental: false,
+            too_much_advice: false,
+            report_reason: Some("reported meanwhile".into()),
+        };
 
         let token_hash = hash_session_token(&generate_session_token());
-        let (gone, letter, draft, session, feedback, risk, late) = tokio::join!(
+        let (gone, letter, draft, session, received, given, risk, late, comment, expiry, unsent) = tokio::join!(
             s.delete_mailbox(&leaving.id, MailboxDeletion::Owner, mins(3), None),
             s.delete_letter(&leaving.id, &first.id, mins(3)),
             s.create_draft(
@@ -503,18 +547,8 @@ async fn nothing_slips_in_while_the_mailbox_goes(s: SqlStorage) {
                 mins(3)
             ),
             s.create_session(&leaving.id, &token_hash, SessionClient::Web, mins(3),),
-            s.submit_feedback(
-                SubmitFeedback {
-                    reply_id: reply.id.clone(),
-                    from_user_id: other.id.clone(),
-                    felt_understood: true,
-                    helpful: true,
-                    too_judgmental: false,
-                    too_much_advice: false,
-                    report_reason: Some("reported meanwhile".into()),
-                },
-                mins(3),
-            ),
+            s.submit_feedback(feedback(&reply.id, &other.id), mins(3)),
+            s.submit_feedback(feedback(&answer.id, &leaving.id), mins(3)),
             s.override_letter_risk(
                 OverrideLetterRisk {
                     letter_id: second.id.clone(),
@@ -528,13 +562,21 @@ async fn nothing_slips_in_while_the_mailbox_goes(s: SqlStorage) {
                 translation(TranslationTargetType::Reply, &reply.id),
                 mins(3)
             ),
+            s.delete_comment(&comments[2].id, &other.id),
+            // The daemon's runs: this mailbox has had no session for long.
+            s.delete_expired_mailbox_letters(mins(3), mins(3), None, 100),
+            s.purge_unsent_drafts(mins(4)),
         );
         gone.unwrap_or_else(|error| panic!("round {round}: {error:?}"));
         for outcome in [
             letter.map(|_| ()),
-            feedback.map(|_| ()),
+            received.map(|_| ()),
+            given.map(|_| ()),
             risk.map(|_| ()),
             late.map(|_| ()),
+            comment,
+            expiry.map(|_| ()),
+            unsent.map(|_| ()),
         ] {
             assert!(
                 matches!(outcome, Ok(()) | Err(StorageError::NotFound)),
@@ -563,6 +605,7 @@ async fn nothing_slips_in_while_the_mailbox_goes(s: SqlStorage) {
         );
     }
 }
+
 async fn without_a_seal_the_mailbox_still_goes(s: SqlStorage) {
     let leaving = user(&s).await;
     let letter = approved(&s, &leaving.id).await;

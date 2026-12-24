@@ -22,9 +22,17 @@ public interface ISessionRouter
     /// <summary>Signed out on this server (logout or expiry): stop live events, back to onboarding.</summary>
     Task SignedOutAsync(string? notice = null);
 
-    /// <summary>The user left this letterbox on purpose (logout, deletion): <see cref="SignedOutAsync"/>, and the screens
-    /// forget what they still hold of the person (<see cref="LetterboxLeftMessage"/>).</summary>
+    /// <summary>The user leaves this letterbox on purpose (logout, deletion): the screens forget what they still hold of
+    /// the person (<see cref="LetterboxLeftMessage"/>). Comes before the device's vault is cleared, so that a screen still
+    /// loading does not write into it again.</summary>
+    void ForgetLetterbox();
+
+    /// <summary><see cref="ForgetLetterbox"/>, then <see cref="SignedOutAsync"/>.</summary>
     Task LeaveAsync(string? notice = null);
+
+    /// <summary>A deletion was asked for and no answer came: what to say, in place of "your session has ended", if this
+    /// session turns out to be gone. Forgotten once the session is known to be alive, or another one starts.</summary>
+    string? UnconfirmedDeletionNotice { get; set; }
 
     /// <summary>The saved server failed its health check but this device holds a session for it: open the inbox from
     /// the keepsake vault (read-only). <paramref name="failure"/> is why the check failed: when the server only gave no
@@ -177,17 +185,29 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         await _navigator.GoToRootAsync(route, Notice(notice));
     }
 
+    public string? UnconfirmedDeletionNotice { get; set; }
+
     public async Task SignedOutAsync(string? notice = null)
     {
+        if (UnconfirmedDeletionNotice is { } unconfirmed && notice is null or LocaleKeys.ErrorUnauthenticated)
+        {
+            // The answer that got lost may have been "deleted".
+            notice = unconfirmed;
+            ForgetLetterbox();
+        }
+        UnconfirmedDeletionNotice = null;
         IsSignedIn = false;
         IsOffline = false;
         _live.Stop();
         await _navigator.GoToRootAsync(AppRoutes.Onboarding, Notice(notice));
     }
 
+    public void ForgetLetterbox() => _messenger.Send(new LetterboxLeftMessage());
+
     public Task LeaveAsync(string? notice = null)
     {
-        _messenger.Send(new LetterboxLeftMessage());
+        UnconfirmedDeletionNotice = null;
+        ForgetLetterbox();
         return SignedOutAsync(notice);
     }
 
@@ -251,6 +271,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
     {
         IsSignedIn = true;
         IsOffline = offline;
+        UnconfirmedDeletionNotice = null;
         _reconnects = reconnects;
         if (reconnects)
         {
@@ -351,6 +372,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
         switch (check)
         {
             case SessionCheck.Valid:
+                UnconfirmedDeletionNotice = null;
                 IsOffline = false;
                 await _config.GetAsync(refresh: true);
                 if (!IsSignedIn || IsOffline || _active.Origin != origin)

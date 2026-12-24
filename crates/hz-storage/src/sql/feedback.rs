@@ -80,7 +80,8 @@ impl SqlStorage {
         seal_copy: Option<SealCopyFn>,
     ) -> StorageResult<()> {
         let mut w = self.begin_write("delete_comment").await?;
-        let result = delete_comment_tx(w.conn(), comment_id, user_id, now, seal_copy).await;
+        let result =
+            delete_comment_tx(w.conn(), self.dialect, comment_id, user_id, now, seal_copy).await;
         w.finish(result).await
     }
 }
@@ -395,16 +396,20 @@ async fn refusal(conn: &mut Conn, letter_id: &str, user_id: &str) -> StorageResu
 
 async fn delete_comment_tx(
     conn: &mut Conn,
+    d: Dialect,
     comment_id: &str,
     user_id: &str,
     now: DateTime<Utc>,
     seal_copy: Option<SealCopyFn>,
 ) -> StorageResult<()> {
-    let row = sqlx::query(
+    // Locked: of two deletions at once the second finds it gone, whether or not
+    // a preservation request made the first one keep a copy.
+    let row = sqlx::query(&format!(
         "SELECT c.letter_id, c.author_id AS comment_author, l.author_id AS letter_author, \
          c.selected_text, c.content, c.raw_sealed, c.created_at \
-         FROM letter_comments c JOIN letters l ON l.id = c.letter_id WHERE c.id = $1",
-    )
+         FROM letter_comments c JOIN letters l ON l.id = c.letter_id WHERE c.id = $1{}",
+        d.lock_of("c")
+    ))
     .bind(comment_id)
     .fetch_optional(&mut *conn)
     .await?
@@ -420,15 +425,22 @@ async fn delete_comment_tx(
     let hold_ids =
         writing_hold_ids(conn, HoldTargetType::Comment, comment_id, &comment_author).await?;
     if !hold_ids.is_empty() {
+        let written_at = row.ts("created_at")?;
         let input = SealedCopyInput {
             comments: vec![SealedCopyComment {
                 comment_id: comment_id.to_owned(),
                 selected_text: row.text("selected_text")?,
                 content: row.text("content")?,
-                created_at: whole_seconds(row.ts("created_at")?),
+                created_at: whole_seconds(written_at),
                 raw_sealed: row.opt_text("raw_sealed")?,
             }],
-            ..held_writing_copy(comment_id, letter_id, comment_author, now)
+            ..held_writing_copy(
+                HoldTargetType::Comment,
+                comment_id,
+                letter_id,
+                comment_author,
+                written_at,
+            )
         };
         seal_and_store_copy(conn, input, true, &hold_ids, seal_copy, now, false).await?;
     }

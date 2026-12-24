@@ -39,6 +39,9 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     private readonly TimeProvider _time;
     private ITimer? _debounce;
 
+    /// <summary>Counts the letterboxes left: a preview asked for in one never opens in the next.</summary>
+    private int _left;
+
     public WriteLetterViewModel(HzApiClient api, ServerConfigService config, OfflineSafetyPreview safety, INavigator navigator,
         IMainThread mainThread, IMessenger messenger, I18nService i18n, IClipboard clipboard, TimeProvider? timeProvider = null)
         : base(i18n)
@@ -278,6 +281,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     {
         if (!CanReview) return;
         var submitted = Text;
+        var left = _left;
         SpamNotice = null;
         AssessNow();
         LetterDraft? draft = null;
@@ -299,7 +303,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
             return true;
         });
         if (HasSpamNotice && Text == submitted) await CopyOriginalAsync();
-        if (draft is not null)
+        if (draft is not null && left == _left)
         {
             await _navigator.GoToAsync(AppRoutes.Review, new Dictionary<string, object> { [NavParams.Draft] = draft });
         }
@@ -310,7 +314,11 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
 
     public void Receive(LetterSubmittedMessage message) => Clear();
 
-    public void Receive(LetterboxLeftMessage message) => Clear();
+    public void Receive(LetterboxLeftMessage message)
+    {
+        _left++;
+        Clear();
+    }
 
     private void Clear()
     {

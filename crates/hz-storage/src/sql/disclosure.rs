@@ -72,12 +72,14 @@ pub(crate) const ORIGIN_HELD: &str = "EXISTS (SELECT 1 FROM hold_items hi \
      OR (hi.target_type = 'USER' AND hi.target_id = o.user_id)))";
 
 /// `EXISTS` predicate: an active preservation request covers the sealed copy
-/// aliased `s` (the copy itself, its deleted letter, or everything its user
-/// wrote).
+/// aliased `s` (the copy itself, its deleted letter, the reply or comment it is
+/// the copy of, or everything its user wrote).
 pub(crate) const SEALED_ITEM_HELD: &str = "EXISTS (SELECT 1 FROM hold_items hi \
      JOIN preservation_holds ph ON ph.id = hi.hold_id WHERE ph.released_at IS NULL \
      AND ((hi.target_type = 'SEALED_COPY' AND hi.target_id = s.id) \
      OR (hi.target_type = 'LETTER' AND hi.target_id = s.letter_id) \
+     OR (hi.target_type = 'REPLY' AND hi.target_id = s.id) \
+     OR (hi.target_type = 'COMMENT' AND hi.target_id = s.id) \
      OR (hi.target_type = 'USER' AND hi.target_id = s.user_id)))";
 
 const HOLD_COLS: &str = "h.id, h.agency, h.document_number, h.request_sha256, h.note, h.received_at, \
@@ -422,11 +424,13 @@ async fn hold_target_exists(conn: &mut Conn, item: &HoldItem) -> StorageResult<b
         }
         HoldTargetType::Reply => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM replies WHERE id = $1) \
-             OR EXISTS (SELECT 1 FROM origin_records WHERE target_type = 'REPLY' AND target_id = $1)"
+             OR EXISTS (SELECT 1 FROM origin_records WHERE target_type = 'REPLY' AND target_id = $1) \
+             OR EXISTS (SELECT 1 FROM sealed_items WHERE id = $1 AND troubling_reason = 'PRESERVATION_HOLD_REPLY')"
         }
         HoldTargetType::Comment => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM letter_comments WHERE id = $1) \
-             OR EXISTS (SELECT 1 FROM origin_records WHERE target_type = 'COMMENT' AND target_id = $1)"
+             OR EXISTS (SELECT 1 FROM origin_records WHERE target_type = 'COMMENT' AND target_id = $1) \
+             OR EXISTS (SELECT 1 FROM sealed_items WHERE id = $1 AND troubling_reason = 'PRESERVATION_HOLD_COMMENT')"
         }
         HoldTargetType::User => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM users WHERE id = $1) \
@@ -817,9 +821,9 @@ async fn live_text(
 ///
 /// A letter has the copies made when it was deleted. A reply or comment that
 /// was deleted on its own while a request covered it has one copy, whose id is
-/// its own (`letters::held_writing_copy`). Such a copy stands under the letter
-/// too, but it is another person's writing: naming the letter never brings it
-/// along. Its origin record, which the same request keeps, tells it apart.
+/// its own and whose reason says which kind it is (`letters::held_writing_copy`).
+/// Such a copy stands under the letter too, but it is another person's writing:
+/// naming the letter never brings it along.
 async fn kept_copies(
     conn: &mut Conn,
     target_type: OriginTargetType,
@@ -827,10 +831,13 @@ async fn kept_copies(
 ) -> StorageResult<Vec<AnyRow>> {
     let which = match target_type {
         OriginTargetType::Letter => {
-            "s.letter_id = $1 AND NOT EXISTS (SELECT 1 FROM origin_records o \
-             WHERE o.target_id = s.id AND o.target_type IN ('REPLY', 'COMMENT'))"
+            "s.letter_id = $1 AND s.troubling_reason NOT IN \
+             ('PRESERVATION_HOLD_REPLY', 'PRESERVATION_HOLD_COMMENT')"
         }
-        OriginTargetType::Reply | OriginTargetType::Comment => "s.id = $1 AND s.hold_only = TRUE",
+        OriginTargetType::Reply => "s.id = $1 AND s.troubling_reason = 'PRESERVATION_HOLD_REPLY'",
+        OriginTargetType::Comment => {
+            "s.id = $1 AND s.troubling_reason = 'PRESERVATION_HOLD_COMMENT'"
+        }
     };
     Ok(sqlx::query(&format!(
         "SELECT s.id, s.letter_id, s.user_id, s.troubling_since, s.troubling_reason, s.sealed, \
@@ -1031,6 +1038,15 @@ async fn export_tx(
                     return Err(StorageError::validation(&field, "text_unavailable"));
                 }
                 for row in &rows {
+                    let bound_at = row.ts("troubling_since")?;
+                    // The copy of one reply or comment carries when it was
+                    // written; a letter's carries when it became troubling or
+                    // was deleted, which says nothing about the period.
+                    if target.target_type != OriginTargetType::Letter
+                        && !in_period(bound_at, period_from, period_to)
+                    {
+                        return Err(StorageError::validation(&field, "outside_period"));
+                    }
                     let raw_sealed = row.opt_text("raw_sealed")?;
                     let item = BundleStoredItem {
                         item_id: new_id(),
@@ -1040,7 +1056,7 @@ async fn export_tx(
                         target_id: row.text("letter_id")?,
                         user_id: row.text("user_id")?,
                         record_id: row.text("id")?,
-                        bound_at: whole_seconds(row.ts("troubling_since")?),
+                        bound_at: whole_seconds(bound_at),
                         content_sha256: row.text("content_sha256")?,
                         reason: Some(row.text("troubling_reason")?),
                         sealed: row.text("sealed")?,
@@ -1991,6 +2007,8 @@ pub(crate) async fn attach_copy_to_holds(
 
 #[cfg(test)]
 mod tests {
+    use hz_core::moderation::troubling_reason;
+
     use super::*;
 
     #[test]
@@ -2003,6 +2021,8 @@ mod tests {
                 vec![
                     HoldTargetType::SealedCopy,
                     HoldTargetType::Letter,
+                    HoldTargetType::Reply,
+                    HoldTargetType::Comment,
                     HoldTargetType::User,
                 ],
             ),
@@ -2018,6 +2038,14 @@ mod tests {
                 "only active requests"
             );
         }
+        // The reasons `kept_copies` and `hold_target_exists` tell copies apart by.
+        assert_eq!(
+            (
+                troubling_reason::PRESERVATION_HOLD_REPLY,
+                troubling_reason::PRESERVATION_HOLD_COMMENT
+            ),
+            ("PRESERVATION_HOLD_REPLY", "PRESERVATION_HOLD_COMMENT")
+        );
         // An origin record is matched by its own target type, which shares
         // the wire values of the three content kinds.
         for kind in OriginTargetType::ALL {

@@ -129,7 +129,7 @@ public enum ReviewViewMode
 /// (<c>deliveryDelaySeconds</c> from <c>/config/public</c>, generic copy when it is 0 or unknown). Own letters are
 /// kept in the vault automatically.
 /// </summary>
-public sealed partial class ReviewDiffViewModel : ViewModelBase
+public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<LetterboxLeftMessage>
 {
     private readonly HzApiClient _api;
     private readonly ActiveServerContext _active;
@@ -139,6 +139,9 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
     private readonly IDialogs _dialogs;
     private readonly IMessenger _messenger;
     private readonly IHaptics _haptics;
+
+    /// <summary>Counts the letterboxes left (an answer asked for in one is not shown, kept or acted on in the next).</summary>
+    private int _left;
 
     public ReviewDiffViewModel(HzApiClient api, ActiveServerContext active, ServerConfigService config, KeepsakeVaultService vault,
         INavigator navigator, IDialogs dialogs, IMessenger messenger, IHaptics haptics, I18nService i18n)
@@ -152,6 +155,7 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _messenger = messenger ?? throw new ArgumentNullException(nameof(messenger));
         _haptics = haptics ?? throw new ArgumentNullException(nameof(haptics));
+        _messenger.Register<LetterboxLeftMessage>(this);
     }
 
     [ObservableProperty]
@@ -238,6 +242,7 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
     public override void ApplyParameters(IReadOnlyDictionary<string, object> parameters)
     {
         base.ApplyParameters(parameters);
+        IsAbandoned = false;
         if (parameters.TryGetValue(NavParams.Draft, out var value) && value is LetterDraft draft)
         {
             Load(draft);
@@ -250,6 +255,11 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
 
     public override async Task OnAppearingAsync()
     {
+        if (IsAbandoned)
+        {
+            await _navigator.GoBackAsync();
+            return;
+        }
         await _config.GetAsync();
         OnPropertyChanged(nameof(OperatorTrust));
         OnPropertyChanged(nameof(LengthHint));
@@ -264,8 +274,24 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
     public void Load(LetterDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
+        Show(draft);
+    }
+
+    /// <summary>On Android this page can stay on its tab's stack after its person has left: the unsent letter does not
+    /// stay on it.</summary>
+    public void Receive(LetterboxLeftMessage message)
+    {
+        IsAbandoned = true;
+        _left++;
+        Show(null);
+        NoticeKey = null;
+        ErrorKey = null;
+    }
+
+    private void Show(LetterDraft? draft)
+    {
         Draft = draft;
-        ProcessedText = draft.ProcessedText;
+        ProcessedText = draft?.ProcessedText ?? string.Empty;
         RecomputeDiff();
         OnPropertyChanged(nameof(RawText));
         OnPropertyChanged(nameof(FlaggedTerms));
@@ -279,9 +305,10 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
 
     private async Task LoadByIdAsync(string letterId)
     {
+        var left = _left;
         LetterDraft? draft = null;
         await RunAsync(async () => draft = await _api.GetDraftAsync(letterId));
-        if (draft is not null)
+        if (draft is not null && left == _left)
         {
             Load(draft);
         }
@@ -321,6 +348,7 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
             return;
         }
         ConfirmResponse? confirmed = null;
+        var left = _left;
         var text = ProcessedText;
         await RunAsync(
             async () => confirmed = await _api.ConfirmLetterAsync(new ConfirmRequest { LetterId = draft.Id, ProcessedText = text }),
@@ -334,7 +362,7 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase
                 }
                 return false;
             });
-        if (confirmed is null)
+        if (confirmed is null || left != _left)
         {
             return;
         }

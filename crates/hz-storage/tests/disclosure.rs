@@ -34,6 +34,8 @@ dual!(
     a_letter_deleted_under_a_hold_keeps_a_silent_copy,
     a_comment_deleted_under_a_hold_keeps_a_silent_copy,
     a_kept_reply_or_comment_can_still_be_provided,
+    a_kept_copy_stays_until_every_request_about_it_ends,
+    deleting_a_comment_twice_never_shows_a_request,
     export_carries_only_the_named_items,
     an_emergency_provision_may_carry_the_text,
     provisions_show_in_my_records_only_when_marked_visible,
@@ -843,7 +845,15 @@ async fn a_comment_deleted_under_a_hold_keeps_a_silent_copy(s: SqlStorage) {
     .await
     .unwrap();
     let input = seen.lock().unwrap().pop().expect("the callback was called");
-    assert_eq!(input.troubling_reason, troubling_reason::PRESERVATION_HOLD);
+    assert_eq!(
+        input.troubling_reason,
+        troubling_reason::PRESERVATION_HOLD_COMMENT
+    );
+    assert_eq!(
+        input.troubling_since,
+        mins(2),
+        "when the comment was written"
+    );
     assert_eq!(input.user_id, responder.id, "the copy is the commenter's");
     assert_eq!(input.letter_id, letter.id);
     assert_eq!(input.raw_text, "");
@@ -927,6 +937,12 @@ async fn a_kept_reply_or_comment_can_still_be_provided(s: SqlStorage) {
     .await
     .unwrap();
     assert_eq!(seen.lock().unwrap().len(), 2);
+    // The copies are told apart by what they say themselves: the origin
+    // records go when their own period ends.
+    sqlx::query("DELETE FROM origin_records")
+        .execute(s.pool())
+        .await
+        .unwrap();
 
     let provide = async |kind: OriginTargetType, id: &str, minute: i64| {
         let export = s
@@ -989,6 +1005,134 @@ async fn a_kept_reply_or_comment_can_still_be_provided(s: SqlStorage) {
     assert_ne!(manifest.items[0].record_id, reply.id);
     assert_ne!(manifest.items[0].record_id, comment.id);
     assert_eq!(count(&s, "SELECT COUNT(*) AS n FROM sealed_items").await, 3);
+
+    // The period of the paper covers these copies too: both were written in
+    // the first two minutes.
+    for (kind, id) in [
+        (OriginTargetType::Reply, &reply.id),
+        (OriginTargetType::Comment, &comment.id),
+    ] {
+        let mut late = disclosure(
+            &rep,
+            DisclosureGround::Warrant,
+            vec![target(kind, id, false, true)],
+        );
+        late.period_from = Some(mins(3));
+        let refused = s
+            .export_disclosure(late, builder(), mins(9))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&refused, StorageError::Validation { code, .. } if *code == "outside_period"),
+            "{refused:?}"
+        );
+        // Neither is the other kind of writing.
+        let other = if kind == OriginTargetType::Reply {
+            OriginTargetType::Comment
+        } else {
+            OriginTargetType::Reply
+        };
+        assert!(
+            s.export_disclosure(
+                disclosure(
+                    &rep,
+                    DisclosureGround::Warrant,
+                    vec![target(other, id, false, true)],
+                ),
+                builder(),
+                mins(9),
+            )
+            .await
+            .is_err()
+        );
+    }
+}
+
+/// A second request may name a reply or comment that is already gone but kept:
+/// its copy then stays until both requests have ended.
+async fn a_kept_copy_stays_until_every_request_about_it_ends(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let leaving = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    let reply = reply_as(&s, &letter.id, &leaving.id, mins(1)).await;
+    let comment = s
+        .add_comment(comment_input(&letter.id, &leaving.id, 2), mins(2))
+        .await
+        .unwrap();
+    let named = || {
+        vec![
+            HoldItem::new(HoldTargetType::Reply, reply.id.clone()),
+            HoldItem::new(HoldTargetType::Comment, comment.id.clone()),
+        ]
+    };
+    let first = hold(&s, &rep, named()).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let factory: SealCopyFactory = {
+        let seen = Arc::clone(&seen);
+        Arc::new(move || Some(capturing_seal(&seen)))
+    };
+    s.delete_mailbox(&leaving.id, MailboxDeletion::Owner, mins(3), Some(factory))
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM origin_records")
+        .execute(s.pool())
+        .await
+        .unwrap();
+
+    let second = hold(&s, &rep, named()).await;
+    let copies = "SELECT COUNT(*) AS n FROM sealed_items";
+    s.release_preservation_hold(&first.id, &rep, mins(5))
+        .await
+        .unwrap();
+    assert_eq!(count(&s, copies).await, 2, "the second request keeps them");
+    s.release_preservation_hold(&second.id, &rep, mins(6))
+        .await
+        .unwrap();
+    assert_eq!(count(&s, copies).await, 0);
+}
+
+/// Two taps on "delete" at once: the second finds the comment gone, and the
+/// answers are the same whether or not a request made the first keep a copy.
+async fn deleting_a_comment_twice_never_shows_a_request(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let author = user(&s).await;
+    let writer = user(&s).await;
+    let letter = approved(&s, &author.id).await;
+    reply_as(&s, &letter.id, &writer.id, mins(1)).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    for round in 0..8 {
+        let mut kept = 0;
+        for held in [false, true] {
+            let comment = s
+                .add_comment(comment_input(&letter.id, &writer.id, 2), mins(2))
+                .await
+                .unwrap();
+            if held {
+                hold(
+                    &s,
+                    &rep,
+                    vec![HoldItem::new(HoldTargetType::Comment, comment.id.clone())],
+                )
+                .await;
+                kept = 1;
+            }
+            let delete = async |by: &str| {
+                s.delete_comment_with_seal(&comment.id, by, mins(5), Some(capturing_seal(&seen)))
+                    .await
+            };
+            let (one, two) = tokio::join!(delete(&writer.id), delete(&author.id));
+            let gone = [&one, &two]
+                .iter()
+                .filter(|outcome| matches!(outcome, Err(StorageError::NotFound)))
+                .count();
+            assert!(
+                gone == 1 && (one.is_ok() || two.is_ok()),
+                "round {round}, held {held}: {one:?} {two:?}"
+            );
+        }
+        assert_eq!(seen.lock().unwrap().drain(..).count(), kept);
+    }
 }
 
 async fn export_carries_only_the_named_items(s: SqlStorage) {

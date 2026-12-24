@@ -31,7 +31,10 @@ export function DeleteMailboxView() {
   const headingRef = usePageTitle(t("mailbox.delete"));
   const { status, user, error, refresh } = useSession();
   const [deleted, setDeleted] = useState(false);
-  /** The deletion was asked for, but the session is gone and nothing says whether the letterbox is. */
+  /**
+   * The deletion was asked for and nothing says whether it happened: no answer came, or the session is gone. Said as
+   * soon as the session turns out to be gone, whoever notices (the event stream does when the network is back).
+   */
   const [uncertain, setUncertain] = useState(false);
   // The migration code opened the letterbox on this page: its form is gone, so the focus goes to the heading above
   // what replaced it.
@@ -67,7 +70,7 @@ export function DeleteMailboxView() {
       </h1>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("mailbox.subtitle")}</p>
       {user ? (
-        <DeleteMailbox onDeleted={() => setDeleted(true)} onUncertain={() => setUncertain(true)} />
+        <DeleteMailbox onDeleted={() => setDeleted(true)} onUncertain={setUncertain} />
       ) : (
         <OpenFirst
           uncertain={uncertain}
@@ -159,17 +162,18 @@ function OpenFirst({ uncertain, onOpened }: { uncertain: boolean; onOpened: () =
   );
 }
 
-/** Whether the session is gone: an answer that says so, or `/session/me` when no answer came. */
-async function sessionEnded(failure: unknown): Promise<boolean> {
-  if (failure instanceof ApiError && failure.status === 401) return true;
+/** What a failed deletion says about the session: an answer that names it, else `/session/me`, else nothing. */
+async function sessionAfter(failure: unknown): Promise<"alive" | "gone" | "unknown"> {
+  if (failure instanceof ApiError && failure.status === 401) return "gone";
   try {
-    return (await getMe()).user === null;
+    return (await getMe()).user === null ? "gone" : "alive";
   } catch {
-    return false;
+    // Refused with an answer of its own (4xx): nothing was deleted. No answer or a server error: nobody knows.
+    return failure instanceof ApiError && failure.status >= 400 && failure.status < 500 ? "alive" : "unknown";
   }
 }
 
-function DeleteMailbox({ onDeleted, onUncertain }: { onDeleted: () => void; onUncertain: () => void }) {
+function DeleteMailbox({ onDeleted, onUncertain }: { onDeleted: () => void; onUncertain: (uncertain: boolean) => void }) {
   const { t } = useI18n();
   const { clear } = useSession();
   const contents = useApiQuery("mailbox", (signal) => getMailbox({ signal }));
@@ -182,6 +186,7 @@ function DeleteMailbox({ onDeleted, onUncertain }: { onDeleted: () => void; onUn
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const whichRef = useRef<HTMLParagraphElement>(null);
 
   async function handleDelete(anonymousHandle: string) {
     setError(null);
@@ -197,13 +202,18 @@ function DeleteMailbox({ onDeleted, onUncertain }: { onDeleted: () => void; onUn
         setAccepted(false);
         setError("mailbox.another");
         await contents.refetch();
-      } else if (await sessionEnded(failure)) {
-        onUncertain();
+        setDeleting(false);
+        // The button is off again: the focus goes to the letterbox to check.
+        whichRef.current?.focus();
+        return;
+      }
+      const session = await sessionAfter(failure);
+      onUncertain(session !== "alive");
+      if (session === "gone") {
         clear("user");
         return;
-      } else {
-        setError(errorKey(failure));
       }
+      setError(errorKey(failure));
       setDeleting(false);
     }
   }
@@ -225,7 +235,9 @@ function DeleteMailbox({ onDeleted, onUncertain }: { onDeleted: () => void; onUn
 
   return (
     <>
-      <p className="mt-6 text-base font-semibold text-foreground">{which}</p>
+      <p ref={whichRef} tabIndex={-1} className="mt-6 text-base font-semibold text-foreground">
+        {which}
+      </p>
       <Contents contents={contents.data} />
 
       <div className={CARD}>

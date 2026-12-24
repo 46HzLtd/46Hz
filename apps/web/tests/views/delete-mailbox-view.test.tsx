@@ -64,16 +64,26 @@ async function settle() {
   }
 }
 
+function tree() {
+  return (
+    <I18nProvider locale="ko_KR">
+      <DeleteMailboxView />
+    </I18nProvider>
+  );
+}
+
+/** The real session provider renders the page again when the person changes; the mocked one needs a push. */
+async function rerender() {
+  await act(async () => root?.render(tree()));
+  await settle();
+}
+
 async function render() {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root?.render(
-      <I18nProvider locale="ko_KR">
-        <DeleteMailboxView />
-      </I18nProvider>
-    );
+    root?.render(tree());
   });
   await settle();
 }
@@ -180,6 +190,7 @@ describe("deleting the letterbox", () => {
     expect(container.textContent).toContain(ko("mailbox.which", { handle: "Letter FGHIJ" }));
     expect(checkbox().checked).toBe(false);
     expect(deleteButton().disabled).toBe(true);
+    expect(document.activeElement?.textContent).toBe(ko("mailbox.which", { handle: "Letter FGHIJ" }));
     expect(session.clear).not.toHaveBeenCalled();
   });
 
@@ -193,18 +204,43 @@ describe("deleting the letterbox", () => {
     expect(deleteButton().getAttribute("aria-busy")).toBeNull();
 
     // Offline: not even the session can be asked about.
-    vi.mocked(deleteMailbox).mockRejectedValue(new TypeError("Failed to fetch"));
-    vi.mocked(getMe).mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.mocked(deleteMailbox).mockRejectedValue(new ApiError(0, "INTERNAL"));
+    vi.mocked(getMe).mockRejectedValue(new ApiError(0, "INTERNAL"));
     await act(async () => deleteButton().click());
     await act(async () => clickDialogButton(document.querySelector("dialog")!, "confirm"));
     await settle();
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
     expect(session.clear).not.toHaveBeenCalled();
+
+    // The network is back and the session turns out to be gone: the answer that was lost may have been "deleted".
+    session.user = null;
+    await rerender();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(ko("mailbox.sessionEnded"));
+  });
+
+  it("does not call a code wrong when only the connection failed", async () => {
+    session.user = null;
+    await render();
+    const input = container.querySelector<HTMLInputElement>("#migrationCodeInput")!;
+    for (const [failure, said] of [
+      [new ApiError(0, "INTERNAL"), ko("error.INTERNAL")],
+      [new ApiError(429, "RATE_LIMITED"), ko("error.RATE_LIMITED")],
+      [new ApiError(401, "INVALID_CODE"), ko("onboarding.errorInvalidCode")]
+    ] as const) {
+      vi.mocked(recoverSession).mockRejectedValue(failure);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "K7QXM2PA");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => input.form!.requestSubmit());
+      await settle();
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(said);
+    }
   });
 
   it.each([
     ["the session had already ended", new ApiError(401, "UNAUTHENTICATED")],
-    ["the answer was lost and the session is gone", new TypeError("Failed to fetch")]
+    ["the answer was lost and the session is gone", new ApiError(0, "INTERNAL")]
   ])("never looks like a deletion when %s", async (_, failure) => {
     vi.mocked(deleteMailbox).mockRejectedValue(failure);
     vi.mocked(getMe).mockResolvedValue({ user: null } as unknown as MeResponse);
@@ -271,15 +307,7 @@ describe("deleting the letterbox", () => {
     });
     await act(async () => input.form!.requestSubmit());
     await settle();
-    // The real session provider renders the page again; the mocked one needs a push.
-    await act(async () => {
-      root?.render(
-        <I18nProvider locale="ko_KR">
-          <DeleteMailboxView />
-        </I18nProvider>
-      );
-    });
-    await settle();
+    await rerender();
     expect(recoverSession).toHaveBeenCalledTimes(1);
     expect(router.replace).not.toHaveBeenCalled();
     expect(checkbox()).not.toBeNull();

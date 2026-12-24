@@ -89,7 +89,7 @@
                         <ProgressBar
                             AutomationProperties.Name="{x:Bind Strings.MailboxDeleting, Mode=OneWay}"
                             IsIndeterminate="True"
-                            Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+                            Visibility="{x:Bind Vm.IsDeleting, Mode=OneWay}" />
                         <!-- Next to the button it is about; opening announces it. -->
                         <InfoBar
                             IsClosable="False"

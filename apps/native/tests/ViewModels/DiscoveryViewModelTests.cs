@@ -131,7 +131,114 @@ public sealed class AppShellViewModelTests : IDisposable
 
         Assert.False(shell.IsSignedIn);
         Assert.Equal((AppRoutes.Onboarding, true), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Root));
-        Assert.Equal(LocaleKeys.MailboxSessionEnded, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+        Assert.Equal(LocaleKeys.MailboxSessionEndedDevice, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+    }
+
+    /// <summary>The answer to the deletion was lost while offline: when the session turns out to be gone later, the
+    /// letterbox may be deleted, which is more than "your session has ended".</summary>
+    [Fact]
+    public async Task A_session_gone_after_an_unanswered_deletion_says_what_may_have_happened()
+    {
+        var shell = Shell(new DiscoveryWorld(_vm));
+        _vm.Active.Connect(VmWorld.Server);
+        var write = new WriteLetterViewModel(_vm.Api, _vm.Config, _vm.Safety, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n, _vm.Clipboard);
+        write.Text = "아직 보내지 않은 이야기";
+        shell.UnconfirmedDeletionNotice = LocaleKeys.MailboxSessionEndedDevice;
+
+        await shell.SignedOutAsync(LocaleKeys.ErrorUnauthenticated);
+        Assert.Equal(LocaleKeys.MailboxSessionEndedDevice, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+        Assert.Empty(write.Text);
+
+        // Said once, and never about the next letterbox.
+        await shell.SignedOutAsync(LocaleKeys.ErrorUnauthenticated);
+        Assert.Equal(LocaleKeys.ErrorUnauthenticated, _vm.Navigator.Last.Parameters![NavParams.Notice]);
+        shell.UnconfirmedDeletionNotice = LocaleKeys.MailboxSessionEndedDevice;
+        await shell.CompleteSignInAsync(AppRoutes.Inbox);
+        Assert.Null(shell.UnconfirmedDeletionNotice);
+    }
+
+    /// <summary>Android keeps the pages opened on every tab: after leaving they hold nothing of the person, and one that
+    /// shows again only goes back.</summary>
+    [Fact]
+    public async Task Leaving_clears_the_opened_pages_too()
+    {
+        var shell = Shell(new DiscoveryWorld(_vm));
+        _vm.Active.Connect(VmWorld.Server);
+        _vm.OnJson("GET", "/api/v1/letters/l1", M.Detail("l1", replies: [M.Reply("r1")]), HzJsonContext.Default.LetterDetailResponse);
+        _vm.OnJson("POST", "/api/v1/letters/l2/claim", M.Claim("l2"), HzJsonContext.Default.ClaimResponse);
+        var letter = new LetterDetailViewModel(_vm.Api, _vm.Active, _vm.Config, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Clipboard,
+            _vm.Messenger, _vm.I18n);
+        letter.ApplyParameters(new Dictionary<string, object> { [NavParams.LetterId] = "l1" });
+        await letter.OnAppearingAsync();
+        var review = new ReviewDiffViewModel(_vm.Api, _vm.Active, _vm.Config, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Messenger,
+            _vm.Haptics, _vm.I18n);
+        review.ApplyParameters(new Dictionary<string, object> { [NavParams.Draft] = M.Draft() });
+        var reply = new ReplyComposerViewModel(_vm.Api, _vm.Config, _vm.Navigator, _vm.Accessibility, _vm.Haptics, _vm.MainThread,
+            _vm.Messenger, _vm.I18n, _vm.Clock);
+        reply.ApplyParameters(new Dictionary<string, object> { [NavParams.LetterId] = "l2" });
+        await reply.OnAppearingAsync();
+        reply.ReplyText = "아직 보내지 않은 답장";
+        Assert.True(letter.IsLoaded && letter.HasReplies && review.HasDraft && reply.IsWriting);
+
+        await shell.LeaveAsync(LocaleKeys.MailboxDeleted);
+
+        Assert.Null(letter.LetterId);
+        Assert.False(letter.IsLoaded);
+        Assert.Empty(letter.ProcessedText);
+        Assert.Null(letter.RawText);
+        Assert.Empty(letter.RawSegments);
+        Assert.Empty(letter.Replies);
+        Assert.False(review.HasDraft);
+        Assert.Empty(review.RawText);
+        Assert.Empty(review.ProcessedText);
+        Assert.Empty(review.RawSegments);
+        Assert.Empty(reply.LetterText);
+        Assert.Empty(reply.ReplyText);
+        Assert.False(reply.IsWriting);
+        Assert.Equal(0, _vm.Clock.ActiveTimers);
+
+        var before = _vm.Navigator.BackCount;
+        foreach (var page in new ViewModelBase[] { letter, review, reply })
+        {
+            await page.OnAppearingAsync();
+        }
+        Assert.Equal(before + 3, _vm.Navigator.BackCount);
+    }
+
+    /// <summary>Whatever was asked for before leaving and answered after it is nobody's: it opens no page, fills no list
+    /// and writes nothing into the vault that was just cleared.</summary>
+    [Fact]
+    public async Task An_answer_that_comes_after_leaving_is_dropped()
+    {
+        _vm.Active.Connect(VmWorld.Server);
+        HttpResponseMessage AfterLeaving<T>(T body, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
+        {
+            _vm.Messenger.Send(new LetterboxLeftMessage());
+            return Responses.Json(HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(body, info));
+        }
+        _vm.On("GET", "/api/v1/letters/inbox", _ => AfterLeaving(M.Inbox(M.InboxLetter("l1", "편지")), HzJsonContext.Default.InboxResponse));
+        _vm.On("GET", "/api/v1/letters/l1", _ => AfterLeaving(M.Detail("l1"), HzJsonContext.Default.LetterDetailResponse));
+        _vm.On("POST", "/api/v1/letters/preview", _ => AfterLeaving(M.Draft(), HzJsonContext.Default.LetterDraft));
+
+        var inbox = new InboxViewModel(_vm.Api, _vm.Active, _vm.Vault, _vm.Navigator, _vm.Messenger, _vm.I18n);
+        await inbox.OnAppearingAsync();
+        Assert.False(inbox.HasLetters);
+        Assert.Empty(inbox.Letters);
+
+        var letter = new LetterDetailViewModel(_vm.Api, _vm.Active, _vm.Config, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Clipboard,
+            _vm.Messenger, _vm.I18n);
+        letter.ApplyParameters(new Dictionary<string, object> { [NavParams.LetterId] = "l1" });
+        await letter.OnAppearingAsync();
+        Assert.False(letter.IsLoaded);
+        Assert.Empty(letter.ProcessedText);
+
+        var write = new WriteLetterViewModel(_vm.Api, _vm.Config, _vm.Safety, _vm.Navigator, _vm.MainThread, _vm.Messenger, _vm.I18n, _vm.Clipboard);
+        write.Text = new string('가', 60);
+        await write.ReviewCommand.ExecuteAsync(null);
+        Assert.Single(_vm.Requests("POST", "/api/v1/letters/preview"));
+        Assert.DoesNotContain(_vm.Navigator.Calls, call => call.Route == AppRoutes.Review);
+
+        Assert.Empty(await _vm.Vault.GetLettersAsync(VmWorld.Origin));
     }
 
     /// <summary>Waits (real time, at most 10 s) until <paramref name="condition"/> holds.</summary>

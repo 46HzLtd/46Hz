@@ -4,7 +4,7 @@ import { useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ClipboardPaste, AlertCircle, Loader2 } from "lucide-react";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, errorKey } from "@/lib/api/client";
 import { recoverSession } from "@/lib/api/endpoints";
 import { useConfig } from "@/lib/config/provider";
 import { isStandardLocale } from "@/lib/i18n/config";
@@ -115,9 +115,9 @@ export function SessionRecoveryForm({
       void refresh();
       if (destination) router.replace(destination);
     } catch (failure) {
-      showCodeError(
-        failure instanceof ApiError && failure.code === "RATE_LIMITED" ? t("error.RATE_LIMITED") : invalidCodeMessage
-      );
+      // Only the server's own word makes a code wrong: a bad connection or a server error says nothing about it.
+      const refused = failure instanceof ApiError && (failure.code === "INVALID_CODE" || failure.code === "EMPTY_CODE");
+      showCodeError(refused ? invalidCodeMessage : t(errorKey(failure)));
     }
   }
 
