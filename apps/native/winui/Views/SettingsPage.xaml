@@ -20,6 +20,18 @@
             <InfoBar IsClosable="False" IsOpen="{x:Bind Vm.HasError, Mode=OneWay}" Visibility="{x:Bind Vm.HasError, Mode=OneWay}" Message="{x:Bind Vm.ErrorText, Mode=OneWay}" Severity="Error" />
             <ProgressBar AutomationProperties.Name="{x:Bind Strings.CommonLoadingAria, Mode=OneWay}" IsIndeterminate="True" Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
 
+            <!-- The consent is asked again: nothing new can be written until then. -->
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind Vm.AsksConsent, Mode=OneWay}"
+                Message="{x:Bind Strings.ConsentBanner, Mode=OneWay}"
+                Severity="Informational"
+                Visibility="{x:Bind Vm.AsksConsent, Mode=OneWay}">
+                <InfoBar.ActionButton>
+                    <Button Command="{x:Bind Vm.OpenConsentCommand}" Content="{x:Bind Strings.ConsentBannerLink, Mode=OneWay}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
             <!-- Anonymous profile. -->
             <StackPanel Spacing="4">
                 <TextBlock Style="{StaticResource HzSettingsGroupTitleStyle}" Text="{x:Bind Strings.SettingsProfileTitle, Mode=OneWay}" />

@@ -73,6 +73,7 @@ import type {
   RecoverRequest,
   RecoverResponse,
   RegisterListResponse,
+  RenewConsentRequest,
   ReplyContextResponse,
   ReplyTypeRequest,
   ReplyTypeResponse,
@@ -103,6 +104,7 @@ import type {
   TranslateContentResponse,
   UpdateNoticeRequest,
   UpdateStaffRequest,
+  UserProfile,
   WritingSparksRequest,
   WritingSparksResponse
 } from "./types.gen";
@@ -174,6 +176,10 @@ export const rotateMigrationCode = (o?: RequestOptions) =>
 /** `POST /session/logout` → 204 (`all: true` revokes every device session). */
 export const logout = (options: { all?: boolean } = {}, o?: RequestOptions) =>
   api<void>("/session/logout", { ...o, method: "POST", body: options.all ? { all: true } : {} });
+
+/** `POST /session/consent` — the person agreed to the consent wording this page shows; answers with their profile. */
+export const renewConsent = (body: RenewConsentRequest, o?: RequestOptions) =>
+  api<UserProfile>("/session/consent", { ...o, method: "POST", body });
 
 /** `PATCH /session/preferences` — anonymous-capable; re-emits the locale/theme cookies. */
 export const updatePreferences = (body: PreferencesRequest, o?: RequestOptions) =>

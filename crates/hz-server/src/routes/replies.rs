@@ -36,7 +36,7 @@ use crate::api::replies::{
     CoachRequest, CoachResponse, SubmitReplyRequest, SubmitReplyResponse, SubmittedReply,
 };
 use crate::api::{limits, rfc3339};
-use crate::auth::{AuthUser, MaybeStaff};
+use crate::auth::{AuthUser, ConsentedUser, MaybeStaff};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ApiPath, Fields, JsonBody};
 use crate::locale::resolve_request_locale;
@@ -62,7 +62,7 @@ pub fn routes() -> Router<AppState> {
     responses(
         (status = 200, description = "AI coaching of a reply draft (nothing is stored)", body = CoachResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`) | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "INELIGIBLE_LETTER (also after the caller deleted their reply to it) | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`replyText` length_20_3000)", body = ErrorBody),
@@ -72,7 +72,7 @@ pub fn routes() -> Router<AppState> {
 )]
 pub async fn coach(
     State(state): State<AppState>,
-    AuthUser(ctx): AuthUser,
+    ConsentedUser(ctx): ConsentedUser,
     MaybeStaff(staff): MaybeStaff,
     headers: HeaderMap,
     JsonBody(body): JsonBody,
@@ -160,7 +160,7 @@ pub async fn coach(
     responses(
         (status = 201, description = "Reply screened and stored; the lease becomes RESPONDED. NORMAL, SENSITIVE and HIGH replies are `PENDING` (a moderator reviews every reply; a HIGH one is approved only with a lower risk), a BLOCKED one is `REJECTED`. HIGH and BLOCKED answer `routedToSupport: true` (show the writer the support resources) and alert staff; no error code is used for routing", body = SubmitReplyResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`)", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CANNOT_REPLY_OWN_LETTER | MINOR_PEER_REPLY (the caller said they are 14 to 17; with a localized `message`) | TRUST_RESTRICTED (reply pool paused due to low internal trust score; with a localized `message`) | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)", body = ErrorBody),
         (status = 404, description = "NOT_FOUND", body = ErrorBody),
         (status = 409, description = "LEASE_REQUIRED (claim first; checked before any AI call) | INELIGIBLE_LETTER | ALREADY_REPLIED | RESONANCE_LIMIT_REACHED", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`rawText` / `coachedText` length_20_3000)", body = ErrorBody),
@@ -170,7 +170,7 @@ pub async fn coach(
 )]
 pub async fn submit(
     State(state): State<AppState>,
-    AuthUser(ctx): AuthUser,
+    ConsentedUser(ctx): ConsentedUser,
     client: ClientIp,
     headers: HeaderMap,
     JsonBody(body): JsonBody,

@@ -33,6 +33,8 @@ namespace Hz46.Core.Api;
 [JsonSerializable(typeof(MyRecordsResponse))]
 [JsonSerializable(typeof(MailboxResponse))]
 [JsonSerializable(typeof(DeleteMailboxRequest))]
+[JsonSerializable(typeof(RenewConsentRequest))]
+[JsonSerializable(typeof(UserProfile))]
 [JsonSerializable(typeof(LogoutRequest))]
 [JsonSerializable(typeof(PreviewRequest))]
 [JsonSerializable(typeof(LetterDraft))]

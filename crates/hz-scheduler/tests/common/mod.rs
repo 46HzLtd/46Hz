@@ -573,6 +573,14 @@ impl StorageEngine for TestStorage {
     ) -> StorageResult<User> {
         self.inner().update_preferences(user_id, patch).await
     }
+    async fn renew_consent(
+        &self,
+        user_id: &str,
+        version: &str,
+        now: DateTime<Utc>,
+    ) -> StorageResult<User> {
+        self.inner().renew_consent(user_id, version, now).await
+    }
     async fn suspend_user(
         &self,
         user_id: &str,

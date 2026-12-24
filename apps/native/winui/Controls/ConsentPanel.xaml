@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Hz46.WinUI.Controls.ConsentPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- The consent asked again: the content of a dialog over the page something was being written on. The dialog's own
+         buttons consent, or go back without it, and the dialog scrolls what does not fit. -->
+    <Grid>
+        <StackPanel Padding="0,0,16,0" Spacing="12">
+            <!-- Reading what is asked failed; a refused consent says so beside its box. -->
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind Vm.CanRetryLoad, Mode=OneWay}"
+                Message="{x:Bind Vm.ErrorText, Mode=OneWay}"
+                Severity="Error"
+                Visibility="{x:Bind Vm.CanRetryLoad, Mode=OneWay}">
+                <InfoBar.ActionButton>
+                    <Button Command="{x:Bind Vm.RefreshCommand}" Content="{x:Bind Strings.RecordsRetry, Mode=OneWay}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <StackPanel Spacing="8" Visibility="{x:Bind Vm.IsAsking, Mode=OneWay}">
+                <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.ConsentRenewIntro, Mode=OneWay}" />
+                <TextBlock Margin="0,4,0,0" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.OnboardingConsentPurposeLabel, Mode=OneWay}" />
+                <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.OnboardingConsentPurpose, Mode=OneWay}" />
+                <TextBlock Margin="0,4,0,0" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.OnboardingConsentItemsLabel, Mode=OneWay}" />
+                <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.OnboardingConsentItems, Mode=OneWay}" />
+                <TextBlock Margin="0,4,0,0" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.OnboardingConsentRetentionLabel, Mode=OneWay}" />
+                <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Vm.ConsentRetentionText, Mode=OneWay}" />
+                <TextBlock Margin="0,4,0,0" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.OnboardingConsentProvideLabel, Mode=OneWay}" />
+                <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.OnboardingConsentProvide, Mode=OneWay}" />
+                <TextBlock Margin="0,4,0,0" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.OnboardingConsentRefuseLabel, Mode=OneWay}" />
+                <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.ConsentRenewRefuse, Mode=OneWay}" />
+                <!-- This server's own page ({origin}/privacy), in the default browser. -->
+                <StackPanel Margin="0,4,0,0" Spacing="2" Visibility="{x:Bind Vm.HasPrivacyPolicy, Mode=OneWay}">
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ConsentRenewPolicyNote, Mode=OneWay}" />
+                    <HyperlinkButton Command="{x:Bind Vm.OpenPrivacyPolicyCommand}" Content="{x:Bind Strings.PrivacyLink, Mode=OneWay}" />
+                </StackPanel>
+                <!-- The sentence is the box's content, so it wraps and a click on it ticks the box. -->
+                <CheckBox
+                    Margin="0,4,0,0"
+                    AutomationProperties.Name="{x:Bind Strings.OnboardingConsentCheckbox, Mode=OneWay}"
+                    IsChecked="{x:Bind Vm.HasConsented, Mode=TwoWay}">
+                    <TextBlock Text="{x:Bind Strings.OnboardingConsentCheckbox, Mode=OneWay}" TextWrapping="Wrap" />
+                </CheckBox>
+                <!-- Next to the box and the dialog's buttons; the panel scrolls it into view (code-behind). -->
+                <InfoBar
+                    x:Name="RefusedBar"
+                    IsClosable="False"
+                    IsOpen="{x:Bind Vm.HasError, Mode=OneWay}"
+                    Message="{x:Bind Vm.ErrorText, Mode=OneWay}"
+                    Severity="Error"
+                    Visibility="{x:Bind Vm.HasError, Mode=OneWay}" />
+            </StackPanel>
+            <ProgressBar
+                AutomationProperties.Name="{x:Bind Strings.CommonProcessingSrOnly, Mode=OneWay}"
+                IsIndeterminate="True"
+                Visibility="{x:Bind Vm.IsBusy, Mode=OneWay}" />
+
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind Vm.IsOutdated, Mode=OneWay}"
+                Message="{x:Bind Strings.ConsentRenewUpdate, Mode=OneWay}"
+                Severity="Warning"
+                Visibility="{x:Bind Vm.IsOutdated, Mode=OneWay}" />
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind Vm.IsDone, Mode=OneWay}"
+                Message="{x:Bind Strings.ConsentRenewDone, Mode=OneWay}"
+                Severity="Success"
+                Visibility="{x:Bind Vm.IsDone, Mode=OneWay}" />
+
+            <!-- Helplines need no consent. -->
+            <StackPanel Spacing="6">
+                <TextBlock
+                    Style="{StaticResource HzSecondaryTextStyle}"
+                    Text="{x:Bind Strings.ConsentRenewOpen, Mode=OneWay}"
+                    Visibility="{x:Bind Vm.IsRefusable, Mode=OneWay}" />
+                <Button Click="Exit_Click" Content="{x:Bind Strings.ResourcesTitle, Mode=OneWay}" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</UserControl>

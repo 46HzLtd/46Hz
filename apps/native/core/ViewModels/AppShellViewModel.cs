@@ -92,6 +92,7 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
 
         _sessions.SessionExpired += OnSessionExpired;
         _sessions.AccountSuspended += OnAccountSuspended;
+        _sessions.ConsentRequired += OnConsentRequired;
         _active.Changed += OnServerChanged;
         _live.Connected += OnServerAnswered;
         _api.RequestSucceeded += OnRequestSucceeded;
@@ -431,6 +432,17 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
             _live.Stop();
             _ = _navigator.GoToRootAsync(AppRoutes.Exit, Notice(LocaleKeys.ErrorSuspended));
         });
+    }
+
+    /// <summary>Asked where it is needed, when something new is about to be written: on top of the page, which keeps what
+    /// was typed. Never at the start of the app, where reading needs no new consent.</summary>
+    private void OnConsentRequired(object? sender, SessionEventArgs e)
+    {
+        if (!IsSignedIn || e.Origin != _active.Origin)
+        {
+            return;
+        }
+        _mainThread.BeginInvoke(() => _ = _navigator.GoToAsync(AppRoutes.Consent));
     }
 
     private void OnServerChanged(object? sender, ActiveServerChangedEventArgs e)

@@ -18,7 +18,8 @@ public sealed record SparkItem(string Id, string Text, string Prompt);
 /// (hidden when the server disables them), the advisory on-device safety preview (PII and crisis lexicon,
 /// debounced) and <c>POST /letters/preview</c> → review screen.
 /// </summary>
-public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<LetterSubmittedMessage>, IRecipient<LetterboxLeftMessage>
+public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<LetterSubmittedMessage>, IRecipient<LetterboxLeftMessage>,
+    IRecipient<ConsentRenewedMessage>
 {
     public static readonly TimeSpan SafetyDebounce = TimeSpan.FromMilliseconds(350);
 
@@ -56,6 +57,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<LetterSubmittedMessage>(this);
         messenger.Register<LetterboxLeftMessage>(this);
+        messenger.Register<ConsentRenewedMessage>(this);
         Moods = [.. MoodKeys.Select(m => new OptionItem<string>(i18n, m.Id, m.Key))];
         SelectedMood = Moods[0];
         Prompts = [.. new[] { LocaleKeys.WritePrompt1, LocaleKeys.WritePrompt2, LocaleKeys.WritePrompt3, LocaleKeys.WritePrompt4 }
@@ -313,6 +315,8 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     private Task OpenExitAsync() => _navigator.GoToAsync(AppRoutes.Exit);
 
     public void Receive(LetterSubmittedMessage message) => Clear();
+
+    public void Receive(ConsentRenewedMessage message) => DropConsentError();
 
     public void Receive(LetterboxLeftMessage message)
     {

@@ -123,6 +123,10 @@ mod tests {
     /// Change both, with the `onboarding.consent*` text, in one commit.
     #[test]
     fn the_consent_version_names_the_shipped_wording() {
+        // Asking again means asking for the wording this build ships.
+        if let Some(required) = crate::domain::REQUIRED_CONSENT_VERSION {
+            assert_eq!(required, crate::domain::SENSITIVE_CONSENT_VERSION);
+        }
         for locale in SUPPORTED_LOCALES {
             assert_eq!(
                 t(locale, "onboarding.consentVersion"),

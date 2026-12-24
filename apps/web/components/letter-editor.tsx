@@ -8,6 +8,7 @@ import { WritingSparksHelper } from "@/components/writing-sparks-helper";
 import { ApiError, errorKey } from "@/lib/api/client";
 import { previewLetter } from "@/lib/api/endpoints";
 import { useConfig } from "@/lib/config/provider";
+import { useConsentGiven, withoutConsentError } from "@/lib/guards";
 import { createTranslator, type Locale } from "@/lib/i18n";
 import { formatLetterLengthError, validateLetterLength } from "@/lib/letter-validation";
 import { cn } from "@/lib/utils";
@@ -72,6 +73,7 @@ export function LetterEditor({
   const [text, setText] = useState("");
   const [insertedStarter, setInsertedStarter] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  useConsentGiven(() => setError(withoutConsentError));
   const [spamNotice, setSpamNotice] = useState<SpamNoticeState | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Validation feedback appears only after blur (when edited) or a failed submit—never prematurely on initial load.

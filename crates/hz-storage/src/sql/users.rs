@@ -170,6 +170,20 @@ impl SqlStorage {
         w.finish(result).await
     }
 
+    pub(super) async fn renew_consent_impl(
+        &self,
+        user_id: &str,
+        version: &str,
+        now: DateTime<Utc>,
+    ) -> StorageResult<User> {
+        if !is_valid_consent_version(version) {
+            return Err(StorageError::validation("consentVersion", "invalid"));
+        }
+        let mut w = self.begin_write("renew_consent").await?;
+        let result = renew_consent_tx(w.conn(), self.dialect, user_id, version, now).await;
+        w.finish(result).await
+    }
+
     pub(super) async fn set_suspension(
         &self,
         user_id: &str,
@@ -390,6 +404,48 @@ async fn update_preferences_tx(
     .execute(&mut *conn)
     .await?;
     expect_one(done.rows_affected())?;
+    fetch_user(conn, d, user_id, false)
+        .await?
+        .ok_or(StorageError::NotFound)
+}
+
+async fn renew_consent_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    user_id: &str,
+    version: &str,
+    now: DateTime<Utc>,
+) -> StorageResult<User> {
+    let user = fetch_user(conn, d, user_id, true)
+        .await?
+        .ok_or(StorageError::NotFound)?;
+    // A version without a time is no consent.
+    let before = user
+        .sensitive_consent_at
+        .and(user.consent_version.as_deref());
+    if before == Some(version) {
+        return Ok(user);
+    }
+    sqlx::query("UPDATE users SET sensitive_consent_at = $1, consent_version = $2 WHERE id = $3")
+        .bind(ms(now))
+        .bind(version)
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    insert_event(
+        conn,
+        Audit {
+            target_type: ModerationTargetType::User,
+            target_id: user_id,
+            actor: AuditActor::System,
+            action: action::CONSENT_RENEWED,
+            reason: Some(reason::CONSENT_RENEWED),
+            previous_status: before,
+            new_status: Some(version),
+        },
+        now,
+    )
+    .await?;
     fetch_user(conn, d, user_id, false)
         .await?
         .ok_or(StorageError::NotFound)

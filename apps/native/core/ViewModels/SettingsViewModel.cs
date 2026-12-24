@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Hz46.Core.Api;
 using Hz46.Core.Generated;
 using Hz46.Core.I18n;
@@ -16,7 +17,7 @@ namespace Hz46.Core.ViewModels;
 /// export and erase, "my records", the way to deleting the letterbox, this server's privacy policy, and this server's staff console (both in the system
 /// browser: staff sign in there with their three words, never in the app).
 /// </summary>
-public sealed partial class SettingsViewModel : ViewModelBase
+public sealed partial class SettingsViewModel : ViewModelBase, IRecipient<ConsentRenewedMessage>
 {
     private readonly HzApiClient _api;
     private readonly SessionStore _sessions;
@@ -35,7 +36,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     public SettingsViewModel(HzApiClient api, SessionStore sessions, ActiveServerContext active, ServerConfigService config,
         KeepsakeVaultService vault, IKeepsakeFileSaver fileSaver, IThemeService theme, IClipboard clipboard, IDialogs dialogs,
-        INavigator navigator, ISessionRouter router, PrivacyPolicyLink privacy, StaffConsoleLink staffConsole, I18nService i18n)
+        INavigator navigator, ISessionRouter router, PrivacyPolicyLink privacy, StaffConsoleLink staffConsole, IMessenger messenger, I18nService i18n)
         : base(i18n)
     {
         _privacy = privacy ?? throw new ArgumentNullException(nameof(privacy));
@@ -51,6 +52,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
         _router = router ?? throw new ArgumentNullException(nameof(router));
+        ArgumentNullException.ThrowIfNull(messenger);
+        messenger.Register<ConsentRenewedMessage>(this);
 
         LocaleOptions = [.. LocaleCatalog.SupportedLocales.Select(l => new OptionItem<string>(i18n, l, LabelKeys.OfLocale(l)))];
         ThemeOptions = [.. ThemeIds.All.Select(t => new OptionItem<string>(i18n, t, LabelKeys.OfTheme(t)))];
@@ -80,6 +83,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public partial UserProfile? Profile { get; private set; }
 
     public string? AnonymousHandle => Profile?.AnonymousHandle;
+
+    /// <summary>The server asks for the consent again; until it is given, nothing new can be written.</summary>
+    public bool AsksConsent => Profile?.ConsentRenewal is not null;
 
     public string? TrustScoreText => Profile?.TrustScore.ToString(I18n.Culture);
 
@@ -143,6 +149,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             Profile = user;
             OnPropertyChanged(nameof(AnonymousHandle));
             OnPropertyChanged(nameof(TrustScoreText));
+            OnPropertyChanged(nameof(AsksConsent));
             _syncing = true;
             SelectedReplyType = ReplyTypeOptions.FirstOrDefault(o => o.Value == user.PreferredReplyType);
             MarkSelected();
@@ -374,6 +381,17 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>"My records": what the server keeps about this letterbox.</summary>
     [RelayCommand]
     private Task OpenRecordsAsync() => _navigator.GoToAsync(AppRoutes.Records);
+
+    public void Receive(ConsentRenewedMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        Profile = message.Profile;
+        OnPropertyChanged(nameof(AsksConsent));
+    }
+
+    /// <summary>The page that asks for the consent again.</summary>
+    [RelayCommand]
+    private Task OpenConsentAsync() => _navigator.GoToAsync(AppRoutes.Consent);
 
     /// <summary>The screen that deletes the whole letterbox (nothing is deleted from here).</summary>
     [RelayCommand]

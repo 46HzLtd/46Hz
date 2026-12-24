@@ -20,7 +20,7 @@ use crate::api::ai::{
     AnonymizeRequest, AnonymizeResponse, WritingSparksRequest, WritingSparksResponse,
 };
 use crate::api::common::ErrorBody;
-use crate::auth::{AuthUser, MaybeStaff};
+use crate::auth::{ConsentedUser, MaybeStaff};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Fields, JsonBody};
 use crate::locale::resolve_request_locale;
@@ -51,14 +51,14 @@ pub fn routes() -> Router<AppState> {
     responses(
         (status = 200, description = "Gentle writing prompts (empty when AI is off or failing)", body = WritingSparksResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`mood` length_0_100, `seedText` length_0_1000, `language` enum)", body = ErrorBody),
         (status = 429, description = "RATE_LIMITED", body = ErrorBody)
     )
 )]
 pub async fn writing_sparks(
     State(state): State<AppState>,
-    AuthUser(ctx): AuthUser,
+    ConsentedUser(ctx): ConsentedUser,
     MaybeStaff(staff): MaybeStaff,
     headers: HeaderMap,
     JsonBody(body): JsonBody,
@@ -148,14 +148,14 @@ pub async fn writing_sparks(
     responses(
         (status = 200, description = "Text with personal details replaced (nothing is stored)", body = AnonymizeResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
-        (status = 403, description = "SUSPENDED", body = ErrorBody),
+        (status = 403, description = "SUSPENDED | CONSENT_REQUIRED (the consent has to be renewed first, `POST /session/consent`; with a localized `message`)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`text` length_1_5000, `language` enum)", body = ErrorBody),
         (status = 429, description = "RATE_LIMITED", body = ErrorBody)
     )
 )]
 pub async fn anonymize(
     State(state): State<AppState>,
-    AuthUser(ctx): AuthUser,
+    ConsentedUser(ctx): ConsentedUser,
     MaybeStaff(staff): MaybeStaff,
     headers: HeaderMap,
     JsonBody(body): JsonBody,

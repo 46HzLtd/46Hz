@@ -15,6 +15,7 @@ public partial class AppShell : Shell
         Routing.RegisterRoute(AppRoutes.Letter, typeof(LetterDetailPage));
         Routing.RegisterRoute(AppRoutes.Records, typeof(MyRecordsPage));
         Routing.RegisterRoute(AppRoutes.DeleteMailbox, typeof(DeleteMailboxPage));
+        Routing.RegisterRoute(AppRoutes.Consent, typeof(ConsentPage));
         Routing.RegisterRoute(MauiNavigator.ExitPushRoute, typeof(ExitSupportPage));
     }
 }

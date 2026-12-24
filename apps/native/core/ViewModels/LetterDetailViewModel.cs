@@ -146,7 +146,8 @@ public enum LetterViewMode
 /// automatically), delete, and an offline read from the vault. A letter of the counselor pool (14 to 17) has no
 /// resonance meter or expansion, says that a counselor answers it, and its counselors' replies carry their own badge.
 /// </summary>
-public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<HzEventMessage>, IRecipient<LetterboxLeftMessage>
+public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<HzEventMessage>, IRecipient<LetterboxLeftMessage>,
+    IRecipient<ConsentRenewedMessage>
 {
     private readonly HzApiClient _api;
     private readonly ActiveServerContext _active;
@@ -173,6 +174,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<HzEventMessage>(this);
         messenger.Register<LetterboxLeftMessage>(this);
+        messenger.Register<ConsentRenewedMessage>(this);
         ReplyTypeOptions = [.. LabelKeys.ReplyTypes.Select(t => new OptionItem<ReplyType>(i18n, t, LabelKeys.Of(t)))];
     }
 
@@ -1018,6 +1020,15 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
 
     [RelayCommand]
     private Task BackAsync() => _navigator.GoBackAsync();
+
+    public void Receive(ConsentRenewedMessage message)
+    {
+        DropConsentError();
+        if (CommentErrorKey == LocaleKeys.ErrorConsentRequired)
+        {
+            CommentErrorKey = null;
+        }
+    }
 
     /// <summary>On Android this page can stay on its tab's stack after its person has left: nothing of the letter stays
     /// on it.</summary>

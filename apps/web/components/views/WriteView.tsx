@@ -9,7 +9,7 @@ import { usePageTitle } from "@/lib/use-page-title";
 
 /** `/write` — compose a letter; the editor posts `POST /letters/preview` and opens the review step. */
 export function WriteView() {
-  const guard = useRequireUser();
+  const guard = useRequireUser({ writes: true });
   const { t, locale } = useI18n();
   const headingRef = usePageTitle(t("write.title"));
   if (guard.status !== "ready") return <GuardFallback guard={guard} />;

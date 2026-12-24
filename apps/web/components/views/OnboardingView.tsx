@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, ArrowRight, ChevronDown, KeyRound, RotateCcw, ShieldCheck } from "lucide-react";
+import { AlertCircle, ChevronDown, KeyRound, ShieldCheck } from "lucide-react";
 import { MigrationCodeReveal } from "@/components/migration-code-reveal";
+import { SensitiveConsent, type ConsentProblem } from "@/components/sensitive-consent";
 import { SessionRecoveryForm } from "@/components/session-recovery-form";
 import { Under14Notice } from "@/components/under14-notice";
-import { buttonVariants } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { TactileSelect } from "@/components/ui/tactile-select";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
@@ -35,9 +34,6 @@ const AGE_ERROR_ID = "onboarding-age-error";
 const AGE_HINT_ID = "onboarding-age-hint";
 const AGE_LABEL_ID = "onboarding-age-label";
 
-/** Why no consent could be taken at the last submit. */
-type ConsentProblem = "required" | "unavailable";
-
 /**
  * `/onboarding` — create an anonymous session (then reveal the migration code once) or recover one.
  *
@@ -51,7 +47,7 @@ type ConsentProblem = "required" | "unavailable";
 export function OnboardingView() {
   const { t, locale, setLocale } = useI18n();
   const headingRef = usePageTitle(t("onboarding.title"));
-  const { config, publicConfig, status: configStatus, refresh: refreshConfig } = useConfig();
+  const { config, publicConfig } = useConfig();
   const { localeOptions, setUser, refresh } = useSession();
   const router = useRouter();
   const params = useSearchParams();
@@ -241,29 +237,6 @@ export function OnboardingView() {
     }
   }
 
-  const consentRows: Array<[string, React.ReactNode]> = [
-    [t("onboarding.consentPurposeLabel"), t("onboarding.consentPurpose")],
-    [t("onboarding.consentItemsLabel"), t("onboarding.consentItems")],
-    [
-      t("onboarding.consentRetentionLabel"),
-      retention ? (
-        t("onboarding.consentRetention", retention)
-      ) : configStatus === "loading" ? (
-        <span role="status">{t("onboarding.consentLoading")}</span>
-      ) : (
-        <span className="flex flex-wrap items-center gap-3">
-          <span>{t("onboarding.consentUnavailable")}</span>
-          <button type="button" onClick={() => void refreshConfig()} className={buttonVariants("secondary")}>
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            <span>{t("common.retry")}</span>
-          </button>
-        </span>
-      )
-    ],
-    [t("onboarding.consentProvideLabel"), t("onboarding.consentProvide")],
-    [t("onboarding.consentRefuseLabel"), t("onboarding.consentRefuse")]
-  ];
-
   return (
     <section className="mx-auto max-w-xl py-2">
       <div className="mb-6">
@@ -402,82 +375,20 @@ export function OnboardingView() {
           options={ReplyTypeValues.map((value) => ({ value, label: t(`replyType.${value}`) }))}
         />
 
-        <fieldset
-          className={cn(
-            "mt-6 rounded-xl border p-4 transition-colors sm:p-5",
-            consentProblem === "required"
-              ? "border-danger/60 bg-danger/[0.03]"
-              : "border-border/70 bg-background/40"
-          )}
-        >
-          <legend className="inline-flex items-center gap-1.5 px-1.5 text-sm font-semibold tracking-tight text-foreground">
-            <span>{t("onboarding.consentTitle")}</span>
-            <span
-              className="rounded-md bg-danger/12 px-1.5 py-0.5 text-2xs font-bold text-danger"
-              aria-hidden="true"
-            >
-              {t("common.requiredTag")}
-            </span>
-          </legend>
-          <p className="text-xs leading-relaxed text-muted-foreground">{t("onboarding.consentIntro")}</p>
-          <dl className="mt-3 space-y-3 text-xs leading-relaxed">
-            {consentRows.map(([label, body]) => (
-              <div key={label}>
-                <dt className="font-semibold text-foreground">{label}</dt>
-                <dd className="mt-0.5 text-muted-foreground">{body}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="mt-4 text-xs leading-relaxed text-muted-foreground">{t("privacy.onboardingNote")}</p>
-          <Link
-            href="/privacy"
-            className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-accent underline-offset-4 hover:underline"
-          >
-            <span>{t("privacy.link")}</span>
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
-          <label
-            data-invalid={consentProblem === "required" ? "true" : "false"}
-            className={cn(
-              "mt-2 flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 transition-all has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 has-[:focus-visible]:focus-ring",
-              consentProblem === "required"
-                ? "border-2 border-danger bg-danger/10"
-                : "border-border/70 bg-surface hover:border-accent/40 has-[:checked]:border-accent has-[:checked]:bg-accent/5"
-            )}
-          >
-            <input
-              ref={consentRef}
-              type="checkbox"
-              name="sensitiveConsent"
-              checked={consented}
-              disabled={!retention}
-              onChange={(event) => {
-                setConsented(event.target.checked);
-                if (event.target.checked) setConsentProblem(null);
-              }}
-              aria-required="true"
-              aria-invalid={consentProblem === "required" ? "true" : "false"}
-              aria-describedby={consentProblem ? CONSENT_ERROR_ID : undefined}
-              className="mt-0.5 h-5 w-5 shrink-0 accent-accent outline-none"
-            />
-            <span className="text-sm font-medium leading-relaxed text-foreground">
-              <span className="mr-1.5 font-bold text-danger" aria-hidden="true">
-                [{t("common.requiredTag")}]
-              </span>
-              {t("onboarding.consentCheckbox")}
-            </span>
-          </label>
-          {consentProblem ? (
-            <p
-              id={CONSENT_ERROR_ID}
-              role="alert"
-              className="mt-2.5 flex items-start gap-2 rounded-lg border border-danger/35 bg-danger/10 px-3 py-2 text-sm font-semibold text-danger"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{t(consentProblem === "required" ? "onboarding.consentRequired" : "onboarding.consentUnavailable")}</span>
-            </p>
-          ) : null}
-        </fieldset>
+        <SensitiveConsent
+          intro={t("onboarding.consentIntro")}
+          refuse={t("onboarding.consentRefuse")}
+          requiredText={t("onboarding.consentRequired")}
+          policyNote={t("privacy.onboardingNote")}
+          checked={consented}
+          onChange={(checked) => {
+            setConsented(checked);
+            if (checked) setConsentProblem(null);
+          }}
+          problem={consentProblem}
+          errorId={CONSENT_ERROR_ID}
+          inputRef={consentRef}
+        />
 
         {error ? (
           <p role="alert" className="mt-5 flex items-start gap-2 text-sm font-semibold text-danger">

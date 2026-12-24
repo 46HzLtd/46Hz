@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Inbox, PenLine, Settings, ShieldCheck, HeartHandshake, Sliders } from "lucide-react";
+import { ConsentBanner } from "@/components/consent-banner";
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import { BrandMark } from "@/components/ui";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
@@ -128,6 +129,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content Landmark */}
       <main id="main-content" tabIndex={-1} className="flex-1 py-6 pb-28 sm:py-8 sm:pb-16 outline-none">
+        <ConsentBanner />
         {children}
       </main>
 

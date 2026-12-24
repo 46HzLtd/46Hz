@@ -36,6 +36,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Uri, header};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use hz_core::crypto::{TokenSigner, hash_session_token};
+use hz_core::domain::needs_consent_renewal;
 use hz_core::{ErrorCode, StaffActor, StaffRole, User};
 use hz_storage::{SessionClient, StaffAccount, StorageEngine, StorageResult, UserSession};
 
@@ -44,6 +45,7 @@ use crate::cookies::{
     session_cookie, staff_cookie,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::locale::resolve_request_locale;
 use crate::state::AppState;
 
 pub const STAFF_TOKEN_HEADER: &str = "x-hz-staff-token";
@@ -244,6 +246,25 @@ pub struct MaybeUser(pub Option<UserContext>);
 #[derive(Debug, Clone)]
 pub struct AuthUser(pub UserContext);
 
+/// [`AuthUser`] whose consent to the processing of sensitive information is
+/// the one this server asks for: else `403 CONSENT_REQUIRED`. Every route that
+/// takes in something new a person writes, or a place to write it in, uses
+/// this; reading, deleting, reporting and settings use [`AuthUser`].
+#[derive(Debug, Clone)]
+pub struct ConsentedUser(pub UserContext);
+
+/// The consent version `user` still has to agree to, if any.
+pub fn consent_renewal(state: &AppState, user: &User) -> Option<String> {
+    let required = state.config.required_consent_version.as_deref();
+    // A version without a time would claim a consent nobody can date.
+    let stored = user
+        .sensitive_consent_at
+        .and(user.consent_version.as_deref());
+    needs_consent_renewal(stored, required)
+        .then(|| required.map(str::to_owned))
+        .flatten()
+}
+
 /// Required session, suspended users allowed: `401 UNAUTHENTICATED`.
 #[derive(Debug, Clone)]
 pub struct SessionUser(pub UserContext);
@@ -288,6 +309,29 @@ where
         let SessionUser(ctx) = SessionUser::from_request_parts(parts, state).await?;
         if ctx.is_suspended() {
             return Err(ApiError::new(ErrorCode::Suspended));
+        }
+        Ok(Self(ctx))
+    }
+}
+
+impl<S> FromRequestParts<S> for ConsentedUser
+where
+    AppState: FromRef<S>,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let AuthUser(ctx) = AuthUser::from_request_parts(parts, state).await?;
+        let state = AppState::from_ref(state);
+        if consent_renewal(&state, &ctx.user).is_some() {
+            let locale = resolve_request_locale(
+                None,
+                &parts.headers,
+                false,
+                &state.settings().default_locale,
+            );
+            return Err(ApiError::localized(ErrorCode::ConsentRequired, &locale));
         }
         Ok(Self(ctx))
     }

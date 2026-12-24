@@ -124,6 +124,12 @@ public sealed class HzApiClient
     public Task<MeResponse> GetMeAsync(CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, "/api/v1/session/me", Auth.User, HzJsonContext.Default.MeResponse, ct);
 
+    /// <summary><c>POST /session/consent</c>: the person consented to the wording this build shows. The answer is their profile.
+    /// Servers from before the route never ask for it.</summary>
+    public Task<UserProfile> RenewConsentAsync(RenewConsentRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "/api/v1/session/consent", request, HzJsonContext.Default.RenewConsentRequest,
+            Auth.User, HzJsonContext.Default.UserProfile, ct);
+
     public Task<PreferencesResponse> UpdatePreferencesAsync(PreferencesRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Patch, "/api/v1/session/preferences", request, HzJsonContext.Default.PreferencesRequest,
             Auth.User, HzJsonContext.Default.PreferencesResponse, ct);
@@ -393,6 +399,10 @@ public sealed class HzApiClient
         else if (error.Code == ErrorCode.Suspended)
         {
             _sessions.NotifySuspended(origin);
+        }
+        else if (error.Code == ErrorCode.ConsentRequired)
+        {
+            _sessions.NotifyConsentRequired(origin);
         }
         throw error;
     }

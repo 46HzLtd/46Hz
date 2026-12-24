@@ -369,6 +369,9 @@ pub struct ServerConfig {
     pub asn_data_path: PathBuf,
     /// Stage 1 local PII masking (`HZ_AI_PII_*`); loopback-only in production.
     pub local_pii: LocalPiiConfig,
+    /// [`hz_core::domain::REQUIRED_CONSENT_VERSION`]. No variable sets it: an
+    /// operator cannot change what the shipped screens ask. Tests do.
+    pub required_consent_version: Option<String>,
     pub warnings: Vec<ConfigWarning>,
 }
 
@@ -798,6 +801,7 @@ impl ServerConfig {
             seal_public_keys,
             asn_data_path,
             local_pii,
+            required_consent_version: hz_core::domain::REQUIRED_CONSENT_VERSION.map(str::to_owned),
             warnings,
         })
     }

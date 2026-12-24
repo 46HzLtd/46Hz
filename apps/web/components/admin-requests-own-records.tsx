@@ -95,6 +95,8 @@ export function OwnRecordsForm({
     try {
       const response = await provideOwnRecords(built.body);
       setForm(EMPTY);
+      // Emptied, not refused: without this the required fields would turn red (:user-invalid).
+      formRef.current?.reset();
       setAsking(false);
       onMade(response);
     } catch (error) {

@@ -20,7 +20,7 @@ import { ApiError, errorKey, isNotFoundError } from "@/lib/api/client";
 import { claimLetter, releaseLetter } from "@/lib/api/endpoints";
 import type { ClaimResponse } from "@/lib/api/types.gen";
 import { useConfig } from "@/lib/config/provider";
-import { useAuthErrorHandler, useRequireUser } from "@/lib/guards";
+import { useAuthErrorHandler, useConsentGiven, useRequireUser, withoutConsentError } from "@/lib/guards";
 import { formatTag } from "@/lib/i18n/translator";
 import { useI18n } from "@/lib/i18n/context";
 import { useHeadingFocus, usePageTitle } from "@/lib/use-page-title";
@@ -80,7 +80,7 @@ function ClaimPanel({
  * `403 MINOR_PEER_REPLY` shows the same counselor panel.
  */
 export function ReplyComposeView() {
-  const guard = useRequireUser();
+  const guard = useRequireUser({ writes: true });
   const id = useRouteParam("reply");
   const { t, locale } = useI18n();
   const headingRef = usePageTitle(t("reply.title"));
@@ -133,6 +133,12 @@ export function ReplyComposeView() {
     claimedForRef.current = letterId;
     void runClaim(letterId, "initial");
   }, [ready, letterId, runClaim]);
+
+  // A letter that was refused for want of the consent is asked for again once it is given.
+  useConsentGiven(() => {
+    setReclaimError(withoutConsentError);
+    if (letterId && claim.status === "error" && withoutConsentError(claim.error) === null) void runClaim(letterId, "initial");
+  });
 
   useEffect(
     () => () => {

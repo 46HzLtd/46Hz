@@ -3,6 +3,7 @@ import type { PublicConfig } from "@/lib/api/types.gen";
 import { DEBUG_LOCALE, defaultLocale } from "@/lib/i18n/config";
 import { translate } from "@/lib/i18n/translator";
 import type { Locale } from "@/lib/i18n/types";
+import { normalizePathname } from "@/lib/routing";
 
 /** The locale key that names the version of the consent wording in a bundle (the same value in every locale). */
 export const CONSENT_VERSION_KEY = "onboarding.consentVersion";
@@ -30,3 +31,15 @@ export function consentRetention(publicConfig: PublicConfig | null | undefined):
   const troublingMonths = months(publicConfig?.privacy?.troublingRetentionMonths);
   return originMonths && troublingMonths ? { originMonths, troublingMonths } : null;
 }
+
+export const CONSENT_PATH = "/settings/consent";
+
+/** Where to go on after the consent: only the two places it interrupts (`?next=`), never an address from outside. */
+export function consentNextPath(next: string | null): string | null {
+  const path = next === null ? "" : normalizePathname(next);
+  return /^\/(write|reply\/[A-Za-z0-9_-]{1,64})$/.test(path) ? path : null;
+}
+
+/** Pages where something may be typed already: the way to the consent opens beside them, so that nothing is lost. */
+export const mayHoldDraft = (pathname: string | null): boolean =>
+  /^\/(write|reply|letters)(\/|$)/.test(normalizePathname(pathname));

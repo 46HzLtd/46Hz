@@ -19,6 +19,10 @@ public sealed record LetterSubmittedMessage(string LetterId);
 /// this device may be somebody else's. Not sent when a session merely expired: the unsent letter waits for its writer.</summary>
 public sealed record LetterboxLeftMessage;
 
+/// <summary>The person consented to the wording the server asks for (<see cref="ConsentViewModel"/>). What was refused for
+/// want of it can go on: a screen drops the error that said so, and shows the profile of now.</summary>
+public sealed record ConsentRenewedMessage(UserProfile Profile);
+
 /// <summary>
 /// Locale keys derived from generated enums. <c>Unrecognized</c>, a value a newer server sent that this build does not
 /// know, has a neutral label.

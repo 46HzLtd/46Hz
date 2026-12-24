@@ -56,6 +56,7 @@ use hz_core::crypto::{
 };
 use hz_core::domain::{
     DEBUG_LOCALE, is_supported_locale, is_supported_theme, is_valid_consent_version,
+    needs_consent_renewal,
 };
 use hz_core::{ErrorCode, MatchStatus, OnboardAgeRange, ReplyType, User};
 use hz_storage::{MailboxDeletion, NewUser, PreferencesPatch, StorageError};
@@ -67,12 +68,12 @@ use crate::api::rfc3339;
 use crate::api::session::{
     DeleteMailboxRequest, LocaleOption, LogoutQuery, LogoutRequest, MailboxResponse, MeResponse,
     MyOriginRecord, MyProvision, MyRecordsResponse, MySealedCopy, OnboardRequest, OnboardResponse,
-    PreferencesRequest, PreferencesResponse, RecoverRequest, RecoverResponse, RotateCodeResponse,
-    UserProfile,
+    PreferencesRequest, PreferencesResponse, RecoverRequest, RecoverResponse, RenewConsentRequest,
+    RotateCodeResponse, UserProfile,
 };
 use crate::auth::{
-    AuthUser, MaybeStaff, MaybeUser, SessionUser, StaffSession, renewed_session_cookie,
-    session_client, tokens_in_body,
+    AuthUser, MaybeStaff, MaybeUser, SessionUser, StaffSession, consent_renewal,
+    renewed_session_cookie, session_client, tokens_in_body,
 };
 use crate::client_ip::ClientIp;
 use crate::cookies::{
@@ -98,6 +99,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/session/recover", post(recover))
         .route("/api/v1/session/rotate-code", post(rotate_code))
         .route("/api/v1/session/preferences", patch(preferences))
+        .route("/api/v1/session/consent", post(renew_consent))
         .route("/api/v1/session/me", get(me))
         .route("/api/v1/session/logout", post(logout))
         .route("/api/v1/session/records", get(records))
@@ -107,6 +109,11 @@ pub fn routes() -> Router<AppState> {
 
 fn secure(state: &AppState, headers: &HeaderMap, uri: &Uri) -> bool {
     state.config.cookie_secure || is_https(headers, uri)
+}
+
+/// The caller's profile, with the consent they still have to renew.
+fn profile(state: &AppState, user: &User) -> UserProfile {
+    UserProfile::from_user(user, consent_renewal(state, user))
 }
 
 fn is_admin(staff: Option<&StaffSession>) -> bool {
@@ -230,22 +237,8 @@ pub async fn onboard(
     }
     // The separate consent to the processing of sensitive information: an
     // account exists only with it (absent and `false` are the same refusal).
-    match f.raw("sensitiveConsent") {
-        Some(Value::Bool(true)) => {}
-        None | Some(Value::Bool(false)) => f.push("sensitiveConsent", "required"),
-        Some(_) => f.push("sensitiveConsent", "type"),
-    }
-    // The wording the client showed. Only its shape is checked: a client
-    // built with an older or newer text says its own version, and that is
-    // what the person agreed to.
-    let consent_version = match f.string("consentVersion") {
-        Some(version) if is_valid_consent_version(&version) => Some(version),
-        Some(_) => {
-            f.push("consentVersion", "invalid");
-            None
-        }
-        None => None,
-    };
+    require_sensitive_consent(&mut f);
+    let consent_version = consent_version(&mut f);
     f.finish()?;
     let (Some(age_range), Some(preferred_reply_type), Some(consent_version)) = (
         age_range.and_then(OnboardAgeRange::stored),
@@ -297,7 +290,7 @@ pub async fn onboard(
     Ok((
         StatusCode::CREATED,
         Json(OnboardResponse {
-            user: UserProfile::from_user(&user),
+            user: profile(&state, &user),
             migration_code: code,
             session_token: tokens_in_body(&headers).then_some(token),
             session_expires_at: rfc3339(now + Duration::seconds(max_age)),
@@ -377,7 +370,7 @@ pub async fn recover(
     cookies.push(session_cookie(&token, max_age, secure));
     cookies.push(preference_cookie(LOCALE_COOKIE, &user.language, secure));
     Ok(Json(RecoverResponse {
-        user: UserProfile::from_user(&user),
+        user: profile(&state, &user),
         session_token: tokens_in_body(&headers).then_some(token),
         session_expires_at: rfc3339(now + Duration::seconds(max_age)),
     }))
@@ -426,6 +419,67 @@ pub async fn rotate_code(
         migration_code: code,
         rotated_at: rfc3339(now),
     }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/session/consent",
+    tag = "session",
+    operation_id = "renewConsent",
+    request_body = RenewConsentRequest,
+    security(("sessionCookie" = []), ("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "The caller's profile with the consent they just gave (`consentRenewal` absent); the earlier one stays in the audit log. Repeating it changes nothing. Suspended users may do it too, which does not lift the suspension", body = UserProfile),
+        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
+        (status = 422, description = "VALIDATION_FAILED (`sensitiveConsent`: `required`, `type`; `consentVersion`: `type`, `invalid`, `outdated` when the client's wording is older than the one this server asks for)", body = ErrorBody)
+    )
+)]
+pub async fn renew_consent(
+    State(state): State<AppState>,
+    SessionUser(ctx): SessionUser,
+    JsonBody(body): JsonBody,
+) -> ApiResult<Json<UserProfile>> {
+    let mut f = Fields::new(&body);
+    require_sensitive_consent(&mut f);
+    let version = consent_version(&mut f);
+    if version.as_deref().is_some_and(|version| {
+        needs_consent_renewal(
+            Some(version),
+            state.config.required_consent_version.as_deref(),
+        )
+    }) {
+        f.push("consentVersion", "outdated");
+    }
+    f.finish()?;
+    let version = version.ok_or_else(|| ApiError::field("consentVersion", "type"))?;
+    let user = state
+        .storage
+        .renew_consent(ctx.user_id(), &version, state.now())
+        .await?;
+    Ok(Json(profile(&state, &user)))
+}
+
+/// `sensitiveConsent` must be `true`: absent and `false` are the same refusal.
+fn require_sensitive_consent(f: &mut Fields<'_>) {
+    match f.raw("sensitiveConsent") {
+        Some(Value::Bool(true)) => {}
+        None | Some(Value::Bool(false)) => f.push("sensitiveConsent", "required"),
+        Some(_) => f.push("sensitiveConsent", "type"),
+    }
+}
+
+/// The wording the client showed. Only its shape is checked: a client built
+/// with an older or newer text says its own version, and that is what the
+/// person agreed to.
+fn consent_version(f: &mut Fields<'_>) -> Option<String> {
+    match f.string("consentVersion") {
+        Some(version) if is_valid_consent_version(&version) => Some(version),
+        Some(_) => {
+            f.push("consentVersion", "invalid");
+            None
+        }
+        None => None,
+    }
 }
 
 #[utoipa::path(
@@ -547,7 +601,7 @@ pub async fn preferences(
     Ok(Json(PreferencesResponse {
         locale: effective_locale,
         theme: effective_theme,
-        user: user.as_ref().map(UserProfile::from_user),
+        user: user.as_ref().map(|user| profile(&state, user)),
     }))
 }
 
@@ -583,7 +637,7 @@ pub async fn me(
         .unwrap_or_else(|| settings.default_theme.clone());
     let available_locales: Vec<LocaleOption> = locale_options(admin);
     Json(MeResponse {
-        user: ctx.as_ref().map(|c| UserProfile::from_user(&c.user)),
+        user: ctx.as_ref().map(|c| profile(&state, &c.user)),
         staff_role: staff.map(|s| s.role),
         locale,
         theme,
@@ -791,6 +845,7 @@ pub(crate) async fn erase_mailbox(
         recover,
         rotate_code,
         preferences,
+        renew_consent,
         me,
         logout,
         records,
@@ -813,6 +868,7 @@ pub(crate) async fn erase_mailbox(
         RotateCodeResponse,
         PreferencesRequest,
         PreferencesResponse,
+        RenewConsentRequest,
         MeResponse,
         LogoutRequest
     ))

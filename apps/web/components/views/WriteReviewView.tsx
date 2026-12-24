@@ -18,7 +18,7 @@ import { ApiError, errorKey, isNotFoundError } from "@/lib/api/client";
 import { cancelLetterDraft, confirmLetter, getLetterDraft } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
 import { useConfig } from "@/lib/config/provider";
-import { useRequireUser } from "@/lib/guards";
+import { useConsentGiven, useRequireUser, withoutConsentError } from "@/lib/guards";
 import { formatTag } from "@/lib/i18n/translator";
 import { useI18n } from "@/lib/i18n/context";
 import { formatLetterLengthError, validateLetterLength } from "@/lib/letter-validation";
@@ -63,6 +63,7 @@ export function WriteReviewView() {
     auth: "user"
   });
   const [submitError, setSubmitError] = useState<unknown>(null);
+  useConsentGiven(() => setSubmitError(withoutConsentError));
   const [validationError, setValidationError] = useState<string | null>(null);
   const [focusRequestKey, setFocusRequestKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);

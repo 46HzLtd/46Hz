@@ -910,6 +910,15 @@ impl StorageEngine for SqlStorage {
         self.update_preferences_impl(user_id, patch).await
     }
 
+    async fn renew_consent(
+        &self,
+        user_id: &str,
+        version: &str,
+        now: DateTime<Utc>,
+    ) -> StorageResult<User> {
+        self.renew_consent_impl(user_id, version, trunc(now)).await
+    }
+
     async fn suspend_user(
         &self,
         user_id: &str,

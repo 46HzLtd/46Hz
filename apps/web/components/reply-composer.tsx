@@ -11,7 +11,7 @@ import { coachReply, submitReply } from "@/lib/api/endpoints";
 import { replySubmitDestination } from "@/lib/routing";
 import type { ConfigValidation, ReplyReframing, ToneMetrics } from "@/lib/api/types.gen";
 import { useConfig } from "@/lib/config/provider";
-import { useAuthErrorHandler } from "@/lib/guards";
+import { useAuthErrorHandler, useConsentGiven } from "@/lib/guards";
 import { createTranslator, formatToneFlag, type Locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -110,6 +110,7 @@ export function ReplyComposer({
   const [draft, setDraft] = useState("");
   const [coached, setCoached] = useState<CoachedReply | null>(null);
   const [coachError, setCoachError] = useState<string | null>(null);
+  useConsentGiven(() => setCoachError((shown) => (shown === t("error.CONSENT_REQUIRED") ? null : shown)));
   const [coachNotice, setCoachNotice] = useState<string | null>(null);
   // A coach answer without a model: from then on the draft form sends the typed reply instead of asking again.
   const [coachDown, setCoachDown] = useState(false);
@@ -328,6 +329,7 @@ function CoachedReplyWorkbench({
   const [currentText, setCurrentText] = useState(state.coachedText);
   const [appliedTone, setAppliedTone] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  useConsentGiven(() => setSubmitError((shown) => (shown === t("error.CONSENT_REQUIRED") ? null : shown)));
   const coachedRef = useRef<HTMLTextAreaElement>(null);
   const t = createTranslator(locale);
 

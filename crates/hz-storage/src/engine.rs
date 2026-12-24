@@ -2891,6 +2891,17 @@ pub trait StorageEngine: Send + Sync + 'static {
         user_id: &str,
         patch: PreferencesPatch,
     ) -> StorageResult<User>;
+    /// Stores the consent the person just gave to a newer wording
+    /// (`sensitive_consent_at`, `consent_version`) and writes
+    /// `CONSENT_RENEWED` with the version before and after, so the earlier
+    /// consent is not lost without a trace. The version they already agreed
+    /// to changes nothing.
+    async fn renew_consent(
+        &self,
+        user_id: &str,
+        version: &str,
+        now: DateTime<Utc>,
+    ) -> StorageResult<User>;
     /// Sets `suspended_at` + `SUSPENDED` event. `NotFound` for unknown users.
     async fn suspend_user(
         &self,

@@ -111,6 +111,24 @@ public sealed class AppShellViewModelTests : IDisposable
         Assert.Equal(LocaleKeys.MailboxDeleted, _vm.Navigator.Last.Parameters![NavParams.Notice]);
     }
 
+    /// <summary>The consent is asked for on top of the page that was refused, which keeps what was typed; never for a server
+    /// the user has left.</summary>
+    [Fact]
+    public async Task A_missing_consent_is_asked_for_on_top_of_the_page()
+    {
+        var shell = Shell(new DiscoveryWorld(_vm));
+        _vm.Active.Connect(VmWorld.Server);
+        _vm.Sessions.NotifyConsentRequired(VmWorld.Origin);
+        Assert.Empty(_vm.Navigator.Calls);
+
+        await shell.CompleteSignInAsync(AppRoutes.Write);
+        _vm.Sessions.NotifyConsentRequired(ServerOrigin.Parse("https://other.example.com"));
+        Assert.Equal(AppRoutes.Write, _vm.Navigator.Last.Route);
+        _vm.Sessions.NotifyConsentRequired(VmWorld.Origin);
+        Assert.Equal((AppRoutes.Consent, false), (_vm.Navigator.Last.Route, _vm.Navigator.Last.Root));
+        Assert.True(shell.IsSignedIn);
+    }
+
     /// <summary>The refused deletion raises the shell's own "session ended" first; what the deletion has to say about
     /// the letterbox is the notice that stays.</summary>
     [Fact]

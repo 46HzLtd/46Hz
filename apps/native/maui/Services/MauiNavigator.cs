@@ -1,4 +1,5 @@
 using Hz46.Core.ViewModels;
+using Hz46.Maui.Views;
 
 namespace Hz46.Maui.Services;
 
@@ -32,6 +33,11 @@ public sealed class MauiNavigator : INavigator
 
     public Task GoBackAsync() => NavigateAsync("..", null, endsFlow: false);
 
+    /// <summary>The consent is asked by whatever the server refused, which can be two requests at once, or a late answer after
+    /// the person went to the support resources: one page is enough, and nothing covers the helplines.</summary>
+    private static bool IsConsentUnwanted(Shell shell) =>
+        shell.CurrentPage is ConsentPage or ExitSupportPage || shell.Navigation.NavigationStack.Any(page => page is ConsentPage);
+
     /// <summary>One Shell navigation at a time (overlapping GoToAsync calls are rejected by Shell).</summary>
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
@@ -42,6 +48,10 @@ public sealed class MauiNavigator : INavigator
             try
             {
                 if (Shell.Current is not { } shell)
+                {
+                    return;
+                }
+                if (path == AppRoutes.Consent && IsConsentUnwanted(shell))
                 {
                     return;
                 }
