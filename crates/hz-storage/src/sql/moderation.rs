@@ -365,10 +365,13 @@ async fn restore_blocked_letter_tx(
     .execute(&mut *conn)
     .await?;
     // Give back what the rejection took: servers before 2026-12 rejected a
-    // BLOCKED letter on their own (15), now only a person does (5).
+    // BLOCKED letter on their own (15), now only a person does (5). The event
+    // that rejected it counts, not a later one that kept it rejected (staff who
+    // mark the letter as reviewed take nothing).
     let rejected_by: Option<String> = sqlx::query(
         "SELECT actor_role FROM moderation_events WHERE target_type = 'LETTER' AND target_id = $1 \
-         AND new_status LIKE 'REJECTED%' ORDER BY created_at DESC, id DESC LIMIT 1",
+         AND new_status LIKE 'REJECTED%' AND COALESCE(previous_status, '') NOT LIKE 'REJECTED%' \
+         ORDER BY created_at DESC, id DESC LIMIT 1",
     )
     .bind(letter.id.as_str())
     .fetch_optional(&mut *conn)

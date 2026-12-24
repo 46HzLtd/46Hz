@@ -1175,6 +1175,16 @@ async fn peer_letters_are_approved_only_at_normal(s: SqlStorage) {
         s.get_letter(&blocked.id).await.unwrap().unwrap().status,
         LetterStatus::Rejected
     );
+    // Staff who only mark it as reviewed take no trust, so they change nothing
+    // about what a later restore gives back.
+    s.moderate_letter(
+        decide(&blocked.id, LetterStatus::Rejected, RiskLevel::Blocked),
+        mins(5),
+        0,
+    )
+    .await
+    .unwrap();
+    assert_eq!(trust().await, before - 15);
     let restored = s
         .restore_blocked_letter(restore(RiskLevel::Normal), mins(5), 0)
         .await
