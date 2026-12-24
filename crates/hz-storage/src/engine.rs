@@ -1659,6 +1659,8 @@ pub enum MailboxDeletion<'a> {
         actor: &'a StaffActor,
         reason: &'a str,
     },
+    /// The purge daemon ([`StorageEngine::delete_unused_mailboxes`]).
+    Unused,
 }
 
 /// What [`StorageEngine::delete_mailbox`] did, for the event bus.
@@ -3611,6 +3613,33 @@ pub trait StorageEngine: Send + Sync + 'static {
         seal_copy: Option<SealCopyFactory>,
         limit: u32,
     ) -> StorageResult<ExpiredMailboxDeletion>;
+
+    /// Daemon 3: deletes the mailboxes stamped at or before `unused_before`
+    /// that still have no session and in which nothing is left: no letter, no
+    /// reply and no passage comment the person wrote. So it takes nothing from
+    /// anybody else, and no copy has to be sealed. A person an active
+    /// preservation request names stays until it ends, and one whose records
+    /// were provided stays until they could have read so in "my records" for
+    /// as long: nothing else can tell them. At most `limit` per call, each in
+    /// its own write transaction (`MAILBOX_DELETED`). Returns how many went.
+    async fn delete_unused_mailboxes(
+        &self,
+        unused_before: DateTime<Utc>,
+        now: DateTime<Utc>,
+        limit: u32,
+    ) -> StorageResult<u64>;
+
+    /// Daemon 3: deletes `moderation_events` with `created_at < created_before`
+    /// in short batches, except the history that is still needed:
+    ///
+    /// - of a letter that is `HIGH`, `BLOCKED` or `REJECTED` and of a reply
+    ///   that is `REJECTED`, as long as they exist (the review queue and the
+    ///   restore read it), and of a person who is suspended;
+    /// - of what still has a troubling origin record or a sealed copy;
+    /// - of what an active preservation request covers.
+    ///
+    /// Returns how many went.
+    async fn purge_moderation_events(&self, created_before: DateTime<Utc>) -> StorageResult<u64>;
 
     /// Tier-derived retention info for an author's view of `letter_id` (true if
     /// the letter or any of its replies/comments is `TROUBLING`; never exposes

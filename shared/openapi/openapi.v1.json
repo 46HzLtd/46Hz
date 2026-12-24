@@ -8799,6 +8799,24 @@
             "description": "Live `expiredMailboxLetterDays` (30..=730): how long a letterbox may stay\nwithout any device session before its letters are deleted.",
             "minimum": 0
           },
+          "mailboxRetentionMonths": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Live `mailboxRetentionMonths` (6..=36): how long a letterbox may stay\nwithout any device session before it is deleted itself, once nothing\nits owner wrote is left. Absent from older servers.",
+            "minimum": 0
+          },
+          "moderationLogRetentionMonths": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Live `moderationLogRetentionMonths` (12..=60): how long the staff's\nreview history is kept (longer while a decision is still in force).\nAbsent from older servers.",
+            "minimum": 0
+          },
           "officerName": {
             "type": [
               "string",
@@ -10725,9 +10743,23 @@
             "type": "string",
             "default": "Disclosed only on a court-involved document (search warrant, court-approved communication data request, court order) or a written emergency request (Personal Information Protection Act, Art. 18(2)3); Protection of Communications Secrets Act."
           },
+          "mailboxRetentionMonths": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Months a mailbox may stay without any device session before the\nscheduler deletes the mailbox itself (the handle, the migration code,\nthe preferences). Only one with nothing left in it goes: its letters\nhave their own period above, and while a reply or passage comment the\nperson wrote for somebody else still stands, the mailbox stays with it.",
+            "default": 12,
+            "minimum": 0
+          },
           "migrationCodePrefix": {
             "type": "string",
             "default": "46HZ-"
+          },
+          "moderationLogRetentionMonths": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Months the staff's review history (`moderation_events`) is kept before\nthe scheduler deletes it. The history of a decision that is still in\nforce, of a record still under seal and of what an active preservation\nrequest covers stays until that ends.",
+            "default": 24,
+            "minimum": 0
           },
           "originRetentionMonths": {
             "type": "integer",
@@ -15408,7 +15440,9 @@
           "expiredMailboxLetterDays",
           "leaseDurationMinutes",
           "legalBasis",
+          "mailboxRetentionMonths",
           "migrationCodePrefix",
+          "moderationLogRetentionMonths",
           "originRetentionMonths",
           "preservationExtensionDays",
           "preservationHoldDays",
@@ -15678,9 +15712,23 @@
             "type": "string",
             "default": "Disclosed only on a court-involved document (search warrant, court-approved communication data request, court order) or a written emergency request (Personal Information Protection Act, Art. 18(2)3); Protection of Communications Secrets Act."
           },
+          "mailboxRetentionMonths": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Months a mailbox may stay without any device session before the\nscheduler deletes the mailbox itself (the handle, the migration code,\nthe preferences). Only one with nothing left in it goes: its letters\nhave their own period above, and while a reply or passage comment the\nperson wrote for somebody else still stands, the mailbox stays with it.",
+            "default": 12,
+            "minimum": 0
+          },
           "migrationCodePrefix": {
             "type": "string",
             "default": "46HZ-"
+          },
+          "moderationLogRetentionMonths": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Months the staff's review history (`moderation_events`) is kept before\nthe scheduler deletes it. The history of a decision that is still in\nforce, of a record still under seal and of what an active preservation\nrequest covers stays until that ends.",
+            "default": 24,
+            "minimum": 0
           },
           "originRetentionMonths": {
             "type": "integer",

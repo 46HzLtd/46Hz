@@ -1469,6 +1469,24 @@ public sealed record ConfigPrivacy
     public int? ExpiredMailboxLetterDays { get; init; }
 
     /// <summary>
+    /// Live `mailboxRetentionMonths` (6..=36): how long a letterbox may stay
+    /// without any device session before it is deleted itself, once nothing
+    /// its owner wrote is left. Absent from older servers.
+    /// </summary>
+    [JsonPropertyName("mailboxRetentionMonths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MailboxRetentionMonths { get; init; }
+
+    /// <summary>
+    /// Live `moderationLogRetentionMonths` (12..=60): how long the staff's
+    /// review history is kept (longer while a decision is still in force).
+    /// Absent from older servers.
+    /// </summary>
+    [JsonPropertyName("moderationLogRetentionMonths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ModerationLogRetentionMonths { get; init; }
+
+    /// <summary>
     /// Live `privacyOfficerName`: the personal information protection officer.
     /// </summary>
     [JsonPropertyName("officerName")]
@@ -3253,9 +3271,30 @@ public sealed record EditableSystemSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LegalBasis { get; init; }
 
+    /// <summary>
+    /// Months a mailbox may stay without any device session before the
+    /// scheduler deletes the mailbox itself (the handle, the migration code,
+    /// the preferences). Only one with nothing left in it goes: its letters
+    /// have their own period above, and while a reply or passage comment the
+    /// person wrote for somebody else still stands, the mailbox stays with it.
+    /// </summary>
+    [JsonPropertyName("mailboxRetentionMonths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MailboxRetentionMonths { get; init; }
+
     [JsonPropertyName("migrationCodePrefix")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MigrationCodePrefix { get; init; }
+
+    /// <summary>
+    /// Months the staff's review history (`moderation_events`) is kept before
+    /// the scheduler deletes it. The history of a decision that is still in
+    /// force, of a record still under seal and of what an active preservation
+    /// request covers stays until that ends.
+    /// </summary>
+    [JsonPropertyName("moderationLogRetentionMonths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ModerationLogRetentionMonths { get; init; }
 
     /// <summary>
     /// Months an ordinary origin record (one per letter, reply and comment, its network
@@ -7946,8 +7985,31 @@ public sealed record SystemSettings
     [JsonPropertyName("legalBasis")]
     public required string LegalBasis { get; init; }
 
+    /// <summary>
+    /// Months a mailbox may stay without any device session before the
+    /// scheduler deletes the mailbox itself (the handle, the migration code,
+    /// the preferences). Only one with nothing left in it goes: its letters
+    /// have their own period above, and while a reply or passage comment the
+    /// person wrote for somebody else still stands, the mailbox stays with it.
+    /// </summary>
+    /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
+    [JsonPropertyName("mailboxRetentionMonths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MailboxRetentionMonths { get; init; }
+
     [JsonPropertyName("migrationCodePrefix")]
     public required string MigrationCodePrefix { get; init; }
+
+    /// <summary>
+    /// Months the staff's review history (`moderation_events`) is kept before
+    /// the scheduler deletes it. The history of a decision that is still in
+    /// force, of a record still under seal and of what an active preservation
+    /// request covers stays until that ends.
+    /// </summary>
+    /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
+    [JsonPropertyName("moderationLogRetentionMonths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ModerationLogRetentionMonths { get; init; }
 
     /// <summary>
     /// Months an ordinary origin record (one per letter, reply and comment, its network

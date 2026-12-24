@@ -15,15 +15,15 @@ use futures::FutureExt;
 use hz_core::events::{Audience, EventBus, HzEvent, LeaseUpdated, LetterAvailable, ReplyDelivered};
 use hz_core::{
     AccessLogOutcome, AgeRange, HoldEnd, HoldTargetType, LetterPool, LetterStatus, MatchStatus,
-    OriginTargetType, RegisterEntryKind, RiskLevel, StaffRole,
+    ModerationTargetType, OriginTargetType, RegisterEntryKind, RiskLevel, StaffRole,
 };
 use hz_scheduler::kept_time::START_GAP;
 use hz_scheduler::{DispatchCounts, Scheduler, SchedulerIntervals};
 use hz_storage::testing;
 use hz_storage::{
-    DeleteLetterOutcome, HoldItem, ModerateLetter, NewPreservationHold, NewStaffAccessLog,
-    NewStaffAccessLogReview, NewStaffAccount, NewUser, OverrideLetterRisk, SealedCopyPayload,
-    SqlStorage, StaffAccessLogQuery, StaffPassphrase, StorageEngine,
+    DeleteLetterOutcome, HoldItem, ModerateLetter, ModerationLogQuery, NewPreservationHold,
+    NewStaffAccessLog, NewStaffAccessLogReview, NewStaffAccount, NewUser, OverrideLetterRisk,
+    SealedCopyPayload, SqlStorage, StaffAccessLogQuery, StaffPassphrase, StorageEngine,
 };
 use tokio::sync::watch;
 
@@ -44,6 +44,7 @@ dual!(
     staff_access_log_purge_honours_live_retention,
     staff_revocations_are_purged_once_their_token_expired,
     expired_mailbox_letters_go_after_the_live_period,
+    unused_mailboxes_and_old_review_history_go_after_the_live_periods,
     unsent_letters_go_after_the_live_period,
     an_expired_counselor_pool_letter_is_never_announced,
     daemons_recover_after_storage_failures,
@@ -220,6 +221,66 @@ async fn expired_mailbox_letters_go_after_the_live_period(s: SqlStorage) {
         s.get_letter(&gone.id).await.unwrap().is_none(),
         "deleted by the pass"
     );
+}
+
+/// The mailbox itself goes after the live `mailboxRetentionMonths` once it is
+/// empty, the review history after the live `moderationLogRetentionMonths`
+/// (calendar months, the cutoff itself kept).
+async fn unused_mailboxes_and_old_review_history_go_after_the_live_periods(s: SqlStorage) {
+    let gone = testing::create_user(&s, t0()).await;
+    let writer = testing::create_user(&s, t0()).await;
+    let letter = testing::create_approved_letter(&s, &writer.id, t0()).await;
+    s.revoke_all_sessions(&gone.id).await.unwrap();
+    s.mark_sessionless_mailboxes(t0()).await.unwrap();
+    let after = |months: u32| t0().checked_add_months(Months::new(months)).unwrap();
+    let history = async |s: &SqlStorage| {
+        s.list_moderation_events(ModerationLogQuery {
+            target_type: Some(ModerationTargetType::Letter),
+            target_id: Some(letter.id.clone()),
+            limit: 0,
+        })
+        .await
+        .unwrap()
+        .len()
+    };
+    let (bus, settings) = (EventBus::default(), settings());
+    let mut rx = bus.subscribe();
+    let (scheduler, clock) = scheduler_at(dyn_storage(&s), &settings, &bus, after(12));
+
+    settings.write().unwrap().mailbox_retention_months = 13;
+    assert_eq!(scheduler.run_unused_mailbox_purge_once().await.unwrap(), 0);
+    settings.write().unwrap().mailbox_retention_months = 12;
+    assert_eq!(scheduler.run_unused_mailbox_purge_once().await.unwrap(), 1);
+    assert!(s.get_user(&gone.id).await.unwrap().is_none());
+    assert!(s.get_user(&writer.id).await.unwrap().is_some());
+
+    clock.set(after(24));
+    let written = history(&s).await;
+    assert!(written > 0);
+    scheduler.run_moderation_log_purge_once().await.unwrap();
+    assert_eq!(history(&s).await, written, "the cutoff itself is kept");
+    settings.write().unwrap().moderation_log_retention_months = 23;
+    scheduler.run_moderation_log_purge_once().await.unwrap();
+    assert_eq!(history(&s).await, 0);
+    assert!(drain(&mut rx).is_empty(), "nothing is announced");
+
+    // A value below the bounds (a damaged row) deletes nothing.
+    settings.write().unwrap().mailbox_retention_months = 0;
+    settings.write().unwrap().moderation_log_retention_months = 0;
+    assert_eq!(scheduler.run_unused_mailbox_purge_once().await.unwrap(), 0);
+    assert_eq!(scheduler.run_moderation_log_purge_once().await.unwrap(), 0);
+
+    // The hourly pass of daemon 3 runs both, by the time it keeps.
+    let empty = testing::create_user(&s, t0()).await;
+    s.revoke_all_sessions(&empty.id).await.unwrap();
+    settings.write().unwrap().mailbox_retention_months = 6;
+    settings.write().unwrap().moderation_log_retention_months = 12;
+    let (scheduler, clock) = scheduler_at(dyn_storage(&s), &settings, &bus, after(24));
+    assert!(scheduler.run_origin_purge_pass_once().await.is_some());
+    assert!(s.get_user(&empty.id).await.unwrap().is_some(), "stamped");
+    clock.advance(Duration::days(190));
+    assert!(scheduler.run_origin_purge_pass_once().await.is_some());
+    assert!(s.get_user(&empty.id).await.unwrap().is_none());
 }
 
 async fn letter_available_after_delivery_delay(s: SqlStorage) {

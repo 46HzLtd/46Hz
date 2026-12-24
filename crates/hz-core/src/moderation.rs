@@ -147,8 +147,9 @@ pub mod action {
     pub const DELETED_MAILBOX_EXPIRED: &str = "DELETED_MAILBOX_EXPIRED";
     /// A letter or reply went because its writer's whole mailbox was deleted.
     pub const DELETED_WITH_MAILBOX: &str = "DELETED_WITH_MAILBOX";
-    /// The mailbox itself (target `USER`): deleted by the person (`SYSTEM`) or
-    /// by an admin on their request.
+    /// The mailbox itself (target `USER`): deleted by the person or, after
+    /// `mailboxRetentionMonths` without a session, by the purge daemon (both
+    /// `SYSTEM`; the reason tells them apart), or by an admin on request.
     pub const MAILBOX_DELETED: &str = "MAILBOX_DELETED";
     pub const DESIRED_REPLY_TYPE_UPDATED: &str = "DESIRED_REPLY_TYPE_UPDATED";
     pub const MIGRATION_CODE_REGENERATED: &str = "MIGRATION_CODE_REGENERATED";
@@ -190,6 +191,7 @@ pub mod reason {
         "Deleted together with the mailbox of the person who wrote it.";
     pub const MAILBOX_DELETED_BY_OWNER: &str =
         "The person deleted their mailbox and everything they wrote.";
+    pub const MAILBOX_DELETED_UNUSED: &str = "Nothing was left in the mailbox and it stayed without a device session past the retention period.";
     pub const REPLY_SUBMITTED: &str = "Responder confirmed AI-coached reply.";
     pub const REPLY_SAFETY_ROUTED: &str =
         "Risk screening held the reply from delivery and showed its writer support resources.";

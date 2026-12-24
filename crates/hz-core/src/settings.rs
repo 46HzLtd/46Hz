@@ -139,6 +139,8 @@ pub const NUMBER_BOUNDS: &[(&str, Bounds)] = &[
     ("staffAccessLogRetentionMonths", Bounds::new(24, 60)),
     ("draftRetentionDays", Bounds::new(1, 30)),
     ("expiredMailboxLetterDays", Bounds::new(30, 730)),
+    ("mailboxRetentionMonths", Bounds::new(6, 36)),
+    ("moderationLogRetentionMonths", Bounds::new(12, 60)),
     ("backupRetentionDays", Bounds::new(7, 90)),
     ("preservationHoldDays", Bounds::new(1, 90)),
     ("preservationExtensionDays", Bounds::new(1, 90)),
@@ -248,6 +250,17 @@ pub struct EditableSystemSettings {
     /// held letter keeps its sealed copy. Opening the mailbox again with its
     /// migration code stops the count.
     pub expired_mailbox_letter_days: u32,
+    /// Months a mailbox may stay without any device session before the
+    /// scheduler deletes the mailbox itself (the handle, the migration code,
+    /// the preferences). Only one with nothing left in it goes: its letters
+    /// have their own period above, and while a reply or passage comment the
+    /// person wrote for somebody else still stands, the mailbox stays with it.
+    pub mailbox_retention_months: u32,
+    /// Months the staff's review history (`moderation_events`) is kept before
+    /// the scheduler deletes it. The history of a decision that is still in
+    /// force, of a record still under seal and of what an active preservation
+    /// request covers stays until that ends.
+    pub moderation_log_retention_months: u32,
     /// Days a database backup copy is kept (the privacy policy states it, and
     /// `Backup-Hz46.ps1` reads it from `/api/v1/config/public` when it is not
     /// given a period itself).
@@ -365,6 +378,8 @@ impl EditableSystemSettings {
             staff_access_log_retention_months: 24,
             draft_retention_days: 7,
             expired_mailbox_letter_days: 180,
+            mailbox_retention_months: 12,
+            moderation_log_retention_months: 24,
             backup_retention_days: 30,
             preservation_hold_days: 60,
             preservation_extension_days: 30,
@@ -784,6 +799,8 @@ pub struct ComplianceSection {
     pub staff_access_log_retention_months: Option<u32>,
     pub draft_retention_days: Option<u32>,
     pub expired_mailbox_letter_days: Option<u32>,
+    pub mailbox_retention_months: Option<u32>,
+    pub moderation_log_retention_months: Option<u32>,
     pub backup_retention_days: Option<u32>,
     pub preservation_hold_days: Option<u32>,
     pub preservation_extension_days: Option<u32>,
@@ -971,6 +988,14 @@ impl SettingsFile {
         set!(
             s.expired_mailbox_letter_days,
             self.compliance.expired_mailbox_letter_days
+        );
+        set!(
+            s.mailbox_retention_months,
+            self.compliance.mailbox_retention_months
+        );
+        set!(
+            s.moderation_log_retention_months,
+            self.compliance.moderation_log_retention_months
         );
         set!(
             s.backup_retention_days,
@@ -1715,6 +1740,35 @@ mod tests {
         let applied = file.apply_to(&EditableSystemSettings::factory());
         assert_eq!(applied.expired_mailbox_letter_days, 365);
         assert_eq!(applied.backup_retention_days, 14);
+        assert!(applied.validate().is_ok());
+    }
+
+    #[test]
+    fn mailbox_and_review_history_retention_bounds_and_toml() {
+        let s = EditableSystemSettings::factory();
+        assert_eq!(s.mailbox_retention_months, 12);
+        assert_eq!(s.moderation_log_retention_months, 24);
+        for (months, ok) in [(0, false), (5, false), (6, true), (36, true), (37, false)] {
+            let mut t = s.clone();
+            t.mailbox_retention_months = months;
+            assert_eq!(t.validate().is_ok(), ok, "mailboxRetentionMonths {months}");
+        }
+        for (months, ok) in [(0, false), (11, false), (12, true), (60, true), (61, false)] {
+            let mut t = s.clone();
+            t.moderation_log_retention_months = months;
+            assert_eq!(
+                t.validate().is_ok(),
+                ok,
+                "moderationLogRetentionMonths {months}"
+            );
+        }
+        let file = SettingsFile::parse(
+            "[compliance]\nmailbox_retention_months = 18\nmoderation_log_retention_months = 36\n",
+        )
+        .unwrap();
+        let applied = file.apply_to(&s);
+        assert_eq!(applied.mailbox_retention_months, 18);
+        assert_eq!(applied.moderation_log_retention_months, 36);
         assert!(applied.validate().is_ok());
     }
 

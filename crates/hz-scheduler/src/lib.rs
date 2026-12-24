@@ -6,7 +6,7 @@
 //! |---|---|---|
 //! | `schumann_dispatch_worker` | 15 s | hands out matured Schumann-buffered letters and replies exactly once and publishes `letter.available` / `reply.delivered` |
 //! | `lease_expiry_worker` | 30 s | `OFFERED` reply leases older than the live `leaseDurationMinutes` → `EXPIRED` + `lease.updated` |
-//! | `origin_purge_worker` | 1 h | deletes `ORDINARY` origin records older than the live `originRetentionMonths` (calendar months; `TROUBLING` records stay), then idle device sessions, letters never sent within the live `draftRetentionDays`, the letters of mailboxes without a session for the live `expiredMailboxLetterDays` (troubling or held letters only with their sealed copy) and expired staff revocations |
+//! | `origin_purge_worker` | 1 h | deletes `ORDINARY` origin records older than the live `originRetentionMonths` (calendar months; `TROUBLING` records stay), then idle device sessions, letters never sent within the live `draftRetentionDays`, the letters of mailboxes without a session for the live `expiredMailboxLetterDays` (troubling or held letters only with their sealed copy), mailboxes left empty and without a session for the live `mailboxRetentionMonths`, the review history older than the live `moderationLogRetentionMonths` (what is still needed stays) and expired staff revocations |
 //!
 //! Guarantees:
 //! - daemons never read the wall clock directly ([`Clock`]; [`ManualClock`] in tests);

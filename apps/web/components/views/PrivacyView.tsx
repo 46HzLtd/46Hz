@@ -31,6 +31,10 @@ export interface PrivacyFacts {
   draftDays: string | null;
   /** `privacy.expiredMailboxLetterDays`: a letterbox without any session keeps its letters this many days. */
   expiredMailboxDays: string | null;
+  /** `privacy.mailboxRetentionMonths`: the letterbox itself, once nothing is left in it. */
+  mailboxMonths: string | null;
+  /** `privacy.moderationLogRetentionMonths`: the staff's review history. */
+  reviewLogMonths: string | null;
   /** `privacy.backupRetentionDays`: how long a database backup copy is kept. */
   backupDays: string | null;
   /** `privacy.preservationHoldDays` and its one extension, `privacy.preservationExtensionDays`. */
@@ -59,6 +63,8 @@ const LIVE_NUMBERS = [
   "staffLogMonths",
   "draftDays",
   "expiredMailboxDays",
+  "mailboxMonths",
+  "reviewLogMonths",
   "backupDays",
   "holdDays",
   "extensionDays"
@@ -79,6 +85,8 @@ export function privacyFacts(config: PublicConfig): PrivacyFacts {
     staffLogMonths: count(privacy.staffAccessLogRetentionMonths),
     draftDays: count(privacy.draftRetentionDays),
     expiredMailboxDays: count(privacy.expiredMailboxLetterDays),
+    mailboxMonths: count(privacy.mailboxRetentionMonths),
+    reviewLogMonths: count(privacy.moderationLogRetentionMonths),
     backupDays: count(privacy.backupRetentionDays),
     holdDays: count(privacy.preservationHoldDays),
     extensionDays: count(privacy.preservationExtensionDays),
@@ -431,12 +439,13 @@ export function PrivacyView() {
               items={[
                 t("privacy.retentionContent"),
                 live("privacy.retentionDraft", { draftDays: facts.draftDays }),
-                live("privacy.retentionAccount", { cookieDays: facts.cookieDays }),
+                live("privacy.retentionAccount", { cookieDays: facts.cookieDays, mailboxMonths: facts.mailboxMonths }),
                 live("privacy.retentionExpiredMailbox", { expiredMailboxDays: facts.expiredMailboxDays }),
                 live("privacy.retentionOrigin", { originMonths: facts.originMonths }),
                 live("privacy.retentionTroubling", { troublingMonths: facts.troublingMonths }),
                 live("privacy.retentionSealedCopy", { troublingMonths: facts.troublingMonths }),
                 live("privacy.retentionStaffLog", { staffLogMonths: facts.staffLogMonths }),
+                live("privacy.retentionReviewLog", { reviewLogMonths: facts.reviewLogMonths }),
                 live("privacy.retentionBackup", { backupDays: facts.backupDays }),
                 live("privacy.retentionHold", { holdDays: facts.holdDays, extensionDays: facts.extensionDays }),
                 t("privacy.retentionRegister")

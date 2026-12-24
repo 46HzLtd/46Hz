@@ -151,6 +151,16 @@ pub struct ConfigPrivacy {
     /// without any device session before its letters are deleted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expired_mailbox_letter_days: Option<u32>,
+    /// Live `mailboxRetentionMonths` (6..=36): how long a letterbox may stay
+    /// without any device session before it is deleted itself, once nothing
+    /// its owner wrote is left. Absent from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mailbox_retention_months: Option<u32>,
+    /// Live `moderationLogRetentionMonths` (12..=60): how long the staff's
+    /// review history is kept (longer while a decision is still in force).
+    /// Absent from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moderation_log_retention_months: Option<u32>,
     /// Live `backupRetentionDays` (7..=90): how long a database backup copy is
     /// kept (`Backup-Hz46.ps1` reads it here).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -322,6 +332,8 @@ impl PublicConfig {
                 staff_access_log_retention_months: Some(s.staff_access_log_retention_months),
                 draft_retention_days: Some(s.draft_retention_days),
                 expired_mailbox_letter_days: Some(s.expired_mailbox_letter_days),
+                mailbox_retention_months: Some(s.mailbox_retention_months),
+                moderation_log_retention_months: Some(s.moderation_log_retention_months),
                 backup_retention_days: Some(s.backup_retention_days),
                 preservation_hold_days: Some(s.preservation_hold_days),
                 preservation_extension_days: Some(s.preservation_extension_days),
@@ -421,6 +433,8 @@ mod tests {
         assert_eq!(privacy["staffAccessLogRetentionMonths"], 24);
         assert_eq!(privacy["draftRetentionDays"], 7);
         assert_eq!(privacy["expiredMailboxLetterDays"], 180);
+        assert_eq!(privacy["mailboxRetentionMonths"], 12);
+        assert_eq!(privacy["moderationLogRetentionMonths"], 24);
         assert_eq!(privacy["backupRetentionDays"], 30);
         assert_eq!(privacy["preservationHoldDays"], 60);
         assert_eq!(privacy["preservationExtensionDays"], 30);
