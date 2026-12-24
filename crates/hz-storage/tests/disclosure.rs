@@ -1242,16 +1242,40 @@ async fn a_kept_copy_stays_until_every_request_about_it_ends(s: SqlStorage) {
         .await
         .unwrap();
 
+    // So may one that names everything the person wrote.
     let second = hold(&s, &rep, named()).await;
+    let third = hold(
+        &s,
+        &rep,
+        vec![HoldItem::new(HoldTargetType::User, leaving.id.clone())],
+    )
+    .await;
+    // Once the letter is gone too, without a copy of its own, a request about
+    // it would preserve nothing: it is refused, not registered.
+    s.delete_letter(&author.id, &letter.id, mins(4))
+        .await
+        .unwrap();
+    let refused = s
+        .create_preservation_hold(
+            hold_input(
+                &rep,
+                vec![HoldItem::new(HoldTargetType::Letter, letter.id.clone())],
+            ),
+            mins(4),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        is_validation(&refused, "targets[0]", "not_found"),
+        "{refused:?}"
+    );
     let copies = "SELECT COUNT(*) AS n FROM sealed_items";
-    s.release_preservation_hold(&first.id, &rep, mins(5))
-        .await
-        .unwrap();
-    assert_eq!(count(&s, copies).await, 2, "the second request keeps them");
-    s.release_preservation_hold(&second.id, &rep, mins(6))
-        .await
-        .unwrap();
-    assert_eq!(count(&s, copies).await, 0);
+    for (ended, left) in [(&first, 2), (&second, 2), (&third, 0)] {
+        s.release_preservation_hold(&ended.id, &rep, mins(5))
+            .await
+            .unwrap();
+        assert_eq!(count(&s, copies).await, left);
+    }
 }
 
 /// Two taps on "delete" at once: the second finds the comment gone, and the

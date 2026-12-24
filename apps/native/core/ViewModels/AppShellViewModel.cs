@@ -210,10 +210,15 @@ public sealed partial class AppShellViewModel : ViewModelBase, ISessionRouter
 
     public void ForgetLetterbox() => _messenger.Send(new LetterboxLeftMessage());
 
-    public Task LeaveAsync(string? notice = null)
+    public async Task LeaveAsync(string? notice = null)
     {
         ForgetLetterbox();
-        return SignedOutAsync(notice);
+        if (_active.Origin is { } origin)
+        {
+            // Leaving on purpose is no ended session: nothing is said about an earlier deletion but `notice`.
+            await _sessions.SettleDeletionAsync(origin);
+        }
+        await SignedOutAsync(notice);
     }
 
     public async Task OpenOfflineAsync(HealthFailure? failure)

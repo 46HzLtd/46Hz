@@ -413,15 +413,17 @@ async fn fetch_hold(
 }
 
 /// Whether something a preservation request names exists: the letter, reply
-/// or comment itself, an origin record written for it, a sealed copy of the
-/// letter, the user, or the sealed copy. A letter never sent (a `DRAFT`) is
+/// or comment itself, an origin record written for it, a sealed copy of it,
+/// the user or something of theirs, or the sealed copy. It accepts exactly
+/// what [`ORIGIN_HELD`] and [`SEALED_ITEM_HELD`] then keep. A letter never sent (a `DRAFT`) is
 /// never provided, so no request keeps one.
 async fn hold_target_exists(conn: &mut Conn, item: &HoldItem) -> StorageResult<bool> {
     let sql = match item.target_type {
         HoldTargetType::Letter => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM letters WHERE id = $1 AND status <> 'DRAFT') \
              OR EXISTS (SELECT 1 FROM origin_records WHERE target_type = 'LETTER' AND target_id = $1) \
-             OR EXISTS (SELECT 1 FROM sealed_items WHERE letter_id = $1)"
+             OR EXISTS (SELECT 1 FROM sealed_items WHERE letter_id = $1 AND troubling_reason \
+                 NOT IN ('PRESERVATION_HOLD_REPLY', 'PRESERVATION_HOLD_COMMENT'))"
         }
         HoldTargetType::Reply => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM replies WHERE id = $1) \
@@ -435,7 +437,8 @@ async fn hold_target_exists(conn: &mut Conn, item: &HoldItem) -> StorageResult<b
         }
         HoldTargetType::User => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM users WHERE id = $1) \
-             OR EXISTS (SELECT 1 FROM origin_records WHERE user_id = $1)"
+             OR EXISTS (SELECT 1 FROM origin_records WHERE user_id = $1) \
+             OR EXISTS (SELECT 1 FROM sealed_items WHERE user_id = $1)"
         }
         HoldTargetType::SealedCopy => {
             "SELECT 1 AS found WHERE EXISTS (SELECT 1 FROM sealed_items WHERE id = $1)"

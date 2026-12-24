@@ -155,6 +155,13 @@ public sealed class AppShellViewModelTests : IDisposable
         await _vm.Sessions.MarkDeletionUnconfirmedAsync(VmWorld.Origin);
         await _vm.Sessions.SetTokenAsync(VmWorld.Origin, "tok-of-another-letterbox");
         Assert.False(await _vm.Sessions.SettleDeletionAsync(VmWorld.Origin));
+
+        // Signing out on purpose is not a session that ended.
+        await _vm.Sessions.MarkDeletionUnconfirmedAsync(VmWorld.Origin);
+        await shell.LeaveAsync();
+        Assert.Equal(AppRoutes.Onboarding, _vm.Navigator.Last.Route);
+        Assert.Null(_vm.Navigator.Last.Parameters);
+        Assert.False(await _vm.Sessions.SettleDeletionAsync(VmWorld.Origin));
     }
 
     /// <summary>The app was closed, or the user went to another server, before anything said what became of the deletion:
