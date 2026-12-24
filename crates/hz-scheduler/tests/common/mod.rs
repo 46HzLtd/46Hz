@@ -32,16 +32,16 @@ use hz_storage::{
     NewContentTranslation, NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog,
     NewStaffAccessLogReview, NewStaffAccount, NewUser, OperationsReportCounts, OriginRecord,
     OriginStats, OverrideLetterRisk, PendingMaskingComment, PendingMaskingCounts,
-    PendingMaskingLetter, PendingMaskingReply, PoolLetter, PreferencesPatch, PreservationHold,
-    RawSealData, ReceivedReply, RegisterActor, RegisterEntry, RegisterVerification, ReplyContext,
-    ReplyDispatch, ReportRow, SealCopyFactory, SealCopyFn, SealedItemRecord, SentReply,
-    SessionClient, SettingsAudit, SqlStorage, StaffAccessLogEntry, StaffAccessLogPage,
-    StaffAccessLogQuery, StaffAccessLogReview, StaffAccount, StaffAccountEvent, StaffAccountUpdate,
-    StaffLoginSuccess, StaffPassphrase, StaffTokenRevocation, StorageEngine, StorageError,
-    StorageResult, SubmitCounselorReply, SubmitFeedback, SubmitReply, SubmittedCounselorReply,
-    SupportResourceInput, SupportResourceOrder, UnsealedRawComment, UnsealedRawCounts,
-    UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords,
-    UserSession,
+    PendingMaskingItem, PendingMaskingLetter, PendingMaskingReply, PoolLetter, PreferencesPatch,
+    PreservationHold, RawSealData, ReceivedReply, RegisterActor, RegisterEntry,
+    RegisterVerification, ReplyContext, ReplyDispatch, ReportRow, SealCopyFactory, SealCopyFn,
+    SealedItemRecord, SentReply, SessionClient, SettingsAudit, SqlStorage, StaffAccessLogEntry,
+    StaffAccessLogPage, StaffAccessLogQuery, StaffAccessLogReview, StaffAccount, StaffAccountEvent,
+    StaffAccountUpdate, StaffLoginSuccess, StaffPassphrase, StaffTokenRevocation, StorageEngine,
+    StorageError, StorageResult, SubmitCounselorReply, SubmitFeedback, SubmitReply,
+    SubmittedCounselorReply, SupportResourceInput, SupportResourceOrder, UnsealedRawComment,
+    UnsealedRawCounts, UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure,
+    UserRecords, UserSession,
 };
 use tokio::sync::broadcast;
 
@@ -1407,23 +1407,23 @@ impl StorageEngine for TestStorage {
     async fn count_pending_masking(&self) -> StorageResult<PendingMaskingCounts> {
         self.inner().count_pending_masking().await
     }
-    async fn list_pending_masking_letters(
-        &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingLetter>> {
-        self.inner().list_pending_masking_letters(limit).await
+    async fn pending_masking_queue(&self, limit: u32) -> StorageResult<Vec<PendingMaskingItem>> {
+        self.inner().pending_masking_queue(limit).await
     }
-    async fn list_pending_masking_replies(
+    async fn pending_masking_letter(
         &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingReply>> {
-        self.inner().list_pending_masking_replies(limit).await
+        id: &str,
+    ) -> StorageResult<Option<PendingMaskingLetter>> {
+        self.inner().pending_masking_letter(id).await
     }
-    async fn list_pending_masking_comments(
+    async fn pending_masking_reply(&self, id: &str) -> StorageResult<Option<PendingMaskingReply>> {
+        self.inner().pending_masking_reply(id).await
+    }
+    async fn pending_masking_comment(
         &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingComment>> {
-        self.inner().list_pending_masking_comments(limit).await
+        id: &str,
+    ) -> StorageResult<Option<PendingMaskingComment>> {
+        self.inner().pending_masking_comment(id).await
     }
     async fn complete_pending_letter_masking(
         &self,

@@ -98,6 +98,11 @@ pub struct ModerationAlert {
     pub risk_level: RiskLevel,
     pub action: String,
     pub at: DateTime<Utc>,
+    /// The personal data in the text is still being masked: nobody can open it
+    /// yet (its review page answers 404). The alert comes again, without this,
+    /// when it can be read. Absent otherwise and from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub masking_pending: Option<bool>,
 }
 
 /// `counsel.letter`: carries no text and nothing about the author.
@@ -223,7 +228,9 @@ mod tests {
             risk_level: RiskLevel::High,
             action: "SAFETY_ROUTED".into(),
             at: Utc::now(),
+            masking_pending: None,
         });
+        assert!(!alert.data_json().contains("maskingPending"));
         assert!(!alert.is_visible_to(&me));
         assert!(alert.is_visible_to(&Audience::Admin));
         assert!(alert.is_visible_to(&Audience::Moderator));

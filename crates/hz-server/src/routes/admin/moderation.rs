@@ -96,6 +96,7 @@ fn publish_letter_effects(state: &AppState, before: &Letter, after: &Letter, act
             risk_level: after.risk_level,
             action: action.to_owned(),
             at: state.now(),
+            masking_pending: None,
         }));
     }
 }

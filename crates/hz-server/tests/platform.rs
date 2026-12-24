@@ -647,6 +647,7 @@ fn alert(letter: &str) -> HzEvent {
         risk_level: RiskLevel::High,
         action: "SAFETY_ROUTED".into(),
         at: Utc::now(),
+        masking_pending: None,
     })
 }
 

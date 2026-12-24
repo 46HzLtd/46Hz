@@ -9,21 +9,23 @@
 mod flow;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use flow::*;
 use hz_ai::pii_local::{LocalPiiClient, LocalPiiConfig};
-use hz_core::MaskState;
+use hz_core::events::HzEvent;
+use hz_core::{MaskState, RiskLevel};
 use hz_seal::{SealKeys, SealSigner};
 use hz_server::origin::OriginSeal;
 use hz_server::origin_cli;
-use hz_server::pending_drain::{DrainReport, drain_pending_once};
+use hz_server::pending_drain::{DrainReport, MaskingRetries, drain_pending_once};
 use hz_server::secrets::PendingTextCipher;
 use hz_server::serve::{AiSource, StateOptions, build_state};
-use hz_server::testing::TestApp;
+use hz_server::testing::{TestApp, TestUser};
 use serde_json::json;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 fn make_seal() -> Arc<OriginSeal> {
     let recipient =
@@ -203,36 +205,33 @@ async fn outage_parks_encrypted_pending_rows_isolates_them_and_drains_on_recover
         assert_eq!(counts.comments, 1);
         assert_eq!(counts.total(), 3);
 
-        let pending_letters = app
+        let pending_letter = app
             .storage()
-            .list_pending_masking_letters(10)
+            .pending_masking_letter(&pending_letter_id)
             .await
+            .unwrap()
             .unwrap();
-        assert_eq!(pending_letters.len(), 1);
-        assert_eq!(pending_letters[0].id, pending_letter_id);
-        let pending_letter_ct = pending_letters[0].pending_text.as_deref().unwrap();
+        let pending_letter_ct = pending_letter.pending_text.as_deref().unwrap();
         assert!(pending_letter_ct.starts_with("enc:pending:v1:"));
         assert_no_pii(pending_letter_ct, "pending letter ciphertext");
 
-        let pending_replies = app
+        let pending_reply = app
             .storage()
-            .list_pending_masking_replies(10)
+            .pending_masking_reply(&pending_reply_id)
             .await
+            .unwrap()
             .unwrap();
-        assert_eq!(pending_replies.len(), 1);
-        assert_eq!(pending_replies[0].id, pending_reply_id);
-        let pending_reply_ct = pending_replies[0].pending_text.as_deref().unwrap();
+        let pending_reply_ct = pending_reply.pending_text.as_deref().unwrap();
         assert!(pending_reply_ct.starts_with("enc:pending:v1:"));
         assert_no_pii(pending_reply_ct, "pending reply ciphertext");
 
-        let pending_comments = app
+        let pending_comment = app
             .storage()
-            .list_pending_masking_comments(10)
+            .pending_masking_comment(&pending_comment_id)
             .await
+            .unwrap()
             .unwrap();
-        assert_eq!(pending_comments.len(), 1);
-        assert_eq!(pending_comments[0].id, pending_comment_id);
-        let pending_comment_ct = pending_comments[0].pending_text.as_deref().unwrap();
+        let pending_comment_ct = pending_comment.pending_text.as_deref().unwrap();
         assert!(pending_comment_ct.starts_with("enc:pending:v1:"));
         assert_no_pii(pending_comment_ct, "pending comment ciphertext");
 
@@ -399,7 +398,7 @@ async fn outage_parks_encrypted_pending_rows_isolates_them_and_drains_on_recover
         assert_eq!(stats.pending_masking.total, 3);
 
         // Drain while still 503 aborts immediately and keeps counts intact.
-        let still_down = drain_pending_once(&app.state).await;
+        let still_down = drain_pending_once(&app.state, &mut MaskingRetries::default()).await;
         assert!(still_down.aborted_model_unavailable);
         assert_eq!(still_down.letters_drained, 0);
         assert_eq!(
@@ -411,15 +410,14 @@ async fn outage_parks_encrypted_pending_rows_isolates_them_and_drains_on_recover
         mock.reset().await;
         mount_ok(&mock).await;
 
-        let report = drain_pending_once(&app.state).await;
+        let report = drain_pending_once(&app.state, &mut MaskingRetries::default()).await;
         assert_eq!(
             report,
             DrainReport {
                 letters_drained: 1,
                 replies_drained: 1,
                 comments_drained: 1,
-                decrypt_failed: 0,
-                aborted_model_unavailable: false,
+                ..DrainReport::default()
             }
         );
 
@@ -542,7 +540,7 @@ async fn wrong_pending_text_key_reports_decrypt_failure_without_crashing_or_leak
         .await
         .unwrap();
 
-        let report = drain_pending_once(&rotated_state).await;
+        let report = drain_pending_once(&rotated_state, &mut MaskingRetries::default()).await;
         assert_eq!(report.letters_drained, 0);
         assert_eq!(report.decrypt_failed, 1);
         assert!(!report.aborted_model_unavailable);
@@ -552,5 +550,365 @@ async fn wrong_pending_text_key_reports_decrypt_failure_without_crashing_or_leak
             app.storage().count_pending_masking().await.unwrap().letters,
             1
         );
+    }
+}
+
+/// What the model answers depends on the text it is asked about.
+async fn mount_by_text(
+    server: &MockServer,
+    answer: impl Fn(&str) -> ResponseTemplate + Send + Sync + 'static,
+) {
+    server.reset().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(move |request: &Request| {
+            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+            let message = body["messages"][1]["content"].as_str().unwrap();
+            let text = message
+                .trim_start_matches("<message>\n")
+                .trim_end_matches("\n</message>");
+            answer(text)
+        })
+        .mount(server)
+        .await;
+}
+
+fn spans(found: &[(&str, &str)], hint: &str) -> ResponseTemplate {
+    let spans: Vec<_> = found
+        .iter()
+        .map(|(text, kind)| json!({ "text": text, "type": kind }))
+        .collect();
+    let content = json!({ "spans": spans, "riskHint": hint }).to_string();
+    ResponseTemplate::new(200).set_body_json(json!({
+        "choices": [{ "finish_reason": "stop", "message": { "content": content } }]
+    }))
+}
+
+/// The model ran out of room for its answer.
+fn cut_off() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "choices": [{ "finish_reason": "length", "message": { "content": "{\"spans\":[" } }]
+    }))
+}
+
+async fn apps(mock: &MockServer) -> Vec<TestApp> {
+    let pii = Arc::new(
+        LocalPiiClient::new(LocalPiiConfig::for_endpoint(mock.uri(), "test-local-pii")).unwrap(),
+    );
+    let seal = make_seal();
+    let cipher = Arc::new(PendingTextCipher::new(&[0x42; 32]).unwrap());
+    TestApp::engines_with(|b| {
+        b.seal(seal.clone())
+            .local_pii(pii.clone())
+            .pending_cipher(cipher.clone())
+    })
+    .await
+}
+
+/// Writes and sends a letter; returns its id.
+async fn sent(app: &TestApp, writer: &TestUser, text: &str) -> String {
+    let draft = preview(app, writer, text).await;
+    let id = draft["id"].as_str().unwrap().to_owned();
+    confirm(app, writer, &id, draft["processedText"].as_str().unwrap())
+        .await
+        .assert_status(200);
+    id
+}
+
+async fn mask_state(app: &TestApp, id: &str) -> MaskState {
+    app.storage()
+        .get_letter(id)
+        .await
+        .unwrap()
+        .unwrap()
+        .mask_state
+}
+
+fn alerts(rx: &mut tokio::sync::broadcast::Receiver<HzEvent>) -> Vec<(String, Option<bool>)> {
+    let mut out = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        if let HzEvent::ModerationAlert(alert) = event {
+            assert_eq!(alert.risk_level, RiskLevel::High);
+            out.push((alert.target_id, alert.masking_pending));
+        }
+    }
+    out
+}
+
+const STUCK: &str = "막힌글이라는 말이 든 편지예요. 요즘 회사 일로 마음이 무겁고 잠을 잘 못 자요.";
+const PLAIN: &str = "요즘 회사 일로 마음이 무거워요. 이야기를 들어 줄 사람이 있으면 좋겠어요.";
+const CRISIS: &str =
+    "하루하루가 버겁고 아무도 제 마음을 몰라요. 이제 그만 죽고 싶어요. 너무 힘들어요.";
+
+/// A text the model fails on every time goes to the back and is tried again
+/// later; the letters behind it, a crisis first of all, are masked at once.
+#[tokio::test]
+async fn one_text_the_model_cannot_mask_never_stops_the_others() {
+    let mock = MockServer::start().await;
+    for app in apps(&mock).await {
+        mock.reset().await;
+        mount_503(&mock).await;
+        let writer = app.onboard().await;
+        let mut stuck = Vec::new();
+        for n in 0..3 {
+            stuck.push(sent(&app, &writer, &format!("{n}번째 {STUCK}")).await);
+            app.advance(chrono::Duration::seconds(1));
+        }
+        let plain = sent(&app, &writer, PLAIN).await;
+        app.advance(chrono::Duration::seconds(1));
+        let crisis = sent(&app, &writer, CRISIS).await;
+
+        mount_by_text(&mock, |text| {
+            if text.contains("막힌글") {
+                cut_off()
+            } else {
+                spans(&[], "NONE")
+            }
+        })
+        .await;
+        let mut events = app.state.bus.subscribe();
+        let mut retries = MaskingRetries::default();
+        // The crisis is the newest and still the first one done; then the three
+        // oldest fail, which ends the pass: the next one follows at once.
+        let first = drain_pending_once(&app.state, &mut retries).await;
+        assert_eq!((first.letters_drained, first.masking_failed), (1, 3));
+        assert!(first.more && !first.aborted_model_unavailable);
+        assert_eq!(mask_state(&app, &crisis).await, MaskState::Full);
+        assert_eq!(alerts(&mut events), [(crisis.clone(), None)]);
+        // The next pass begins with what has not failed yet.
+        let second = drain_pending_once(&app.state, &mut retries).await;
+        assert_eq!((second.letters_drained, second.masking_failed), (1, 0));
+        assert!(!second.more && !second.aborted_model_unavailable);
+        assert_eq!(mask_state(&app, &plain).await, MaskState::Full);
+        // Not tried again before its time, then once, then more rarely.
+        assert_eq!(
+            drain_pending_once(&app.state, &mut retries).await,
+            DrainReport::default()
+        );
+        app.advance(chrono::Duration::seconds(31));
+        let later = drain_pending_once(&app.state, &mut retries).await;
+        assert_eq!((later.letters_drained, later.masking_failed), (0, 3));
+        app.advance(chrono::Duration::seconds(31));
+        assert_eq!(
+            drain_pending_once(&app.state, &mut retries).await,
+            DrainReport::default()
+        );
+        // Still waiting, never shown unmasked and never dropped; masked as soon
+        // as the model can.
+        for id in &stuck {
+            assert_eq!(mask_state(&app, id).await, MaskState::Pending);
+        }
+        mount_by_text(&mock, |_| spans(&[], "NONE")).await;
+        app.advance(chrono::Duration::minutes(10));
+        let fixed = drain_pending_once(&app.state, &mut retries).await;
+        assert_eq!((fixed.letters_drained, fixed.masking_failed), (3, 0));
+        app.close().await;
+    }
+}
+
+/// An outage says nothing about the texts: none loses its place by it. A text
+/// that takes the model down with it does, or it would do so again each time.
+#[tokio::test]
+async fn an_outage_costs_no_text_its_place_and_a_text_that_causes_one_does() {
+    let mock = MockServer::start().await;
+    for app in apps(&mock).await {
+        mock.reset().await;
+        mount_503(&mock).await;
+        let writer = app.onboard().await;
+        let stuck = sent(&app, &writer, STUCK).await;
+        app.advance(chrono::Duration::seconds(1));
+        let plain = sent(&app, &writer, PLAIN).await;
+        let mut retries = MaskingRetries::default();
+        let down = DrainReport {
+            aborted_model_unavailable: true,
+            ..DrainReport::default()
+        };
+        // Loading, broken, answering nonsense: no text is even tried.
+        for status in [503, 500, 200] {
+            mount_by_text(&mock, move |_| ResponseTemplate::new(status)).await;
+            for _ in 0..4 {
+                assert_eq!(drain_pending_once(&app.state, &mut retries).await, down);
+            }
+        }
+
+        // The first text takes the model down; somebody starts it again. Once may
+        // be chance: a crisis read at that moment must not wait for the others.
+        let dead = Arc::new(AtomicBool::new(false));
+        let model = dead.clone();
+        mount_by_text(&mock, move |text| {
+            if text.contains("막힌글") {
+                model.store(true, Ordering::SeqCst);
+            }
+            if model.load(Ordering::SeqCst) {
+                ResponseTemplate::new(503)
+            } else {
+                spans(&[], "NONE")
+            }
+        })
+        .await;
+        assert_eq!(drain_pending_once(&app.state, &mut retries).await, down);
+        dead.store(false, Ordering::SeqCst);
+        let again = drain_pending_once(&app.state, &mut retries).await;
+        assert_eq!((again.letters_drained, again.masking_failed), (0, 1));
+        assert!(again.aborted_model_unavailable && !again.more);
+        dead.store(false, Ordering::SeqCst);
+        let third = drain_pending_once(&app.state, &mut retries).await;
+        assert_eq!((third.letters_drained, third.masking_failed), (1, 0));
+        assert_eq!(mask_state(&app, &plain).await, MaskState::Full);
+        assert_eq!(mask_state(&app, &stuck).await, MaskState::Pending);
+        app.close().await;
+    }
+}
+
+/// The writer changes a draft and sends it while its old text is being masked:
+/// what they sent is what is kept.
+#[tokio::test]
+async fn a_draft_changed_while_it_is_masked_keeps_the_change() {
+    let mock = MockServer::start().await;
+    for app in apps(&mock).await {
+        // Too long as a whole; the parts take a while.
+        mount_by_text(&mock, |text| {
+            if text.chars().count() > 450 {
+                cut_off()
+            } else {
+                spans(&[], "NONE").set_delay(std::time::Duration::from_millis(150))
+            }
+        })
+        .await;
+        let writer = app.onboard().await;
+        let filler: String = (1..=30)
+            .map(|day| format!("{day}일에는 회사 일이 많아서 늦게 집에 왔고 저녁도 걸렀어요. "))
+            .collect();
+        let old = format!("지우고 싶은 문장이에요. {filler}");
+        let draft = preview(&app, &writer, &old).await;
+        assert_eq!(draft["maskState"], "PENDING");
+        let id = draft["id"].as_str().unwrap();
+        let new = format!("새로 적은 문장이에요. {filler}");
+
+        let mut retries = MaskingRetries::default();
+        let (report, sent) = tokio::join!(drain_pending_once(&app.state, &mut retries), async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            confirm(&app, &writer, id, &new).await
+        });
+        sent.assert_status(200);
+        assert_eq!(sent.json()["letter"]["maskState"], "PENDING");
+        assert_eq!((report.letters_drained, report.masking_failed), (0, 0));
+        assert_eq!(mask_state(&app, id).await, MaskState::Pending);
+
+        let report = drain_pending_once(&app.state, &mut retries).await;
+        assert_eq!(report.letters_drained, 1);
+        let letter = app.storage().get_letter(id).await.unwrap().unwrap();
+        assert_eq!(letter.mask_state, MaskState::Full);
+        assert!(letter.processed_text.contains("새로 적은 문장"));
+        assert!(!letter.processed_text.contains("지우고 싶은 문장"));
+        app.close().await;
+    }
+}
+
+/// Staff hear of a crisis when it is sent, not when the masking works again.
+#[tokio::test]
+async fn a_crisis_is_announced_while_it_waits_and_again_when_it_can_be_read() {
+    let mock = MockServer::start().await;
+    for app in apps(&mock).await {
+        mount_by_text(&mock, |_| spans(&[], "NONE")).await;
+        let (writer, responder) = (app.onboard().await, app.onboard().await);
+        let anchor = sent(&app, &writer, PLAIN).await;
+        approve_letter(&app, &anchor).await;
+        claim(&app, &responder, &anchor).await.assert_status(200);
+
+        mock.reset().await;
+        mount_503(&mock).await;
+        let mut events = app.state.bus.subscribe();
+        // A draft is its writer's alone: no alert, no count.
+        preview(&app, &writer, CRISIS).await;
+        assert!(alerts(&mut events).is_empty());
+        let letter = sent(&app, &writer, CRISIS).await;
+        assert_eq!(alerts(&mut events), [(letter.clone(), Some(true))]);
+        app.advance(chrono::Duration::seconds(1));
+        let text = "저도 요즘 너무 힘들어서 죽고 싶어요. 그래도 편지 읽어 주셔서 고마워요.";
+        let reply = app
+            .post("/api/v1/replies")
+            .user(&responder)
+            .json(&json!({ "letterId": anchor, "rawText": text, "coachedText": text }))
+            .send()
+            .await;
+        reply.assert_status(201);
+        let reply = reply.json()["reply"]["id"].as_str().unwrap().to_owned();
+        assert_eq!(alerts(&mut events), [(reply.clone(), Some(true))]);
+
+        let dashboard = async || {
+            app.get("/api/v1/admin/dashboard")
+                .admin()
+                .send()
+                .await
+                .json()
+        };
+        let waiting = dashboard().await;
+        assert_eq!(waiting["pendingMaskingCount"], 3);
+        assert_eq!(waiting["pendingMaskingCrisis"], 2, "not the draft");
+        let page = format!("/api/v1/admin/letters/{letter}");
+        app.get(&page).admin().send().await.assert_status(404);
+
+        mount_by_text(&mock, |_| spans(&[], "NONE")).await;
+        let report = drain_pending_once(&app.state, &mut MaskingRetries::default()).await;
+        assert_eq!((report.letters_drained, report.replies_drained), (2, 1));
+        assert_eq!(
+            alerts(&mut events),
+            [(letter.clone(), None), (reply.clone(), None)]
+        );
+        app.get(&page).admin().send().await.assert_status(200);
+        assert_eq!(dashboard().await["pendingMaskingCrisis"], 0);
+        app.close().await;
+    }
+}
+
+/// A text too long for one answer is read in parts, and a name found in one part
+/// is masked in all of it.
+#[tokio::test]
+async fn a_text_the_model_cannot_answer_for_as_a_whole_is_read_in_parts() {
+    let mock = MockServer::start().await;
+    for app in apps(&mock).await {
+        mock.reset().await;
+        mount_503(&mock).await;
+        let writer = app.onboard().await;
+        let filler: String = (1..=30)
+            .map(|day| format!("{day}일에는 회사 일이 많아서 늦게 집에 왔고 저녁도 걸렀어요. "))
+            .collect();
+        let long = format!("같은 반 김가명이랑 멀어졌어요. {filler}김가명 생각이 자꾸 나요.");
+        let long = sent(&app, &writer, &long).await;
+        // Every word is taken for a name: too much for a whole text, and still
+        // better read by staff than by nobody.
+        let odd = "가나다라마바사아자차카타파하 거너더러머버서어저처커터퍼허 고노도로모보소오조초코토포호";
+        let odd_id = sent(&app, &writer, odd).await;
+
+        mount_by_text(&mock, |text| {
+            if text.chars().count() > 450 {
+                return cut_off();
+            }
+            let mut found = Vec::new();
+            if text.contains("같은 반 김가명") {
+                found.push(("김가명", "PERSON"));
+            }
+            for word in odd.split(' ') {
+                if text.contains(word) {
+                    found.push((word, "PERSON"));
+                }
+            }
+            spans(&found, "NONE")
+        })
+        .await;
+        let report = drain_pending_once(&app.state, &mut MaskingRetries::default()).await;
+        assert_eq!((report.letters_drained, report.masking_failed), (2, 0));
+        let letter = app.storage().get_letter(&long).await.unwrap().unwrap();
+        assert_eq!(letter.mask_state, MaskState::Full);
+        for text in [&letter.raw_text, &letter.processed_text] {
+            assert!(!text.contains("김가명"), "{text}");
+            assert_eq!(text.matches("[이름]").count(), 2, "{text}");
+            assert_eq!(text.matches("회사 일이 많아서").count(), 30);
+        }
+        let letter = app.storage().get_letter(&odd_id).await.unwrap().unwrap();
+        assert_eq!(letter.mask_state, MaskState::Full);
+        assert!(letter.processed_text.contains("[이름]"));
+        app.close().await;
     }
 }

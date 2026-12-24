@@ -399,7 +399,9 @@ impl SqlStorage {
              (SELECT COUNT(*) FROM staff_accounts WHERE role IN ('ADMIN', 'MODERATOR') AND status = 'ACTIVE') AS active_counselors, \
              ((SELECT COUNT(*) FROM letters WHERE mask_state = 'PENDING') + \
               (SELECT COUNT(*) FROM replies WHERE mask_state = 'PENDING') + \
-              (SELECT COUNT(*) FROM letter_comments WHERE mask_state = 'PENDING')) AS pending_masking_count",
+              (SELECT COUNT(*) FROM letter_comments WHERE mask_state = 'PENDING')) AS pending_masking_count, \
+             ((SELECT COUNT(*) FROM letters l WHERE l.mask_state = 'PENDING' AND l.risk_level IN ('HIGH', 'BLOCKED') AND {SENT}) + \
+              (SELECT COUNT(*) FROM replies WHERE mask_state = 'PENDING' AND risk_level IN ('HIGH', 'BLOCKED'))) AS pending_masking_crisis",
             unreviewed()
         ))
         .bind(ms(today_start))
@@ -423,6 +425,7 @@ impl SqlStorage {
             counselor_queue: row.int("counselor_queue")?,
             active_counselors: row.int("active_counselors")?,
             pending_masking_count: row.int("pending_masking_count")?,
+            pending_masking_crisis: row.int("pending_masking_crisis")?,
         })
     }
 

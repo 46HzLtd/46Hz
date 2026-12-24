@@ -497,7 +497,7 @@ pub async fn confirm(
     let (Some(letter_id), Some(mut processed)) = (letter_id, processed) else {
         return Err(ApiError::field("*", "type"));
     };
-    let draft = state
+    let mut draft = state
         .storage
         .get_draft(ctx.user_id(), &letter_id)
         .await?
@@ -515,6 +515,14 @@ pub async fn confirm(
     } else {
         None
     };
+    if draft.mask_state == MaskState::Pending && prior_pending.is_none() {
+        // The queue masked the draft between the two reads: its text is there now.
+        draft = state
+            .storage
+            .get_draft(ctx.user_id(), &letter_id)
+            .await?
+            .ok_or_else(|| ApiError::new(ErrorCode::DraftNotFound))?;
+    }
     let reprocessed = match &prior_pending {
         Some(prior) => processed != prior.processed_text.trim(),
         None => draft.mask_state == MaskState::Pending || processed != draft.processed_text.trim(),
@@ -726,25 +734,27 @@ pub async fn confirm(
         .await;
     }
     let routed_to_support = should_show_support_resources(letter.risk_level);
-    if letter.mask_state == MaskState::Full {
-        if routed_to_support {
-            state.bus.publish(HzEvent::ModerationAlert(ModerationAlert {
-                target_type: ModerationTargetType::Letter.as_str().to_owned(),
-                target_id: letter.id.clone(),
-                risk_level: letter.risk_level,
-                action: action::SAFETY_ROUTED.to_owned(),
-                at: now,
-            }));
-        }
-        // A letter of someone aged 14 to 17 waits for a counselor (a HIGH one
-        // too: it is listed first).
-        if letter.pool == LetterPool::Counselor {
-            state.bus.publish(HzEvent::CounselLetter(CounselLetter {
-                letter_id: letter.id.clone(),
-                risk_level: letter.risk_level,
-                at: now,
-            }));
-        }
+    let masking_pending = letter.mask_state == MaskState::Pending;
+    // Also while its personal data waits to be masked: staff cannot open it yet,
+    // but they know that somebody is in danger and that the masking must work.
+    if routed_to_support {
+        state.bus.publish(HzEvent::ModerationAlert(ModerationAlert {
+            target_type: ModerationTargetType::Letter.as_str().to_owned(),
+            target_id: letter.id.clone(),
+            risk_level: letter.risk_level,
+            action: action::SAFETY_ROUTED.to_owned(),
+            at: now,
+            masking_pending: masking_pending.then_some(true),
+        }));
+    }
+    // A letter of someone aged 14 to 17 waits for a counselor (a HIGH one too:
+    // it is listed first).
+    if !masking_pending && letter.pool == LetterPool::Counselor {
+        state.bus.publish(HzEvent::CounselLetter(CounselLetter {
+            letter_id: letter.id.clone(),
+            risk_level: letter.risk_level,
+            at: now,
+        }));
     }
     Ok(Json(ConfirmResponse {
         letter: ConfirmedLetter {

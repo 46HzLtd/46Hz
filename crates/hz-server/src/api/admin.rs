@@ -515,6 +515,11 @@ pub struct DashboardResponse {
     /// from older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_masking_count: Option<i64>,
+    /// Those of `pendingMaskingCount` that are sent letters and replies read as
+    /// a crisis: nobody can open one before it is masked. Absent from older
+    /// servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_masking_crisis: Option<i64>,
     pub emotion_radar: EmotionRadar,
     /// Letters per local day of `month` (default: the current month).
     pub calendar: CalendarMonth,

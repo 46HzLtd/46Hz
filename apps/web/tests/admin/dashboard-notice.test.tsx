@@ -272,9 +272,16 @@ describe("AdminView dashboard notices", () => {
     root = undefined;
     container?.remove();
 
-    vi.mocked(getAdminDashboard).mockResolvedValue({ ...BASE_DASHBOARD, pendingMaskingCount: 4 });
+    vi.mocked(getAdminDashboard).mockResolvedValue({ ...BASE_DASHBOARD, pendingMaskingCount: 4, pendingMaskingCrisis: 0 });
     await renderAdmin("en_US");
     const warning = container.querySelector('[data-testid="pending-masking-warning"]');
     expect(warning?.textContent).toBe(translate("en_US", "admin.pendingMaskingWarning", { count: "4" }));
+  });
+
+  it("says how many of the waiting texts read as a crisis", async () => {
+    vi.mocked(getAdminDashboard).mockResolvedValue({ ...BASE_DASHBOARD, pendingMaskingCount: 4, pendingMaskingCrisis: 2 });
+    await renderAdmin("ko_KR");
+    const warning = container.querySelector('[data-testid="pending-masking-warning"]');
+    expect(warning?.querySelector("strong")?.textContent).toBe(translate("ko_KR", "admin.pendingMaskingCrisis", { count: "2" }));
   });
 });

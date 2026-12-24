@@ -416,6 +416,25 @@ impl PendingMaskingCounts {
     }
 }
 
+/// What waits for the local PII masking model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PendingMaskingKind {
+    Letter,
+    Reply,
+    Comment,
+}
+
+/// One place in the pending-masking queue: which row, never its text.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PendingMaskingItem {
+    pub kind: PendingMaskingKind,
+    pub id: String,
+    /// A sent letter or a reply that reads as a crisis.
+    pub crisis: bool,
+    /// Another value is another text: a draft changes when its writer sends it.
+    pub updated_at: DateTime<Utc>,
+}
+
 /// One letter row waiting in the pending-masking queue (`mask_state = 'PENDING'`).
 /// `Debug` hides the encrypted payload.
 #[derive(Clone, PartialEq, Eq)]
@@ -495,6 +514,10 @@ impl std::fmt::Debug for PendingMaskingComment {
 #[derive(Clone)]
 pub struct CompletePendingLetter {
     pub id: String,
+    /// The encrypted text (`pending_text`) that was masked. A row that holds
+    /// another one by now stays as it is: its writer changed the draft and sent
+    /// it while the old text was being masked.
+    pub masked_from: String,
     pub raw_text: String,
     pub processed_text: String,
     pub risk_level: RiskLevel,
@@ -1790,6 +1813,9 @@ pub struct DashboardMetrics {
     /// Total letters, replies and comments waiting in the local PII masking
     /// queue (`mask_state = 'PENDING'`).
     pub pending_masking_count: i64,
+    /// Those of them that are sent letters and replies read as a crisis: nobody
+    /// can open one before it is masked.
+    pub pending_masking_crisis: i64,
 }
 
 /// Content-free operational counts over `[from, to)` for institutional
@@ -3660,21 +3686,20 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// Counts letters, replies and passage comments currently waiting for the
     /// local PII masking model (`mask_state = 'PENDING'`).
     async fn count_pending_masking(&self) -> StorageResult<PendingMaskingCounts>;
-    /// Lists up to `limit` pending-masking letters, oldest first.
-    async fn list_pending_masking_letters(
+    /// The pending-masking queue, all kinds in one order: sent letters and
+    /// replies that read as a crisis first, drafts (nobody but their writer
+    /// waits for them) last, the oldest first within each. At most `limit`.
+    async fn pending_masking_queue(&self, limit: u32) -> StorageResult<Vec<PendingMaskingItem>>;
+    /// One pending-masking letter; `None` when it no longer waits.
+    async fn pending_masking_letter(&self, id: &str)
+    -> StorageResult<Option<PendingMaskingLetter>>;
+    /// One pending-masking reply; `None` when it no longer waits.
+    async fn pending_masking_reply(&self, id: &str) -> StorageResult<Option<PendingMaskingReply>>;
+    /// One pending-masking passage comment; `None` when it no longer waits.
+    async fn pending_masking_comment(
         &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingLetter>>;
-    /// Lists up to `limit` pending-masking replies, oldest first.
-    async fn list_pending_masking_replies(
-        &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingReply>>;
-    /// Lists up to `limit` pending-masking passage comments, oldest first.
-    async fn list_pending_masking_comments(
-        &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingComment>>;
+        id: &str,
+    ) -> StorageResult<Option<PendingMaskingComment>>;
     /// Atomically promotes a `PENDING` letter to `FULL`, writing its masked
     /// visible text, clearing `pending_text`, and escalating risk/status if
     /// needed. Returns `None` if the row is no longer `PENDING`.

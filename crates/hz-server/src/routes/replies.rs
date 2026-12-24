@@ -339,13 +339,14 @@ pub async fn submit(
         None,
     );
     let routing = reply_routing(risk_level);
-    if routing.alert && reply.mask_state == MaskState::Full {
+    if routing.alert {
         state.bus.publish(HzEvent::ModerationAlert(ModerationAlert {
             target_type: ModerationTargetType::Reply.as_str().to_owned(),
             target_id: reply.id.clone(),
             risk_level,
             action: action::SAFETY_ROUTED.to_owned(),
             at: now,
+            masking_pending: (reply.mask_state == MaskState::Pending).then_some(true),
         }));
     }
     Ok((
