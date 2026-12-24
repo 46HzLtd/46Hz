@@ -24,8 +24,8 @@ export type NotificationSupport = "supported" | "unsupported" | "insecure";
 /** What the switch shows: it can be used only in `off` and `on`. */
 export type AlertSwitchState = "unsupported" | "insecure" | "denied" | "off" | "on";
 
-type AlertTarget = Pick<ModerationAlert, "targetType" | "targetId">;
-type AlertKind = Pick<ModerationAlert, "targetType" | "riskLevel">;
+type AlertTarget = Pick<ModerationAlert, "targetType" | "targetId" | "maskingPending">;
+type AlertKind = Pick<ModerationAlert, "targetType" | "riskLevel" | "maskingPending">;
 
 interface NotificationLike {
   onclick: ((this: unknown, event: Event) => unknown) | null;
@@ -123,8 +123,9 @@ export function riskLabel(riskLevel: string | null | undefined, t: TranslateFn):
 
 /** The dashboard's live line for an alert: the kind and the risk level, nothing from the text. */
 export function liveAlertText(alert: AlertKind, t: TranslateFn): string {
-  const key: TranslationKey =
-    alert.targetType === "LETTER"
+  const key: TranslationKey = alert.maskingPending
+    ? "admin.liveAlertMasking"
+    : alert.targetType === "LETTER"
       ? "admin.liveAlertHighRisk"
       : alert.targetType === "REPLY"
         ? "admin.liveAlertReply"
@@ -134,8 +135,9 @@ export function liveAlertText(alert: AlertKind, t: TranslateFn): string {
 
 /** The notification's title and body: neutral copy, the kind and the risk level only. */
 export function alertNotificationText(alert: AlertKind, t: TranslateFn): { title: string; body: string } {
-  const bodyKey: TranslationKey =
-    alert.targetType === "LETTER"
+  const bodyKey: TranslationKey = alert.maskingPending
+    ? "admin.alertNotifyBodyMasking"
+    : alert.targetType === "LETTER"
       ? "admin.alertNotifyBody.LETTER"
       : alert.targetType === "REPLY"
         ? "admin.alertNotifyBody.REPLY"
@@ -143,13 +145,21 @@ export function alertNotificationText(alert: AlertKind, t: TranslateFn): { title
   return { title: t("admin.alertNotifyTitle"), body: t(bodyKey, { riskLevel: riskLabel(alert.riskLevel, t) }) };
 }
 
-/** One notification per target: several open console tabs (each with its own stream) collapse into one. */
+/**
+ * One notification per target: several open console tabs (each with its own stream) collapse into one. The alert that
+ * comes while the text is being masked has a tag of its own: a browser replaces a notification with the same tag
+ * without a sound, and the second one, which says that the text can be read now, must be noticed.
+ */
 export function alertNotificationTag(alert: AlertTarget): string {
-  return `hz-alert-${alert.targetType}-${alert.targetId}`;
+  return `hz-alert-${alert.targetType}-${alert.targetId}${alert.maskingPending ? "-masking" : ""}`;
 }
 
-/** Where a click on the alert leads: the letter or reply review page, else the dashboard. */
+/**
+ * Where a click on the alert leads: the letter or reply review page, else the dashboard. The dashboard too while the
+ * personal data is being masked: the review page does not exist yet, and the dashboard says what waits.
+ */
 export function alertTargetPath(alert: AlertTarget): string {
+  if (alert.maskingPending) return "/admin";
   const id = encodeURIComponent(alert.targetId);
   if (alert.targetType === "LETTER" && alert.targetId) return `/admin/letters/${id}`;
   if (alert.targetType === "REPLY" && alert.targetId) return `/admin/replies/${id}`;

@@ -1132,6 +1132,13 @@ export interface DashboardResponse {
    */
   pendingMaskingCount?: number | null;
   /**
+   * Those of `pendingMaskingCount` that are sent letters and replies read as
+   * a crisis: nobody can open one before it is masked. Absent from older
+   * servers.
+   * @format int64
+   */
+  pendingMaskingCrisis?: number | null;
+  /**
    * `pendingLetters + pendingReplies`.
    * @format int64
    */
@@ -2173,6 +2180,12 @@ export interface ModerationAlert {
   action: string;
   /** @format date-time */
   at: string;
+  /**
+   * The personal data in the text is still being masked: nobody can open it
+   * yet (its review page answers 404). The alert comes again, without this,
+   * when it can be read. Absent otherwise and from older servers.
+   */
+  maskingPending?: boolean | null;
   riskLevel: RiskLevel;
   targetId: string;
   targetType: string;

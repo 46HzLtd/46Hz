@@ -8,24 +8,33 @@
 //!    (`HZ_PENDING_TEXT_KEY`, AES-256-GCM bound to row kind + id) and stored in
 //!    `pending_text`, while readable text columns stay empty (`""`) and
 //!    `mask_state = 'PENDING'`.
-//! 3. [`watch_pending_masking`] wakes periodically, decrypts pending rows oldest
-//!    first, runs the local PII model, writes the fully masked text, clears
-//!    `pending_text`, flips `mask_state = 'FULL'`, and emits any deferred
-//!    moderation/counselor SSE events.
+//! 3. [`watch_pending_masking`] wakes periodically, decrypts the pending rows
+//!    (crises first, then the oldest), runs the local PII model, writes the
+//!    fully masked text, clears `pending_text`, flips `mask_state = 'FULL'`, and
+//!    emits the moderation/counselor SSE events that say it can be read.
+//! 4. A text the model cannot answer for as a whole is read in parts. One that
+//!    still fails goes to the back and is tried again later
+//!    ([`MaskingRetries`]): it never stops the rows behind it.
+//!
+//! A letter or reply that reads as a crisis is announced to staff when it is
+//! sent, also while it waits here (`maskingPending` in `moderation.alert`).
 //!
 //! **Privacy**: user text and decrypted payloads are never logged and are
 //! zeroized as soon as masking finishes.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use hz_ai::offline::{screen_reply_risk_level, screen_risk_level};
-use hz_ai::pii_local::MaskKind;
+use hz_ai::pii_local::{LocalPiiClient, LocalPiiResult, MaskKind, failure_is_about_the_text};
 use hz_core::events::{CounselLetter, HzEvent, ModerationAlert};
 use hz_core::moderation::action;
 use hz_core::routing::should_show_support_resources;
 use hz_core::{LetterPool, LetterStatus, ModerationTargetType, RiskLevel};
-use hz_storage::{CompletePendingComment, CompletePendingLetter, CompletePendingReply};
+use hz_storage::{
+    CompletePendingComment, CompletePendingLetter, CompletePendingReply, PendingMaskingItem,
+    PendingMaskingKind, StorageError,
+};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use zeroize::Zeroize;
@@ -37,8 +46,19 @@ pub const KIND_LETTER: &str = "letter";
 pub const KIND_REPLY: &str = "reply";
 pub const KIND_COMMENT: &str = "comment";
 
-const BATCH_SIZE: u32 = 32;
 const DRAIN_INTERVAL: Duration = Duration::from_secs(10);
+/// Rows one pass looks at; far more than ever wait.
+const QUEUE_ROWS: u32 = 10_000;
+/// Rows one pass tries before the queue is read again.
+const PASS_ROWS: usize = 32;
+/// Rows that may fail in one pass; failing takes the model longest, and a crisis
+/// that came meanwhile must not wait for all of them.
+const PASS_FAILURES: usize = 3;
+/// The wait after the first failure of a row; it doubles with each further one.
+const FIRST_RETRY: Duration = Duration::from_secs(30);
+const LONGEST_RETRY: Duration = Duration::from_secs(10 * 60);
+/// A crisis keeps its place before all others until it has failed so often.
+const CRISIS_TRIES: u32 = 3;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -186,7 +206,11 @@ pub struct DrainReport {
     pub replies_drained: usize,
     pub comments_drained: usize,
     pub decrypt_failed: usize,
+    /// Rows the model answered nothing usable for; they are tried again later.
+    pub masking_failed: usize,
     pub aborted_model_unavailable: bool,
+    /// The pass ended at [`PASS_ROWS`] or [`PASS_FAILURES`]; more rows wait.
+    pub more: bool,
 }
 
 impl DrainReport {
@@ -195,453 +219,458 @@ impl DrainReport {
     }
 }
 
-/// Runs one oldest-first drain pass across pending letters, replies, and
-/// comments. Stops early if the local PII model returns an error so a dead
-/// model is not hammered.
-pub async fn drain_pending_once(state: &AppState) -> DrainReport {
+/// Rows that failed before: how often, and when to try again. A row that keeps
+/// failing goes behind every other one and is tried ever more rarely, so it
+/// never holds up the queue. Kept in memory only: a restart tries each at once.
+/// Times are [`hz_scheduler::Clock::monotonic`] readings.
+#[derive(Debug, Default)]
+pub struct MaskingRetries(HashMap<PendingMaskingItem, Retry>);
+
+#[derive(Debug, Default)]
+struct Retry {
+    failures: u32,
+    not_before: Duration,
+    /// The model went down while it read this text.
+    suspected: bool,
+}
+
+impl MaskingRetries {
+    fn failures(&self, item: &PendingMaskingItem) -> u32 {
+        self.0.get(item).map_or(0, |retry| retry.failures)
+    }
+
+    /// Lower goes first; the order of the queue holds among equals.
+    fn rank(&self, item: &PendingMaskingItem) -> u32 {
+        match self.failures(item) {
+            failures if item.crisis && failures < CRISIS_TRIES => 0,
+            failures => failures,
+        }
+    }
+
+    fn is_due(&self, item: &PendingMaskingItem, now: Duration) -> bool {
+        self.0.get(item).is_none_or(|retry| retry.not_before <= now)
+    }
+
+    /// Notes a failure and returns how many there were.
+    fn failed(&mut self, item: &PendingMaskingItem, now: Duration) -> u32 {
+        let retry = self.0.entry(item.clone()).or_default();
+        retry.failures += 1;
+        let wait = FIRST_RETRY * (1 << (retry.failures - 1).min(10));
+        retry.not_before = now + wait.min(LONGEST_RETRY);
+        retry.failures
+    }
+
+    /// Notes that the model went down while it read this text. That is chance
+    /// the first time and costs nothing; from the second time on it is the text
+    /// (`true`).
+    fn took_the_model_down(&mut self, item: &PendingMaskingItem) -> bool {
+        let retry = self.0.entry(item.clone()).or_default();
+        std::mem::replace(&mut retry.suspected, true)
+    }
+
+    /// The database refused the row, which says nothing about its text.
+    fn refused(&mut self, item: &PendingMaskingItem, now: Duration) {
+        self.0.entry(item.clone()).or_default().not_before = now + FIRST_RETRY;
+    }
+
+    /// Forgets the rows that no longer wait.
+    fn keep_only(&mut self, waiting: &[PendingMaskingItem]) {
+        if !self.0.is_empty() {
+            let waiting: HashSet<&PendingMaskingItem> = waiting.iter().collect();
+            self.0.retain(|item, _| waiting.contains(item));
+        }
+    }
+}
+
+/// What became of one row in a pass.
+enum Outcome {
+    Drained,
+    /// It no longer waits, or its writer changed it meanwhile.
+    Left,
+    /// The database refused it this time.
+    Refused,
+    /// Its encrypted text cannot be read with this server's key.
+    Unreadable(&'static str),
+    /// The model gave no usable answer (an error code).
+    Failed(String),
+}
+
+/// Masks `text`; one the model cannot answer for as a whole is read in parts.
+async fn mask(
+    client: &LocalPiiClient,
+    text: &str,
+    language: &str,
+    kind: MaskKind,
+) -> Result<LocalPiiResult, Outcome> {
+    match client.mask(text, language, kind).await {
+        Err(err) if failure_is_about_the_text(&err) => {
+            client.mask_in_parts(text, language, kind).await
+        }
+        result => result,
+    }
+    .map(|mut masked| {
+        // PostgreSQL stores no NUL, and would refuse the row each time.
+        masked.masked_text.retain(|c| c != '\0');
+        masked
+    })
+    .map_err(|err| Outcome::Failed(err.code()))
+}
+
+/// Runs one drain pass over the letters, replies and comments that wait: the
+/// crises first, then the oldest, and behind them the rows that failed before
+/// (a crisis only after [`CRISIS_TRIES`]).
+///
+/// One text the model cannot mask never stops the others, not even one that
+/// takes the model down with it. The model is asked about a fixed text first and
+/// after each failure. When it does not answer, the pass ends and no row counts as
+/// failed, so an outage costs none its place; only a row that was being read when
+/// the model went down a second time does.
+pub async fn drain_pending_once(state: &AppState, retries: &mut MaskingRetries) -> DrainReport {
     let mut report = DrainReport::default();
     let Some(local_pii) = state.local_pii.as_deref() else {
         return report;
     };
-
-    // 1. Letters (oldest first).
-    let mut skipped_letters = HashSet::new();
-    loop {
-        let batch = match state.storage.list_pending_masking_letters(BATCH_SIZE).await {
-            Ok(rows) => rows,
-            Err(err) => {
-                tracing::warn!(
-                    target: "hz_server::pending_drain",
-                    error = %err,
-                    "failed to list pending-masking letters"
-                );
-                break;
-            }
-        };
-        let mut progressed = false;
-        for row in batch {
-            if skipped_letters.contains(&row.id) {
-                continue;
-            }
-            let Some(encrypted) = row.pending_text.as_deref() else {
-                tracing::warn!(
-                    target: "hz_server::pending_drain",
-                    kind = KIND_LETTER,
-                    id = %row.id,
-                    reason = "missing_pending_text",
-                    "skipping pending-masking row without encrypted payload"
-                );
-                report.decrypt_failed += 1;
-                skipped_letters.insert(row.id);
-                continue;
-            };
-            let mut payload = match decrypt_letter(&state.pending_cipher, &row.id, encrypted) {
-                Ok(p) => p,
-                Err(err) => {
-                    tracing::warn!(
-                        target: "hz_server::pending_drain",
-                        kind = KIND_LETTER,
-                        id = %row.id,
-                        reason = err.code(),
-                        "failed to decrypt pending-masking row; check HZ_PENDING_TEXT_KEY"
-                    );
-                    report.decrypt_failed += 1;
-                    skipped_letters.insert(row.id);
-                    continue;
-                }
-            };
-            let raw_res = match local_pii
-                .mask(&payload.raw_text, &payload.language, MaskKind::Letter)
-                .await
-            {
-                Ok(res) => res,
-                Err(err) => {
-                    payload.zeroize();
-                    tracing::warn!(
-                        target: "hz_server::pending_drain",
-                        kind = KIND_LETTER,
-                        code = %err.code(),
-                        "local PII model unavailable during drain; retrying next tick"
-                    );
-                    report.aborted_model_unavailable = true;
-                    return report;
-                }
-            };
-            let (masked_processed, proc_risk_hint) = if payload.processed_text == payload.raw_text {
-                (raw_res.masked_text.clone(), raw_res.risk_hint)
-            } else {
-                match local_pii
-                    .mask(&payload.processed_text, &payload.language, MaskKind::Letter)
-                    .await
-                {
-                    Ok(res) => (res.masked_text, res.risk_hint),
-                    Err(err) => {
-                        payload.zeroize();
-                        tracing::warn!(
-                            target: "hz_server::pending_drain",
-                            kind = KIND_LETTER,
-                            code = %err.code(),
-                            "local PII model unavailable during drain; retrying next tick"
-                        );
-                        report.aborted_model_unavailable = true;
-                        return report;
-                    }
-                }
-            };
-            payload.zeroize();
-
-            let mut risk_level = row
-                .risk_level
-                .combine_for_letter(raw_res.risk_hint.minimum_risk_level())
-                .combine_for_letter(proc_risk_hint.minimum_risk_level());
-            for text in [&raw_res.masked_text, &masked_processed] {
-                if let Some(level) = screen_risk_level(text) {
-                    risk_level = risk_level.combine_for_letter(level);
-                }
-            }
-            let now = state.now();
-            match state
-                .storage
-                .complete_pending_letter_masking(
-                    CompletePendingLetter {
-                        id: row.id.clone(),
-                        raw_text: raw_res.masked_text,
-                        processed_text: masked_processed,
-                        risk_level,
-                    },
-                    now,
-                )
-                .await
-            {
-                Ok(Some(letter)) => {
-                    progressed = true;
-                    report.letters_drained += 1;
-                    if letter.status != LetterStatus::Draft {
-                        if should_show_support_resources(letter.risk_level) {
-                            state.bus.publish(HzEvent::ModerationAlert(ModerationAlert {
-                                target_type: ModerationTargetType::Letter.as_str().to_owned(),
-                                target_id: letter.id.clone(),
-                                risk_level: letter.risk_level,
-                                action: action::SAFETY_ROUTED.to_owned(),
-                                at: now,
-                            }));
-                        }
-                        if letter.pool == LetterPool::Counselor
-                            && letter.status != LetterStatus::Rejected
-                        {
-                            state.bus.publish(HzEvent::CounselLetter(CounselLetter {
-                                letter_id: letter.id.clone(),
-                                risk_level: letter.risk_level,
-                                at: now,
-                            }));
-                        }
-                    }
-                }
-                Ok(None) => {
-                    skipped_letters.insert(row.id);
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        target: "hz_server::pending_drain",
-                        kind = KIND_LETTER,
-                        id = %row.id,
-                        error = %err,
-                        "failed to persist completed pending-masking letter"
-                    );
-                    skipped_letters.insert(row.id);
-                }
-            }
+    let mut queue = match state.storage.pending_masking_queue(QUEUE_ROWS).await {
+        Ok(queue) => queue,
+        Err(err) => {
+            tracing::warn!(
+                target: "hz_server::pending_drain",
+                error = %err,
+                "failed to list the rows that wait for masking"
+            );
+            return report;
         }
-        if !progressed {
+    };
+    retries.keep_only(&queue);
+    let now = state.clock.monotonic();
+    queue.retain(|item| retries.is_due(item, now));
+    if queue.is_empty() {
+        return report;
+    }
+    queue.sort_by_key(|item| retries.rank(item));
+
+    if !model_answers(local_pii).await {
+        report.aborted_model_unavailable = true;
+        return report;
+    }
+    let mut refused = 0;
+    for (done, item) in queue.iter().enumerate() {
+        if done == PASS_ROWS || report.masking_failed + refused == PASS_FAILURES {
+            // A database that refuses writes gets a pause.
+            report.more = refused == 0;
             break;
         }
-    }
-
-    // 2. Replies (oldest first).
-    let mut skipped_replies = HashSet::new();
-    loop {
-        let batch = match state.storage.list_pending_masking_replies(BATCH_SIZE).await {
-            Ok(rows) => rows,
-            Err(err) => {
-                tracing::warn!(
-                    target: "hz_server::pending_drain",
-                    error = %err,
-                    "failed to list pending-masking replies"
-                );
-                break;
-            }
+        let outcome = match item.kind {
+            PendingMaskingKind::Letter => drain_letter(state, local_pii, &item.id).await,
+            PendingMaskingKind::Reply => drain_reply(state, local_pii, &item.id).await,
+            PendingMaskingKind::Comment => drain_comment(state, local_pii, &item.id).await,
         };
-        let mut progressed = false;
-        for row in batch {
-            if skipped_replies.contains(&row.id) {
-                continue;
+        match outcome {
+            Outcome::Drained => match item.kind {
+                PendingMaskingKind::Letter => report.letters_drained += 1,
+                PendingMaskingKind::Reply => report.replies_drained += 1,
+                PendingMaskingKind::Comment => report.comments_drained += 1,
+            },
+            Outcome::Left => {}
+            Outcome::Refused => {
+                refused += 1;
+                retries.refused(item, state.clock.monotonic());
             }
-            let Some(encrypted) = row.pending_text.as_deref() else {
+            Outcome::Unreadable(reason) => {
+                report.decrypt_failed += 1;
+                let failures = retries.failed(item, state.clock.monotonic());
                 tracing::warn!(
                     target: "hz_server::pending_drain",
-                    kind = KIND_REPLY,
-                    id = %row.id,
-                    reason = "missing_pending_text",
-                    "skipping pending-masking row without encrypted payload"
+                    kind = ?item.kind,
+                    id = %item.id,
+                    reason,
+                    failures,
+                    "failed to decrypt a row that waits for masking; check HZ_PENDING_TEXT_KEY"
                 );
-                report.decrypt_failed += 1;
-                skipped_replies.insert(row.id);
-                continue;
-            };
-            let mut payload = match decrypt_reply(&state.pending_cipher, &row.id, encrypted) {
-                Ok(p) => p,
-                Err(err) => {
+            }
+            Outcome::Failed(code) => {
+                let answers = model_answers(local_pii).await;
+                if answers || retries.took_the_model_down(item) {
+                    report.masking_failed += 1;
+                    let failures = retries.failed(item, state.clock.monotonic());
                     tracing::warn!(
                         target: "hz_server::pending_drain",
-                        kind = KIND_REPLY,
-                        id = %row.id,
-                        reason = err.code(),
-                        "failed to decrypt pending-masking row; check HZ_PENDING_TEXT_KEY"
+                        kind = ?item.kind,
+                        id = %item.id,
+                        %code,
+                        failures,
+                        "the local PII model could not mask this text; it is tried again later and the others go on"
                     );
-                    report.decrypt_failed += 1;
-                    skipped_replies.insert(row.id);
-                    continue;
                 }
-            };
-            let raw_res = match local_pii
-                .mask(&payload.raw_text, &payload.language, MaskKind::Reply)
-                .await
-            {
-                Ok(res) => res,
-                Err(err) => {
-                    payload.zeroize();
-                    tracing::warn!(
-                        target: "hz_server::pending_drain",
-                        kind = KIND_REPLY,
-                        code = %err.code(),
-                        "local PII model unavailable during drain; retrying next tick"
-                    );
+                if !answers {
                     report.aborted_model_unavailable = true;
-                    return report;
-                }
-            };
-            let (masked_coached, coached_risk_hint) = if payload.coached_text == payload.raw_text {
-                (raw_res.masked_text.clone(), raw_res.risk_hint)
-            } else {
-                match local_pii
-                    .mask(&payload.coached_text, &payload.language, MaskKind::Reply)
-                    .await
-                {
-                    Ok(res) => (res.masked_text, res.risk_hint),
-                    Err(err) => {
-                        payload.zeroize();
-                        tracing::warn!(
-                            target: "hz_server::pending_drain",
-                            kind = KIND_REPLY,
-                            code = %err.code(),
-                            "local PII model unavailable during drain; retrying next tick"
-                        );
-                        report.aborted_model_unavailable = true;
-                        return report;
-                    }
-                }
-            };
-            payload.zeroize();
-
-            let mut risk_level = row
-                .risk_level
-                .unwrap_or(RiskLevel::Sensitive)
-                .max(raw_res.risk_hint.minimum_risk_level())
-                .max(coached_risk_hint.minimum_risk_level());
-            if let Some(level) = screen_reply_risk_level(&raw_res.masked_text) {
-                risk_level = risk_level.max(level);
-            }
-            if let Some(level) = screen_reply_risk_level(&masked_coached) {
-                risk_level = risk_level.max(level);
-            }
-            let now = state.now();
-            match state
-                .storage
-                .complete_pending_reply_masking(
-                    CompletePendingReply {
-                        id: row.id.clone(),
-                        raw_text: raw_res.masked_text,
-                        coached_text: masked_coached,
-                        risk_level,
-                    },
-                    now,
-                )
-                .await
-            {
-                Ok(Some(reply)) => {
-                    progressed = true;
-                    report.replies_drained += 1;
-                    if reply.risk_level.is_some_and(should_show_support_resources) {
-                        state.bus.publish(HzEvent::ModerationAlert(ModerationAlert {
-                            target_type: ModerationTargetType::Reply.as_str().to_owned(),
-                            target_id: reply.id.clone(),
-                            risk_level: reply.risk_level.unwrap_or(risk_level),
-                            action: action::SAFETY_ROUTED.to_owned(),
-                            at: now,
-                        }));
-                    }
-                }
-                Ok(None) => {
-                    skipped_replies.insert(row.id);
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        target: "hz_server::pending_drain",
-                        kind = KIND_REPLY,
-                        id = %row.id,
-                        error = %err,
-                        "failed to persist completed pending-masking reply"
-                    );
-                    skipped_replies.insert(row.id);
+                    break;
                 }
             }
-        }
-        if !progressed {
-            break;
         }
     }
-
-    // 3. Comments (oldest first).
-    let mut skipped_comments = HashSet::new();
-    loop {
-        let batch = match state
-            .storage
-            .list_pending_masking_comments(BATCH_SIZE)
-            .await
-        {
-            Ok(rows) => rows,
-            Err(err) => {
-                tracing::warn!(
-                    target: "hz_server::pending_drain",
-                    error = %err,
-                    "failed to list pending-masking comments"
-                );
-                break;
-            }
-        };
-        let mut progressed = false;
-        for row in batch {
-            if skipped_comments.contains(&row.id) {
-                continue;
-            }
-            let Some(encrypted) = row.pending_text.as_deref() else {
-                tracing::warn!(
-                    target: "hz_server::pending_drain",
-                    kind = KIND_COMMENT,
-                    id = %row.id,
-                    reason = "missing_pending_text",
-                    "skipping pending-masking row without encrypted payload"
-                );
-                report.decrypt_failed += 1;
-                skipped_comments.insert(row.id);
-                continue;
-            };
-            let mut payload = match decrypt_comment(&state.pending_cipher, &row.id, encrypted) {
-                Ok(p) => p,
-                Err(err) => {
-                    tracing::warn!(
-                        target: "hz_server::pending_drain",
-                        kind = KIND_COMMENT,
-                        id = %row.id,
-                        reason = err.code(),
-                        "failed to decrypt pending-masking row; check HZ_PENDING_TEXT_KEY"
-                    );
-                    report.decrypt_failed += 1;
-                    skipped_comments.insert(row.id);
-                    continue;
-                }
-            };
-            let content_res = match local_pii
-                .mask(&payload.content, &payload.language, MaskKind::Comment)
-                .await
-            {
-                Ok(res) => res,
-                Err(err) => {
-                    payload.zeroize();
-                    tracing::warn!(
-                        target: "hz_server::pending_drain",
-                        kind = KIND_COMMENT,
-                        code = %err.code(),
-                        "local PII model unavailable during drain; retrying next tick"
-                    );
-                    report.aborted_model_unavailable = true;
-                    return report;
-                }
-            };
-            let masked_selected = if payload.selected_text.is_empty() {
-                String::new()
-            } else {
-                match local_pii
-                    .mask(&payload.selected_text, &payload.language, MaskKind::Comment)
-                    .await
-                {
-                    Ok(res) => res.masked_text,
-                    Err(err) => {
-                        payload.zeroize();
-                        tracing::warn!(
-                            target: "hz_server::pending_drain",
-                            kind = KIND_COMMENT,
-                            code = %err.code(),
-                            "local PII model unavailable during drain; retrying next tick"
-                        );
-                        report.aborted_model_unavailable = true;
-                        return report;
-                    }
-                }
-            };
-            payload.zeroize();
-
-            match state
-                .storage
-                .complete_pending_comment_masking(
-                    CompletePendingComment {
-                        id: row.id.clone(),
-                        selected_text: masked_selected,
-                        content: content_res.masked_text,
-                    },
-                    state.now(),
-                )
-                .await
-            {
-                Ok(true) => {
-                    progressed = true;
-                    report.comments_drained += 1;
-                }
-                Ok(false) => {
-                    skipped_comments.insert(row.id);
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        target: "hz_server::pending_drain",
-                        kind = KIND_COMMENT,
-                        id = %row.id,
-                        error = %err,
-                        "failed to persist completed pending-masking comment"
-                    );
-                    skipped_comments.insert(row.id);
-                }
-            }
-        }
-        if !progressed {
-            break;
-        }
-    }
-
     report
+}
+
+async fn model_answers(client: &LocalPiiClient) -> bool {
+    match client.check().await {
+        Ok(()) => true,
+        Err(err) => {
+            tracing::warn!(
+                target: "hz_server::pending_drain",
+                code = %err.code(),
+                "local PII model unavailable during drain; retrying next tick"
+            );
+            false
+        }
+    }
+}
+
+async fn drain_letter(state: &AppState, local_pii: &LocalPiiClient, id: &str) -> Outcome {
+    let row = match state.storage.pending_masking_letter(id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => return Outcome::Left,
+        Err(err) => return storage_failed(id, &err),
+    };
+    let Some(encrypted) = row.pending_text.as_deref() else {
+        return Outcome::Unreadable("missing_pending_text");
+    };
+    let mut payload = match decrypt_letter(&state.pending_cipher, id, encrypted) {
+        Ok(payload) => payload,
+        Err(err) => return Outcome::Unreadable(err.code()),
+    };
+    let masked = mask_both(
+        local_pii,
+        &payload.raw_text,
+        &payload.processed_text,
+        &payload.language,
+        MaskKind::Letter,
+    )
+    .await;
+    payload.zeroize();
+    let (raw, processed) = match masked {
+        Ok(masked) => masked,
+        Err(outcome) => return outcome,
+    };
+
+    let mut risk_level = row
+        .risk_level
+        .combine_for_letter(raw.risk_hint.minimum_risk_level())
+        .combine_for_letter(processed.risk_hint.minimum_risk_level());
+    for text in [&raw.masked_text, &processed.masked_text] {
+        if let Some(level) = screen_risk_level(text) {
+            risk_level = risk_level.combine_for_letter(level);
+        }
+    }
+    let now = state.now();
+    let update = CompletePendingLetter {
+        id: row.id,
+        masked_from: encrypted.to_owned(),
+        raw_text: raw.masked_text,
+        processed_text: processed.masked_text,
+        risk_level,
+    };
+    let letter = match state
+        .storage
+        .complete_pending_letter_masking(update, now)
+        .await
+    {
+        Ok(Some(letter)) => letter,
+        Ok(None) => return Outcome::Left,
+        Err(err) => return storage_failed(id, &err),
+    };
+    if letter.status != LetterStatus::Draft {
+        // Again for a letter announced while it waited: now it can be opened.
+        if should_show_support_resources(letter.risk_level) {
+            announce(state, ModerationTargetType::Letter, id, letter.risk_level);
+        }
+        if letter.pool == LetterPool::Counselor && letter.status != LetterStatus::Rejected {
+            state.bus.publish(HzEvent::CounselLetter(CounselLetter {
+                letter_id: letter.id,
+                risk_level: letter.risk_level,
+                at: now,
+            }));
+        }
+    }
+    Outcome::Drained
+}
+
+async fn drain_reply(state: &AppState, local_pii: &LocalPiiClient, id: &str) -> Outcome {
+    let row = match state.storage.pending_masking_reply(id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => return Outcome::Left,
+        Err(err) => return storage_failed(id, &err),
+    };
+    let Some(encrypted) = row.pending_text.as_deref() else {
+        return Outcome::Unreadable("missing_pending_text");
+    };
+    let mut payload = match decrypt_reply(&state.pending_cipher, id, encrypted) {
+        Ok(payload) => payload,
+        Err(err) => return Outcome::Unreadable(err.code()),
+    };
+    let masked = mask_both(
+        local_pii,
+        &payload.raw_text,
+        &payload.coached_text,
+        &payload.language,
+        MaskKind::Reply,
+    )
+    .await;
+    payload.zeroize();
+    let (raw, coached) = match masked {
+        Ok(masked) => masked,
+        Err(outcome) => return outcome,
+    };
+
+    let mut risk_level = row
+        .risk_level
+        .unwrap_or(RiskLevel::Sensitive)
+        .max(raw.risk_hint.minimum_risk_level())
+        .max(coached.risk_hint.minimum_risk_level());
+    for text in [&raw.masked_text, &coached.masked_text] {
+        if let Some(level) = screen_reply_risk_level(text) {
+            risk_level = risk_level.max(level);
+        }
+    }
+    let update = CompletePendingReply {
+        id: row.id,
+        raw_text: raw.masked_text,
+        coached_text: coached.masked_text,
+        risk_level,
+    };
+    match state
+        .storage
+        .complete_pending_reply_masking(update, state.now())
+        .await
+    {
+        Ok(Some(reply)) => {
+            if reply.risk_level.is_some_and(should_show_support_resources) {
+                let level = reply.risk_level.unwrap_or(risk_level);
+                announce(state, ModerationTargetType::Reply, id, level);
+            }
+            Outcome::Drained
+        }
+        Ok(None) => Outcome::Left,
+        Err(err) => storage_failed(id, &err),
+    }
+}
+
+async fn drain_comment(state: &AppState, local_pii: &LocalPiiClient, id: &str) -> Outcome {
+    let row = match state.storage.pending_masking_comment(id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => return Outcome::Left,
+        Err(err) => return storage_failed(id, &err),
+    };
+    let Some(encrypted) = row.pending_text.as_deref() else {
+        return Outcome::Unreadable("missing_pending_text");
+    };
+    let mut payload = match decrypt_comment(&state.pending_cipher, id, encrypted) {
+        Ok(payload) => payload,
+        Err(err) => return Outcome::Unreadable(err.code()),
+    };
+    let masked = async {
+        let content = mask(
+            local_pii,
+            &payload.content,
+            &payload.language,
+            MaskKind::Comment,
+        )
+        .await?;
+        let selected = if payload.selected_text.is_empty() {
+            String::new()
+        } else {
+            mask(
+                local_pii,
+                &payload.selected_text,
+                &payload.language,
+                MaskKind::Comment,
+            )
+            .await?
+            .masked_text
+        };
+        Ok((content.masked_text, selected))
+    }
+    .await;
+    payload.zeroize();
+    let (content, selected_text) = match masked {
+        Ok(masked) => masked,
+        Err(outcome) => return outcome,
+    };
+    let update = CompletePendingComment {
+        id: row.id,
+        selected_text,
+        content,
+    };
+    match state
+        .storage
+        .complete_pending_comment_masking(update, state.now())
+        .await
+    {
+        Ok(true) => Outcome::Drained,
+        Ok(false) => Outcome::Left,
+        Err(err) => storage_failed(id, &err),
+    }
+}
+
+/// Masks what was written and what is shown of it (often the same text).
+async fn mask_both(
+    client: &LocalPiiClient,
+    written: &str,
+    shown: &str,
+    language: &str,
+    kind: MaskKind,
+) -> Result<(LocalPiiResult, LocalPiiResult), Outcome> {
+    let first = mask(client, written, language, kind).await?;
+    let second = if shown == written {
+        first.clone()
+    } else {
+        mask(client, shown, language, kind).await?
+    };
+    Ok((first, second))
+}
+
+fn announce(state: &AppState, target: ModerationTargetType, id: &str, risk_level: RiskLevel) {
+    state.bus.publish(HzEvent::ModerationAlert(ModerationAlert {
+        target_type: target.as_str().to_owned(),
+        target_id: id.to_owned(),
+        risk_level,
+        action: action::SAFETY_ROUTED.to_owned(),
+        at: state.now(),
+        masking_pending: None,
+    }));
+}
+
+fn storage_failed(id: &str, err: &StorageError) -> Outcome {
+    tracing::warn!(
+        target: "hz_server::pending_drain",
+        %id,
+        error = %err,
+        "the database refused a row that waits for masking"
+    );
+    Outcome::Refused
 }
 
 /// Background daemon started when `HZ_AI_PII_ENABLED=true`. Periodically drains
 /// rows parked in `mask_state = 'PENDING'` until `stop` turns `true`.
 pub async fn watch_pending_masking(state: AppState, mut stop: watch::Receiver<bool>) {
+    let mut retries = MaskingRetries::default();
+    let mut wait = DRAIN_INTERVAL;
     loop {
         let stopped = tokio::select! {
             _ = stop.wait_for(|stopped| *stopped) => true,
-            () = tokio::time::sleep(DRAIN_INTERVAL) => false,
+            () = tokio::time::sleep(wait) => false,
         };
         if stopped {
             break;
         }
-        let report = drain_pending_once(&state).await;
+        let report = drain_pending_once(&state, &mut retries).await;
+        // A long queue goes on at once, and a crisis that came meanwhile is
+        // first in the next pass.
+        wait = if report.more {
+            Duration::ZERO
+        } else {
+            DRAIN_INTERVAL
+        };
         if report.total_drained() > 0 {
             tracing::info!(
                 target: "hz_server::pending_drain",
@@ -649,8 +678,72 @@ pub async fn watch_pending_masking(state: AppState, mut stop: watch::Receiver<bo
                 replies = report.replies_drained,
                 comments = report.comments_drained,
                 decrypt_failed = report.decrypt_failed,
+                masking_failed = report.masking_failed,
                 "drained pending local-PII masking rows"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: &str, crisis: bool) -> PendingMaskingItem {
+        PendingMaskingItem {
+            kind: PendingMaskingKind::Letter,
+            id: id.to_owned(),
+            crisis,
+            updated_at: chrono::DateTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn a_crisis_keeps_its_place_for_its_first_tries() {
+        let (crisis, plain) = (item("crisis", true), item("plain", false));
+        let mut retries = MaskingRetries::default();
+        let start = Duration::ZERO;
+        let ranks: Vec<_> = (0..5)
+            .map(|_| {
+                retries.failed(&crisis, start);
+                retries.failed(&plain, start);
+                (retries.rank(&crisis), retries.rank(&plain))
+            })
+            .collect();
+        assert_eq!(ranks, [(0, 1), (0, 2), (3, 3), (4, 4), (5, 5)]);
+        // The text its writer sends instead starts afresh.
+        let changed = PendingMaskingItem {
+            updated_at: chrono::DateTime::UNIX_EPOCH + chrono::Duration::seconds(1),
+            ..crisis
+        };
+        assert!(retries.is_due(&changed, start) && retries.failures(&changed) == 0);
+        // Neither an outage nor the database costs a text its place.
+        assert!(!retries.took_the_model_down(&changed));
+        assert!(retries.is_due(&changed, start));
+        retries.refused(&changed, start);
+        assert!(!retries.is_due(&changed, start) && retries.is_due(&changed, FIRST_RETRY));
+        assert_eq!(retries.failures(&changed), 0);
+        assert!(retries.took_the_model_down(&changed));
+    }
+
+    #[test]
+    fn a_row_that_keeps_failing_is_tried_ever_more_rarely() {
+        let (bad, good) = (item("bad", false), item("good", false));
+        let start = Duration::from_secs(1_000);
+        let mut retries = MaskingRetries::default();
+        assert!(retries.is_due(&bad, start));
+        let mut waits = Vec::new();
+        for _ in 0..40 {
+            retries.failed(&bad, start);
+            waits.push((retries.0[&bad].not_before - start).as_secs());
+        }
+        assert_eq!(waits[..6], [30, 60, 120, 240, 480, 600]);
+        assert!(waits[5..].iter().all(|wait| *wait == 600), "{waits:?}");
+        assert!(!retries.is_due(&bad, start + Duration::from_secs(599)));
+        assert!(retries.is_due(&bad, start + Duration::from_secs(600)));
+        assert_eq!((retries.failures(&bad), retries.failures(&good)), (40, 0));
+        // Forgotten once it no longer waits.
+        retries.keep_only(&[good]);
+        assert_eq!(retries.failures(&bad), 0);
     }
 }

@@ -8,7 +8,7 @@
 import { useSyncExternalStore } from "react";
 import type { ModerationAlert } from "@/lib/api/types.gen";
 
-export type LiveAlert = Pick<ModerationAlert, "targetType" | "targetId" | "riskLevel" | "at">;
+export type LiveAlert = Pick<ModerationAlert, "targetType" | "targetId" | "riskLevel" | "at" | "maskingPending">;
 
 interface LiveAlerts {
   /** Newest first, one per target. */
@@ -32,11 +32,14 @@ function publish(next: LiveAlerts): void {
 const isTarget = (alert: LiveAlert, targetType: string, targetId: string) =>
   alert.targetType === targetType && alert.targetId === targetId;
 
-/** Keeps an alert that just came. One for a target already listed replaces it (its risk may have changed). */
-export function recordLiveAlert({ targetType, targetId, riskLevel, at }: LiveAlert): void {
+/**
+ * Keeps an alert that just came. One for a target already listed replaces it: its risk may have changed, or its personal
+ * data is masked by now and it can be opened.
+ */
+export function recordLiveAlert({ targetType, targetId, riskLevel, at, maskingPending }: LiveAlert): void {
   const others = current.alerts.filter((alert) => !isTarget(alert, targetType, targetId));
   publish({
-    alerts: [{ targetType, targetId, riskLevel, at }, ...others].slice(0, MAX_KEPT),
+    alerts: [{ targetType, targetId, riskLevel, at, maskingPending }, ...others].slice(0, MAX_KEPT),
     received: current.received + 1
   });
 }

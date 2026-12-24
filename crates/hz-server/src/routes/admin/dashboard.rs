@@ -127,6 +127,7 @@ pub async fn dashboard(
         counselor_queue: Some(metrics.counselor_queue),
         active_counselors: Some(metrics.active_counselors),
         pending_masking_count: Some(metrics.pending_masking_count),
+        pending_masking_crisis: Some(metrics.pending_masking_crisis),
         emotion_radar: retired_emotion_radar(),
         calendar,
         generated_at: rfc3339(now),

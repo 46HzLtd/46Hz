@@ -2290,6 +2290,15 @@ public sealed record DashboardResponse
     public long? PendingMaskingCount { get; init; }
 
     /// <summary>
+    /// Those of `pendingMaskingCount` that are sent letters and replies read as
+    /// a crisis: nobody can open one before it is masked. Absent from older
+    /// servers.
+    /// </summary>
+    [JsonPropertyName("pendingMaskingCrisis")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PendingMaskingCrisis { get; init; }
+
+    /// <summary>
     /// `pendingLetters + pendingReplies`.
     /// </summary>
     [JsonPropertyName("pendingModeration")]
@@ -4520,6 +4529,15 @@ public sealed record ModerationAlert
 
     [JsonPropertyName("at")]
     public required DateTimeOffset At { get; init; }
+
+    /// <summary>
+    /// The personal data in the text is still being masked: nobody can open it
+    /// yet (its review page answers 404). The alert comes again, without this,
+    /// when it can be read. Absent otherwise and from older servers.
+    /// </summary>
+    [JsonPropertyName("maskingPending")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? MaskingPending { get; init; }
 
     [JsonPropertyName("riskLevel")]
     public required RiskLevel RiskLevel { get; init; }

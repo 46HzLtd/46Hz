@@ -9407,6 +9407,14 @@
             "format": "int64",
             "description": "Letters, replies and passage comments temporarily waiting for Stage 1\nlocal PII masking (`mask_state = 'PENDING'`). Zero when healthy. Absent\nfrom older servers."
           },
+          "pendingMaskingCrisis": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Those of `pendingMaskingCount` that are sent letters and replies read as\na crisis: nobody can open one before it is masked. Absent from older\nservers."
+          },
           "pendingModeration": {
             "type": "integer",
             "format": "int64",
@@ -11779,6 +11787,13 @@
           "at": {
             "type": "string",
             "format": "date-time"
+          },
+          "maskingPending": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The personal data in the text is still being masked: nobody can open it\nyet (its review page answers 404). The alert comes again, without this,\nwhen it can be read. Absent otherwise and from older servers."
           },
           "riskLevel": {
             "$ref": "#/components/schemas/RiskLevel"

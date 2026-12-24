@@ -1840,25 +1840,26 @@ impl StorageEngine for SqlStorage {
         self.count_pending_masking_impl().await
     }
 
-    async fn list_pending_masking_letters(
-        &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingLetter>> {
-        self.list_pending_masking_letters_impl(limit).await
+    async fn pending_masking_queue(&self, limit: u32) -> StorageResult<Vec<PendingMaskingItem>> {
+        self.pending_masking_queue_impl(limit).await
     }
 
-    async fn list_pending_masking_replies(
+    async fn pending_masking_letter(
         &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingReply>> {
-        self.list_pending_masking_replies_impl(limit).await
+        id: &str,
+    ) -> StorageResult<Option<PendingMaskingLetter>> {
+        self.pending_masking_letter_impl(id).await
     }
 
-    async fn list_pending_masking_comments(
+    async fn pending_masking_reply(&self, id: &str) -> StorageResult<Option<PendingMaskingReply>> {
+        self.pending_masking_reply_impl(id).await
+    }
+
+    async fn pending_masking_comment(
         &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingComment>> {
-        self.list_pending_masking_comments_impl(limit).await
+        id: &str,
+    ) -> StorageResult<Option<PendingMaskingComment>> {
+        self.pending_masking_comment_impl(id).await
     }
 
     async fn complete_pending_letter_masking(

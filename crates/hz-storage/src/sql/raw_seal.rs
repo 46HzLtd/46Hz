@@ -17,8 +17,8 @@ use super::{
 use crate::engine::{
     ApplySealedRawComment, ApplySealedRawLetter, ApplySealedRawReply, CompletePendingComment,
     CompletePendingLetter, CompletePendingReply, PendingMaskingComment, PendingMaskingCounts,
-    PendingMaskingLetter, PendingMaskingReply, RawSealData, UnsealedRawComment, UnsealedRawCounts,
-    UnsealedRawLetter, UnsealedRawReply,
+    PendingMaskingItem, PendingMaskingKind, PendingMaskingLetter, PendingMaskingReply, RawSealData,
+    UnsealedRawComment, UnsealedRawCounts, UnsealedRawLetter, UnsealedRawReply,
 };
 use crate::error::{StorageError, StorageResult};
 
@@ -251,86 +251,116 @@ impl SqlStorage {
         })
     }
 
-    pub(super) async fn list_pending_masking_letters_impl(
+    pub(super) async fn pending_masking_queue_impl(
         &self,
         limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingLetter>> {
+    ) -> StorageResult<Vec<PendingMaskingItem>> {
         let rows = sqlx::query(
-            "SELECT l.id, l.author_id, l.status, l.pool, l.risk_level, l.language, l.pending_text \
-             FROM letters l \
-             WHERE l.mask_state = 'PENDING' \
-             ORDER BY l.created_at ASC, l.id ASC LIMIT $1",
+            "SELECT kind, id, place, updated_at FROM ( \
+               SELECT 'LETTER' AS kind, id, created_at, updated_at, \
+                      CASE WHEN status = 'DRAFT' THEN 2 WHEN risk_level IN ('HIGH', 'BLOCKED') THEN 0 ELSE 1 END AS place \
+               FROM letters WHERE mask_state = 'PENDING' \
+               UNION ALL \
+               SELECT 'REPLY', id, created_at, updated_at, \
+                      CASE WHEN risk_level IN ('HIGH', 'BLOCKED') THEN 0 ELSE 1 END \
+               FROM replies WHERE mask_state = 'PENDING' \
+               UNION ALL \
+               SELECT 'COMMENT', id, created_at, updated_at, 1 \
+               FROM letter_comments WHERE mask_state = 'PENDING' \
+             ) waiting ORDER BY place ASC, created_at ASC, id ASC LIMIT $1",
         )
-        .bind(limit_or(limit, DEFAULT_BATCH, MAX_BATCH))
+        .bind(i64::from(limit))
         .fetch_all(&self.pool)
         .await?;
         rows.iter()
             .map(|row| {
-                Ok(PendingMaskingLetter {
+                Ok(PendingMaskingItem {
+                    kind: match row.text("kind")?.as_str() {
+                        "LETTER" => PendingMaskingKind::Letter,
+                        "REPLY" => PendingMaskingKind::Reply,
+                        _ => PendingMaskingKind::Comment,
+                    },
                     id: row.text("id")?,
-                    author_id: row.text("author_id")?,
-                    status: row.wire("status")?,
-                    pool: row.wire("pool")?,
-                    risk_level: row.wire("risk_level")?,
-                    language: row.text("language")?,
-                    pending_text: row.opt_text("pending_text")?,
+                    crisis: row.int("place")? == 0,
+                    updated_at: row.ts("updated_at")?,
                 })
             })
             .collect()
     }
 
-    pub(super) async fn list_pending_masking_replies_impl(
+    pub(super) async fn pending_masking_letter_impl(
         &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingReply>> {
-        let rows = sqlx::query(
+        id: &str,
+    ) -> StorageResult<Option<PendingMaskingLetter>> {
+        sqlx::query(
+            "SELECT l.id, l.author_id, l.status, l.pool, l.risk_level, l.language, l.pending_text \
+             FROM letters l WHERE l.id = $1 AND l.mask_state = 'PENDING'",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(|row| {
+            Ok(PendingMaskingLetter {
+                id: row.text("id")?,
+                author_id: row.text("author_id")?,
+                status: row.wire("status")?,
+                pool: row.wire("pool")?,
+                risk_level: row.wire("risk_level")?,
+                language: row.text("language")?,
+                pending_text: row.opt_text("pending_text")?,
+            })
+        })
+        .transpose()
+    }
+
+    pub(super) async fn pending_masking_reply_impl(
+        &self,
+        id: &str,
+    ) -> StorageResult<Option<PendingMaskingReply>> {
+        sqlx::query(
             "SELECT r.id, r.letter_id, r.responder_id, r.status, r.risk_level, \
              l.language AS letter_language, r.pending_text \
              FROM replies r JOIN letters l ON l.id = r.letter_id \
-             WHERE r.mask_state = 'PENDING' \
-             ORDER BY r.created_at ASC, r.id ASC LIMIT $1",
+             WHERE r.id = $1 AND r.mask_state = 'PENDING'",
         )
-        .bind(limit_or(limit, DEFAULT_BATCH, MAX_BATCH))
-        .fetch_all(&self.pool)
-        .await?;
-        rows.iter()
-            .map(|row| {
-                Ok(PendingMaskingReply {
-                    id: row.text("id")?,
-                    letter_id: row.text("letter_id")?,
-                    responder_id: row.text("responder_id")?,
-                    status: row.wire("status")?,
-                    risk_level: row.opt_wire("risk_level")?,
-                    letter_language: row.text("letter_language")?,
-                    pending_text: row.opt_text("pending_text")?,
-                })
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(|row| {
+            Ok(PendingMaskingReply {
+                id: row.text("id")?,
+                letter_id: row.text("letter_id")?,
+                responder_id: row.text("responder_id")?,
+                status: row.wire("status")?,
+                risk_level: row.opt_wire("risk_level")?,
+                letter_language: row.text("letter_language")?,
+                pending_text: row.opt_text("pending_text")?,
             })
-            .collect()
+        })
+        .transpose()
     }
 
-    pub(super) async fn list_pending_masking_comments_impl(
+    pub(super) async fn pending_masking_comment_impl(
         &self,
-        limit: u32,
-    ) -> StorageResult<Vec<PendingMaskingComment>> {
-        let rows = sqlx::query(
+        id: &str,
+    ) -> StorageResult<Option<PendingMaskingComment>> {
+        sqlx::query(
             "SELECT c.id, c.letter_id, l.language AS letter_language, c.pending_text \
              FROM letter_comments c JOIN letters l ON l.id = c.letter_id \
-             WHERE c.mask_state = 'PENDING' \
-             ORDER BY c.created_at ASC, c.id ASC LIMIT $1",
+             WHERE c.id = $1 AND c.mask_state = 'PENDING'",
         )
-        .bind(limit_or(limit, DEFAULT_BATCH, MAX_BATCH))
-        .fetch_all(&self.pool)
-        .await?;
-        rows.iter()
-            .map(|row| {
-                Ok(PendingMaskingComment {
-                    id: row.text("id")?,
-                    letter_id: row.text("letter_id")?,
-                    letter_language: row.text("letter_language")?,
-                    pending_text: row.opt_text("pending_text")?,
-                })
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(|row| {
+            Ok(PendingMaskingComment {
+                id: row.text("id")?,
+                letter_id: row.text("letter_id")?,
+                letter_language: row.text("letter_language")?,
+                pending_text: row.opt_text("pending_text")?,
             })
-            .collect()
+        })
+        .transpose()
     }
 
     pub(super) async fn complete_pending_letter_masking_impl(
@@ -401,11 +431,11 @@ async fn complete_pending_letter_tx(
         old_status
     };
 
-    sqlx::query(
+    let done = sqlx::query(
         "UPDATE letters \
          SET raw_text = $1, processed_text = $2, risk_level = $3, status = $4, \
              mask_state = 'FULL', pending_text = NULL, updated_at = $5 \
-         WHERE id = $6 AND mask_state = 'PENDING'",
+         WHERE id = $6 AND mask_state = 'PENDING' AND pending_text = $7",
     )
     .bind(update.raw_text.as_str())
     .bind(update.processed_text.as_str())
@@ -413,8 +443,12 @@ async fn complete_pending_letter_tx(
     .bind(new_status.as_str())
     .bind(ms(now))
     .bind(letter.id.as_str())
+    .bind(update.masked_from.as_str())
     .execute(&mut *conn)
     .await?;
+    if done.rows_affected() == 0 {
+        return Ok(None);
+    }
 
     if old_status != LetterStatus::Draft && escalated {
         escalate_origin_to_troubling_tx(

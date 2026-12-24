@@ -178,6 +178,11 @@ describe("crisis alert helpers", () => {
     expect(alertTargetPath(alert())).toBe("/admin/replies/r-1");
     expect(alertTargetPath(alert({ targetType: "LETTER", targetId: "l 9" }))).toBe("/admin/letters/l%209");
     expect(alertTargetPath(alert({ targetType: "COMMENT", targetId: "c-1" }))).toBe("/admin");
+    // Nothing to open while its personal data is being masked.
+    expect(alertTargetPath(alert({ maskingPending: true }))).toBe("/admin");
+    // The later "it can be read now" is a notification of its own, not a silent change of this one.
+    expect(alertNotificationTag(alert({ maskingPending: true }))).not.toBe(alertNotificationTag(alert()));
+    expect(alertNotificationText(alert({ maskingPending: true }), (key) => key).body).toBe("admin.alertNotifyBodyMasking");
   });
 
   it("knows when the browser cannot notify", () => {

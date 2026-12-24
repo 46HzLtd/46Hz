@@ -112,6 +112,21 @@ describe("StaffAlertBar", () => {
     expect(bar()?.textContent).toContain(en("admin.liveAlertReply", { riskLevel: en("status.BLOCKED") }));
   });
 
+  it("says that a crisis is still being masked, and opens it once that is done", async () => {
+    await render(page());
+    await arrive({ targetId: "l-1", maskingPending: true });
+    // Its review page does not exist yet: the way leads to the dashboard, which says what waits.
+    expect(links()).toEqual(["/admin"]);
+    const waiting = en("admin.liveAlertMasking", { riskLevel: en("status.HIGH") });
+    expect(bar()?.textContent).toContain(waiting);
+    expect(announced()).toContain(waiting);
+
+    await arrive({ targetId: "l-1" });
+    expect(links()).toEqual(["/admin/letters/l-1"]);
+    expect(bar()?.textContent).not.toContain(waiting);
+    expect(announced()).toContain(en("admin.liveAlertHighRisk", { riskLevel: en("status.HIGH") }));
+  });
+
   it("keeps the alerts when the person goes to another console page", async () => {
     await render(page("users"));
     await arrive({});

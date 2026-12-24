@@ -391,6 +391,11 @@ function Dashboard({ role }: { role: StaffRole }) {
       {(data.pendingMaskingCount ?? 0) > 0 ? (
         <p role="note" data-testid="pending-masking-warning" className={`mb-4 ${NOTE}`}>
           {t("admin.pendingMaskingWarning", { count: String(data.pendingMaskingCount ?? 0) })}
+          {(data.pendingMaskingCrisis ?? 0) > 0 ? (
+            <strong className="mt-1 block">
+              {t("admin.pendingMaskingCrisis", { count: String(data.pendingMaskingCrisis ?? 0) })}
+            </strong>
+          ) : null}
         </p>
       ) : null}
 

@@ -26,6 +26,7 @@
 //! **Privacy**: input text, model raw output and the local API key are never
 //! logged.
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -60,6 +61,17 @@ pub const MAX_MODEL_MASKED_RATIO: f64 = 0.55;
 /// triggers (short one-line comments like `"김철수, 나야"` legitimately have a
 /// high masked share).
 pub const MASS_MASK_MIN_CHARS: usize = 20;
+
+/// Characters of one part when a text is masked in parts
+/// ([`LocalPiiClient::mask_in_parts`]): its answer fits well into
+/// [`DEFAULT_LOCAL_PII_MAX_TOKENS`].
+const PART_CHARS: usize = 400;
+/// A part shorter than this is not cut again.
+const SMALLEST_PART_CHARS: usize = 120;
+/// Characters two parts share, so that a name on the cut is whole in one of them.
+const PART_OVERLAP_CHARS: usize = 40;
+/// What [`LocalPiiClient::check`] asks about: it holds nothing to find.
+const CHECK_TEXT: &str = "오늘은 날씨가 맑아요.";
 
 /// Battle-tested v1 system prompt for span-only personal-identifier detection.
 pub const LOCAL_PII_SYSTEM_PROMPT: &str = r#"You mark personal identifiers in one short message so that another program can hide them. You never rewrite the message.
@@ -228,6 +240,63 @@ impl LocalRiskHint {
             }
         }
     }
+
+    /// What two parts of one text say together.
+    const fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (LocalRiskHint::None, hint) | (hint, LocalRiskHint::None) => hint,
+            (LocalRiskHint::SelfHarm, LocalRiskHint::SelfHarm) => LocalRiskHint::SelfHarm,
+            (LocalRiskHint::HarmOthers, LocalRiskHint::HarmOthers) => LocalRiskHint::HarmOthers,
+            _ => LocalRiskHint::Both,
+        }
+    }
+}
+
+/// Whether a failed masking says something about this text rather than about
+/// the model: an answer that was cut off or refused, a text too long for it, a
+/// call that took too long. Another text may well succeed. A model that cannot
+/// be reached or is still loading fails for every text.
+pub fn failure_is_about_the_text(err: &AiError) -> bool {
+    match err {
+        AiError::InvalidResponse(_) | AiError::Timeout => true,
+        AiError::Http { status, .. } => matches!(status, 400 | 413 | 422 | 500),
+        AiError::Unconfigured(_) | AiError::Network(_) => false,
+    }
+}
+
+/// Cuts `text` into parts of at most `max` characters: in the second half of
+/// each, after the end of a sentence or a line, else after a space, else where
+/// the room ends. The next part begins with the last words of the one before
+/// ([`PART_OVERLAP_CHARS`]), because a name may hold a space or a full stop.
+fn split_parts(text: &str, max: usize) -> Vec<&str> {
+    let overlap = PART_OVERLAP_CHARS.min(max / 4);
+    let mut parts = Vec::new();
+    let mut rest = text;
+    while let Some((limit, _)) = rest.char_indices().nth(max) {
+        let half = rest.char_indices().nth(max / 2).map_or(0, |(at, _)| at);
+        let after_last = |wanted: fn(char) -> bool| {
+            rest[half..limit]
+                .char_indices()
+                .rfind(|(_, c)| wanted(*c))
+                .map(|(at, c)| half + at + c.len_utf8())
+        };
+        let end = after_last(|c| matches!(c, '\n' | '.' | '!' | '?' | '。' | '！' | '？'))
+            .or_else(|| after_last(char::is_whitespace))
+            .unwrap_or(limit);
+        let part = &rest[..end];
+        parts.push(part);
+        // Back by the overlap, and a little further to the start of a word. A
+        // part is longer than both together, so every step moves on.
+        let mut back = part.char_indices().rev();
+        let shared = back.by_ref().take(overlap).last().map_or(end, |(at, _)| at);
+        let word = back
+            .take(overlap / 2)
+            .find(|(_, c)| c.is_whitespace())
+            .map(|(at, c)| at + c.len_utf8());
+        rest = &rest[word.unwrap_or(shared)..];
+    }
+    parts.push(rest);
+    parts
 }
 
 /// Configuration for [`LocalPiiClient`] (defaults to disabled).
@@ -419,7 +488,7 @@ pub struct ApplyReport {
 }
 
 /// Output of one local PII masking pass.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct LocalPiiResult {
     pub masked_text: String,
     pub risk_hint: LocalRiskHint,
@@ -503,6 +572,70 @@ impl LocalPiiClient {
             raw_out.completion_tokens,
             raw_out.thought_leaked,
         )
+    }
+
+    /// [`Self::mask`] for a text the model could not answer for as a whole: it
+    /// reads the text in parts, and what it finds in one part is masked in all of
+    /// it. For the background queue, not for a person who waits.
+    ///
+    /// Without the mass-deletion guard: a text that is masked too much is of
+    /// little use, one that never leaves the queue is of none.
+    pub async fn mask_in_parts(
+        &self,
+        text: &str,
+        lang: &str,
+        kind: MaskKind,
+    ) -> Result<LocalPiiResult, AiError> {
+        if !self.config.enabled {
+            return Err(AiError::Unconfigured(Provider::OpenAi));
+        }
+        let ruled = rule_mask(text, lang, kind);
+        let mut parts: VecDeque<&str> = split_parts(&ruled, PART_CHARS).into();
+        let mut spans: Vec<PiiSpan> = Vec::new();
+        let mut hint = LocalRiskHint::None;
+        while let Some(part) = parts.pop_front() {
+            if part.trim().is_empty() {
+                continue;
+            }
+            match self.call_model(part).await {
+                Ok(out) => {
+                    hint = hint.and(out.risk_hint);
+                    for span in out.spans {
+                        if !spans.contains(&span) {
+                            spans.push(span);
+                        }
+                    }
+                }
+                // Cut off, or too slow: half of it takes half as long.
+                Err(AiError::InvalidResponse(_) | AiError::Timeout)
+                    if part.chars().count() > SMALLEST_PART_CHARS =>
+                {
+                    let half = part.chars().count().div_ceil(2);
+                    for piece in split_parts(part, half).into_iter().rev() {
+                        parts.push_front(piece);
+                    }
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        apply_and_finish(
+            &ruled,
+            &spans,
+            lang,
+            kind,
+            false,
+            LocalPiiResult {
+                risk_hint: hint,
+                ..LocalPiiResult::default()
+            },
+        )
+    }
+
+    /// Whether the model answers at all, asked about a short fixed text. After a
+    /// failure it tells a text the model cannot answer for from a model that is
+    /// down, still loading or hanging.
+    pub async fn check(&self) -> Result<(), AiError> {
+        self.detect_spans(CHECK_TEXT).await.map(drop)
     }
 
     /// Calls the local server on already rule-masked text and parses its JSON.
@@ -731,8 +864,36 @@ pub fn mask_from_ruled_and_spans(
     completion_tokens: Option<u64>,
     thought_leaked: bool,
 ) -> Result<LocalPiiResult, AiError> {
+    apply_and_finish(
+        ruled,
+        spans,
+        lang,
+        kind,
+        true,
+        LocalPiiResult {
+            risk_hint,
+            server_ms,
+            prompt_tokens,
+            completion_tokens,
+            thought_leaked,
+            ..LocalPiiResult::default()
+        },
+    )
+}
+
+/// The deterministic stages of [`mask_from_ruled_and_spans`], written into
+/// `out`; `guarded`: refuse an answer that masks most of the text.
+fn apply_and_finish(
+    ruled: &str,
+    spans: &[PiiSpan],
+    lang: &str,
+    kind: MaskKind,
+    guarded: bool,
+    mut out: LocalPiiResult,
+) -> Result<LocalPiiResult, AiError> {
     let (after_spans, apply_report) = apply_spans(ruled, spans, lang);
-    if apply_report.non_ws_chars >= MASS_MASK_MIN_CHARS
+    if guarded
+        && apply_report.non_ws_chars >= MASS_MASK_MIN_CHARS
         && apply_report.masked_ratio > MAX_MODEL_MASKED_RATIO
     {
         tracing::warn!(
@@ -746,17 +907,10 @@ pub fn mask_from_ruled_and_spans(
         ));
     }
     let (after_suffix, suffix_spans) = suffix_mask(&after_spans, lang);
-    let masked_text = rule_mask(&after_suffix, lang, kind);
-    Ok(LocalPiiResult {
-        masked_text,
-        risk_hint,
-        apply_report,
-        suffix_spans,
-        server_ms,
-        prompt_tokens,
-        completion_tokens,
-        thought_leaked,
-    })
+    out.masked_text = rule_mask(&after_suffix, lang, kind);
+    out.apply_report = apply_report;
+    out.suffix_spans = suffix_spans;
+    Ok(out)
 }
 
 /// Applies the offline deterministic rule pass matching [`MaskKind`].
@@ -1587,6 +1741,61 @@ pub fn suffix_mask(text: &str, lang: &str) -> (String, Vec<PiiSpan>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_end_where_a_sentence_does_and_lose_nothing() {
+        let text = "첫 문장이에요. 둘째 문장이에요! 셋째 줄\n넷째 문장은 마침표가 없어요";
+        let parts = split_parts(text, 20);
+        assert_eq!(parts[0], "첫 문장이에요. 둘째 문장이에요!");
+        assert!(parts.iter().all(|p| p.chars().count() <= 20), "{parts:?}");
+        // Each part begins inside or right after the one before it.
+        let mut covered = 0;
+        for part in &parts {
+            let start = part.as_ptr() as usize - text.as_ptr() as usize;
+            assert!(start <= covered, "{parts:?}");
+            covered = start + part.len();
+        }
+        assert_eq!(covered, text.len());
+        assert_eq!(split_parts("짧아요", 400), ["짧아요"]);
+        assert_eq!(split_parts("", 400), [""]);
+        assert_eq!(split_parts("", 1), [""]);
+        assert_eq!(split_parts("가나다", 1), ["가", "나", "다"]);
+    }
+
+    /// Wherever the cut falls, a name is whole in one of the two parts.
+    #[test]
+    fn a_name_on_the_cut_is_whole_in_one_part() {
+        for (name, filler) in [
+            ("Grace Miller", "word "),
+            ("Dr. J. Miller", "word "),
+            ("김 가명", "글자 "),
+            ("陈子轩", "我"),
+            ("J. K. Miller", "我"),
+            ("Christopher Miller", "他们说。"),
+        ] {
+            for before in 0..180 {
+                let text = filler.repeat(before) + name + " " + &filler.repeat(180);
+                for max in [80, 120, 400] {
+                    let parts = split_parts(&text, max);
+                    assert!(parts.iter().all(|p| p.chars().count() <= max));
+                    assert!(
+                        parts.iter().any(|p| p.contains(name)),
+                        "{name} after {before}, parts of {max}: {parts:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn two_parts_keep_the_graver_hint() {
+        use LocalRiskHint as H;
+        assert_eq!(H::None.and(H::SelfHarm), H::SelfHarm);
+        assert_eq!(H::SelfHarm.and(H::None), H::SelfHarm);
+        assert_eq!(H::SelfHarm.and(H::HarmOthers), H::Both);
+        assert_eq!(H::Both.and(H::SelfHarm), H::Both);
+        assert_eq!(H::None.and(H::None), H::None);
+    }
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
