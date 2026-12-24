@@ -189,7 +189,7 @@
                             <TextBlock Text="{x:Bind Vm.Text.CheckOpenFolder, Mode=OneWay}" />
                         </StackPanel>
                     </Button>
-                    <InfoBar IsClosable="False" IsOpen="True" Message="{x:Bind Vm.Text.CheckNextSteps, Mode=OneWay}" Severity="Informational" />
+                    <InfoBar IsClosable="False" IsOpen="True" Message="{x:Bind Vm.Check.NextSteps, Mode=OneWay}" Severity="Informational" />
                 </StackPanel>
             </Border>
         </StackPanel>

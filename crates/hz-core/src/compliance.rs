@@ -214,6 +214,10 @@ pub const DISCLOSURE_NOTE_MAX: usize = 1000;
 /// Most targets one request names.
 pub const DISCLOSURE_MAX_TARGETS: usize = 500;
 
+/// What stands for the agency when a person gets their own records
+/// (`DisclosureGround::SubjectRequest`): there is none.
+pub const SUBJECT_REQUEST_AGENCY: &str = "SELF";
+
 /// Whether `value` is a SHA-256 digest as 64 lowercase hexadecimal digits.
 pub fn is_sha256_hex(value: &str) -> bool {
     value.len() == 64

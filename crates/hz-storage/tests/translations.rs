@@ -228,7 +228,7 @@ dual!(translation_crud_and_cascade);
 async fn upgrade_to_v21_adds_content_translations(s: SqlStorage) {
     assert_eq!(s.schema_version().await.unwrap(), 20);
     let version = s.run_migrations().await.unwrap();
-    assert_eq!(version, 22);
+    assert_eq!(version, 23);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 
@@ -277,7 +277,7 @@ mod upgrade_to_v21_adds_content_translations {
 async fn upgrade_to_v22_adds_anonymous_satisfaction(s: SqlStorage) {
     assert_eq!(s.schema_version().await.unwrap(), 21);
     let version = s.run_migrations().await.unwrap();
-    assert_eq!(version, 22);
+    assert_eq!(version, 23);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 

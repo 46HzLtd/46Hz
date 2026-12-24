@@ -51,7 +51,7 @@ public sealed record WrittenFileRow(string Label, string FileName);
 /// Step 3 of a bundle: the representative types the key's passphrase once, and hz-unseal opens every item in memory with
 /// one unlock (<c>open --bundle</c>), checks each against the signed manifest and, only when all match, writes the
 /// verified records, the provision record, the draft Art. 18(5) request and the receipt into the result folder (never
-/// over a file). The folder is chosen here; a new one under Documents is suggested.
+/// over a file); for a person who asked for their own records, the verified records and one answer to them. The folder is chosen here; a new one under Documents is suggested.
 /// </summary>
 /// <remarks>
 /// The password field is read only in <see cref="RunCommand"/>, right before the call, and cleared by that read; the
@@ -59,6 +59,7 @@ public sealed record WrittenFileRow(string Label, string FileName);
 /// </remarks>
 public sealed partial class CheckStepViewModel : ObservableObject
 {
+
     private readonly UnsealText _text;
     private readonly SessionContext _context;
     private readonly IUnsealPickers _pickers;
@@ -85,6 +86,9 @@ public sealed partial class CheckStepViewModel : ObservableObject
         _context.BundleChanged += (_, _) => Reset();
         _text.LocaleChanged += (_, _) => OnPropertyChanged(string.Empty);
     }
+
+    /// <summary>What to do with the files: print them for the agency, or send them to the person whose records they are.</summary>
+    public string NextSteps => _context.Current?.Bundle?.Request.IsOwnRecords == true ? _text.CheckAnswerNextSteps : _text.CheckNextSteps;
 
     public IAsyncRelayCommand ChangeFolderCommand { get; }
 
@@ -232,19 +236,34 @@ public sealed partial class CheckStepViewModel : ObservableObject
             }
             var written = result.Value!;
             BundleSha256 = written.BundleSha256;
+            var ownRecords = bundle.Request.IsOwnRecords;
             if (written.Files is { } files)
             {
-                Files.Add(new WrittenFileRow(_text.CheckProvision, files.Provision));
-                Files.Add(new WrittenFileRow(_text.CheckRequest, files.Request));
-                Files.Add(new WrittenFileRow(_text.CheckReceipt, files.Receipt));
+                Files.Add(new WrittenFileRow(ownRecords ? _text.CheckAnswer : _text.CheckProvision, files.Provision));
+                if (files.Request is { } request)
+                {
+                    Files.Add(new WrittenFileRow(_text.CheckRequest, request));
+                }
+                if (files.Receipt is { } receipt)
+                {
+                    Files.Add(new WrittenFileRow(_text.CheckReceipt, receipt));
+                }
                 Files.Add(new WrittenFileRow(
                     _text.Format(UnsealKeys.CheckRecords, ("count", files.Records.Count)),
                     string.Join(", ", files.Records)));
             }
             session.OutputFolder = OutputFolder;
             Succeeded = true;
-            Notice = new Notice(NoticeSeverity.Success, _text.Format(UnsealKeys.CheckSuccess, ("count", written.Items.Count)),
-                _text.CheckRecordsWarning);
+            OnPropertyChanged(nameof(NextSteps));
+            var title = _text.Format(UnsealKeys.CheckSuccess, ("count", written.Items.Count));
+            var others = written.Items.Where(item => item.OthersWriting).Select(item => item.Position.ToString(_text.Culture)).ToList();
+            // An old copy of a deleted letter may hold what others wrote under it: left out for the person, but an authority's
+            // paper that names the letter does not name that either.
+            var keep = ownRecords ? _text.CheckAnswerWarning : _text.CheckRecordsWarning;
+            var othersKey = ownRecords ? UnsealKeys.CheckOthersWriting : UnsealKeys.CheckOthersWritingAgency;
+            Notice = others.Count > 0
+                ? new Notice(NoticeSeverity.Warning, title, _text.Format(othersKey, ("positions", string.Join(", ", others))) + "\n" + keep)
+                : new Notice(NoticeSeverity.Success, title, keep);
         }
         finally
         {

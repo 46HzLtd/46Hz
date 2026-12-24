@@ -139,7 +139,7 @@ public sealed partial class BundleStepViewModel : ObservableObject
 
     public bool HasBundle => Info is not null;
 
-    public string Agency => Info?.Request.Agency ?? Display.None;
+    public string Agency => Info is not { } bundle ? Display.None : bundle.Request.IsOwnRecords ? _text.BundleSelf : bundle.Request.Agency;
 
     public string DocumentNumber => Info?.Request.DocumentNumber ?? Display.None;
 

@@ -18,6 +18,7 @@ import {
   focusFirstInvalid,
   requestErrorText
 } from "@/components/admin-requests-fields";
+import { OwnRecordsForm } from "@/components/admin-requests-own-records";
 import { STAFF_LABEL } from "@/components/staff-form-fields";
 import { buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -51,11 +52,13 @@ import {
   errorFor,
   formLevelErrors,
   groundKey,
+  isOwnRecords,
   itemKindKey,
   newTargetRow,
   noticeState,
   normalizeSha256,
   provisionTargetKey,
+  receiverName,
   requestFieldErrors,
   rfc3339ToLocalInput,
   type ProvisionFormState,
@@ -466,7 +469,9 @@ export function BundlePanel({ bundle, onClose }: { bundle: PendingBundle; onClos
               <Digest>{response.provision.bundleSha256}</Digest>
             </Slotted>
           </p>
-          <p className="text-xs leading-relaxed text-muted-foreground">{t("admin.requestsBundleNextSteps")}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {t(isOwnRecords(response.provision) ? "admin.requestsOwnNextSteps" : "admin.requestsBundleNextSteps")}
+          </p>
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button type="button" className={buttonVariants("primary")} onClick={savePendingBundle}>
               {saveClicked ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
@@ -601,6 +606,8 @@ export function ProvisionCard({
   const [receipt, setReceipt] = useState("");
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const emergency = provision.ground === "EMERGENCY";
+  // A person's own records: no agency signs a receipt, and there is nothing to tell them later.
+  const ownRecords = provision.ground === "SUBJECT_REQUEST";
   const [notice, setNotice] = useState(() => noticeForm(provision));
   const [noticeSaves, setNoticeSaves] = useState(0);
   const [noticeErrors, setNoticeErrors] = useState<RequestFieldError[]>([]);
@@ -690,8 +697,9 @@ export function ProvisionCard({
     ...(noticeFailure ? [noticeFailure] : [])
   ];
 
-  const noticeLine =
-    state === "secret"
+  const noticeLine = ownRecords
+    ? t("admin.requestsNoticeOwn")
+    : state === "secret"
       ? t("admin.requestsNoticeSecret")
       : state === "visible"
         ? t("admin.requestsNoticeVisible")
@@ -705,7 +713,7 @@ export function ProvisionCard({
       <div className="flex flex-wrap items-center gap-2">
         <StatusBadge tone={provision.ground === "EMERGENCY" ? "warning" : "neutral"}>{t(groundKey(provision.ground))}</StatusBadge>
         <h3 id={headingId} className="break-words text-sm font-bold text-foreground">
-          {t("admin.requestsDocumentLine", { agency: provision.agency, documentNumber: provision.documentNumber })}
+          {t("admin.requestsDocumentLine", { agency: receiverName(t, provision), documentNumber: provision.documentNumber })}
         </h3>
       </div>
       <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
@@ -731,6 +739,7 @@ export function ProvisionCard({
       <p className={`mt-2 text-xs font-medium ${state === "visible" ? "text-foreground" : "text-muted-foreground"}`}>{noticeLine}</p>
       {provision.note ? <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted-foreground">{provision.note}</p> : null}
 
+      {ownRecords ? null : (
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-border/70 bg-background/50 p-3.5">
           {provision.receiptSha256 && provision.receiptAt ? (
@@ -794,6 +803,7 @@ export function ProvisionCard({
           </SubmitButton>
         </form>
       </div>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button
@@ -829,6 +839,11 @@ export function ProvisionsSection({
   const pending = usePendingBundle();
   // Leaving the screen keeps an unconfirmed bundle for its return; a confirmed one leaves memory.
   useEffect(() => releasePendingBundle, []);
+  const unsavedBundle = pending !== null && !pending.confirmed;
+  const keepBundle = (response: ProvisionResponse) => {
+    setPendingBundle(response);
+    onChanged();
+  };
   return (
     <section aria-labelledby="requests-provisions-title" className="stationery-card p-6">
       <div className="flex items-start gap-3 border-b border-border/60 pb-4">
@@ -845,15 +860,10 @@ export function ProvisionsSection({
       <div className="mt-5 space-y-5">
         {pending ? <BundlePanel key={pending.response.provision.id} bundle={pending} onClose={dropPendingBundle} /> : null}
         {seal ? (
-          <ProvisionForm
-            limits={limits}
-            unsavedBundle={pending !== null && !pending.confirmed}
-            onDropBundle={dropPendingBundle}
-            onMade={(response) => {
-              setPendingBundle(response);
-              onChanged();
-            }}
-          />
+          <>
+            <ProvisionForm limits={limits} unsavedBundle={unsavedBundle} onDropBundle={dropPendingBundle} onMade={keepBundle} />
+            <OwnRecordsForm limits={limits} unsavedBundle={unsavedBundle} onDropBundle={dropPendingBundle} onMade={keepBundle} />
+          </>
         ) : (
           <p role="note" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
             {t("admin.requestsSealMissing")}

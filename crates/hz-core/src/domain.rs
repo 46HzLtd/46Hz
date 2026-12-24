@@ -442,17 +442,26 @@ wire_enum! {
     /// court order, and a written emergency request when a life is in
     /// imminent danger (Personal Information Protection Act, Art. 18(2)3).
     /// `PRESERVATION` opens nothing: it only keeps the named records from
-    /// being deleted.
+    /// being deleted. `SUBJECT_REQUEST` is no paper of an authority: the
+    /// person asked for their own records (Art. 35 of the same act), and what
+    /// leaves goes to them.
     DisclosureGround {
         Warrant => "WARRANT",
         CourtApprovedRequest => "COURT_APPROVED_REQUEST",
         CourtOrder => "COURT_ORDER",
         Emergency => "EMERGENCY",
         Preservation => "PRESERVATION",
+        SubjectRequest => "SUBJECT_REQUEST",
     }
 }
 
 impl DisclosureGround {
+    /// Whether the records go to the person they are about, not to an
+    /// authority.
+    pub const fn is_subject_request(self) -> bool {
+        matches!(self, DisclosureGround::SubjectRequest)
+    }
+
     /// Whether anything may leave the server on this ground. A preservation
     /// request never exports. Every ground that exports may carry every item
     /// kind: an emergency provision too may carry the text of a letter, reply

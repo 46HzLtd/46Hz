@@ -2313,6 +2313,23 @@ pub struct NewDisclosure {
     pub actor: RegisterActor,
 }
 
+/// A person's own sealed records, asked for by that person
+/// ([`StorageEngine::export_own_records`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnRecordsRequest {
+    /// The record numbers "my records" showed the person: ids of origin
+    /// records and of sealed copies of deleted letters. All of one person.
+    pub record_ids: Vec<String>,
+    /// Also the text each record was made for, as far as it still exists.
+    pub include_text: bool,
+    /// The representative's own number for the request.
+    pub document_number: String,
+    /// SHA-256 of the saved request (the mail or letter), which stays offline.
+    pub request_sha256: String,
+    pub note: Option<String>,
+    pub actor: RegisterActor,
+}
+
 /// A sealed value the database already holds, handed to the bundle builder
 /// exactly as stored. `Debug` shows the sealed value's size only.
 #[derive(Clone, PartialEq, Eq)]
@@ -2929,8 +2946,10 @@ pub trait StorageEngine: Send + Sync + 'static {
     ) -> StorageResult<DeletedMailbox>;
     /// Daemon 3: deletes the `ORDINARY` origin records collected before
     /// `collected_before`, in short batches (each its own write transaction).
-    /// `TROUBLING` records are never touched here, and neither is a record an
-    /// active preservation request covers. Returns how many went.
+    /// `TROUBLING` records are never touched here. A record an active
+    /// preservation request covers stays, marked `hold_only`: from then on it
+    /// is as good as deleted for everything but the requests screen, and goes
+    /// at the next purge after the request ended. Returns how many went.
     async fn purge_origin_records(&self, collected_before: DateTime<Utc>) -> StorageResult<u64>;
     /// The newest time this database recorded activity at: the latest letter,
     /// device-session use, moderation event or staff access. `None` for an
@@ -3566,17 +3585,19 @@ pub trait StorageEngine: Send + Sync + 'static {
     async fn purge_staff_access_logs(&self, accessed_before: DateTime<Utc>) -> StorageResult<u64>;
 
     /// Deletes `TROUBLING` origin records with `troubling_since < troubling_before`
-    /// in short batches, skipping what an active preservation request covers.
-    /// Returns how many went.
+    /// in short batches; what an active preservation request covers is marked
+    /// `hold_only` instead, as in [`Self::purge_origin_records`]. Returns how
+    /// many went.
     async fn purge_troubling_origin_records(
         &self,
         troubling_before: DateTime<Utc>,
     ) -> StorageResult<u64>;
 
     /// Deletes `sealed_items` backup copies with `troubling_since < troubling_before`
-    /// in short batches, skipping what an active preservation request covers.
-    /// A copy kept only for such a request (`hold_only`) is never deleted by
-    /// age: it goes when its last request ends. Returns how many went.
+    /// in short batches; what an active preservation request covers is marked
+    /// `hold_only` instead. Such a copy, like one made for a request, is never
+    /// deleted by age: it goes when its last request ends. Returns how many
+    /// went.
     async fn purge_sealed_items(&self, troubling_before: DateTime<Utc>) -> StorageResult<u64>;
 
     /// Hard delete (cascade) + `DELETED_BY_AUTHOR`, first invoking `seal_copy`
@@ -3675,9 +3696,9 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// Reads only `origin_records`, `sealed_items` and the letter, reply and
     /// comment tables. It must never read or reflect a preservation request
     /// or a provision to an authority: the answer is the same with and
-    /// without one. A sealed copy kept only because of a preservation request
-    /// (`hold_only`) is never listed. The provisions a person may see are a
-    /// separate read, [`Self::user_disclosures`].
+    /// without one. A record or sealed copy that only a preservation request
+    /// keeps (`hold_only`) is never listed. The provisions a person may see
+    /// are a separate read, [`Self::user_disclosures`].
     async fn user_records(&self, user_id: &str, limit: u32) -> StorageResult<UserRecords>;
     /// The provisions `user_id` may see in "my records" at `now`: those that
     /// carried one of their records, whose notice date has come
@@ -3763,6 +3784,24 @@ pub trait StorageEngine: Send + Sync + 'static {
     async fn export_disclosure(
         &self,
         new: NewDisclosure,
+        build: BuildBundleFn,
+        now: DateTime<Utc>,
+    ) -> StorageResult<DisclosureExport>;
+    /// Makes a provision of a person's own sealed records to that person
+    /// (`SUBJECT_REQUEST`), in the same format, transaction and register as
+    /// [`Self::export_disclosure`]. The records are named by the numbers "my
+    /// records" shows, and the person sees the provision there at once.
+    ///
+    /// Refused with `Validation`, exporting and recording nothing: `records` /
+    /// `required` or `too_many`; `records[<n>]` / `not_found` (nobody's
+    /// number, and also the number of a copy that is kept only because of a
+    /// preservation request), `other_person` (it is somebody else's than the
+    /// first), `invalid_id`, `origin_unavailable` (nothing was sealed);
+    /// `bundle` / `build_failed` or `invalid`. A text that no longer exists is
+    /// left out.
+    async fn export_own_records(
+        &self,
+        request: OwnRecordsRequest,
         build: BuildBundleFn,
         now: DateTime<Utc>,
     ) -> StorageResult<DisclosureExport>;

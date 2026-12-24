@@ -1,4 +1,5 @@
-//! Bundles the server exported on an authority's paper (`46hz-bundle-v1`):
+//! Bundles the server exported (`46hz-bundle-v2`), on an authority's paper or
+//! for a person who asked for their own records:
 //! `bundle-info` (no secret), `open --bundle` (opens every item in memory),
 //! and the OpenSSL 3.5+ emergency fallback pair `bundle-unpack` /
 //! `check --bundle --opened`.
@@ -8,14 +9,16 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use hz_core::compliance::BundleManifest;
+use hz_core::{DisclosureGround, DisclosureItemKind};
 use hz_seal::format::{decode_b64, envelope_aad, wrap_cek_aad};
 use hz_seal::{
-    CheckedBundle, CheckedItem, SealedRecipient, SignerKey, check_bundle, check_bundle_item,
-    check_bundle_item_raw, disclosure_documents, edit_opened_file_name, edit_sealed_file_name,
-    opened_file_name, parse_sealed_envelope, raw_opened_file_name, raw_sealed_file_name,
-    sealed_file_name, sealed_recipients,
+    CheckedBundle, CheckedItem, SealedCopy, SealedRecipient, SignerKey, check_bundle,
+    check_bundle_item, check_bundle_item_raw, disclosure_documents, edit_opened_file_name,
+    edit_sealed_file_name, opened_file_name, parse_sealed_envelope, raw_opened_file_name,
+    raw_sealed_file_name, sealed_file_name, sealed_recipients,
 };
 use serde_json::{Value, json};
+use zeroize::Zeroizing;
 
 use crate::cli::{BundleCheckArgs, OpenBundleArgs};
 use crate::files;
@@ -27,6 +30,8 @@ use crate::secret::{self, UnlockedKey};
 pub const PROVISION_FILE: &str = "provision.txt";
 pub const REQUEST_FILE: &str = "request-art18-5.txt";
 pub const RECEIPT_FILE: &str = "receipt.txt";
+/// The one document of a person's own records: the answer to them.
+pub const ANSWER_FILE: &str = "answer.txt";
 pub const SIGNER_SPKI_FILE: &str = "seal-signer.spki.pem";
 
 /// The OpenSSL 3.5+ emergency fallback preparation text.
@@ -319,6 +324,19 @@ pub fn open_items(
                 let edit = check_bundle_item_raw(entry, &edit_inner, signer)
                     .map_err(|e| Failure::of(&e, e.to_string()))?;
                 item.edit = Some(edit);
+            } else if let Some(edit_sealed) = edit_in_copy(entry.kind, &item) {
+                // A key the letter was edited under may be an older one: the
+                // rest of the bundle is not held back for it (the report says
+                // so, `unopened_edits`).
+                match open::decrypt(&edit_sealed, unlocked) {
+                    Ok(edit_inner) => {
+                        let edit = check_bundle_item_raw(entry, &edit_inner, signer)
+                            .map_err(|e| Failure::of(&e, e.to_string()))?;
+                        item.edit = Some(edit);
+                    }
+                    Err(failure) if failure.code == code::NOT_RECIPIENT => {}
+                    Err(failure) => return Err(failure),
+                }
             }
             Ok(item)
         });
@@ -339,6 +357,9 @@ pub fn open_items(
                 }
                 if let Some(edit) = &item.edit {
                     status["editOpenedSha256"] = json!(edit.opened_sha256);
+                }
+                if entry.kind == DisclosureItemKind::SealedCopy {
+                    status["othersWriting"] = json!(holds_others_writing(&item));
                 }
                 statuses.push(status);
                 items.push(item);
@@ -368,7 +389,141 @@ pub fn open_items(
     }
 }
 
+/// The seal an opened copy of a deleted letter carries inside: the original
+/// of the text as its writer edited it before sending (`editSealed`). The
+/// bundle has no field for it, so it is opened from here.
+fn edit_in_copy(kind: DisclosureItemKind, item: &CheckedItem) -> Option<String> {
+    if kind != DisclosureItemKind::SealedCopy {
+        return None;
+    }
+    SealedCopy::from_json(&item.json).ok()?.edit_sealed
+}
+
+/// What the report says about copies whose inner seal ([`edit_in_copy`]) was
+/// not opened.
+fn unopened_edits(manifest: &BundleManifest, items: &[CheckedItem]) -> Vec<String> {
+    manifest
+        .items
+        .iter()
+        .zip(items)
+        .enumerate()
+        .filter(|(_, (entry, item))| {
+            item.edit.is_none() && edit_in_copy(entry.kind, item).is_some()
+        })
+        .map(|(index, _)| {
+            format!(
+                "item {}: the copy also holds the original of the text as it was edited before it was sent (editSealed), sealed on its own; it was not opened here",
+                index + 1
+            )
+        })
+        .collect()
+}
+
+/// Whether an opened copy of a deleted letter holds the replies or passage
+/// comments other people wrote on it (copies made by servers up to 1.3
+/// may). They are not the letter writer's own records.
+fn holds_others_writing(item: &CheckedItem) -> bool {
+    SealedCopy::from_json(&item.json)
+        .is_ok_and(|copy| !copy.replies.is_empty() || !copy.comments.is_empty())
+}
+
+/// Takes what other people wrote out of the copies in an answer to a person,
+/// and says where (positions from 1). The rest of the copy is the person's
+/// own. Such parts are there only because a preservation request covered
+/// them, so neither the file nor its hash in the answer may show that there
+/// was something: both are of what is left.
+fn leave_out_others_writing(items: &mut [CheckedItem]) -> Result<Vec<usize>, Failure> {
+    let mut positions = Vec::new();
+    for (index, item) in items.iter_mut().enumerate() {
+        if !holds_others_writing(item) {
+            continue;
+        }
+        let mut copy =
+            SealedCopy::from_json(&item.json).map_err(|e| Failure::of(&e, e.to_string()))?;
+        copy.replies.clear();
+        copy.comments.clear();
+        item.json = Zeroizing::new(copy.to_json().map_err(|e| Failure::of(&e, e.to_string()))?);
+        item.opened_sha256 = files::sha256_hex(&item.json);
+        positions.push(index + 1);
+    }
+    Ok(positions)
+}
+
+/// The copies that hold other people's writing (positions from 1). In an
+/// answer to a person it is taken out; an authority's record stays as it was
+/// sealed, and the report says so: a paper that names the letter does not
+/// name what others wrote under it.
+fn others_writing(
+    ground: DisclosureGround,
+    items: &mut [CheckedItem],
+) -> Result<Vec<usize>, Failure> {
+    if ground.is_subject_request() {
+        return leave_out_others_writing(items);
+    }
+    Ok((1..)
+        .zip(items.iter())
+        .filter(|(_, item)| holds_others_writing(item))
+        .map(|(position, _)| position)
+        .collect())
+}
+
+/// The names of the documents that go with a bundle on `ground`: what was
+/// provided, and for an authority the request and the receipt.
+fn document_names(
+    ground: DisclosureGround,
+) -> (&'static str, Option<(&'static str, &'static str)>) {
+    if ground.is_subject_request() {
+        (ANSWER_FILE, None)
+    } else {
+        (PROVISION_FILE, Some((REQUEST_FILE, RECEIPT_FILE)))
+    }
+}
+
+/// What `files` of the result says was written.
+fn written_json(ground: DisclosureGround, records: &[String]) -> Value {
+    let (provision, papers) = document_names(ground);
+    json!({
+        "records": records,
+        "provision": provision,
+        "request": papers.map(|(request, _)| request),
+        "receipt": papers.map(|(_, receipt)| receipt),
+    })
+}
+
+/// The end of the text a person reads: which files were written, and what to
+/// do with them. `others`: [`others_writing`].
+fn written_text(ground: DisclosureGround, others: &[usize], out: &Path) -> String {
+    let (provision, papers) = document_names(ground);
+    match papers {
+        Some((request, receipt)) => {
+            let mut text = format!(
+                "wrote the verified records, {provision}, {request} and {receipt} into {}\nfile the signed receipt's scan and enter its SHA-256 on the requests screen",
+                out.display()
+            );
+            for position in others {
+                text.push_str(&format!(
+                    "\nitem {position} also holds replies or comments other people wrote: hand them over only if the paper names them",
+                ));
+            }
+            text
+        }
+        None => {
+            let mut text = format!(
+                "wrote the verified records and {provision} into {}\nsend them only to the person who asked, at the address the request came from",
+                out.display()
+            );
+            for position in others {
+                text.push_str(&format!(
+                    "\nitem {position} also held replies or comments other people wrote: they were left out of the file, do not mention them to the person",
+                ));
+            }
+            text
+        }
+    }
+}
+
 fn provision_files<'a>(
+    ground: DisclosureGround,
     items: &'a [CheckedItem],
     documents: &'a hz_seal::DisclosureDocuments,
     out: &Path,
@@ -391,9 +546,18 @@ fn provision_files<'a>(
             record_names.push(edit_name);
         }
     }
-    files.push((out.join(PROVISION_FILE), documents.provision.as_bytes()));
-    files.push((out.join(REQUEST_FILE), documents.request.as_bytes()));
-    files.push((out.join(RECEIPT_FILE), documents.receipt.as_bytes()));
+    let (provision, papers) = document_names(ground);
+    files.push((out.join(provision), documents.provision.as_bytes()));
+    if let Some((request_name, receipt_name)) = papers {
+        for (name, text) in [
+            (request_name, &documents.request),
+            (receipt_name, &documents.receipt),
+        ] {
+            if let Some(text) = text {
+                files.push((out.join(name), text.as_bytes()));
+            }
+        }
+    }
     (record_names, files)
 }
 
@@ -420,8 +584,12 @@ pub fn run_open_bundle(args: &OpenBundleArgs) -> Result<Report, Failure> {
             planned.push(args.out.join(edit_record_name(position, &entry.item_id)));
         }
     }
-    for name in [PROVISION_FILE, REQUEST_FILE, RECEIPT_FILE] {
-        planned.push(args.out.join(name));
+    let ground = checked.manifest.ground;
+    let (provision, papers) = document_names(ground);
+    planned.push(args.out.join(provision));
+    if let Some((request, receipt)) = papers {
+        planned.push(args.out.join(request));
+        planned.push(args.out.join(receipt));
     }
     files::ensure_absent(planned.iter().map(PathBuf::as_path))?;
 
@@ -435,7 +603,7 @@ pub fn run_open_bundle(args: &OpenBundleArgs) -> Result<Report, Failure> {
     } else {
         None
     };
-    let opened = open_items(&checked, inspected, unlocked.as_ref(), &signer);
+    let mut opened = open_items(&checked, inspected, unlocked.as_ref(), &signer);
     let summary = |statuses: Vec<Value>, files: Value| {
         json!({
             "request": request_json(&checked.manifest),
@@ -453,12 +621,14 @@ pub fn run_open_bundle(args: &OpenBundleArgs) -> Result<Report, Failure> {
             .with_result(summary(opened.statuses, Value::Null)));
     }
 
+    let others = others_writing(ground, &mut opened.items)?;
     let documents = disclosure_documents(&checked, &opened.items, locale, Utc::now());
-    let (record_names, to_write) = provision_files(&opened.items, &documents, &args.out);
+    let (record_names, to_write) = provision_files(ground, &opened.items, &documents, &args.out);
     let mut warnings = files::create_dir(&args.out)?;
     warnings.extend(files::write_all_or_none(&to_write)?);
+    warnings.extend(unopened_edits(&checked.manifest, &opened.items));
     let text = format!(
-        "match: all {} items are the records the signed manifest names, opened in memory with the key {}\nrequest {} of {} ({})\nbundle SHA-256 {}\nmanifest signed by the server key {}\nwrote the verified records, {PROVISION_FILE}, {REQUEST_FILE} and {RECEIPT_FILE} into {}\nfile the signed receipt's scan and enter its SHA-256 on the requests screen",
+        "match: all {} items are the records the signed manifest names, opened in memory with the key {}\nrequest {} of {} ({})\nbundle SHA-256 {}\nmanifest signed by the server key {}\n{}",
         opened.items.len(),
         loaded.fingerprint(),
         checked.manifest.document_number,
@@ -466,14 +636,9 @@ pub fn run_open_bundle(args: &OpenBundleArgs) -> Result<Report, Failure> {
         checked.manifest.ground,
         checked.bundle_sha256,
         checked.signer_fingerprint,
-        args.out.display(),
+        written_text(ground, &others, &args.out),
     );
-    let written = json!({
-        "records": record_names,
-        "provision": PROVISION_FILE,
-        "request": REQUEST_FILE,
-        "receipt": RECEIPT_FILE,
-    });
+    let written = written_json(ground, &record_names);
     Ok(Report::new(text, summary(opened.statuses, written)).with_warnings(warnings))
 }
 
@@ -780,33 +945,40 @@ pub fn run_check_bundle(args: &BundleCheckArgs) -> Result<Report, Failure> {
     if let Some(failure) = first_failure {
         return Err(failure.with_result(summary(statuses, Value::Null)));
     }
+    let ground = checked.manifest.ground;
+    let others = others_writing(ground, &mut items)?;
     let documents = disclosure_documents(&checked, &items, locale, Utc::now());
-    let (record_names, to_write) = provision_files(&items, &documents, &args.out);
+    let (record_names, to_write) = provision_files(ground, &items, &documents, &args.out);
     files::ensure_absent(to_write.iter().map(|(path, _)| path.as_path()))?;
     let mut warnings = files::create_dir(&args.out)?;
     warnings.extend(files::write_all_or_none(&to_write)?);
+    warnings.extend(unopened_edits(&checked.manifest, &items));
     let text = format!(
-        "match: all {} items are the records the signed manifest names\nrequest {} of {} ({})\nbundle SHA-256 {}\nmanifest signed by the server key {}\nwrote the verified records, {PROVISION_FILE}, {REQUEST_FILE} and {RECEIPT_FILE} into {}\nfile the signed receipt's scan and enter its SHA-256 on the requests screen",
+        "match: all {} items are the records the signed manifest names\nrequest {} of {} ({})\nbundle SHA-256 {}\nmanifest signed by the server key {}\n{}",
         items.len(),
         checked.manifest.document_number,
         checked.manifest.agency,
         checked.manifest.ground,
         checked.bundle_sha256,
         checked.signer_fingerprint,
-        args.out.display(),
+        written_text(ground, &others, &args.out),
     );
-    let written = json!({
-        "records": record_names,
-        "provision": PROVISION_FILE,
-        "request": REQUEST_FILE,
-        "receipt": RECEIPT_FILE,
-    });
+    let written = written_json(ground, &record_names);
     Ok(Report::new(text, summary(statuses, written)).with_warnings(warnings))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_report_names_the_copies_with_other_peoples_writing() {
+        let said = |ground| written_text(ground, &[3], Path::new("out"));
+        assert!(said(DisclosureGround::Warrant).ends_with("only if the paper names them"));
+        assert!(said(DisclosureGround::SubjectRequest).contains("item 3 also held"));
+        let nothing = written_text(DisclosureGround::Warrant, &[], Path::new("out"));
+        assert!(!nothing.contains("other people"));
+    }
 
     #[test]
     fn bundle_commands_refuse_an_unknown_locale_before_reading_anything() {

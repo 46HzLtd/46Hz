@@ -5,10 +5,10 @@
 //! deleted (metadata only). The sealed values, their signers, recipients and
 //! digests are never selected here, so they cannot reach a user through this
 //! path, and nothing here reads a preservation request or a provision to an
-//! authority: the answer is the same with and without one. A sealed copy that
-//! exists only because a preservation request covered what was deleted
-//! (`hold_only`) is left out for the same reason. (Provisions the person may
-//! see are a separate read, `user_disclosures` in `disclosure.rs`.)
+//! authority: the answer is the same with and without one. A record or sealed
+//! copy that only a preservation request keeps (`hold_only`) is left out for
+//! the same reason. (Provisions the person may see are a separate read,
+//! `user_disclosures` in `disclosure.rs`.)
 
 use hz_core::OriginTargetType;
 use sqlx::any::AnyRow;
@@ -60,7 +60,7 @@ fn origins_sql() -> String {
              WHEN '{reply}' THEN (SELECT r.letter_id FROM replies r WHERE r.id = o.target_id) \
              WHEN '{comment}' THEN (SELECT c.letter_id FROM letter_comments c WHERE c.id = o.target_id) \
          END AS letter_id \
-         FROM origin_records o WHERE o.user_id = $1 \
+         FROM origin_records o WHERE o.user_id = $1 AND o.hold_only = FALSE \
          ORDER BY o.collected_at DESC, o.id DESC LIMIT $2",
         letter = OriginTargetType::Letter.as_str(),
         reply = OriginTargetType::Reply.as_str(),

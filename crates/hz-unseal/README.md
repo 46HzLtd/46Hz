@@ -28,7 +28,7 @@
 | `practice <secret.asc>` | 암호문구 | 복원 연습: 견본을 열쇠의 공개 쪽으로 봉인하고 메모리에서 열어 확인한 뒤, 옆의 `secret-openssl.pem`이 같은 ML-KEM-1024 열쇠를 담는지 확인합니다. 아무것도 쓰지 않습니다 |
 | `open <sealed.asc> --secret <s> --signer <signer.asc> --expect <kind>:<id> [--binding <f>] [--body <f>] [--out <f>]` | 암호문구 | 봉인값 하나를 열고 서버 ML-DSA-87 서명, 요청에 적힌 대상, 묶음 값, 본문을 확인합니다. `--out`에 확인한 기록을 씁니다 |
 | `bundle-info <bundle.json> --signer <signer.asc>` | 없음 | 묶음 목록의 서명, 요청 정보, 항목마다 봉인된 열쇠(`encryptedTo`) |
-| `open --bundle <bundle.json> --signer <s> --secret <s> --out <dir> [--lang <locale>]` | 암호문구 | 모든 항목을 한 번의 잠금 해제로 열고 서명된 목록과 대조합니다. 모두 맞을 때만 확인한 기록, 제공 문서, 제18조 제5항 요청서 초안, 수령증을 씁니다(전부 아니면 하나도 쓰지 않음) |
+| `open --bundle <bundle.json> --signer <s> --secret <s> --out <dir> [--lang <locale>]` | 암호문구 | 모든 항목을 한 번의 잠금 해제로 열고 서명된 목록과 대조합니다. 모두 맞을 때만 확인한 기록, 제공 문서, 제18조 제5항 요청서 초안, 수령증을 씁니다(전부 아니면 하나도 쓰지 않음). 본인이 요청한 묶음(`SUBJECT_REQUEST`)이면 기록과 답변서(`answer.txt`)만 쓰고, 옛 봉인 사본에 든 다른 사람의 글은 뺍니다 |
 | `signer-check <signer.asc>` | 없음 | 서버 ML-DSA-87 서명 공개 키와 그 지문 |
 | `selftest` | 없음 | 보호된 임시 열쇠로 네 형식(`origin`·`raw`·`copy`·`text`)과 묶음을 메모리에서 봉인, 열기, 확인하고 `secret-openssl.pem`을 만들고 다시 엽니다 |
 | `check`, `bundle-unpack`, `check --bundle --opened` | 없음 | OpenSSL 3.5+ 비상 복구 경로: `bundle-unpack`이 암호문과 메타데이터를 꺼내고, `check`가 복호화된 `*.inner.json`을 검증합니다 |

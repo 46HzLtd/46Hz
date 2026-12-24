@@ -466,7 +466,7 @@ async fn migration_moves_legacy_session_hashes(s: SqlStorage) {
         .unwrap();
     assert_eq!(s.schema_version().await.unwrap(), 1);
 
-    assert_eq!(s.run_migrations().await.unwrap(), 22);
+    assert_eq!(s.run_migrations().await.unwrap(), 23);
     for (table, column) in hz_storage::testing::text_columns(&s).await.unwrap() {
         for value in hz_storage::testing::text_values(&s, &table, &column)
             .await
@@ -566,7 +566,7 @@ async fn upgrade_to_v5_keeps_sessions_and_origins(s: SqlStorage) {
     .await
     .unwrap();
     without_stamp_column(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 22);
+    assert_eq!(s.run_migrations().await.unwrap(), 23);
     let (found, session) = s
         .resolve_session(&maui, mins(2))
         .await
@@ -809,6 +809,10 @@ async fn upgrade_to_v7_keeps_origin_records(s: SqlStorage) {
             .await;
         assert_eq!(result.is_ok(), accepted, "{value}");
     }
+    // 0017 deletes the pre-reset sealed record (no preservation request
+    // covers it); the schema then matches this build.
+    assert_eq!(s.run_migrations().await.unwrap(), 23);
+    assert!(s.verify_data_contract().await.unwrap().ok);
     // The purge still finds its rows (the indexes were rebuilt with the table).
     assert_eq!(
         s.purge_origin_records(t0() + chrono::Duration::days(1))
@@ -817,11 +821,6 @@ async fn upgrade_to_v7_keeps_origin_records(s: SqlStorage) {
         V6_ORIGINS.len() as u64,
         "every ORDINARY record (the comment one included), not the TROUBLING one"
     );
-
-    // 0017 deletes the pre-reset sealed record (no preservation request
-    // covers it); the schema then matches this build.
-    assert_eq!(s.run_migrations().await.unwrap(), 22);
-    assert!(s.verify_data_contract().await.unwrap().ok);
     let sealed = s
         .list_origin_records(
             hz_core::OriginTargetType::Letter,
@@ -1020,7 +1019,7 @@ async fn upgrade_to_v8_keeps_data_and_adds_staff_access_log(s: SqlStorage) {
     .await;
 
     without_stamp_column(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 22);
+    assert_eq!(s.run_migrations().await.unwrap(), 23);
     assert!(s.verify_data_contract().await.unwrap().ok);
     assert_eq!(
         s.get_letter(&letter.id).await.unwrap().unwrap().id,
@@ -1075,7 +1074,7 @@ async fn upgrade_to_v9_keeps_data_and_adds_sealed_items(s: SqlStorage) {
     .await;
 
     without_stamp_column(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 22);
+    assert_eq!(s.run_migrations().await.unwrap(), 23);
     assert!(s.verify_data_contract().await.unwrap().ok);
     assert_eq!(
         s.get_letter(&ordinary.id).await.unwrap().unwrap().id,
@@ -1217,7 +1216,7 @@ async fn upgrade_to_v10_keeps_users_and_adds_consent(s: SqlStorage) {
     );
 
     without_stamp_column(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 22);
+    assert_eq!(s.run_migrations().await.unwrap(), 23);
     assert!(s.verify_data_contract().await.unwrap().ok);
 
     let (found, session) = s

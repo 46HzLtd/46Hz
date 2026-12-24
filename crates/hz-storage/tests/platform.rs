@@ -1862,8 +1862,8 @@ async fn data_contract_verifies(s: SqlStorage) {
             hz_storage::Dialect::Postgres => EngineKind::Postgres,
         }
     );
-    assert_eq!(report.schema_version, "22");
-    assert_eq!(s.schema_version().await.unwrap(), 22);
+    assert_eq!(report.schema_version, "23");
+    assert_eq!(s.schema_version().await.unwrap(), 23);
     assert_eq!(report.profile_hash, migrate::profile_hash(s.dialect()));
     assert_eq!(
         report.models,
@@ -1963,7 +1963,8 @@ async fn data_contract_verifies(s: SqlStorage) {
             "COURT_APPROVED_REQUEST",
             "COURT_ORDER",
             "EMERGENCY",
-            "PRESERVATION"
+            "PRESERVATION",
+            "SUBJECT_REQUEST"
         ]
     );
     assert_eq!(

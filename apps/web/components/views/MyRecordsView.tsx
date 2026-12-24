@@ -71,7 +71,8 @@ const PROVISION_BASIS_KEYS = new Map<string, TranslationKey>([
   ["WARRANT", "records.provisionBasis.WARRANT"],
   ["COURT_APPROVED_REQUEST", "records.provisionBasis.COURT_APPROVED_REQUEST"],
   ["COURT_ORDER", "records.provisionBasis.COURT_ORDER"],
-  ["EMERGENCY", "records.provisionBasis.EMERGENCY"]
+  ["EMERGENCY", "records.provisionBasis.EMERGENCY"],
+  ["SUBJECT_REQUEST", "records.provisionBasis.SUBJECT_REQUEST"]
 ]);
 
 const PROVISION_ITEM_KEYS = new Map<string, TranslationKey>([
@@ -409,7 +410,8 @@ function ProvisionItem({ provision, date, t }: { provision: MyProvision; date: (
       <p className="break-words font-medium">
         {t("records.provisionItem", {
           date: date(provision.providedAt),
-          authority: provision.authority,
+          // Their own request went to nobody else: said in this page's language, as the note that asks to look for it is.
+          authority: provision.basis === "SUBJECT_REQUEST" ? t("records.provisionSelf") : provision.authority,
           basis: t(provisionBasisKey(provision.basis))
         })}
       </p>

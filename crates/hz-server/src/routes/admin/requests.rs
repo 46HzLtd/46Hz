@@ -8,6 +8,7 @@
 //! | `POST /api/v1/admin/requests/holds/{id}/extend` | its one extension (`preservationExtensionDays`) |
 //! | `POST /api/v1/admin/requests/holds/{id}/release` | ends it now |
 //! | `POST /api/v1/admin/requests/provisions` | makes a provision: a bundle of sealed values with a signed manifest, and its register entry in the same transaction |
+//! | `POST /api/v1/admin/requests/own-records` | the same for a person who asked for their own sealed records, named by the numbers "my records" shows them |
 //! | `GET /api/v1/admin/requests/provisions/{id}` | one provision with its items |
 //! | `POST /api/v1/admin/requests/provisions/{id}/receipt` | files the completion receipt (the second entry of the provision) |
 //! | `PUT /api/v1/admin/requests/provisions/{id}/notice` | from when the person may see the provision, and the secrecy flag |
@@ -35,6 +36,10 @@
 //! provision is visible at once; putting that off needs a reason, which the
 //! register keeps ([`hz_storage::DisclosureNotice`]).
 //!
+//! **A person's own records** (Art. 35 of the same act) leave in the same
+//! sealed bundle: only the representative can open them, offline, and answers
+//! the person from there. The person sees the provision at once.
+//!
 //! The scan of a paper is never uploaded: the representative files it offline
 //! and gives its SHA-256. The bundle is not stored either; the answer to the
 //! export is the only copy the server ever hands out (`Cache-Control:
@@ -58,7 +63,8 @@ use hz_core::{
     RegisterEntryKind,
 };
 use hz_storage::{
-    DisclosureNotice, DisclosureTarget, HoldItem, NewDisclosure, NewPreservationHold, StorageError,
+    DisclosureExport, DisclosureNotice, DisclosureTarget, HoldItem, NewDisclosure,
+    NewPreservationHold, OwnRecordsRequest, StorageError,
 };
 use serde_json::Value;
 use utoipa::OpenApi;
@@ -67,11 +73,11 @@ use crate::access_log::TrackedAccess;
 use crate::api::common::ErrorBody;
 use crate::api::requests::{
     CreatePreservationHoldRequest, CreateProvisionRequest, DisclosureCaseDto, DisclosureItemDto,
-    HoldTargetDto, HoldTargetInput, PreservationHoldDto, ProvisionDetailResponse,
-    ProvisionResponse, ProvisionTargetDto, RecordReceiptRequest, RegisterEntryDto, RegisterItemDto,
-    RegisterListResponse, RegisterPayloadDto, RegisterQuery, RegisterVerificationDto,
-    RequestsLimits, RequestsOverviewResponse, RequestsReportQuery, RequestsReportResponse,
-    RequestsSealKeys, RequestsSettings, UpdateNoticeRequest,
+    HoldTargetDto, HoldTargetInput, PreservationHoldDto, ProvideOwnRecordsRequest,
+    ProvisionDetailResponse, ProvisionResponse, ProvisionTargetDto, RecordReceiptRequest,
+    RegisterEntryDto, RegisterItemDto, RegisterListResponse, RegisterPayloadDto, RegisterQuery,
+    RegisterVerificationDto, RequestsLimits, RequestsOverviewResponse, RequestsReportQuery,
+    RequestsReportResponse, RequestsSealKeys, RequestsSettings, UpdateNoticeRequest,
 };
 use crate::auth::Representative;
 use crate::error::{ApiError, ApiResult};
@@ -105,6 +111,10 @@ pub fn routes() -> Router<AppState> {
             post(release_hold),
         )
         .route("/api/v1/admin/requests/provisions", post(create_provision))
+        .route(
+            "/api/v1/admin/requests/own-records",
+            post(provide_own_records),
+        )
         .route("/api/v1/admin/requests/provisions/{id}", get(provision))
         .route(
             "/api/v1/admin/requests/provisions/{id}/receipt",
@@ -502,8 +512,9 @@ pub async fn create_provision(
     let now = state.now();
     let mut f = Fields::new(&body);
     let ground = f.enum_value("ground", DisclosureGround::parse);
-    if ground.is_some_and(|ground| !ground.allows_export()) {
-        // A preservation request opens nothing and exports nothing.
+    if ground.is_some_and(|ground| !ground.allows_export() || ground.is_subject_request()) {
+        // A preservation request opens nothing and exports nothing; a
+        // person's own records are named by their numbers, not by targets.
         f.push("ground", "no_export");
     }
     let emergency = ground == Some(DisclosureGround::Emergency);
@@ -545,14 +556,7 @@ pub async fn create_provision(
     else {
         return Err(ApiError::bad_request());
     };
-    if state.seal.is_none() {
-        // Development only: without keys no origin was ever sealed and no
-        // text can be, so there is nothing a bundle could carry.
-        return Err(ApiError::with_fields(
-            ErrorCode::Conflict,
-            vec![FieldError::new("seal", "not_configured")],
-        ));
-    }
+    seal_configured(&state)?;
     let export = state
         .storage
         .export_disclosure(
@@ -577,6 +581,121 @@ pub async fn create_provision(
         )
         .await
         .map_err(request_error)?;
+    Ok(provision_response(
+        &export,
+        &tracked,
+        &representative.account_id,
+        now,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/requests/own-records",
+    tag = "admin",
+    operation_id = "provideOwnRecords",
+    request_body = ProvideOwnRecordsRequest,
+    security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
+    responses(
+        (status = 201, description = "The provision (`ground`: `SUBJECT_REQUEST`, `agency`: `SELF`), its items, its register entry and the bundle file, this once (`Cache-Control: no-store`), exactly as for a provision to an authority. The person sees it in \"my records\" at once", body = ProvisionResponse),
+        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (every account but the representative's)", body = ErrorBody),
+        (status = 409, description = "CONFLICT (`seal`: `not_configured`)", body = ErrorBody),
+        (status = 422, description = "VALIDATION_FAILED (`records`: `required`, `type`, `too_many`; `records[n]`: `type`, `invalid_id`, `not_found`, `other_person` (it is not the record of the person the first number belongs to), `origin_unavailable`; `includeText`: `type`; `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required`, `sha256`; `note`: `length_0_1000`, `control_characters`; `bundle`: `build_failed`, `invalid`). Nothing is exported and nothing is recorded", body = ErrorBody)
+    )
+)]
+pub async fn provide_own_records(
+    Representative(representative): Representative,
+    State(state): State<AppState>,
+    tracked: TrackedAccess,
+    body: Result<JsonBody, ApiError>,
+) -> ApiResult<impl IntoResponse> {
+    let JsonBody(body) = body?;
+    let now = state.now();
+    let mut f = Fields::new(&body);
+    let record_ids = record_numbers(&mut f);
+    let include_text = f.opt_bool("includeText").unwrap_or(false);
+    let document_number = line_field(&mut f, "documentNumber");
+    let request_sha256 = sha256_field(&mut f, "requestSha256", true);
+    let note = note_field(&mut f, "note");
+    f.finish()?;
+    let (Some(document_number), Some(request_sha256)) = (document_number, request_sha256) else {
+        return Err(ApiError::bad_request());
+    };
+    seal_configured(&state)?;
+    let export = state
+        .storage
+        .export_own_records(
+            OwnRecordsRequest {
+                record_ids,
+                include_text,
+                document_number,
+                request_sha256,
+                note,
+                actor: representative.register_actor(),
+            },
+            crate::origin::build_bundle_fn(state.seal.clone()),
+            now,
+        )
+        .await
+        .map_err(request_error)?;
+    Ok(provision_response(
+        &export,
+        &tracked,
+        &representative.account_id,
+        now,
+    ))
+}
+
+/// Development only: without keys no origin was ever sealed and no text can
+/// be, so there is nothing a bundle could carry.
+fn seal_configured(state: &AppState) -> ApiResult<()> {
+    if state.seal.is_none() {
+        return Err(ApiError::with_fields(
+            ErrorCode::Conflict,
+            vec![FieldError::new("seal", "not_configured")],
+        ));
+    }
+    Ok(())
+}
+
+/// `records` as strings. Missing or empty is `required`, a non-array `type`,
+/// more than [`DISCLOSURE_MAX_TARGETS`] `too_many`.
+fn record_numbers(f: &mut Fields<'_>) -> Vec<String> {
+    let Some(value) = f.raw("records") else {
+        f.push("records", "required");
+        return Vec::new();
+    };
+    let Some(list) = value.as_array() else {
+        f.push("records", "type");
+        return Vec::new();
+    };
+    if list.is_empty() || list.len() > DISCLOSURE_MAX_TARGETS {
+        let code = if list.is_empty() {
+            "required"
+        } else {
+            "too_many"
+        };
+        f.push("records", code);
+        return Vec::new();
+    }
+    let mut numbers = Vec::with_capacity(list.len());
+    for (index, entry) in list.iter().enumerate() {
+        match entry.as_str().map(str::trim) {
+            Some(number) => numbers.push(number.to_owned()),
+            None => f.push(&format!("records[{index}]"), "type"),
+        }
+    }
+    numbers
+}
+
+/// The answer to an export: what was recorded and the bundle, this once.
+fn provision_response(
+    export: &DisclosureExport,
+    tracked: &TrackedAccess,
+    account_id: &str,
+    now: DateTime<Utc>,
+) -> axum::response::Response {
     tracked.set_target(TARGET_CASE, Some(&export.case.id), None);
     // Ids, counts and the ground only: never the agency's text or a digest
     // that would tie a log line to a person.
@@ -585,7 +704,7 @@ pub async fn create_provision(
         ground = export.case.ground.as_str(),
         items = export.items.len(),
         register_seq = export.entry.seq,
-        by = %representative.account_id,
+        by = %account_id,
         "provision made: a sealed bundle left the server"
     );
     let response = ProvisionResponse {
@@ -610,7 +729,7 @@ pub async fn create_provision(
     response
         .extensions_mut()
         .insert(crate::access_log::CommittedRecord);
-    Ok(response)
+    response
 }
 
 #[utoipa::path(
@@ -897,6 +1016,7 @@ fn report_time(
         extend_hold,
         release_hold,
         create_provision,
+        provide_own_records,
         provision,
         record_receipt,
         update_notice,
@@ -913,6 +1033,7 @@ fn report_time(
         HoldTargetInput,
         CreatePreservationHoldRequest,
         CreateProvisionRequest,
+        ProvideOwnRecordsRequest,
         ProvisionTargetDto,
         ProvisionResponse,
         ProvisionDetailResponse,

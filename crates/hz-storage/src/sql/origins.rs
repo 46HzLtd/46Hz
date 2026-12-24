@@ -7,7 +7,9 @@
 //! here can read it. The clear columns are coarse (client kind, OS family).
 //! Ordinary rows are deleted in short batches by daemon 3. A record or sealed
 //! copy that an active preservation request covers is skipped by every purge
-//! until the request ends.
+//! until the request ends; the purge marks it `hold_only`, and from then on
+//! only the requests screen knows it: everybody else, the person above all,
+//! is told what they would be told if it had been deleted.
 
 use chrono::{DateTime, Utc};
 use hz_core::moderation::troubling_reason::AUTOMATIC_REPLY_REASONS;
@@ -22,7 +24,9 @@ use crate::engine::{
 use crate::error::{StorageError, StorageResult};
 
 /// Review history `e` that outlives its period, for as long as each reason
-/// lasts ([`crate::StorageEngine::purge_moderation_events`]).
+/// lasts ([`crate::StorageEngine::purge_moderation_events`]). A record that
+/// only a preservation request keeps is no reason of its own: the last branch
+/// keeps the history of what the request covers.
 const EVENT_NEEDED: &str = "( \
      (e.target_type = 'LETTER' AND EXISTS (SELECT 1 FROM letters l WHERE l.id = e.target_id \
          AND (l.risk_level IN ('HIGH', 'BLOCKED') OR l.status = 'REJECTED'))) \
@@ -30,12 +34,12 @@ const EVENT_NEEDED: &str = "( \
          AND r.status = 'REJECTED')) \
      OR (e.target_type = 'USER' AND EXISTS (SELECT 1 FROM users u WHERE u.id = e.target_id \
          AND u.suspended_at IS NOT NULL)) \
-     OR EXISTS (SELECT 1 FROM origin_records o WHERE o.tier = 'TROUBLING' \
+     OR EXISTS (SELECT 1 FROM origin_records o WHERE o.tier = 'TROUBLING' AND o.hold_only = FALSE \
          AND o.target_type = e.target_type AND o.target_id = e.target_id) \
      OR (e.target_type = 'USER' AND EXISTS (SELECT 1 FROM origin_records o \
-         WHERE o.tier = 'TROUBLING' AND o.user_id = e.target_id)) \
+         WHERE o.tier = 'TROUBLING' AND o.hold_only = FALSE AND o.user_id = e.target_id)) \
      OR EXISTS (SELECT 1 FROM sealed_items s \
-         WHERE e.target_id IN (s.id, s.letter_id, s.user_id)) \
+         WHERE s.hold_only = FALSE AND e.target_id IN (s.id, s.letter_id, s.user_id)) \
      OR EXISTS (SELECT 1 FROM hold_items hi JOIN preservation_holds ph ON ph.id = hi.hold_id \
          WHERE ph.released_at IS NULL AND ( \
              (hi.target_type = e.target_type AND hi.target_id = e.target_id) \
@@ -186,7 +190,8 @@ pub(crate) async fn insert_origin(
 
 /// Promotes a target's `ORDINARY` origin record to `TROUBLING`, preserving the
 /// first `troubling_since` and `troubling_reason` if already promoted and
-/// silently succeeding when the record has already been purged.
+/// silently succeeding when the record has already been purged, or would be
+/// but for a preservation request.
 pub(crate) async fn escalate_origin_to_troubling_tx(
     conn: &mut Conn,
     target_type: OriginTargetType,
@@ -197,7 +202,7 @@ pub(crate) async fn escalate_origin_to_troubling_tx(
     sqlx::query(
         "UPDATE origin_records \
          SET tier = $1, troubling_since = $2, troubling_reason = $3 \
-         WHERE target_type = $4 AND target_id = $5 AND tier = $6",
+         WHERE target_type = $4 AND target_id = $5 AND tier = $6 AND hold_only = FALSE",
     )
     .bind(OriginTier::Troubling.as_str())
     .bind(ms(now))
@@ -266,7 +271,7 @@ pub(crate) async fn escalate_user_origins_tx(
     sqlx::query(
         "UPDATE origin_records \
          SET tier = $1, troubling_since = $2, troubling_reason = $3 \
-         WHERE user_id = $4 AND tier = $5",
+         WHERE user_id = $4 AND tier = $5 AND hold_only = FALSE",
     )
     .bind(OriginTier::Troubling.as_str())
     .bind(ms(now))
@@ -278,7 +283,31 @@ pub(crate) async fn escalate_user_origins_tx(
     Ok(())
 }
 
+/// What a purge leaves past its period: a preservation request covers it.
+const MARK_HOLD_ONLY: [&str; 3] = [
+    "UPDATE origin_records SET hold_only = TRUE \
+     WHERE hold_only = FALSE AND tier = 'ORDINARY' AND collected_at < $1",
+    "UPDATE origin_records SET hold_only = TRUE \
+     WHERE hold_only = FALSE AND tier = 'TROUBLING' AND troubling_since < $1",
+    "UPDATE sealed_items SET hold_only = TRUE \
+     WHERE hold_only = FALSE AND troubling_since < $1",
+];
+
 impl SqlStorage {
+    /// Marks what the purge just left past `before` ([`MARK_HOLD_ONLY`]). A
+    /// request that ended in between leaves a marked row that nothing covers:
+    /// the next purge deletes it.
+    async fn mark_hold_only(&self, sql: &str, before: DateTime<Utc>) -> StorageResult<()> {
+        let mut w = self.begin_write("mark_hold_only").await?;
+        let result = sqlx::query(sql)
+            .bind(ms(before))
+            .execute(w.conn())
+            .await
+            .map(|_| ())
+            .map_err(StorageError::from);
+        w.finish(result).await
+    }
+
     async fn purge_batched(
         &self,
         op: &'static str,
@@ -361,53 +390,66 @@ impl SqlStorage {
         &self,
         collected_before: DateTime<Utc>,
     ) -> StorageResult<u64> {
-        self.purge_batched(
-            "purge_origin_records",
-            &format!(
-                "DELETE FROM origin_records WHERE id IN (SELECT o.id FROM origin_records o \
-                 WHERE o.tier = $1 AND o.collected_at < $2 AND NOT {ORIGIN_HELD} \
-                 ORDER BY o.collected_at LIMIT $3)"
-            ),
-            Some(OriginTier::Ordinary),
-            collected_before,
-        )
-        .await
+        let gone = self
+            .purge_batched(
+                "purge_origin_records",
+                &format!(
+                    "DELETE FROM origin_records WHERE id IN (SELECT o.id FROM origin_records o \
+                     WHERE o.tier = $1 AND (o.hold_only = TRUE OR o.collected_at < $2) \
+                     AND NOT {ORIGIN_HELD} ORDER BY o.collected_at LIMIT $3)"
+                ),
+                Some(OriginTier::Ordinary),
+                collected_before,
+            )
+            .await?;
+        self.mark_hold_only(MARK_HOLD_ONLY[0], collected_before)
+            .await?;
+        Ok(gone)
     }
 
     pub(crate) async fn purge_troubling_origin_records_impl(
         &self,
         troubling_before: DateTime<Utc>,
     ) -> StorageResult<u64> {
-        self.purge_batched(
-            "purge_troubling_origin_records",
-            &format!(
-                "DELETE FROM origin_records WHERE id IN (SELECT o.id FROM origin_records o \
-                 WHERE o.tier = $1 AND o.troubling_since IS NOT NULL AND o.troubling_since < $2 \
-                 AND NOT {ORIGIN_HELD} ORDER BY o.troubling_since LIMIT $3)"
-            ),
-            Some(OriginTier::Troubling),
-            troubling_before,
-        )
-        .await
+        let gone = self
+            .purge_batched(
+                "purge_troubling_origin_records",
+                &format!(
+                    "DELETE FROM origin_records WHERE id IN (SELECT o.id FROM origin_records o \
+                     WHERE o.tier = $1 AND (o.hold_only = TRUE \
+                     OR (o.troubling_since IS NOT NULL AND o.troubling_since < $2)) \
+                     AND NOT {ORIGIN_HELD} ORDER BY o.troubling_since LIMIT $3)"
+                ),
+                Some(OriginTier::Troubling),
+                troubling_before,
+            )
+            .await?;
+        self.mark_hold_only(MARK_HOLD_ONLY[1], troubling_before)
+            .await?;
+        Ok(gone)
     }
 
     pub(crate) async fn purge_sealed_items_impl(
         &self,
         troubling_before: DateTime<Utc>,
     ) -> StorageResult<u64> {
-        self.purge_batched(
-            "purge_sealed_items",
-            // A copy kept only for a preservation request is not a troubling
-            // copy: it goes when its last request ends, never by age.
-            &format!(
-                "DELETE FROM sealed_items WHERE id IN (SELECT s.id FROM sealed_items s \
-                 WHERE s.hold_only = FALSE AND s.troubling_since < $1 AND NOT {SEALED_ITEM_HELD} \
-                 ORDER BY s.troubling_since LIMIT $2)"
-            ),
-            None,
-            troubling_before,
-        )
-        .await
+        let gone = self
+            .purge_batched(
+                "purge_sealed_items",
+                // A copy kept only for a preservation request goes when its
+                // last request ends, whatever its age.
+                &format!(
+                    "DELETE FROM sealed_items WHERE id IN (SELECT s.id FROM sealed_items s \
+                     WHERE (s.hold_only = TRUE OR s.troubling_since < $1) \
+                     AND NOT {SEALED_ITEM_HELD} ORDER BY s.troubling_since LIMIT $2)"
+                ),
+                None,
+                troubling_before,
+            )
+            .await?;
+        self.mark_hold_only(MARK_HOLD_ONLY[2], troubling_before)
+            .await?;
+        Ok(gone)
     }
 
     pub(crate) async fn list_origin_records_impl(
@@ -435,7 +477,7 @@ impl SqlStorage {
         let mut conn = self.pool.acquire().await?;
         let rows = sqlx::query(&format!(
             "SELECT {ORIGIN_COLS} FROM origin_records o \
-             WHERE o.tier = $1 \
+             WHERE o.tier = $1 AND o.hold_only = FALSE \
              ORDER BY CASE WHEN o.troubling_since IS NULL THEN 1 ELSE 0 END, \
                       o.troubling_since DESC, o.collected_at DESC, o.id DESC \
              LIMIT $2"
@@ -514,7 +556,7 @@ impl SqlStorage {
 /// `user_col` (both engines take `LIMIT` in a scalar subquery).
 pub(crate) fn latest_for_user(_dialect: Dialect, col: &str, user_col: &str) -> String {
     format!(
-        "(SELECT o.{col} FROM origin_records o WHERE o.user_id = {user_col} \
+        "(SELECT o.{col} FROM origin_records o WHERE o.user_id = {user_col} AND o.hold_only = FALSE \
          ORDER BY o.collected_at DESC, o.id DESC LIMIT 1)"
     )
 }
@@ -523,7 +565,7 @@ pub(crate) fn latest_for_user(_dialect: Dialect, col: &str, user_col: &str) -> S
 pub(crate) fn of_target(target_type: OriginTargetType, col: &str, target_col: &str) -> String {
     format!(
         "(SELECT o.{col} FROM origin_records o WHERE o.target_type = '{}' AND o.target_id = {target_col} \
-         ORDER BY o.collected_at DESC, o.id DESC LIMIT 1)",
+         AND o.hold_only = FALSE ORDER BY o.collected_at DESC, o.id DESC LIMIT 1)",
         target_type.as_str()
     )
 }

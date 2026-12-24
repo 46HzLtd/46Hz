@@ -168,7 +168,9 @@ pub struct ProvisionTargetDto {
 pub struct CreateProvisionRequest {
     /// `WARRANT`, `COURT_APPROVED_REQUEST`, `COURT_ORDER` or `EMERGENCY`.
     /// `PRESERVATION` exports nothing (`ground`: `no_export`): record it as a
-    /// preservation request instead.
+    /// preservation request instead. So does `SUBJECT_REQUEST` here: a
+    /// person's own records are named by their numbers
+    /// (`POST /admin/requests/own-records`).
     pub ground: DisclosureGround,
     pub agency: String,
     pub document_number: String,
@@ -195,6 +197,25 @@ pub struct CreateProvisionRequest {
     /// Why telling the person is put off: required for an `EMERGENCY`
     /// provision that is not to be visible at once. The register keeps it.
     pub notice_reason: Option<String>,
+}
+
+/// `POST /admin/requests/own-records`: a person asked for their own sealed
+/// records (`SUBJECT_REQUEST`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProvideOwnRecordsRequest {
+    /// The record numbers the person quoted from "my records" (at least one,
+    /// all of one person).
+    pub records: Vec<String>,
+    /// Also the text each record was made for, as far as it still exists
+    /// (default `false`). A sealed copy of a deleted letter is its text.
+    pub include_text: Option<bool>,
+    /// The representative's own number for the request (one line).
+    pub document_number: String,
+    /// SHA-256 (64 hexadecimal digits) of the saved request. The request
+    /// itself stays with the representative, offline.
+    pub request_sha256: String,
+    pub note: Option<String>,
 }
 
 /// One provision: a bundle that left the server on a paper. Neither the

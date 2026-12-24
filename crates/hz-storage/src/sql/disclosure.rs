@@ -27,7 +27,8 @@ use chrono::{DateTime, Utc};
 use hz_core::compliance::{
     DISCLOSURE_MAX_TARGETS, DISCLOSURE_NOTE_MAX, DISCLOSURE_TEXT_MAX, DisclosureBundle,
     REGISTER_GENESIS_HASH, RegisterHead, RegisterItem, RegisterLink, RegisterPayload,
-    check_register_link, hold_expiry, is_sha256_hex, iso_secs, register_entry_hash,
+    SUBJECT_REQUEST_AGENCY, check_register_link, hold_expiry, is_sha256_hex, iso_secs,
+    register_entry_hash,
 };
 use hz_core::crypto::sha256_hex;
 use hz_core::{
@@ -41,8 +42,9 @@ use super::{Conn, Dialect, RowExt, SqlStorage, limit_or, ms};
 use crate::engine::{
     BuildBundleFn, BundleDraft, BundleStoredItem, BundleTextInput, DisclosureCase,
     DisclosureCaseDetail, DisclosureExport, DisclosureItem, DisclosureNotice, DisclosureReport,
-    DisclosureTarget, HoldItem, NewDisclosure, NewPreservationHold, PreservationHold,
-    RegisterActor, RegisterEntry, RegisterVerification, UserDisclosure, UserDisclosureItem,
+    DisclosureTarget, HoldItem, NewDisclosure, NewPreservationHold, OwnRecordsRequest,
+    PreservationHold, RegisterActor, RegisterEntry, RegisterVerification, UserDisclosure,
+    UserDisclosureItem,
 };
 use crate::error::{StorageError, StorageResult};
 use crate::migrate::{RETIRED_REGISTER_KINDS, SealResetPlan};
@@ -215,6 +217,14 @@ fn clean_notice(
 ) -> StorageResult<DisclosureNotice> {
     let reason = clean_note("noticeReason", notice.reason.as_deref())?;
     let mut from = notice.from.map(super::trunc);
+    if ground.is_subject_request() {
+        // The person asked for it: there is nothing to tell them later, and
+        // nothing to hide.
+        if from.is_some() || notice.secrecy || reason.is_some() {
+            return Err(StorageError::validation("noticeFrom", "not_applicable"));
+        }
+        from = Some(now);
+    }
     if ground == DisclosureGround::Emergency {
         if from.is_none() && !notice.secrecy && reason.is_none() {
             from = Some(now);
@@ -852,10 +862,15 @@ async fn live_text(
 /// reason says which kind it is (`held::keep_held_writings`). Such a copy
 /// stands under the letter too, but it is another person's writing: naming the
 /// letter never brings it along.
+///
+/// `for_person` leaves out the copies that only a preservation request keeps
+/// (`hold_only`), as "my records" does: an answer to the person must not show
+/// that there is one.
 async fn kept_copies(
     conn: &mut Conn,
     target_type: OriginTargetType,
     target_id: &str,
+    for_person: bool,
 ) -> StorageResult<Vec<AnyRow>> {
     let which = match target_type {
         OriginTargetType::Letter => {
@@ -867,9 +882,14 @@ async fn kept_copies(
             "s.id = $1 AND s.troubling_reason = 'PRESERVATION_HOLD_COMMENT'"
         }
     };
+    let visible = if for_person {
+        " AND s.hold_only = FALSE"
+    } else {
+        ""
+    };
     Ok(sqlx::query(&format!(
         "SELECT s.id, s.letter_id, s.user_id, s.troubling_since, s.troubling_reason, s.sealed, \
-         s.content_sha256, s.raw_sealed FROM sealed_items s WHERE {which} \
+         s.content_sha256, s.raw_sealed FROM sealed_items s WHERE {which}{visible} \
          ORDER BY s.created_at, s.id"
     ))
     .bind(target_id)
@@ -949,16 +969,138 @@ fn check_built_bundle(
     Ok(manifest)
 }
 
+/// One person's records, found by the numbers "my records" shows them.
+struct OwnRecords {
+    user_id: String,
+    targets: Vec<DisclosureTarget>,
+    /// The field each target came from (`records[n]`), for a refusal.
+    fields: Vec<String>,
+}
+
+/// Turns record numbers into the writings they belong to. A number of nobody
+/// and one of what only a preservation request keeps (`hold_only`) get the
+/// same answer: nothing here says that such a request exists.
+async fn own_records(
+    conn: &mut Conn,
+    record_ids: &[String],
+    include_text: bool,
+) -> StorageResult<OwnRecords> {
+    if record_ids.is_empty() {
+        return Err(StorageError::validation("records", "required"));
+    }
+    if record_ids.len() > DISCLOSURE_MAX_TARGETS {
+        return Err(StorageError::validation("records", "too_many"));
+    }
+    let mut owner: Option<String> = None;
+    let mut targets: Vec<DisclosureTarget> = Vec::new();
+    let mut fields: Vec<String> = Vec::new();
+
+    for (index, record_id) in record_ids.iter().enumerate() {
+        let field = format!("records[{index}]");
+        let record_id = clean_id(&field, record_id)?;
+        let origin = sqlx::query(
+            "SELECT o.target_type, o.target_id, o.user_id FROM origin_records o \
+             WHERE o.id = $1 AND o.hold_only = FALSE",
+        )
+        .bind(record_id.as_str())
+        .fetch_optional(&mut *conn)
+        .await?;
+        let (target, user_id) = match origin {
+            Some(row) => (
+                DisclosureTarget {
+                    target_type: row.wire("target_type")?,
+                    target_id: row.text("target_id")?,
+                    origin: true,
+                    text: include_text,
+                },
+                row.text("user_id")?,
+            ),
+            None => {
+                let copy = sqlx::query(
+                    "SELECT s.letter_id, s.user_id FROM sealed_items s \
+                     WHERE s.id = $1 AND s.hold_only = FALSE",
+                )
+                .bind(record_id.as_str())
+                .fetch_optional(&mut *conn)
+                .await?
+                .ok_or_else(|| StorageError::validation(&field, "not_found"))?;
+                (
+                    DisclosureTarget {
+                        target_type: OriginTargetType::Letter,
+                        target_id: copy.text("letter_id")?,
+                        origin: false,
+                        text: true,
+                    },
+                    copy.text("user_id")?,
+                )
+            }
+        };
+        if owner.get_or_insert_with(|| user_id.clone()) != &user_id {
+            return Err(StorageError::validation(&field, "other_person"));
+        }
+        // A letter's record and the copy of its text are one target.
+        match targets
+            .iter_mut()
+            .find(|t| t.target_type == target.target_type && t.target_id == target.target_id)
+        {
+            Some(known) => {
+                known.origin |= target.origin;
+                known.text |= target.text;
+            }
+            None => {
+                targets.push(target);
+                fields.push(field);
+            }
+        }
+    }
+    let user_id = owner.ok_or_else(|| StorageError::validation("records", "required"))?;
+    Ok(OwnRecords {
+        user_id,
+        targets,
+        fields,
+    })
+}
+
+/// [`export_tx`] of a person's own records. The person sees it in "my
+/// records" at once: if somebody else asked in their name, they learn of it.
+async fn export_own_records_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    request: OwnRecordsRequest,
+    build: BuildBundleFn,
+    now: DateTime<Utc>,
+) -> StorageResult<DisclosureExport> {
+    ensure_representative(conn, &request.actor).await?;
+    let own = own_records(conn, &request.record_ids, request.include_text).await?;
+    let new = NewDisclosure {
+        ground: DisclosureGround::SubjectRequest,
+        agency: SUBJECT_REQUEST_AGENCY.to_owned(),
+        document_number: request.document_number,
+        request_sha256: Some(request.request_sha256),
+        period_from: None,
+        period_to: None,
+        note: request.note,
+        targets: own.targets.clone(),
+        notice: DisclosureNotice::default(),
+        actor: request.actor,
+    };
+    export_tx(conn, d, new, Some(&own), build, now).await
+}
+
+/// Makes one provision. `own`: the records go to the person they are about,
+/// and every item must be theirs.
 async fn export_tx(
     conn: &mut Conn,
     d: Dialect,
     new: NewDisclosure,
+    own: Option<&OwnRecords>,
     build: BuildBundleFn,
     now: DateTime<Utc>,
 ) -> StorageResult<DisclosureExport> {
     ensure_representative(conn, &new.actor).await?;
-    if !new.ground.allows_export() {
-        // A preservation request opens nothing and exports nothing.
+    if !new.ground.allows_export() || new.ground.is_subject_request() != own.is_some() {
+        // A preservation request opens nothing and exports nothing, and a
+        // person's own records are found by their numbers only.
         return Err(StorageError::validation("ground", "no_export"));
     }
     let agency = clean_line("agency", &new.agency, DISCLOSURE_TEXT_MAX)?;
@@ -987,7 +1129,9 @@ async fn export_tx(
     let mut expected: Vec<ExpectedItem> = Vec::new();
     let mut seen: HashSet<(OriginTargetType, String)> = HashSet::new();
     for (index, target) in new.targets.iter().enumerate() {
-        let field = format!("targets[{index}]");
+        let field = own
+            .and_then(|own| own.fields.get(index).cloned())
+            .unwrap_or_else(|| format!("targets[{index}]"));
         let target_id = clean_id(&field, &target.target_id)?;
         if !seen.insert((target.target_type, target_id.clone())) {
             return Err(StorageError::validation(&field, "duplicate"));
@@ -995,9 +1139,12 @@ async fn export_tx(
         if !target.origin && !target.text {
             return Err(StorageError::validation(&field, "nothing_selected"));
         }
+        let before = expected.len();
         if target.origin {
             let rows = sealed_origins(conn, target, &target_id).await?;
-            if rows.is_empty() {
+            // A record without a seal (no address, a failed seal) has nothing
+            // to open; the person may still ask for the text it was made for.
+            if rows.is_empty() && !(own.is_some() && target.text) {
                 return Err(StorageError::validation(&field, "origin_unavailable"));
             }
             for row in &rows {
@@ -1061,9 +1208,20 @@ async fn export_tx(
             } else {
                 // Deleted: what was kept of it is sealed already, and leaves
                 // as it is stored.
-                let rows = kept_copies(conn, target.target_type, &target_id).await?;
+                let rows = kept_copies(conn, target.target_type, &target_id, own.is_some()).await?;
                 if rows.is_empty() {
-                    return Err(StorageError::validation(&field, "text_unavailable"));
+                    // The person deleted the text and nothing of it is kept:
+                    // their record goes without it, if there is one to open.
+                    let alone = own.is_some() && target.origin;
+                    if alone && expected.len() > before {
+                        continue;
+                    }
+                    let code = if alone {
+                        "origin_unavailable"
+                    } else {
+                        "text_unavailable"
+                    };
+                    return Err(StorageError::validation(&field, code));
                 }
                 for row in &rows {
                     let bound_at = row.ts("troubling_since")?;
@@ -1109,6 +1267,12 @@ async fn export_tx(
                 }
             }
         }
+    }
+
+    if let Some(own) = own
+        && expected.iter().any(|item| item.user_id != own.user_id)
+    {
+        return Err(StorageError::validation("records", "other_person"));
     }
 
     let draft = BundleDraft {
@@ -1278,6 +1442,10 @@ async fn receipt_tx(
     let case = fetch_case(conn, d, case_id, true)
         .await?
         .ok_or(StorageError::NotFound)?;
+    if case.ground.is_subject_request() {
+        // No agency signs for it.
+        return Err(StorageError::validation("receiptSha256", "not_applicable"));
+    }
     if case.receipt_sha256.is_some() {
         return Err(StorageError::Conflict(
             "disclosure_cases.receipt_sha256".into(),
@@ -1595,7 +1763,18 @@ impl SqlStorage {
         now: DateTime<Utc>,
     ) -> StorageResult<DisclosureExport> {
         let mut w = self.begin_write("export_disclosure").await?;
-        let result = export_tx(w.conn(), self.dialect, new, build, now).await;
+        let result = export_tx(w.conn(), self.dialect, new, None, build, now).await;
+        w.finish(result).await
+    }
+
+    pub(super) async fn export_own_records_impl(
+        &self,
+        request: OwnRecordsRequest,
+        build: BuildBundleFn,
+        now: DateTime<Utc>,
+    ) -> StorageResult<DisclosureExport> {
+        let mut w = self.begin_write("export_own_records").await?;
+        let result = export_own_records_tx(w.conn(), self.dialect, request, build, now).await;
         w.finish(result).await
     }
 
@@ -1780,7 +1959,8 @@ impl SqlStorage {
         let rows = sqlx::query(
             "SELECT i.kind, COUNT(*) AS n FROM disclosure_items i \
              JOIN disclosure_cases c ON c.id = i.case_id \
-             WHERE c.created_at >= $1 AND c.created_at < $2 GROUP BY i.kind",
+             WHERE c.created_at >= $1 AND c.created_at < $2 AND c.ground <> 'SUBJECT_REQUEST' \
+             GROUP BY i.kind",
         )
         .bind(from_ms)
         .bind(to_ms)
@@ -1793,7 +1973,7 @@ impl SqlStorage {
         let people = sqlx::query(
             "SELECT COUNT(DISTINCT i.user_id) AS n FROM disclosure_items i \
              JOIN disclosure_cases c ON c.id = i.case_id \
-             WHERE c.created_at >= $1 AND c.created_at < $2",
+             WHERE c.created_at >= $1 AND c.created_at < $2 AND c.ground <> 'SUBJECT_REQUEST'",
         )
         .bind(from_ms)
         .bind(to_ms)

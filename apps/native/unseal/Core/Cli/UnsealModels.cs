@@ -217,11 +217,16 @@ public sealed class BackupResult
 /// <summary>The request a bundle answers (the clear manifest: no person, address or text).</summary>
 public sealed class BundleRequest
 {
+    /// <summary>The ground of a bundle that answers the person the records are about; there is no agency then.</summary>
+    public const string OwnRecordsGround = "SUBJECT_REQUEST";
+
+    public bool IsOwnRecords => Ground == OwnRecordsGround;
+
     public string DocumentNumber { get; init; } = string.Empty;
 
     public string Agency { get; init; } = string.Empty;
 
-    /// <summary><c>WARRANT</c>, <c>COURT_APPROVED_REQUEST</c>, <c>COURT_ORDER</c>, <c>EMERGENCY</c>, <c>PRESERVATION</c>.</summary>
+    /// <summary><c>WARRANT</c>, <c>COURT_APPROVED_REQUEST</c>, <c>COURT_ORDER</c>, <c>EMERGENCY</c>, <c>PRESERVATION</c>, <c>SUBJECT_REQUEST</c> (the person asked for their own records).</summary>
     public string Ground { get; init; } = string.Empty;
 
     public string CreatedAt { get; init; } = string.Empty;
@@ -308,6 +313,9 @@ public sealed class BundleItemStatus
 
     public string? SignedAt { get; init; }
 
+    /// <summary>A sealed copy that also holds replies or comments other people wrote on the deleted letter.</summary>
+    public bool OthersWriting { get; init; }
+
     /// <summary>Why it failed (<c>NOT_RECIPIENT</c>, <c>SEALED_CLASSICAL</c>, <c>MISMATCH</c>, ...).</summary>
     public string? Code { get; init; }
 
@@ -322,9 +330,11 @@ public sealed class WrittenFiles
 
     public string Provision { get; init; } = string.Empty;
 
-    public string Request { get; init; } = string.Empty;
+    /// <summary><c>null</c> for a person's own records: no agency received them.</summary>
+    public string? Request { get; init; }
 
-    public string Receipt { get; init; } = string.Empty;
+    /// <summary><c>null</c> for a person's own records.</summary>
+    public string? Receipt { get; init; }
 }
 
 /// <summary>

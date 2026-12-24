@@ -20,7 +20,7 @@ public class UnsealTextTests
     public void Every_hz_unseal_error_code_ground_item_kind_target_and_status_has_text_in_every_locale()
     {
         var keys = RustErrorCodes.Select(code => "unseal.error." + code)
-            .Concat(new[] { "WARRANT", "COURT_APPROVED_REQUEST", "COURT_ORDER", "EMERGENCY", "PRESERVATION" }.Select(g => "disclosureDoc.ground." + g))
+            .Concat(new[] { "WARRANT", "COURT_APPROVED_REQUEST", "COURT_ORDER", "EMERGENCY", "PRESERVATION", "SUBJECT_REQUEST" }.Select(g => "disclosureDoc.ground." + g))
             .Concat(new[] { "ORIGIN", "TEXT", "SEALED_COPY" }.Select(k => "unseal.item.kind." + k))
             .Concat(new[] { "LETTER", "REPLY", "COMMENT" }.Select(t => "unseal.item.target." + t))
             .Concat(new[] { "MATCH", "FAILED", "NOT_OPENED" }.Select(s => "unseal.item.status." + s))

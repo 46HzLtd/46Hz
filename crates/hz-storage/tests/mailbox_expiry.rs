@@ -39,6 +39,7 @@ dual!(
     a_mailbox_named_by_a_preservation_request_waits_for_its_end,
     a_mailbox_waits_until_its_owner_could_read_of_a_provision,
     the_review_history_goes_after_its_period_unless_it_is_still_needed,
+    a_request_about_a_reply_keeps_no_other_history,
 );
 
 async fn a_stale_stamp_on_a_mailbox_with_a_session_is_cleared(s: SqlStorage) {
@@ -600,6 +601,40 @@ async fn the_review_history_goes_after_its_period_unless_it_is_still_needed(s: S
     assert_eq!(events(User, owner).await, 0);
 }
 
+/// The copy a request keeps of one reply names the letter and the writer, but
+/// covers neither: their history goes as if there were no request.
+async fn a_request_about_a_reply_keeps_no_other_history(s: SqlStorage) {
+    let rep = representative(&s).await;
+    let letter = approved(&s, &user(&s).await.id).await;
+    let writer = user(&s).await;
+    let reply = reply_as(&s, &letter.id, &writer.id, mins(1)).await;
+    let admin = testing::test_actor(StaffRole::Admin);
+    s.suspend_user(&writer.id, None, &admin, mins(2))
+        .await
+        .unwrap();
+    s.unsuspend_user(&writer.id, None, &admin, mins(2))
+        .await
+        .unwrap();
+    hold(
+        &s,
+        &rep,
+        HoldItem::new(HoldTargetType::Reply, reply.id.clone()),
+    )
+    .await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    s.delete_reply_with_seal(&reply.id, &writer.id, mins(3), sealing(&calls)())
+        .await
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    s.purge_troubling_origin_records(days(400)).await.unwrap();
+
+    s.purge_moderation_events(days(30)).await.unwrap();
+    let left = async |kind, id: &str| events_for(&s, kind, id).await.len();
+    assert!(left(ModerationTargetType::Reply, &reply.id).await > 0);
+    assert_eq!(left(ModerationTargetType::Letter, &letter.id).await, 0);
+    assert_eq!(left(ModerationTargetType::User, &writer.id).await, 0);
+}
+
 async fn stamp_of(s: &SqlStorage, user_id: &str) -> Option<i64> {
     sqlx::query("SELECT sessions_expired_at FROM users WHERE id = $1")
         .bind(user_id)
@@ -885,7 +920,7 @@ async fn upgrade_check(s: &SqlStorage) {
     .unwrap();
 
     let before = Utc::now().timestamp_millis();
-    assert_eq!(s.run_migrations().await.unwrap(), 22);
+    assert_eq!(s.run_migrations().await.unwrap(), 23);
     let after = Utc::now().timestamp_millis();
 
     assert_eq!(stamp_of(s, "u-with").await, None);

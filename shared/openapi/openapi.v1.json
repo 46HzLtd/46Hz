@@ -2173,6 +2173,87 @@
         ]
       }
     },
+    "/api/v1/admin/requests/own-records": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "provideOwnRecords",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvideOwnRecordsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The provision (`ground`: `SUBJECT_REQUEST`, `agency`: `SELF`), its items, its register entry and the bundle file, this once (`Cache-Control: no-store`), exactly as for a provision to an authority. The person sees it in \"my records\" at once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (every account but the representative's)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT (`seal`: `not_configured`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`records`: `required`, `type`, `too_many`; `records[n]`: `type`, `invalid_id`, `not_found`, `other_person` (it is not the record of the person the first number belongs to), `origin_unavailable`; `includeText`: `type`; `documentNumber`: `type`, `length_1_200`, `control_characters`; `requestSha256`: `required`, `sha256`; `note`: `length_0_1000`, `control_characters`; `bundle`: `build_failed`, `invalid`). Nothing is exported and nothing is recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/requests/provisions": {
       "post": {
         "tags": [
@@ -9504,7 +9585,7 @@
           },
           "ground": {
             "$ref": "#/components/schemas/DisclosureGround",
-            "description": "`WARRANT`, `COURT_APPROVED_REQUEST`, `COURT_ORDER` or `EMERGENCY`.\n`PRESERVATION` exports nothing (`ground`: `no_export`): record it as a\npreservation request instead."
+            "description": "`WARRANT`, `COURT_APPROVED_REQUEST`, `COURT_ORDER` or `EMERGENCY`.\n`PRESERVATION` exports nothing (`ground`: `no_export`): record it as a\npreservation request instead. So does `SUBJECT_REQUEST` here: a\nperson's own records are named by their numbers\n(`POST /admin/requests/own-records`)."
           },
           "note": {
             "type": [
@@ -10365,13 +10446,14 @@
       },
       "DisclosureGround": {
         "type": "string",
-        "description": "The paper a request from an authority rests on (P9). Only these open\nanything: a search-and-seizure warrant, a court-approved request for\ncommunication records (also one made urgently and approved after), a\ncourt order, and a written emergency request when a life is in\nimminent danger (Personal Information Protection Act, Art. 18(2)3).\n`PRESERVATION` opens nothing: it only keeps the named records from\nbeing deleted.",
+        "description": "The paper a request from an authority rests on (P9). Only these open\nanything: a search-and-seizure warrant, a court-approved request for\ncommunication records (also one made urgently and approved after), a\ncourt order, and a written emergency request when a life is in\nimminent danger (Personal Information Protection Act, Art. 18(2)3).\n`PRESERVATION` opens nothing: it only keeps the named records from\nbeing deleted. `SUBJECT_REQUEST` is no paper of an authority: the\nperson asked for their own records (Art. 35 of the same act), and what\nleaves goes to them.",
         "enum": [
           "WARRANT",
           "COURT_APPROVED_REQUEST",
           "COURT_ORDER",
           "EMERGENCY",
-          "PRESERVATION"
+          "PRESERVATION",
+          "SUBJECT_REQUEST"
         ]
       },
       "DisclosureItemDto": {
@@ -12478,11 +12560,11 @@
         "properties": {
           "authority": {
             "type": "string",
-            "description": "The authority the records were provided to."
+            "description": "The authority the records were provided to, or, for the person's own\nrequest (`SUBJECT_REQUEST`), themselves in words."
           },
           "basis": {
             "type": "string",
-            "description": "The kind of legal basis (a code clients label with\n`records.provisionBasis.<code>`): `WARRANT`, `COURT_APPROVED_REQUEST`,\n`COURT_ORDER` or `EMERGENCY`."
+            "description": "The kind of legal basis (a code clients label with\n`records.provisionBasis.<code>`): `WARRANT`, `COURT_APPROVED_REQUEST`,\n`COURT_ORDER`, `EMERGENCY` or `SUBJECT_REQUEST` (the caller asked for\ntheir own records)."
           },
           "items": {
             "type": "array",
@@ -13426,6 +13508,45 @@
           "rawText": {
             "type": "string",
             "description": "Trimmed, 40..=4000 UTF-16 units."
+          }
+        }
+      },
+      "ProvideOwnRecordsRequest": {
+        "type": "object",
+        "description": "`POST /admin/requests/own-records`: a person asked for their own sealed\nrecords (`SUBJECT_REQUEST`).",
+        "required": [
+          "records",
+          "documentNumber",
+          "requestSha256"
+        ],
+        "properties": {
+          "documentNumber": {
+            "type": "string",
+            "description": "The representative's own number for the request (one line)."
+          },
+          "includeText": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Also the text each record was made for, as far as it still exists\n(default `false`). A sealed copy of a deleted letter is its text."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The record numbers the person quoted from \"my records\" (at least one,\nall of one person)."
+          },
+          "requestSha256": {
+            "type": "string",
+            "description": "SHA-256 (64 hexadecimal digits) of the saved request. The request\nitself stays with the representative, offline."
           }
         }
       },

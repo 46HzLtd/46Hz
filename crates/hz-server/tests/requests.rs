@@ -165,6 +165,12 @@ fn request_routes() -> Vec<(Method, &'static str, Option<Value>, u16)> {
         ),
         (
             Method::POST,
+            "/api/v1/admin/requests/own-records",
+            Some(json!({})),
+            422,
+        ),
+        (
+            Method::POST,
             "/api/v1/admin/requests/holds/none/extend",
             None,
             404,
@@ -918,6 +924,98 @@ async fn an_emergency_provision_may_carry_the_text() {
     res.assert_error(409, "CONFLICT");
     assert_eq!(fields(&res), vec![field("seal", "not_configured")]);
     app.close().await;
+}
+
+#[tokio::test]
+async fn a_person_who_asks_gets_their_own_records() {
+    let keys = keys();
+    for app in TestApp::engines_with(|b| b.seal(keys.seal.clone())).await {
+        let (_, token) = representative(&app).await;
+        let path = "/api/v1/admin/requests/own-records";
+        let writer = app.onboard().await;
+        let other = app.onboard().await;
+        let letter = submitted_letter(&app, &writer, LETTER).await;
+        submitted_letter(&app, &other, OTHER_LETTER).await;
+        // The number the person reads in "my records" and quotes.
+        let number = async |user: &TestUser| {
+            let records = get_json(&app, user, "/api/v1/session/records").await;
+            records["origins"][0]["id"].as_str().unwrap().to_owned()
+        };
+        let (mine, theirs) = (number(&writer).await, number(&other).await);
+        let body = |records: Value, text: bool| {
+            json!({
+                "records": records,
+                "includeText": text,
+                "documentNumber": "열람-1",
+                "requestSha256": sha("the saved mail"),
+            })
+        };
+
+        for (records, name, code) in [
+            (json!([]), "records", "required"),
+            (json!("x"), "records", "type"),
+            (json!([mine, 7]), "records[1]", "type"),
+            (json!([mine, theirs]), "records[1]", "other_person"),
+            (json!([mine, "unknown"]), "records[1]", "not_found"),
+            (json!([letter]), "records[0]", "not_found"),
+        ] {
+            let refused = post(&app, &token, path, body(records, false)).await;
+            refused.assert_error(422, "VALIDATION_FAILED");
+            assert_eq!(fields(&refused), vec![field(name, code)]);
+        }
+        let empty = post(&app, &token, path, json!({"records": [mine]})).await;
+        assert_eq!(
+            fields(&empty),
+            vec![
+                field("documentNumber", "type"),
+                field("requestSha256", "required")
+            ]
+        );
+        // The other form cannot name this ground.
+        let wrong = post(
+            &app,
+            &token,
+            "/api/v1/admin/requests/provisions",
+            json!({
+                "ground": "SUBJECT_REQUEST",
+                "agency": "SELF",
+                "documentNumber": "열람-1",
+                "requestSha256": sha("the saved mail"),
+                "targets": [{"targetType": "LETTER", "targetId": letter, "origin": true}],
+            }),
+        )
+        .await;
+        wrong.assert_error(422, "VALIDATION_FAILED");
+        assert_eq!(fields(&wrong), vec![field("ground", "no_export")]);
+        assert!(register_kinds(&app, &token).await.is_empty());
+
+        let made = post(&app, &token, path, body(json!([mine]), true)).await;
+        made.assert_status(201);
+        assert_eq!(made.header("cache-control"), Some("no-store"));
+        let made = made.json();
+        assert_eq!(made["provision"]["ground"], "SUBJECT_REQUEST");
+        assert_eq!(made["provision"]["visibleToPerson"], true);
+        assert_eq!(register_kinds(&app, &token).await, ["PROVISION"]);
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(made["bundleBase64"].as_str().unwrap())
+            .unwrap();
+        let bundle = DisclosureBundle::from_bytes(&bytes).unwrap();
+        let manifest = bundle.check().unwrap();
+        assert_eq!(manifest.ground, DisclosureGround::SubjectRequest);
+        assert_eq!(manifest.items.len(), 2);
+        assert_eq!(manifest.items[1].kind, DisclosureItemKind::Text);
+        let opened = open_text(bundle.sealed(&manifest.items[1].item_id).unwrap(), &keys);
+        assert_eq!(opened.binding.target_id, letter);
+        assert!(!String::from_utf8(bytes).unwrap().contains(LETTER));
+
+        // The person sees it at once, in words; nobody else does.
+        let shown = my_provisions(&app, &writer).await;
+        assert_eq!(shown[0]["basis"], "SUBJECT_REQUEST", "{shown}");
+        assert_ne!(shown[0]["authority"], "SELF");
+        assert_eq!(shown[0]["items"], json!(["ORIGIN", "TEXT"]));
+        assert_eq!(my_provisions(&app, &other).await, json!([]));
+        app.close().await;
+    }
 }
 
 #[tokio::test]

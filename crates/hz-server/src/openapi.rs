@@ -542,7 +542,8 @@ mod tests {
                 "COURT_APPROVED_REQUEST",
                 "COURT_ORDER",
                 "EMERGENCY",
-                "PRESERVATION"
+                "PRESERVATION",
+                "SUBJECT_REQUEST"
             ])
         );
         assert_eq!(

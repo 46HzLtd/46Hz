@@ -403,9 +403,10 @@ pub async fn drop_v16_columns(storage: &SqlStorage) {
 
 /// The schema-18 columns this build writes on every letter, reply, comment and
 /// sealed copy (`raw_sealed`, `raw_seal_*`, `edit_sealed`, `mask_state`,
-/// `pending_text`). An upgrade test that writes its rows through the storage
-/// API on a database an older release left adds them for setup writes and
-/// drops them again ([`drop_v18_columns`]) before the migration runner starts.
+/// `pending_text`), and `origin_records.hold_only` of schema 23, which it
+/// reads there. An upgrade test that writes its rows through the storage API
+/// on a database an older release left adds them for setup writes and drops
+/// them again ([`drop_v18_columns`]) before the migration runner starts.
 pub async fn add_v18_columns(storage: &SqlStorage) {
     sqlx::raw_sql(
         "ALTER TABLE letters ADD COLUMN raw_sealed TEXT; \
@@ -437,6 +438,28 @@ pub async fn add_v18_columns(storage: &SqlStorage) {
             .await
             .expect("add sealed_items.raw_sealed for setup writes");
     }
+    if !has_origin_records(storage).await {
+        return;
+    }
+    let hold_only = match storage.dialect() {
+        Dialect::Sqlite => "INTEGER NOT NULL DEFAULT 0",
+        Dialect::Postgres => "BOOLEAN NOT NULL DEFAULT FALSE",
+    };
+    sqlx::raw_sql(&format!(
+        "ALTER TABLE origin_records ADD COLUMN hold_only {hold_only}"
+    ))
+    .execute(storage.pool())
+    .await
+    .expect("add origin_records.hold_only for setup writes");
+}
+
+/// Whether the database has origin records (schema 4), whatever its version
+/// table says: a test may have undone that schema by hand.
+async fn has_origin_records(storage: &SqlStorage) -> bool {
+    sqlx::raw_sql("SELECT id FROM origin_records LIMIT 1")
+        .execute(storage.pool())
+        .await
+        .is_ok()
 }
 
 /// Undoes [`add_v18_columns`].
@@ -471,6 +494,13 @@ pub async fn drop_v18_columns(storage: &SqlStorage) {
             .await
             .expect("drop sealed_items.raw_sealed setup column");
     }
+    if !has_origin_records(storage).await {
+        return;
+    }
+    sqlx::raw_sql("ALTER TABLE origin_records DROP COLUMN hold_only")
+        .execute(storage.pool())
+        .await
+        .expect("drop origin_records.hold_only setup column");
 }
 
 /// The state a database upgraded from schema 15 leaves for someone who said

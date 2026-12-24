@@ -10,6 +10,7 @@ import type {
   HoldTargetType,
   OriginTargetType,
   PreservationHoldDto,
+  ProvideOwnRecordsRequest,
   RegisterEntryKind,
   RequestsLimits,
   UpdateNoticeRequest
@@ -17,7 +18,10 @@ import type {
 import type { StatusBadgeTone } from "@/components/ui/status-badge";
 import type { TranslationKey } from "@/lib/i18n/keys.gen";
 
-/** The grounds a provision can rest on. `PRESERVATION` exports nothing: it is recorded as a preservation request. */
+/**
+ * The grounds a provision to an authority can rest on. `PRESERVATION` exports nothing: it is recorded as a preservation
+ * request. `SUBJECT_REQUEST` (a person asked for their own records) has a form of its own.
+ */
 export const PROVISION_GROUNDS = [
   "WARRANT",
   "COURT_APPROVED_REQUEST",
@@ -38,7 +42,7 @@ function keyed<T extends string>(values: readonly T[], prefix: string): Map<stri
   return new Map(values.map((value) => [value, `${prefix}.${value}` as TranslationKey]));
 }
 
-const GROUND_KEYS = keyed(["WARRANT", "COURT_APPROVED_REQUEST", "COURT_ORDER", "EMERGENCY", "PRESERVATION"], "admin.requestsGround");
+const GROUND_KEYS = keyed(["WARRANT", "COURT_APPROVED_REQUEST", "COURT_ORDER", "EMERGENCY", "PRESERVATION", "SUBJECT_REQUEST"], "admin.requestsGround");
 const HOLD_TARGET_KEYS = keyed(HOLD_TARGET_TYPES, "admin.requestsHoldTarget");
 const PROVISION_TARGET_KEYS = keyed(PROVISION_TARGET_TYPES, "admin.requestsProvisionTarget");
 const ITEM_KIND_KEYS = keyed(["ORIGIN", "TEXT", "SEALED_COPY"], "admin.requestsItemKind");
@@ -58,6 +62,17 @@ const REGISTER_KIND_KEYS = keyed<RegisterEntryKind>(
 /** A ground's label; a ground a newer server adds reads as the neutral "unknown". */
 export function groundKey(ground: string | null | undefined): TranslationKey {
   return (ground && GROUND_KEYS.get(ground)) || "status.unrecognized";
+}
+
+/** A person's own records, sent to that person: no agency, no papers for one and no receipt. */
+export const isOwnRecords = (provision: { ground?: string | null }): boolean => provision.ground === "SUBJECT_REQUEST";
+
+/** Who received a provision: the agency, or the person themselves (the server writes `SELF` for them). */
+export function receiverName(
+  t: (key: TranslationKey) => string,
+  provision: { ground?: string | null; agency: string }
+): string {
+  return isOwnRecords(provision) ? t("admin.requestsOwnReceiver") : provision.agency;
 }
 
 /** What a preservation request names (`HoldTargetType`), or "unknown". */
@@ -153,7 +168,9 @@ export function requestsAttention(overview: {
   seal: unknown;
   register: { ok: boolean; faultSeq: number | null; headSeq: number };
 }): RequestsAttention {
-  const noReceipt = (provision: (typeof overview.provisions)[number]) => !provision.receiptSha256;
+  // Nobody signs for a person's own records, and they see them at once.
+  const noReceipt = (provision: (typeof overview.provisions)[number]) =>
+    !isOwnRecords(provision) && !provision.receiptSha256;
   const hidden = (provision: (typeof overview.provisions)[number]) =>
     provision.ground === "EMERGENCY" && !provision.visibleToPerson;
   const noNotice = (provision: (typeof overview.provisions)[number]) =>
@@ -249,10 +266,12 @@ const ERROR_CODES = new Set([
   "invalid_id",
   "inverted",
   "no_export",
+  "not_applicable",
   "not_configured",
   "not_found",
   "nothing_selected",
   "origin_unavailable",
+  "other_person",
   "outside_period",
   "required",
   "sha256",
@@ -527,6 +546,51 @@ export function buildProvisionRequest(form: ProvisionFormState, limits: Requests
       }))
     }
   };
+}
+
+// ───────────────────────────── a person's own records ─────────────────────────────
+
+export interface OwnRecordsFormState {
+  /** The record numbers, one per line (commas and spaces separate them too). */
+  records: string;
+  includeText: boolean;
+  documentNumber: string;
+  requestSha256: string;
+  note: string;
+}
+
+/** The record numbers in the text, in their order, each once. */
+export function recordNumbers(text: string): string[] {
+  return Array.from(new Set(text.split(/[\s,;]+/).filter(Boolean)));
+}
+
+/** `POST /admin/requests/own-records` from the form, or the field errors the server would answer with. */
+export function buildOwnRecordsRequest(form: OwnRecordsFormState, limits: RequestsLimits): Built<ProvideOwnRecordsRequest> {
+  const errors: RequestFieldError[] = [];
+  const records = recordNumbers(form.records);
+  if (records.length === 0) errors.push({ field: "records", code: "required" });
+  else if (records.length > limits.maxTargets) errors.push({ field: "records", code: "too_many" });
+  records.forEach((record, index) => {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(record)) errors.push({ field: `records[${index}]`, code: "invalid_id" });
+  });
+  const documentNumber = checkLine(errors, "documentNumber", form.documentNumber, limits.textMax);
+  const requestSha256 = normalizeSha256(form.requestSha256);
+  if (!form.requestSha256.trim()) errors.push({ field: "requestSha256", code: "required" });
+  else if (!requestSha256) errors.push({ field: "requestSha256", code: "sha256" });
+  const note = checkNote(errors, form.note, limits.noteMax);
+  if (errors.length > 0 || !requestSha256) return { ok: false, errors };
+  return { ok: true, body: { records, includeText: form.includeText, documentNumber, requestSha256, note } };
+}
+
+/** The first error of the record numbers, with the number it is about (none for the list as a whole). */
+export function recordsError(
+  errors: readonly RequestFieldError[],
+  text: string
+): { number: string | null; error: RequestFieldError } | null {
+  const error = errors.find(({ field }) => field === "records" || field.startsWith("records["));
+  if (!error) return null;
+  const index = /^records\[(\d+)\]/.exec(error.field)?.[1];
+  return { number: index === undefined ? null : (recordNumbers(text)[Number(index)] ?? null), error };
 }
 
 // ───────────────────────────── the bundle file ─────────────────────────────

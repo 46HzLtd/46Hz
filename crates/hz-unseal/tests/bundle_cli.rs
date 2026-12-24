@@ -40,6 +40,18 @@ struct Fixture {
 }
 
 fn fixture(public: &str, to: [To; 3], wrong_record: bool) -> Fixture {
+    fixture_on(public, to, wrong_record, DisclosureGround::Warrant, None)
+}
+
+/// `edit`: the copy of the deleted letter carries the edited original inside,
+/// sealed to that key.
+fn fixture_on(
+    public: &str,
+    to: [To; 3],
+    wrong_record: bool,
+    ground: DisclosureGround,
+    edit: Option<To>,
+) -> Fixture {
     let keys = SealKeys::from_armored(&[public], SystemTime::now()).unwrap();
     let other_keys = SealKeys::load(
         &[common::fixture_path("second-good.asc")],
@@ -74,12 +86,28 @@ fn fixture(public: &str, to: [To; 3], wrong_record: bool) -> Fixture {
         keys.seal_text(&text, &signer).unwrap(),
         other_keys.seal_text(&text, &signer).unwrap(),
     );
-    let copy = SealedCopy::sample(at())
+    let mut copy = SealedCopy::sample(at())
         .with_thread(
             vec![CopyReply::new("reply-held", "held reply", "held coached", at()).unwrap()],
             vec![CopyComment::new("comment-held", "passage", "held comment", at()).unwrap()],
         )
         .unwrap();
+    copy.edit_sealed = edit.map(|edit| {
+        let edited = SealedRaw::new(
+            OriginKind::Letter,
+            copy.binding.letter_id.clone(),
+            at(),
+            "the original as it was edited",
+            None,
+            None,
+        )
+        .unwrap();
+        pick(
+            edit,
+            keys.seal_raw(&edited, &signer).unwrap(),
+            other_keys.seal_raw(&edited, &signer).unwrap(),
+        )
+    });
     let sealed_copy = pick(
         to[2],
         keys.seal_copy(&copy, &signer).unwrap(),
@@ -148,7 +176,7 @@ fn fixture(public: &str, to: [To; 3], wrong_record: bool) -> Fixture {
     let manifest = BundleManifest {
         format: BUNDLE_FORMAT.into(),
         case_id: "case-1".into(),
-        ground: DisclosureGround::Warrant,
+        ground,
         agency: "서울중앙지방법원".into(),
         document_number: "2026-영장-204".into(),
         request_sha256: Some(sha256_hex("scan")),
@@ -299,6 +327,80 @@ fn bundle_info_and_open_bundle_handle_all_outcomes() {
         json_of(&open_bundle("good.json", "documents", b"", false))["error"]["code"],
         "EXISTS"
     );
+
+    // A person's own records: one answer to them, and no paper for an agency.
+    // The copy in the fixture holds a reply and a comment of other people.
+    let f_own = fixture_on(
+        &public,
+        [To::Key; 3],
+        false,
+        DisclosureGround::SubjectRequest,
+        Some(To::Key),
+    );
+    place(dir.path(), &f_own, "own.json");
+    let output = open_bundle("own.json", "answer", &line(PASSPHRASE), true);
+    assert!(output.status.success(), "{}", stdout(&output));
+    let value = json_of(&output);
+    let files = &value["result"]["files"];
+    assert_eq!(files["provision"], "answer.txt");
+    assert!(files["request"].is_null() && files["receipt"].is_null());
+    let items = value["result"]["items"].as_array().unwrap();
+    assert_eq!(items[2]["othersWriting"], true);
+    assert!(items[0].get("othersWriting").is_none());
+    let answer = std::fs::read_to_string(dir.path().join("answer/answer.txt")).unwrap();
+    assert!(!answer.contains("the text of the named letter"));
+    // What they wrote is in neither the file nor the hash the answer states.
+    let record = items[2]["itemId"].as_str().unwrap();
+    let copy = std::fs::read(dir.path().join(format!("answer/003-{record}.opened.json"))).unwrap();
+    let left = String::from_utf8(copy.clone()).unwrap();
+    for others in ["replies", "comments", "held reply", "held comment"] {
+        assert!(!left.contains(others), "{others}");
+    }
+    assert!(SealedCopy::from_json(&copy).unwrap().replies.is_empty());
+    let hash = sha256_hex(&copy);
+    assert!(answer.contains(&hash));
+    assert!(!answer.contains(items[2]["openedSha256"].as_str().unwrap()));
+    for absent in ["provision.txt", "request-art18-5.txt", "receipt.txt"] {
+        assert!(!dir.path().join("answer").join(absent).exists(), "{absent}");
+    }
+    // The edited original has a seal of its own inside the copy: opened too.
+    let edited = std::fs::read(
+        dir.path()
+            .join(format!("answer/003-{record}.edit.opened.json")),
+    )
+    .unwrap();
+    assert_eq!(
+        SealedRaw::from_json(&edited).unwrap().text,
+        "the original as it was edited"
+    );
+    assert!(answer.contains(&sha256_hex(&edited)));
+    assert_eq!(value["warnings"], serde_json::json!([]));
+
+    // Sealed to an earlier key it stays closed, and the report says so; the
+    // rest is not held back.
+    let f_older = fixture_on(
+        &public,
+        [To::Key; 3],
+        false,
+        DisclosureGround::Warrant,
+        Some(To::Other),
+    );
+    place(dir.path(), &f_older, "older.json");
+    let output = open_bundle("older.json", "older", &line(PASSPHRASE), true);
+    assert!(output.status.success(), "{}", stdout(&output));
+    let value = json_of(&output);
+    let warning = value["warnings"][0].as_str().unwrap();
+    assert!(warning.starts_with("item 3: ") && warning.contains("editSealed"));
+
+    // A ground this build does not know (a newer server's): refused as a
+    // whole, before the passphrase, and nothing is written.
+    let unknown = String::from_utf8(f_good.bytes.clone())
+        .unwrap()
+        .replace("WARRANT", "NEWER_GROUND");
+    std::fs::write(dir.path().join("newer.json"), unknown).unwrap();
+    let output = open_bundle("newer.json", "newer", &line(PASSPHRASE), true);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!dir.path().join("newer").exists());
 
     // Failure modes: MISMATCH, NOT_RECIPIENT, SEALED_CLASSICAL write nothing.
     for (name, to, wrong_record, failing, code) in [

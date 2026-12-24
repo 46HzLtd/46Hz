@@ -97,7 +97,7 @@ fn run_self_test() -> Result<(), String> {
         return Err(format!("bundle: {}", failure.message));
     }
     let documents = disclosure_documents(&checked, &opened.items, "en_US", Utc::now());
-    if documents.provision.is_empty() || documents.receipt.is_empty() {
+    if documents.provision.is_empty() || documents.receipt.is_none() {
         return Err("bundle: the documents are empty".to_owned());
     }
 

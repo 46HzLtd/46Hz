@@ -855,7 +855,8 @@ pub(super) struct LetterTroublingOrigin {
 /// `REPLY_REPORTED`, a suspension): the reply screen's own escalation at
 /// submission ([`troubling_reason::AUTOMATIC_REPLY_REASONS`]) is a third
 /// party's text screened by a machine, and never lengthens the letter
-/// author's retention.
+/// author's retention. A record that only a preservation request still keeps
+/// counts as deleted.
 pub(super) async fn earliest_troubling_origin_for_letter(
     conn: &mut Conn,
     letter_id: &str,
@@ -863,7 +864,7 @@ pub(super) async fn earliest_troubling_origin_for_letter(
     let row = sqlx::query(
         "SELECT o.collected_at, o.troubling_since, o.troubling_reason \
          FROM origin_records o \
-         WHERE o.tier = $1 AND ( \
+         WHERE o.tier = $1 AND o.hold_only = FALSE AND ( \
              (o.target_type = $2 AND o.target_id = $3) \
              OR (o.target_type = $4 AND o.target_id IN (SELECT id FROM replies WHERE letter_id = $3) \
                  AND COALESCE(o.troubling_reason, '') NOT IN ($6, $7)) \
