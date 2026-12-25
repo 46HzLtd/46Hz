@@ -48,7 +48,7 @@ public sealed partial class ConsentViewModel : ViewModelBase, IRecipient<Letterb
     private enum Step
     {
         Loading,
-        /// <summary>The wording shows, with its box.</summary>
+        /// <summary>What changed and the whole wording show, with its box.</summary>
         Asking,
         /// <summary>The server asks for a newer wording than this build carries.</summary>
         Outdated,
@@ -85,6 +85,9 @@ public sealed partial class ConsentViewModel : ViewModelBase, IRecipient<Letterb
     /// <summary>The consent box. Nothing is sent while it is unchecked.</summary>
     [ObservableProperty]
     public partial bool HasConsented { get; set; }
+
+    /// <summary>What changed since the wordings consented to before, in short: the first thing to read here.</summary>
+    public IReadOnlyList<string> Changes => T(LocaleKeys.ConsentChanges).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>How long things are kept, with the server's live months. Without them the consent would name no period, so it
     /// is not asked for.</summary>

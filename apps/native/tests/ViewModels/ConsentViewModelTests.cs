@@ -44,6 +44,7 @@ public sealed class ConsentViewModelTests : IDisposable
 
         Assert.True(vm.IsAsking && vm.IsRefusable);
         Assert.Contains("18", vm.ConsentRetentionText, StringComparison.Ordinal);
+        Assert.Equal(_vm.I18n[LocaleKeys.ConsentChanges], string.Join('\n', vm.Changes));
         await vm.AgreeCommand.ExecuteAsync(null);
         Assert.Equal(LocaleKeys.OnboardingConsentRequired, vm.ErrorKey);
         Assert.Empty(_vm.Requests("POST", ConsentPath));

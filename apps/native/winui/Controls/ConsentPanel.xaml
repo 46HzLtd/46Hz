@@ -21,6 +21,26 @@
             </InfoBar>
             <StackPanel Spacing="8" Visibility="{x:Bind Vm.IsAsking, Mode=OneWay}">
                 <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.ConsentRenewIntro, Mode=OneWay}" />
+                <!-- What changed, in short; the whole wording follows. -->
+                <Border Margin="0,4,0,4" Style="{StaticResource HzCardStyle}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.ConsentChangesTitle, Mode=OneWay}" />
+                        <ItemsControl IsTabStop="False" ItemsSource="{x:Bind Vm.Changes, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock AutomationProperties.AccessibilityView="Raw" Style="{StaticResource HzBodyTextStyle}" Text="•" />
+                                        <TextBlock Grid.Column="1" Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
                 <TextBlock Margin="0,4,0,0" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.OnboardingConsentPurposeLabel, Mode=OneWay}" />
                 <TextBlock Style="{StaticResource HzBodyTextStyle}" Text="{x:Bind Strings.OnboardingConsentPurpose, Mode=OneWay}" />
                 <TextBlock Margin="0,4,0,0" Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.OnboardingConsentItemsLabel, Mode=OneWay}" />

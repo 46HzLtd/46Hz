@@ -16,6 +16,13 @@ export function consentVersion(locale: Locale): string {
   return translate(locale === DEBUG_LOCALE ? defaultLocale : locale, CONSENT_VERSION_KEY);
 }
 
+/** The points of `consent.changes`, one per line: what the wording asked for changed from the ones before it. */
+export const consentChanges = (text: string): string[] =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
 /** `{originMonths}` and `{troublingMonths}` of `onboarding.consentRetention`. */
 export type ConsentRetention = { originMonths: string; troublingMonths: string };
 

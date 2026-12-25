@@ -98,6 +98,11 @@ describe("the consent asked again", () => {
     expect(container.textContent).toContain(en("onboarding.consentRetention", { originMonths: "6", troublingMonths: "24" }));
     expect(container.textContent).toContain(en("consent.renewRefuse"));
     expect(container.textContent).not.toContain(en("onboarding.consentRefuse"));
+    // What changed comes first, in short, and the whole wording after it.
+    const changes = container.querySelector('[data-testid="consent-changes"]')!;
+    expect(changes.querySelector("h2")?.textContent).toBe(en("consent.changesTitle"));
+    expect([...changes.querySelectorAll("li")].map((li) => li.textContent)).toEqual(en("consent.changes").split("\n"));
+    expect(changes.compareDocumentPosition(container.querySelector("dl")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
     await submit();
     expect(renewConsent).not.toHaveBeenCalled();

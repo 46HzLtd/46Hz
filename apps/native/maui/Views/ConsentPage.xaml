@@ -18,10 +18,26 @@
                     Style="{StaticResource SecondaryButton}" />
 
             <VerticalStackLayout Spacing="14" IsVisible="{Binding IsAsking}">
+                <Label Text="{i18n:Translate Key=consent.renewIntro}" />
+                <!-- What changed, in short; the whole wording follows. -->
+                <Border>
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="{i18n:Translate Key=consent.changesTitle}" Style="{StaticResource Heading}" />
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Changes}" Spacing="6">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                        <Label Text="•" AutomationProperties.IsInAccessibleTree="False" />
+                                        <Label Grid.Column="1" Text="{Binding .}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
                 <Border>
                     <VerticalStackLayout Spacing="8">
                         <Label Text="{i18n:Translate Key=onboarding.consentTitle}" Style="{StaticResource Heading}" />
-                        <Label Text="{i18n:Translate Key=consent.renewIntro}" />
                         <Label Text="{i18n:Translate Key=onboarding.consentPurposeLabel}" Style="{StaticResource Strong}" />
                         <Label Text="{i18n:Translate Key=onboarding.consentPurpose}" />
                         <Label Text="{i18n:Translate Key=onboarding.consentItemsLabel}" Style="{StaticResource Strong}" />

@@ -149,6 +149,32 @@ mod tests {
         ));
     }
 
+    /// Whoever is asked again reads first what changed (`consent.changes`,
+    /// one point per line). The summary names the wording it is about, so a
+    /// new wording cannot go out with the summary of the one before it.
+    #[test]
+    fn the_summary_of_what_changed_is_about_the_shipped_wording() {
+        let points = |locale| t(locale, "consent.changes").lines().count();
+        for locale in SUPPORTED_LOCALES {
+            let title = t(locale, "consent.changesTitle");
+            assert!(
+                title.contains(crate::domain::SENSITIVE_CONSENT_VERSION),
+                "{locale}: {title}"
+            );
+            assert!(
+                t(locale, "consent.changes")
+                    .lines()
+                    .all(|point| !point.is_empty() && point.trim() == point),
+                "{locale}: no empty point"
+            );
+            assert_eq!(
+                points(locale),
+                points(DEFAULT_LOCALE),
+                "{locale}: the same points in every language"
+            );
+        }
+    }
+
     /// The privacy policy (`privacy.*`, P12) states every retention period
     /// from the live settings, never as a number written into the text, and
     /// says where AI processing happens only through the settings-driven
