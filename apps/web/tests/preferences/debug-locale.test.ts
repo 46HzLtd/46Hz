@@ -71,9 +71,9 @@ describe("Debug Locale Mode", () => {
     });
 
     it("translates newly extracted aria and placeholder keys across locales", () => {
-      expect(translate("ko_KR", "onboarding.restoreInputAriaLabel")).toBe("이전 코드 뒷자리");
-      expect(translate("en_US", "onboarding.restoreInputAriaLabel")).toBe("Last part of the migration code");
-      expect(translate("zh_CN", "onboarding.restoreInputAriaLabel")).toBe("迁移码后半部分");
+      expect(translate("ko_KR", "onboarding.restoreInputAriaLabel")).toBe("편지함 열쇠 뒷자리");
+      expect(translate("en_US", "onboarding.restoreInputAriaLabel")).toBe("Last part of the letterbox key");
+      expect(translate("zh_CN", "onboarding.restoreInputAriaLabel")).toBe("信箱钥匙后半部分");
 
       expect(translate("ko_KR", "admin.aiApiKeyPlaceholder")).toContain(".env 우선");
       expect(translate("en_US", "admin.aiApiKeyPlaceholder")).toContain(".env takes precedence");

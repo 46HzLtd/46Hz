@@ -69,7 +69,7 @@ export function LetterEditor({
   };
 }) {
   const router = useRouter();
-  const { config } = useConfig();
+  const { config, publicConfig, status: configStatus } = useConfig();
   const [text, setText] = useState("");
   const [insertedStarter, setInsertedStarter] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -82,6 +82,8 @@ export function LetterEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const t = createTranslator(locale);
 
+  // Said unless the server says that AI is off: a server that could not be asked may still have it on.
+  const mayUseAi = publicConfig ? publicConfig.ai?.enabled !== false : configStatus === "error";
   const minLength = config.validation.letterMin;
   const maxLength = config.validation.letterMax;
   // Unicode-safe and whitespace-aware character counting
@@ -307,7 +309,10 @@ export function LetterEditor({
         {/* Security & Anonymization Assurance */}
         <div className="mt-4 flex items-start gap-2.5 rounded-xl bg-muted/40 p-3.5 text-xs leading-relaxed text-muted-foreground">
           <Shield className="h-4 w-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
-          <span>{t("write.privacyAssurance")}</span>
+          <div className="space-y-1">
+            <p>{t("write.privacyAssurance")}</p>
+            {mayUseAi ? <p>{t("write.privacyAssuranceAi")}</p> : null}
+          </div>
         </div>
 
         {spamNotice ? (

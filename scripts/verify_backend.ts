@@ -2147,7 +2147,7 @@ async function verify(ctx: Context): Promise<void> {
     const row = users.items.find((u: Json) => u.id === winner.id);
     equal(row?.trustScore, winner.trustScore + 7, `responder trust ${winner.trustScore} -> ${winner.trustScore + 7}`);
     const me = expectStatus(await get("/api/v1/session/me", { user: winner }), 200, "responder profile");
-    equal(me.user.trustScore, winner.trustScore + 7, "the responder sees the new trust score");
+    equal(me.user.trustScore, winner.trustScore + 7, "an app session still carries the score (apps until 1.3 cannot read a profile without it)");
   });
 
   await step("6b", "Harmonic cap 7 -> 15, read models, support directory, comments", async () => {
@@ -3373,9 +3373,9 @@ async function verify(ctx: Context): Promise<void> {
       );
       const rejDetail24 = expectStatus(await get(`/api/v1/letters/${rejectedLetterId}`, { user: p7Author }), 200, "rejected letter detail (author)");
       equal(
-        [rejDetail24.retainedOnDelete, rejDetail24.retainedReason, rejDetail24.appealContact],
-        [true, "LETTER_REJECTED", appealVerifyContact],
-        "rejected letter surfaces P8 notice fields to author"
+        [rejDetail24.retainedOnDelete, rejDetail24.appealContact, "retainedReason" in rejDetail24],
+        [true, appealVerifyContact, false],
+        "rejected letter tells its author that a copy stays and whom to ask, never the staff's reason"
       );
       check(
         typeof rejDetail24.retainedUntil === "string" && rejDetail24.retainedUntil.endsWith("Z"),
@@ -3404,9 +3404,9 @@ async function verify(ctx: Context): Promise<void> {
       const highDetail = expectStatus(await get(`/api/v1/letters/${highLetterId}`, { user: p7Author }), 200, "masked HIGH letter detail (author)");
       equal(highDetail.masked, true, "HIGH letter content is masked");
       equal(
-        [highDetail.retainedOnDelete, highDetail.retainedReason, highDetail.appealContact],
-        [true, expectedHighReason, appealVerifyContact],
-        "masked HIGH letter still surfaces retention notice to author"
+        [highDetail.retainedOnDelete, highDetail.appealContact, "retainedReason" in highDetail],
+        [true, appealVerifyContact, false],
+        "masked HIGH letter still surfaces the retention notice to its author, without the staff's reason"
       );
       check(typeof highDetail.retainedUntil === "string" && highDetail.retainedUntil.endsWith("Z"), "masked HIGH letter carries retainedUntil");
 
@@ -3535,9 +3535,9 @@ async function verify(ctx: Context): Promise<void> {
       );
       const authorView = expectStatus(await get(`/api/v1/letters/${peerLetterId}`, { user: p7Author }), 200, "author reads troubling letter before delete");
       equal(
-        [authorView.retainedOnDelete, authorView.retainedReason, authorView.appealContact],
-        [true, "REPLY_REJECTED", appealVerifyContact],
-        "author sees REPLY_REJECTED notice and appealContact"
+        [authorView.retainedOnDelete, authorView.appealContact, "retainedReason" in authorView],
+        [true, appealVerifyContact, false],
+        "author sees the retention notice and appealContact, without the staff's reason"
       );
 
       // Clearing retentionAppealContact omits appealContact everywhere.
@@ -3711,9 +3711,9 @@ async function verify(ctx: Context): Promise<void> {
           "sealed server troubling letter detail before delete"
         );
         equal(
-          [trbDetail.retainedOnDelete, trbDetail.retainedReason, trbDetail.appealContact],
-          [true, "LETTER_REJECTED", "sealed-appeal@46hz.example"],
-          "troubling letter on sealed server surfaces retainedOnDelete/retainedReason/appealContact before delete"
+          [trbDetail.retainedOnDelete, trbDetail.appealContact, "retainedReason" in trbDetail],
+          [true, "sealed-appeal@46hz.example", false],
+          "troubling letter on sealed server surfaces retainedOnDelete/appealContact before delete"
         );
         check(typeof trbDetail.retainedUntil === "string" && trbDetail.retainedUntil.endsWith("Z"), "troubling letter carries retainedUntil before delete");
         const delTrb = await http("DELETE", `/api/v1/letters/${trbId}`, { user: sAuthor, baseUrl: sealedServer.url });

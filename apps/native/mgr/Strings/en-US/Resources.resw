@@ -204,7 +204,7 @@
     <value>Set up this server in six steps. Each step shows what the installation already has, so you can come back at any time: nothing that exists is replaced, and no secret is ever shown.</value>
   </data>
   <data name="SetupEnvFileIntro.Text" xml:space="preserve">
-    <value>The environment file holds the server&apos;s settings and its secrets. hz-server creates it readable only by Administrators and SYSTEM, and makes the session secret and the migration code pepper itself. Keep an offline copy of the pepper: losing it invalidates every migration code users hold.</value>
+    <value>The environment file holds the server&apos;s settings and its secrets. hz-server creates it readable only by Administrators and SYSTEM, and makes the session secret and the letterbox key pepper itself. Keep an offline copy of the pepper: losing it invalidates every letterbox key users hold.</value>
   </data>
   <data name="SetupEnvFileBox.Header" xml:space="preserve">
     <value>Path of the environment file</value>

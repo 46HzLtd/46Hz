@@ -6,17 +6,10 @@
     xmlns:controls="using:Hz46.WinUI.Controls"
     xmlns:local="using:Hz46.WinUI.Views">
 
-    <!-- Review before sending (design spec 8.3.7 (8)): the draft as written next to the tidied version (editable),
-         with the changes marked; a safety-routed letter says so first. A reading column: 960 DIP wide for the
-         comparison, 760 otherwise. -->
+    <!-- Review before sending (design spec 8.3.7 (8)): the letter with its personal details masked, for its writer to
+         check and edit; a safety-routed letter says so first. A reading column of at most 760 DIP. -->
     <ScrollViewer>
-        <StackPanel x:Name="Column" MaxWidth="960" Style="{StaticResource HzPageColumnStyle}">
-            <!-- The accent text colour for the comparison's changed runs (read in code; follows the theme). -->
-            <TextBlock
-                x:Name="ChangedInkProbe"
-                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                Visibility="Collapsed" />
-
+        <StackPanel MaxWidth="760" Style="{StaticResource HzPageColumnStyle}">
             <TextBlock Style="{StaticResource HzPageTitleTextStyle}" Text="{x:Bind Strings.ReviewTitle, Mode=OneWay}" />
             <InfoBar
                 IsClosable="False"
@@ -52,67 +45,8 @@
                     </InfoBar.ActionButton>
                 </InfoBar>
 
-                <!-- View modes: side by side (default), the tidied text to edit, the draft as written. A SelectorBar
-                     never wraps: in a narrow window or at a large text size the row scrolls sideways, so a clipped item
-                     can be scrolled (and is brought) into view. -->
-                <ScrollViewer
-                    HorizontalScrollBarVisibility="Auto"
-                    HorizontalScrollMode="Enabled"
-                    VerticalScrollBarVisibility="Disabled"
-                    VerticalScrollMode="Disabled">
-                    <SelectorBar
-                        x:Name="ViewModeBar"
-                        AutomationProperties.Name="{x:Bind Strings.LetterViewModeAria, Mode=OneWay}"
-                        SelectionChanged="ViewModeBar_SelectionChanged">
-                        <SelectorBarItem
-                            x:Name="CompareModeItem"
-                            Padding="12,13,12,10"
-                            IsSelected="True"
-                            Text="{x:Bind Strings.ReviewTabComparison, Mode=OneWay}" />
-                        <SelectorBarItem
-                            x:Name="ProcessedModeItem"
-                            Padding="12,13,12,10"
-                            Text="{x:Bind Strings.ReviewTabProcessed, Mode=OneWay}" />
-                        <SelectorBarItem
-                            x:Name="RawModeItem"
-                            Padding="12,13,12,10"
-                            Text="{x:Bind Strings.ReviewTabRaw, Mode=OneWay}" />
-                    </SelectorBar>
-                </ScrollViewer>
-
-                <!-- Comparison: removed words struck through on the left, added words underlined on the right. -->
-                <StackPanel Spacing="8" Visibility="{x:Bind Vm.IsCompareMode, Mode=OneWay}">
-                    <Grid
-                        x:Name="CompareGrid"
-                        ColumnSpacing="12"
-                        RowSpacing="12"
-                        SizeChanged="CompareGrid_SizeChanged">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition x:Name="CompareRightColumn" Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Border Style="{StaticResource HzPaperStyle}">
-                            <StackPanel Spacing="10">
-                                <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterRawDraftBadge, Mode=OneWay}" />
-                                <RichTextBlock x:Name="RawDiff" Style="{StaticResource HzLetterRichTextStyle}" />
-                            </StackPanel>
-                        </Border>
-                        <Border x:Name="ProcessedDiffCard" Grid.Column="1" Style="{StaticResource HzPaperStyle}">
-                            <StackPanel Spacing="10">
-                                <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterProcessedBadge, Mode=OneWay}" />
-                                <RichTextBlock x:Name="ProcessedDiff" Style="{StaticResource HzLetterRichTextStyle}" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReviewComparisonHint, Mode=OneWay}" />
-                </StackPanel>
-
-                <!-- The tidied text, editable on the stationery. -->
-                <StackPanel Spacing="8" Visibility="{x:Bind Vm.IsProcessedMode, Mode=OneWay}">
+                <!-- The masked text, editable on the stationery. -->
+                <StackPanel Spacing="8">
                     <Border Style="{StaticResource HzPaperStyle}">
                         <TextBox
                             x:Name="ProcessedBox"
@@ -129,29 +63,14 @@
                         Visibility="{x:Bind Vm.IsEdited, Mode=OneWay}" />
                 </StackPanel>
 
-                <!-- The draft as written (read only). -->
-                <StackPanel Spacing="8" Visibility="{x:Bind Vm.IsRawMode, Mode=OneWay}">
-                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ReviewRawNotice, Mode=OneWay}" />
-                    <Border Style="{StaticResource HzPaperStyle}">
-                        <StackPanel Spacing="10">
-                            <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterRawDraftBadge, Mode=OneWay}" />
-                            <TextBlock Style="{StaticResource HzLetterTextStyle}" Text="{x:Bind Vm.RawText, Mode=OneWay}" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
-                <!-- Words the anonymizer hid. -->
+                <!-- The kinds of detail that were masked. -->
                 <StackPanel Spacing="8" Visibility="{x:Bind Vm.HasFlaggedTerms, Mode=OneWay}">
                     <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.ReviewFlaggedTerms, Mode=OneWay}" />
                     <ItemsControl ItemsPanel="{StaticResource HzWrapItemsPanel}" ItemsSource="{x:Bind Vm.FlaggedTerms, Mode=OneWay}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="x:String">
                                 <Border Style="{StaticResource HzBadgeStyle}">
-                                    <TextBlock
-                                        FontSize="13"
-                                        Foreground="{ThemeResource HzTextPrimaryBrush}"
-                                        Text="{x:Bind}"
-                                        TextDecorations="Strikethrough" />
+                                    <TextBlock FontSize="13" Foreground="{ThemeResource HzTextPrimaryBrush}" Text="{x:Bind}" />
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

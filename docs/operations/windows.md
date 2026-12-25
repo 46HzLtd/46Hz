@@ -118,7 +118,7 @@ Get-Content servers.new.toml -Raw | .\hz-indexer.exe --config C:\46Hz\indexer\in
   - 주석·순서·줄바꿈 형식을 그대로 두고 바뀐 줄만 고쳐요(Windows PowerShell 5.1이 표준 입력 앞에 붙이는 UTF-8 BOM도 받아들여요).
   - 임시 파일에 비공개로 쓴 뒤 `ReplaceFileW`로 바꿔 넣어서 서비스 설치가 준 권한(Administrators, SYSTEM, 서비스 계정 읽기)이 유지돼요.
   - 파일이 없으면 Administrators와 SYSTEM만 열 수 있는 새 파일로 만들어요(처음 설정 마법사).
-  - `HZ_SESSION_SECRET`을 바꾸면 모든 운영진 세션과 저장된 모든 운영진 세 단어 다이제스트가 무효가 되고(계정마다 `staff reset` 필요), 페퍼를 바꾸면 모든 이동 코드가 무효가 되며, `HZ_DB_ENGINE`을 `postgres`로 바꾸거나 `postgres` 상태에서 `DATABASE_URL`을 바꾸면 데이터가 자동으로 옮겨지지 않는다는 경고를 함께 내요.
+  - `HZ_SESSION_SECRET`을 바꾸면 모든 운영진 세션과 저장된 모든 운영진 세 단어 다이제스트가 무효가 되고(계정마다 `staff reset` 필요), 페퍼를 바꾸면 모든 편지함 열쇠가 무효가 되며, `HZ_DB_ENGINE`을 `postgres`로 바꾸거나 `postgres` 상태에서 `DATABASE_URL`을 바꾸면 데이터가 자동으로 옮겨지지 않는다는 경고를 함께 내요.
   - 바꾼 값은 서비스를 다시 시작해야 적용돼요(`restartRequired`).
 - **설정 기록**
   - `config set`, `generate-secret`, `restore`, `snapshot`, `service start|restart`가 서비스 폴더의 `data\config-history`(`HZ_CONFIG_HISTORY_DIR`로 변경)에 기록해요.

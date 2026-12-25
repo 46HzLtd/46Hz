@@ -107,7 +107,7 @@ internal static class M
         Analysis = new DraftAnalysis
         {
             AiMode = AiMode.OfflineFallback,
-            Anonymization = new DraftAnonymization { FlaggedTerms = ["홍길동"] },
+            Anonymization = new DraftAnonymization { FlaggedTerms = ["possible name", "학교", "possible name"] },
             Risk = new DraftRisk { Level = risk, PeerSafe = !routed, Reasons = [], SupportMessage = null },
         },
         CreatedAt = Now,

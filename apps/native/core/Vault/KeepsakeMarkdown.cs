@@ -38,7 +38,7 @@ internal static class KeepsakeMarkdown
                     .AppendLine();
                 var status = letter.Status == LetterStatus.Unrecognized
                     ? LocaleKeys.StatusUnrecognized
-                    : "status." + WireEnum.ToWire(letter.Status);
+                    : "letter.status." + WireEnum.ToWire(letter.Status);
                 output.Append("- ").AppendLine(Inline(T(LocaleKeys.VaultExportStatus, ("status", T(status)))));
                 var tags = letter.EmotionTags.Concat(letter.SituationTags).ToList();
                 if (tags.Count > 0)

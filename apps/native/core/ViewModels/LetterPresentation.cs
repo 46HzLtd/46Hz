@@ -49,7 +49,7 @@ internal static class LetterPresentation
     }
 }
 
-/// <summary>Per visible item. A translation never replaces the source used for the vault or diff.</summary>
+/// <summary>Per visible item. A translation never replaces the source used for the vault.</summary>
 public sealed partial class TranslationViewModel : LocalizedObject
 {
     private readonly HzApiClient? _api;

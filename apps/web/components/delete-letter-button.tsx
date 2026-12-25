@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { troublingReasonKey } from "@/components/origin-summary";
 import { errorKey } from "@/lib/api/client";
 import { deleteLetter } from "@/lib/api/endpoints";
 import { useI18n } from "@/lib/i18n/context";
@@ -16,7 +15,6 @@ export interface DeleteLetterButtonProps {
   letterId: string;
   retainedOnDelete?: boolean | null;
   retainedUntil?: string | null;
-  retainedReason?: string | null;
   appealContact?: string | null;
   t?: (key: string, values?: Record<string, string>) => string;
   className?: string;
@@ -24,15 +22,14 @@ export interface DeleteLetterButtonProps {
 }
 
 /**
- * Deletes the author's letter after a native confirmation dialog (components/ui/confirm-dialog.tsx). A letter kept as
- * a sealed copy (troubling, under a hold) says why, until when and whom to ask. The deletion runs after the dialog has
- * closed: the button is busy meanwhile, and a failure is said next to it.
+ * Deletes the author's letter after a native confirmation dialog (components/ui/confirm-dialog.tsx). When a sealed copy
+ * stays, the dialog says so, until when and whom to ask, never why: that is the staff's judgement. The deletion runs
+ * after the dialog has closed: the button is busy meanwhile, and a failure is said next to it.
  */
 export function DeleteLetterButton({
   letterId,
   retainedOnDelete,
   retainedUntil,
-  retainedReason,
   appealContact,
   t: customT,
   className = "",
@@ -63,7 +60,6 @@ export function DeleteLetterButton({
     <>
       <p>{t("letter.deleteRetainedDesc")}</p>
       <div className="space-y-1 rounded-xl border border-border/70 bg-muted/40 p-3 text-xs text-foreground">
-        <p>{t("letter.deleteRetainedReason", { reason: t(troublingReasonKey(retainedReason)) })}</p>
         {retainedUntil ? <p>{t("letter.deleteRetainedUntil", { date: formatDate(retainedUntil, locale) })}</p> : null}
         <p className="text-muted-foreground">
           {contact ? t("letter.deleteRetainedAppeal", { contact }) : t("letter.deleteRetainedAppealFallback")}

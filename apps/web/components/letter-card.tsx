@@ -85,12 +85,13 @@ export function LetterCard({
               <span>{t("reply.aiResonanceBadge")}</span>
             </span>
           )}
+          {/* What the safety check found is for staff: a writer or a replier never sees a letter marked with it. */}
           <StatusBadge tone={letter.status === "APPROVED" ? "good" : "neutral"}>
-            {t(`status.${letter.status}`)}
+            {t(mode === "admin" ? `status.${letter.status}` : `letter.status.${letter.status}`)}
           </StatusBadge>
-          <StatusBadge tone={mode === "admin" ? riskTone(letter.riskLevel) : letter.riskLevel === "NORMAL" ? "good" : "warning"}>
-            {t(`status.${letter.riskLevel}`)}
-          </StatusBadge>
+          {mode === "admin" ? (
+            <StatusBadge tone={riskTone(letter.riskLevel)}>{t(`status.${letter.riskLevel}`)}</StatusBadge>
+          ) : null}
           {mode === "admin" && letter.needsReview ? (
             <StatusBadge tone="danger">{t("admin.badgeUnreviewed")}</StatusBadge>
           ) : null}

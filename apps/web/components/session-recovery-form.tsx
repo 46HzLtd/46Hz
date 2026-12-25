@@ -80,7 +80,7 @@ export function SessionRecoveryForm({
   const [isVerifyingClipboard, setIsVerifyingClipboard] = useState(false);
   const [isSubmitting, startTransition] = useTransition();
 
-  const placeholder = t("onboarding.restorePlaceholder").replace("46HZ-", "");
+  const placeholder = t("onboarding.restorePlaceholder");
   const codeError = errorMessage !== null && errorSource === "input";
   const clipboardTooltip = t("onboarding.pasteFromClipboard");
   const invalidCodeMessage = t("onboarding.errorInvalidCode");

@@ -11902,13 +11902,6 @@
             ],
             "description": "Author only: `true` when deleting this troubling letter retains a\nsealed backup copy until `retainedUntil`. Absent for peer responders."
           },
-          "retainedReason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Author only: non-PII escalation reason code when `retainedOnDelete`\nis `true` (e.g. `LETTER_REJECTED`, `REPLY_REPORTED`)."
-          },
           "retainedUntil": {
             "type": [
               "string",
@@ -16240,7 +16233,6 @@
           "themePreference",
           "ageRange",
           "preferredReplyType",
-          "trustScore",
           "suspended",
           "suspendedAt",
           "createdAt",
@@ -16295,8 +16287,12 @@
             "type": "string"
           },
           "trustScore": {
-            "type": "integer",
-            "format": "int32"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The internal safety score, for staff alone: no screen of the current\nclients shows it, and a browser never receives it. App sessions still\nget it, because the Android and Windows apps released until version 1.3\ncannot read a profile without it (they show it in their settings); leave\nit out once those versions are gone."
           }
         }
       },

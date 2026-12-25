@@ -17,8 +17,8 @@
 - `HZ_SESSION_SECRET`: 32바이트 이상 무작위 비밀 값(운영진 세션 토큰 서명 및 세 단어 PBKDF2 다이제스트 키).
   - 바꾸면 모든 운영진 세션과 저장된 모든 운영진 세 단어 다이제스트가 무효가 돼요.
   - 교체한 뒤에는 활성 운영진 계정마다 `hz-server staff reset <아이디>`로 새 세 단어를 발급해야 해요.
-- `HZ_MIGRATION_CODE_PEPPER`: 32바이트 이상 무작위 값(`46HZ-XXXX-XXXX` 이전 코드 HMAC-SHA256 다이제스트 키).
-  - DB에 저장하지 않으며 바꾸면 기존 이전 코드가 모두 무효가 돼요.
+- `HZ_MIGRATION_CODE_PEPPER`: 32바이트 이상 무작위 값(편지함 열쇠(`46HZ-XXXX-XXXX`)의 HMAC-SHA256 다이제스트 키).
+  - DB에 저장하지 않으며 바꾸면 기존 편지함 열쇠가 모두 무효가 돼요.
 - `HZ_SEAL_SIGNING_KEY`, `HZ_SEAL_PUBLIC_KEYS`: 출처·원문 봉인 열쇠 파일 경로(공개 열쇠 1~2개는 `;`로 구분).
   - 대표 공개 열쇠는 열쇠 PC의 `hz-unseal`이 만든 `public.asc`이고, 고전(재설정 전) 열쇠는 거부해요([출처 봉인과 열쇠 PC](origin-seal.md)).
 - `HZ_PENDING_TEXT_KEY`: 32바이트 base64 AES-256-GCM 열쇠(`HZ_AI_PII_ENABLED=true`인 운영 환경에서 필수, `hz-server config generate-secret HZ_PENDING_TEXT_KEY`로 생성).

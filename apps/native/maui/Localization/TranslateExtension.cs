@@ -1,6 +1,5 @@
 using System.Globalization;
 using Hz46.Core.I18n;
-using Hz46.Core.ViewModels;
 
 namespace Hz46.Maui.Localization;
 
@@ -53,49 +52,6 @@ public sealed class HasValueConverter : IValueConverter
             System.Collections.ICollection c => c.Count > 0,
             _ => true,
         };
-
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
-}
-
-/// <summary>Diff segments → a FormattedString where changed runs are highlighted (theme-aware token colors).</summary>
-public sealed class DiffToFormattedStringConverter : IValueConverter
-{
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        var formatted = new FormattedString();
-        if (value is not IEnumerable<DiffSegment> segments)
-        {
-            return formatted;
-        }
-        var dark = Application.Current?.RequestedTheme == AppTheme.Dark;
-        var highlight = Token(dark ? "MutedDark" : "MutedLight");
-        var changedInk = Token(dark ? "AccentDark" : "AccentLight");
-        foreach (var segment in segments)
-        {
-            var span = new Span { Text = segment.Text };
-            if (segment.IsChanged)
-            {
-                span.BackgroundColor = highlight;
-                span.TextColor = changedInk;
-                span.FontAttributes = FontAttributes.Bold;
-                span.TextDecorations = segment.Kind == DiffKind.Removed ? TextDecorations.Strikethrough : TextDecorations.Underline;
-            }
-            formatted.Spans.Add(span);
-        }
-        return formatted;
-    }
-
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
-
-    private static Color? Token(string key) =>
-        Application.Current?.Resources.TryGetValue(key, out var color) == true ? color as Color : null;
-}
-
-/// <summary>Compares an enum / value with the converter parameter (view-mode tabs).</summary>
-public sealed class EqualsConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is not null && parameter is not null && string.Equals(value.ToString(), parameter.ToString(), StringComparison.Ordinal);
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }

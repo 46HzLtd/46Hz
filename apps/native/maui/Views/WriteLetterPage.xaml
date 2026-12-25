@@ -30,7 +30,7 @@
                         SemanticProperties.Hint="{i18n:Translate Key=write.peacePacing}" />
             </Border>
             <Label Text="{Binding CounterText}" Style="{StaticResource Muted}" HorizontalTextAlignment="End" />
-            <Label Text="{i18n:Translate Key=write.privacyAssurance}" Style="{StaticResource Muted}" />
+            <Label Text="{Binding PrivacyAssuranceText}" Style="{StaticResource Muted}" />
 
             <!-- On-device safety preview (advisory). -->
             <Border IsVisible="{Binding HasSafetyNotes}" Style="{StaticResource WarningCard}">

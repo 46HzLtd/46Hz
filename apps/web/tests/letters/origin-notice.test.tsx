@@ -142,7 +142,11 @@ describe("privacy.originNotice", () => {
   it("is also shown when the letter will be routed to support, in the page's language", async () => {
     vi.mocked(getLetterDraft).mockResolvedValue({ ...DRAFT, riskLevel: "HIGH", safetyRouted: true });
     await render(<WriteReviewView />, { locale: "ko_KR" });
-    expect(container.textContent).toContain(translate("ko_KR", "review.routeSupport"));
+    // The button sends the letter, and says so; the support page follows, as the line next to it tells.
+    const submit = container.querySelector<HTMLButtonElement>("button[type=submit]");
+    expect(submit?.textContent).toContain(translate("ko_KR", "review.submit"));
+    expect(container.textContent).toContain(translate("ko_KR", "review.supportConnected"));
+    expect(container.textContent).not.toContain(translate("ko_KR", "review.routeSupport"));
     expectNotice("letter-origin-notice", LIVE_MONTHS, "ko_KR");
   });
 

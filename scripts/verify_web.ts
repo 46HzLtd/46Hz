@@ -789,6 +789,10 @@ async function flow(origin: string, hz: Hz, nextProc: Proc | null): Promise<void
   const me = await writer.json("GET", "/api/v1/session/me", 200, "writer /session/me via cookie");
   must(me.json?.user?.anonymousHandle === onboard.json?.user?.anonymousHandle, "cookie session resolves the writer");
   check(
+    !("trustScore" in (onboard.json?.user ?? {})) && !("trustScore" in (me.json?.user ?? {})),
+    "a browser never receives the trust score (staff see it)"
+  );
+  check(
     me.res.headers.getSetCookie().some((line) => line === sessionCookie) && /Max-Age=15552000/.test(sessionCookie ?? ""),
     "/session/me sets the same session cookie again for its whole lifetime (it lasts from the last visit)"
   );
@@ -1174,7 +1178,7 @@ async function flow(origin: string, hz: Hz, nextProc: Proc | null): Promise<void
   );
   check(
     troublingAuthorDetail.json?.retainedOnDelete === true &&
-      troublingAuthorDetail.json?.retainedReason === "LETTER_REJECTED" &&
+      troublingAuthorDetail.json?.retainedReason === undefined &&
       troublingAuthorDetail.json?.appealContact === "appeal@46hz.example" &&
       typeof troublingAuthorDetail.json?.retainedUntil === "string",
     "author sees troubling delete retention reason, keep-until date, and appeal contact"

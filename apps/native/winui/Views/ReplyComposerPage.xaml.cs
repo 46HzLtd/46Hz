@@ -123,6 +123,7 @@ public sealed partial class ReplyComposerPage : HzPage
         ComposerState.Writing => ReplyBox,
         ComposerState.LeaseEnded => ReclaimButton,
         ComposerState.ReservedByOther => ReservedBackButton,
+        ComposerState.TooManyHeld => HeldBackButton,
         ComposerState.AlreadyReplied => RepliedBackButton,
         ComposerState.ResonanceFull => FullBackButton,
         ComposerState.Unavailable => UnavailableBackButton,

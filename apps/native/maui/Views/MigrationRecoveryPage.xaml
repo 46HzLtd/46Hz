@@ -16,13 +16,24 @@
                 <Border Style="{StaticResource Chip}" VerticalOptions="Center">
                     <Label Text="{Binding Prefix}" FontFamily="monospace" FontAttributes="Bold" />
                 </Border>
-                <!-- Not 9 (XXXX-XXXX): a pasted full code (46HZ-XXXX-XXXX, what Copy on the code screen gives) would be cut
-                     to 46HZ-XXXX before the view model strips the prefix and keeps XXXX-XXXX. -->
-                <Entry Grid.Column="1" Text="{Binding CodePart}" MaxLength="64" FontFamily="monospace"
-                       Keyboard="Plain" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                <!-- The box keeps what is typed and the view model reads it (XXXX-XXXX, capitals, prefix off): writing the
+                     formatted text back moved Android's caret one place back at the hyphen, and the rest of the key went
+                     in before its fifth letter.
+                     Not 9 characters: a pasted full code (46HZ-XXXX-XXXX, what Copy on the code screen gives) would be cut
+                     to 46HZ-XXXX before the view model takes the prefix off. -->
+                <Entry Grid.Column="1" Text="{Binding CodePart, Mode=OneWayToSource}" MaxLength="64" FontFamily="monospace"
+                       IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                        Placeholder="{i18n:Translate Key=onboarding.restorePlaceholder}"
                        SemanticProperties.Description="{i18n:Translate Key=onboarding.restoreInputAriaLabel}"
-                       ReturnCommand="{Binding RecoverCommand}" />
+                       ReturnCommand="{Binding RecoverCommand}">
+                    <Entry.Keyboard>
+                        <Keyboard x:FactoryMethod="Create">
+                            <x:Arguments>
+                                <KeyboardFlags>CapitalizeCharacter</KeyboardFlags>
+                            </x:Arguments>
+                        </Keyboard>
+                    </Entry.Keyboard>
+                </Entry>
             </Grid>
             <Button Text="{i18n:Translate Key=onboarding.pasteFromClipboard}" Command="{Binding PasteCommand}"
                     Style="{StaticResource SecondaryButton}" />

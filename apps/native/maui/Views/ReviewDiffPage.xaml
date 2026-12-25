@@ -25,39 +25,6 @@
                     </VerticalStackLayout>
                 </Border>
 
-                <HorizontalStackLayout Spacing="8" SemanticProperties.Description="{i18n:Translate Key=letter.viewModeAria}">
-                    <Button Text="{i18n:Translate Key=review.tabComparison}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsCompareMode}"
-                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:ReviewViewMode.Compare}" />
-                    <Button Text="{i18n:Translate Key=review.tabProcessed}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsProcessedMode}"
-                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:ReviewViewMode.Processed}" />
-                    <Button Text="{i18n:Translate Key=review.tabRaw}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsRawMode}"
-                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:ReviewViewMode.Raw}" />
-                </HorizontalStackLayout>
-
-                <!-- Side by side: raw (removed runs struck through) | processed (added runs underlined). -->
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsVisible="{Binding IsCompareMode}">
-                    <Border>
-                        <VerticalStackLayout Spacing="6">
-                            <Label Text="{i18n:Translate Key=letter.rawDraftBadge}" Style="{StaticResource Muted}" />
-                            <Label FormattedText="{Binding RawSegments, Converter={StaticResource DiffText}}" Style="{StaticResource LetterText}" />
-                        </VerticalStackLayout>
-                    </Border>
-                    <Border Grid.Column="1">
-                        <VerticalStackLayout Spacing="6">
-                            <Label Text="{i18n:Translate Key=letter.processedBadge}" Style="{StaticResource Muted}" />
-                            <Label FormattedText="{Binding ProcessedSegments, Converter={StaticResource DiffText}}" Style="{StaticResource LetterText}" />
-                        </VerticalStackLayout>
-                    </Border>
-                </Grid>
-                <Label Text="{i18n:Translate Key=review.comparisonHint}" IsVisible="{Binding IsCompareMode}" Style="{StaticResource Muted}" />
-
-                <VerticalStackLayout Spacing="6" IsVisible="{Binding IsRawMode}">
-                    <Label Text="{i18n:Translate Key=review.rawNotice}" Style="{StaticResource Muted}" />
-                    <Border>
-                        <Label Text="{Binding RawText}" Style="{StaticResource LetterText}" />
-                    </Border>
-                </VerticalStackLayout>
-
                 <VerticalStackLayout Spacing="6">
                     <Label Text="{i18n:Translate Key=review.editable}" Style="{StaticResource Heading}" />
                     <!-- In a letter card like the editors of the write and reply pages: on Android the bare Editor has
@@ -75,7 +42,7 @@
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="x:String">
                                 <Border Style="{StaticResource Chip}" Margin="0,0,6,6">
-                                    <Label Text="{Binding .}" FontSize="14" TextDecorations="Strikethrough" />
+                                    <Label Text="{Binding .}" FontSize="14" />
                                 </Border>
                             </DataTemplate>
                         </BindableLayout.ItemTemplate>

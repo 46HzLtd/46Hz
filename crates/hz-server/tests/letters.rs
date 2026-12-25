@@ -685,7 +685,6 @@ async fn deleting_troubling_letter_seals_copy_for_author_only_and_skips_ordinary
         let ord_detail = get_json(&app, &author, &format!("/api/v1/letters/{ordinary_id}")).await;
         assert_eq!(ord_detail["retainedOnDelete"], false);
         assert!(ord_detail.get("retainedUntil").is_none());
-        assert!(ord_detail.get("retainedReason").is_none());
         assert!(ord_detail.get("appealContact").is_none());
         app.delete(&format!("/api/v1/letters/{ordinary_id}"))
             .user(&author)
@@ -705,7 +704,9 @@ async fn deleting_troubling_letter_seals_copy_for_author_only_and_skips_ordinary
         let high_detail = get_json(&app, &author, &format!("/api/v1/letters/{high_id}")).await;
         assert_eq!(high_detail["masked"], true);
         assert_eq!(high_detail["retainedOnDelete"], true);
-        assert_eq!(high_detail["retainedReason"], "LETTER_CONFIRMED_HIGH_RISK");
+        // Why it stays is the staff's judgement and never reaches the writer.
+        assert!(high_detail.get("retainedReason").is_none());
+        assert!(!high_detail.to_string().contains("HIGH_RISK"));
         assert_eq!(high_detail["appealContact"], "appeal@46hz.example");
         assert!(
             high_detail["retainedUntil"]
@@ -744,12 +745,11 @@ async fn deleting_troubling_letter_seals_copy_for_author_only_and_skips_ordinary
         assert_eq!(peer_view["isAuthor"], false);
         assert!(peer_view.get("retainedOnDelete").is_none());
         assert!(peer_view.get("retainedUntil").is_none());
-        assert!(peer_view.get("retainedReason").is_none());
         assert!(peer_view.get("appealContact").is_none());
 
         let author_view = get_json(&app, &author, &format!("/api/v1/letters/{troubling_id}")).await;
         assert_eq!(author_view["retainedOnDelete"], true);
-        assert_eq!(author_view["retainedReason"], "REPLY_REJECTED");
+        assert!(author_view.get("retainedReason").is_none());
         assert_eq!(author_view["appealContact"], "appeal@46hz.example");
         let until = DateTime::parse_from_rfc3339(author_view["retainedUntil"].as_str().unwrap())
             .unwrap()

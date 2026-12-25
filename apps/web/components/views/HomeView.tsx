@@ -34,7 +34,6 @@ export function HomeView() {
   const headingRef = usePageTitle(null);
   const { config } = useConfig();
   const { user } = useSession();
-  const { defaultMaxReplies, expandedMaxReplies } = config.resonance;
   // The pillar and step copy states the caps, the lease and the origin retention.
   const values = configReplacements(config);
 
@@ -54,12 +53,6 @@ export function HomeView() {
           <div className="inline-flex flex-wrap items-center gap-2 rounded-3xl border border-accent/25 bg-accent/10 px-3.5 py-1 text-xs font-semibold text-accent mb-6 select-none">
             <Waves className="pulse-brief h-3.5 w-3.5" aria-hidden="true" />
             <span>{brandBadge(t, locale, config)}</span>
-            <span className="text-accent/50" aria-hidden="true">
-              ·
-            </span>
-            <span className="text-2xs font-semibold">
-              {defaultMaxReplies}→{expandedMaxReplies} {t("home.resonanceCapSuffix")}
-            </span>
           </div>
 
           <h1

@@ -119,7 +119,7 @@ describe("DeleteLetterButton", () => {
     expect(dialog?.textContent).not.toContain(translate("en_US", "letter.deleteRetainedTitle"));
   });
 
-  it("shows sealed-copy retention reason, expiry date and configured appeal contact for troubling letters", async () => {
+  it("says that a sealed copy stays, until when and whom to ask, never why staff held the letter", async () => {
     const retainedUntil = "2027-11-15T00:00:00.000Z";
     for (const locale of locales) {
       await render(
@@ -127,7 +127,6 @@ describe("DeleteLetterButton", () => {
           letterId="l1"
           retainedOnDelete={true}
           retainedUntil={retainedUntil}
-          retainedReason="LETTER_HIGH_RISK"
           appealContact="privacy@46hz.example"
         />,
         locale
@@ -137,30 +136,27 @@ describe("DeleteLetterButton", () => {
       const text = dialogEl()?.textContent ?? "";
       expect(text, locale).toContain(translate(locale, "letter.deleteRetainedTitle"));
       expect(text, locale).toContain(translate(locale, "letter.deleteRetainedDesc"));
-      expect(text, locale).toContain(
-        translate(locale, "letter.deleteRetainedReason", {
-          reason: translate(locale, "admin.originTroublingReason.LETTER_HIGH_RISK")
-        })
-      );
+
       expect(text, locale).toContain(
         translate(locale, "letter.deleteRetainedUntil", { date: formatDate(retainedUntil, locale) })
       );
       expect(text, locale).toContain(
         translate(locale, "letter.deleteRetainedAppeal", { contact: "privacy@46hz.example" })
       );
-      expect(text, `${locale}: raw enum hidden`).not.toContain("LETTER_HIGH_RISK");
+      for (const code of ["LETTER_CONFIRMED_HIGH_RISK", "LETTER_REJECTED", "REPLY_REPORTED"]) {
+        expect(text, `${locale}: ${code}`).not.toContain(translate(locale, `admin.originTroublingReason.${code}`));
+      }
       expect(text, `${locale}: no unfilled placeholders`).not.toMatch(/\{[A-Za-z]+\}/);
       unmount();
     }
   });
 
-  it("falls back cleanly when appealContact is blank and reason is unknown", async () => {
+  it("falls back cleanly when appealContact is blank", async () => {
     await render(
       <DeleteLetterButton
         letterId="l1"
         retainedOnDelete={true}
         retainedUntil={null}
-        retainedReason="FUTURE_REASON"
         appealContact="   "
       />
     );
@@ -168,13 +164,8 @@ describe("DeleteLetterButton", () => {
 
     const dialog = dialogEl() as HTMLDialogElement;
     const text = dialog.textContent ?? "";
-    expect(text).toContain(
-      translate("en_US", "letter.deleteRetainedReason", {
-        reason: translate("en_US", "admin.originTroublingReasonUnknown")
-      })
-    );
+
     expect(text).toContain(translate("en_US", "letter.deleteRetainedAppealFallback"));
-    expect(text).not.toContain("FUTURE_REASON");
     expect(text).not.toContain("Invalid Date");
     // The fallback points to the privacy policy's contact: the dialog links the policy, outside its description.
     const link = dialog.querySelector('a[href="/privacy"]');
@@ -196,7 +187,7 @@ describe("DeleteLetterButton", () => {
   });
 
   it("opens a native modal dialog named by its title, with focus on Cancel, and closes it with Escape", async () => {
-    await render(<DeleteLetterButton letterId="l1" retainedOnDelete={true} retainedReason="REPLY_REJECTED" />);
+    await render(<DeleteLetterButton letterId="l1" retainedOnDelete={true} />);
     const button = trigger();
     button.focus();
     await act(async () => button.click());
@@ -264,7 +255,6 @@ describe("DeleteLetterButton", () => {
       baseDetail({
         retainedOnDelete: true,
         retainedUntil,
-        retainedReason: "AUTHOR_SUSPENDED",
         appealContact: "help@46hz.example"
       })
     );

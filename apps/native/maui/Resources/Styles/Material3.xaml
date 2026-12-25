@@ -14,7 +14,6 @@
 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-                    xmlns:views="clr-namespace:Hz46.Maui.Views"
                     x:Class="Hz46.Maui.Resources.Styles.Material3">
 
     <!-- Self-contained: this dictionary is created from code, before it has a parent to look colors up in. -->
@@ -183,15 +182,6 @@
         <Setter Property="Padding" Value="16,0" />
         <Setter Property="MinimumHeightRequest" Value="{StaticResource TouchTarget}" />
         <Setter Property="MinimumWidthRequest" Value="{StaticResource TouchTarget}" />
-        <!-- The selected one of a single-choice row, as a selected Material 3 filter chip (like ChoiceChip). -->
-        <Style.Triggers>
-            <Trigger TargetType="Button" Property="views:ChipState.IsSelected" Value="True">
-                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MdSecondaryContainerLight}, Dark={StaticResource MdSecondaryContainerDark}}" />
-                <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MdOnSecondaryContainerLight}, Dark={StaticResource MdOnSecondaryContainerDark}}" />
-                <Setter Property="BorderColor" Value="Transparent" />
-                <Setter Property="FontFamily" Value="UiBold" />
-            </Trigger>
-        </Style.Triggers>
     </Style>
 
     <!-- Destructive: tonal error. -->

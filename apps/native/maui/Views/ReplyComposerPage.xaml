@@ -40,6 +40,13 @@
                     <Button Text="{i18n:Translate Key=reply.browseOtherLetters}" Command="{Binding BackToPoolCommand}" Style="{StaticResource SecondaryButton}" />
                 </VerticalStackLayout>
             </Border>
+            <Border IsVisible="{Binding IsTooManyHeld}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{i18n:Translate Key=reply.tooManyHeldTitle}" Style="{StaticResource Heading}" />
+                    <Label Text="{Binding TooManyHeldText}" />
+                    <Button Text="{i18n:Translate Key=reply.browseOtherLetters}" Command="{Binding BackToPoolCommand}" Style="{StaticResource SecondaryButton}" />
+                </VerticalStackLayout>
+            </Border>
             <Border IsVisible="{Binding IsAlreadyReplied}">
                 <VerticalStackLayout Spacing="8">
                     <Label Text="{i18n:Translate Key=reply.alreadyRepliedTitle}" Style="{StaticResource Heading}" />

@@ -9,17 +9,11 @@
     xmlns:vm="using:Hz46.Core.ViewModels">
 
     <!-- Letter detail (design spec 8.3.7 (6)): a reading column (at most 760 DIP), shown as its own screen or in the
-         inbox's detail pane. A masked letter shows only its notice (no view modes, letter card, resonance meter or
+         inbox's detail pane. A masked letter shows only its notice (no letter card, resonance meter or
          passage comments), as on the web. -->
     <ScrollViewer>
         <StackPanel MaxWidth="760" Style="{StaticResource HzPageColumnStyle}">
-            <!-- The accent text colour for the comparison's changed runs (read in code; follows the theme). -->
-            <TextBlock
-                x:Name="ChangedInkProbe"
-                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                Visibility="Collapsed" />
-
-            <!-- Header: whose letter, date and status; copy the draft and delete for the author. While the author
+            <!-- Header: whose letter, date and status; copy the letter and delete it for the author. While the author
                  commands show they get half the row (set in code), not their natural width: a narrow pane or a large
                  text size moves Copy into the More menu instead of squeezing the title. -->
             <Grid ColumnSpacing="12" Visibility="{x:Bind Vm.IsLoaded, Mode=OneWay}">
@@ -42,7 +36,8 @@
                             VerticalAlignment="Center"
                             Style="{StaticResource HzCaptionTextStyle}"
                             Text="{x:Bind Vm.DateText, Mode=OneWay}" />
-                        <Border Style="{StaticResource HzBadgeStyle}">
+                        <!-- Words for its writer: someone who only replied reads none. -->
+                        <Border Style="{StaticResource HzBadgeStyle}" Visibility="{x:Bind Vm.IsAuthor, Mode=OneWay}">
                             <TextBlock
                                 FontSize="13"
                                 Foreground="{ThemeResource HzTextPrimaryBrush}"
@@ -59,9 +54,9 @@
                     DefaultLabelPosition="Right"
                     Visibility="{x:Bind local:LetterDetailPage.ShowsAuthorCommands(Vm.IsAuthor, Vm.IsOffline), Mode=OneWay}">
                     <AppBarButton
-                        Command="{x:Bind Vm.CopyRawCommand}"
-                        Label="{x:Bind Strings.LetterCopyRaw, Mode=OneWay}"
-                        Visibility="{x:Bind Vm.HasRawText, Mode=OneWay}">
+                        Command="{x:Bind Vm.CopyLetterCommand}"
+                        Label="{x:Bind Strings.LetterCopy, Mode=OneWay}"
+                        Visibility="{x:Bind Vm.CanCopyLetter, Mode=OneWay}">
                         <AppBarButton.Icon>
                             <FontIcon Glyph="&#xE8C8;" />
                         </AppBarButton.Icon>
@@ -130,39 +125,10 @@
                     </InfoBar.ActionButton>
                 </InfoBar>
 
-                <!-- View modes for the author: tidied text, the draft as written, or both side by side. A SelectorBar
-                     never wraps: at a large text size the modes scroll sideways (focus brings a clipped one into view)
-                     instead of cutting off the last one. -->
-                <ScrollViewer
-                    HorizontalScrollBarVisibility="Auto"
-                    HorizontalScrollMode="Enabled"
-                    VerticalScrollBarVisibility="Disabled"
-                    VerticalScrollMode="Disabled"
-                    Visibility="{x:Bind Vm.ShowsViewModes, Mode=OneWay}">
-                    <SelectorBar
-                        x:Name="ViewModeBar"
-                        AutomationProperties.Name="{x:Bind Strings.LetterViewModeAria, Mode=OneWay}"
-                        SelectionChanged="ViewModeBar_SelectionChanged">
-                        <SelectorBarItem
-                            x:Name="ProcessedModeItem"
-                            Padding="12,13,12,10"
-                            IsSelected="True"
-                            Text="{x:Bind Strings.LetterViewProcessed, Mode=OneWay}" />
-                        <SelectorBarItem
-                            x:Name="RawModeItem"
-                            Padding="12,13,12,10"
-                            Text="{x:Bind Strings.LetterViewRaw, Mode=OneWay}" />
-                        <SelectorBarItem
-                            x:Name="CompareModeItem"
-                            Padding="12,13,12,10"
-                            Text="{x:Bind Strings.LetterViewComparison, Mode=OneWay}" />
-                    </SelectorBar>
-                </ScrollViewer>
-
-                <!-- The tidied (public) text. Selecting a passage offers to comment on it, as on the web. -->
-                <Border Style="{StaticResource HzPaperStyle}" Visibility="{x:Bind Vm.IsProcessedMode, Mode=OneWay}">
+                <!-- The letter with its personal details masked, the one text there is. Selecting a passage offers to comment
+                     on it, as on the web. -->
+                <Border Style="{StaticResource HzPaperStyle}" Visibility="{x:Bind Vm.ShowsText, Mode=OneWay}">
                     <StackPanel Spacing="10">
-                        <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterProcessedBadge, Mode=OneWay}" />
                         <TextBlock
                             x:Name="LetterBody"
                             SelectionChanged="LetterBody_SelectionChanged"
@@ -194,44 +160,6 @@
                         </Border>
                     </StackPanel>
                 </Border>
-
-                <!-- The draft as the author wrote it (author only). -->
-                <Border Style="{StaticResource HzPaperStyle}" Visibility="{x:Bind Vm.IsRawMode, Mode=OneWay}">
-                    <StackPanel Spacing="10">
-                        <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterRawDraftBadge, Mode=OneWay}" />
-                        <TextBlock Style="{StaticResource HzLetterTextStyle}" Text="{x:Bind Vm.RawText, Mode=OneWay}" />
-                    </StackPanel>
-                </Border>
-
-                <!-- Comparison: removed words struck through, added words underlined and bold. Side by side when there is
-                     room, else one above the other. -->
-                <Grid
-                    x:Name="CompareGrid"
-                    ColumnSpacing="12"
-                    RowSpacing="12"
-                    SizeChanged="CompareGrid_SizeChanged"
-                    Visibility="{x:Bind Vm.IsCompareMode, Mode=OneWay}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition x:Name="CompareRightColumn" Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <Border Style="{StaticResource HzPaperStyle}">
-                        <StackPanel Spacing="10">
-                            <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterRawDraftBadge, Mode=OneWay}" />
-                            <RichTextBlock x:Name="RawDiff" Style="{StaticResource HzLetterRichTextStyle}" />
-                        </StackPanel>
-                    </Border>
-                    <Border x:Name="ProcessedDiffCard" Grid.Column="1" Style="{StaticResource HzPaperStyle}">
-                        <StackPanel Spacing="10">
-                            <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind Strings.LetterProcessedBadge, Mode=OneWay}" />
-                            <RichTextBlock x:Name="ProcessedDiff" Style="{StaticResource HzLetterRichTextStyle}" />
-                        </StackPanel>
-                    </Border>
-                </Grid>
 
                 <!-- Tags: they wrap onto more lines (a flow layout's fixed line height clipped them at a large text size). -->
                 <ItemsControl

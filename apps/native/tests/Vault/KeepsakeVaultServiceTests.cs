@@ -301,7 +301,7 @@ public sealed class KeepsakeVaultServiceTests(ITestOutputHelper output) : IDispo
         Assert.Contains("곁에 있을게요", markdown, StringComparison.Ordinal);
         Assert.Contains("> 둘째 줄", markdown, StringComparison.Ordinal);
         Assert.Contains("마음에 남아요", markdown, StringComparison.Ordinal);
-        Assert.Contains(catalog.Translate("ko_KR", "status.APPROVED"), markdown, StringComparison.Ordinal);
+        Assert.Contains(catalog.Translate("ko_KR", "letter.status.APPROVED"), markdown, StringComparison.Ordinal);
         Assert.Contains("lonely, tired, work", markdown, StringComparison.Ordinal);
         Assert.DoesNotContain("{", markdown, StringComparison.Ordinal);
 

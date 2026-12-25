@@ -39,6 +39,26 @@ public sealed class WriteLetterViewModelTests : IDisposable
 
     private static readonly string LongText = new string('가', 39) + "요";
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Says_that_an_AI_company_reads_the_masked_text_only_while_it_does(bool enabled)
+    {
+        var config = M.Config();
+        _vm.OnJson("GET", "/api/v1/config/public", config with { Ai = config.Ai with { Enabled = enabled } }, HzJsonContext.Default.PublicConfig);
+        var vm = Create();
+        // Nothing is known about the server yet: it may use an AI, and that is said.
+        Assert.Contains(_vm.I18n[LocaleKeys.WritePrivacyAssuranceAi], vm.PrivacyAssuranceText, StringComparison.Ordinal);
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        await vm.OnAppearingAsync();
+
+        Assert.Contains(nameof(vm.PrivacyAssuranceText), raised);
+        Assert.StartsWith(_vm.I18n[LocaleKeys.WritePrivacyAssurance], vm.PrivacyAssuranceText, StringComparison.Ordinal);
+        Assert.Equal(enabled, vm.PrivacyAssuranceText.Contains(_vm.I18n[LocaleKeys.WritePrivacyAssuranceAi], StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Counter_uses_utf16_units_and_the_configured_minimum()
     {
@@ -157,6 +177,17 @@ public sealed class WriteLetterViewModelTests : IDisposable
 
         Assert.Equal(string.Empty, vm.Text);
     }
+
+    [Fact]
+    public void Discarded_letter_clears_the_editor()
+    {
+        var vm = Create();
+        vm.Text = LongText;
+
+        _vm.Messenger.Send(new LetterDiscardedMessage());
+
+        Assert.Equal(string.Empty, vm.Text);
+    }
 }
 
 public sealed class ReviewDiffViewModelTests : IDisposable
@@ -201,21 +232,20 @@ public sealed class ReviewDiffViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Diff_marks_the_anonymized_words_on_both_sides()
+    public void Shows_the_masked_text_with_what_was_hidden_and_takes_edits_back()
     {
         var vm = Create();
 
-        Assert.Contains(vm.RawSegments, s => s.Kind == DiffKind.Removed && s.Text.Contains("홍길동", StringComparison.Ordinal));
-        Assert.Contains(vm.ProcessedSegments, s => s.Kind == DiffKind.Added && s.Text.Contains("[이름", StringComparison.Ordinal));
-        Assert.Equal(M.Draft().RawText, string.Concat(vm.RawSegments.Select(s => s.Text)));
-        Assert.Equal(M.Draft().ProcessedText, string.Concat(vm.ProcessedSegments.Select(s => s.Text)));
-        Assert.Equal(["홍길동"], vm.FlaggedTerms);
+        Assert.Equal(M.Draft().ProcessedText, vm.ProcessedText);
+        // The kinds its rules found come from the server in English, a kind the model found in the letter's language.
+        Assert.Equal([_vm.I18n[LocaleKeys.SafetyPiiName], "학교"], vm.FlaggedTerms);
+        Assert.False(vm.IsEdited);
 
-        vm.ProcessedText = M.Draft().RawText;
-        Assert.All(vm.ProcessedSegments, s => Assert.Equal(DiffKind.Same, s.Kind));
+        vm.ProcessedText += " 덧붙인 말";
         Assert.True(vm.IsEdited);
         vm.ResetEditsCommand.Execute(null);
         Assert.False(vm.IsEdited);
+        Assert.Equal(M.Draft().ProcessedText, vm.ProcessedText);
     }
 
     [Fact]
@@ -380,17 +410,23 @@ public sealed class ReviewDiffViewModelTests : IDisposable
     {
         _vm.OnNoContent("DELETE", "/api/v1/letters/d1/draft");
         var vm = Create();
+        var discarded = 0;
+        var editor = new object();
+        _vm.Messenger.Register<LetterDiscardedMessage>(editor, (_, _) => discarded++);
 
         _vm.Dialogs.ConfirmAnswer = false;
         await vm.DiscardCommand.ExecuteAsync(null);
         Assert.Empty(_vm.Requests("DELETE", "/api/v1/letters/d1/draft"));
         Assert.Equal(0, _vm.Navigator.BackCount);
         Assert.True(vm.HasDraft);
+        Assert.Equal(0, discarded);
 
         _vm.Dialogs.ConfirmAnswer = true;
         await vm.DiscardCommand.ExecuteAsync(null);
         Assert.Single(_vm.Requests("DELETE", "/api/v1/letters/d1/draft"));
         Assert.Equal(1, _vm.Navigator.BackCount);
+        // The question said that the letter will be gone: the editor clears it.
+        Assert.Equal(1, discarded);
     }
 
     [Fact]
