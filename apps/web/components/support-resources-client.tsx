@@ -19,6 +19,7 @@ import { BreathingGuide } from "@/components/breathing-guide";
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import type { CrisisHotline, SupportResourceDto as SupportResource } from "@/lib/api/types.gen";
 import { useI18n, createTranslator, type Locale } from "@/lib/i18n";
+import { showsRegions } from "@/lib/resources/hotlines";
 
 /** How long the result count waits after the last keystroke or filter change before it is announced. */
 const COUNT_ANNOUNCE_DELAY_MS = 500;
@@ -34,8 +35,8 @@ type SupportResourcesClientProps = {
   hotlines: CrisisHotline[];
   locale?: Locale;
   t?: (key: string, replacements?: Record<string, string>) => string;
-  isRoutedNotice?: boolean;
-  enableChinaSupportInfo?: boolean;
+  /** Name the lines of Mainland China too, with the region filter (`showsChinaLines`). */
+  chinaLines?: boolean;
 };
 
 export function SupportResourcesClient({
@@ -43,12 +44,16 @@ export function SupportResourcesClient({
   hotlines,
   locale: propLocale,
   t: customT,
-  enableChinaSupportInfo = false
+  chinaLines = false
 }: SupportResourcesClientProps) {
-  const { t: contextT } = useI18n();
+  const { t: contextT, locale: contextLocale } = useI18n();
   const t = customT || (propLocale ? createTranslator(propLocale) : contextT);
+  const locale = propLocale ?? contextLocale;
+  const withRegion = showsRegions(locale);
 
-  const [selectedRegion, setSelectedRegion] = useState<string>("ALL");
+  const [chosenRegion, setSelectedRegion] = useState<string>("ALL");
+  // The filter goes with the lines of Mainland China: what was chosen in it does not outlive a change of language.
+  const selectedRegion = chinaLines ? chosenRegion : "ALL";
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [breathingOpen, setBreathingOpen] = useState<boolean>(false);
   const [countAnnouncement, setCountAnnouncement] = useState("");
@@ -60,13 +65,11 @@ export function SupportResourcesClient({
   const regionName = `${fieldId}-region`;
 
   const filteredHotlines = useMemo(() => {
-    const base = enableChinaSupportInfo
-      ? hotlines
-      : hotlines.filter((h) => h.region !== "CN");
+    const base = chinaLines ? hotlines : hotlines.filter((h) => h.region !== "CN");
 
     if (selectedRegion === "ALL") return base;
     return base.filter((h) => h.region === selectedRegion);
-  }, [hotlines, selectedRegion, enableChinaSupportInfo]);
+  }, [hotlines, selectedRegion, chinaLines]);
 
   const filteredResources = useMemo(() => {
     return resources.filter((res) => {
@@ -75,10 +78,14 @@ export function SupportResourcesClient({
         res.region.includes("중국") ||
         res.region.includes("中国");
 
-      // Respect Admin Settings toggle for China Mainland support info
-      if (!enableChinaSupportInfo && isChinaResource) {
+      if (!chinaLines && isChinaResource) {
         return false;
       }
+
+      // The operator writes each entry in one language. In another one than the reader's it repeats a line that is
+      // named above in the reader's own.
+      const digits = res.phone?.replace(/\D/g, "");
+      if (res.language !== locale.slice(0, 2) && filteredHotlines.some((h) => h.tel === digits)) return false;
 
       // Region filter: Strictly Korea and Mainland China
       if (selectedRegion === "KR") {
@@ -99,7 +106,7 @@ export function SupportResourcesClient({
 
       return true;
     });
-  }, [resources, selectedRegion, searchQuery, enableChinaSupportInfo]);
+  }, [resources, filteredHotlines, selectedRegion, searchQuery, chinaLines, locale]);
 
   // The visible count changes on every keystroke; screen readers hear it once the search or filter settles.
   const resultCount = filteredResources.length;
@@ -239,9 +246,11 @@ export function SupportResourcesClient({
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-2.5 py-0.5 text-xs font-bold text-success">
-                      <span className="text-box-trim">{hotlineRegionLabel}</span>
-                    </span>
+                    {withRegion ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-2.5 py-0.5 text-xs font-bold text-success">
+                        <span className="text-box-trim">{hotlineRegionLabel}</span>
+                      </span>
+                    ) : null}
                     <span className="text-2xs font-medium text-muted-foreground flex items-center gap-1">
                       <Clock className="h-3 w-3" aria-hidden="true" />
                       {hotlineHours}
@@ -304,7 +313,7 @@ export function SupportResourcesClient({
 
         <search className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           {/* Region filter: three exclusive choices, as radio buttons drawn as chips. */}
-          {enableChinaSupportInfo ? (
+          {chinaLines ? (
             <fieldset className="min-w-0">
               <legend className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-muted-foreground">
                 <Filter className="h-3.5 w-3.5" aria-hidden="true" />
@@ -370,9 +379,11 @@ export function SupportResourcesClient({
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2.5">
                   <h3 className="text-sm sm:text-base font-bold tracking-tight text-foreground">{resource.title}</h3>
-                  <div className="flex items-center gap-1.5">
-                    <StatusBadge tone="neutral">{resource.region}</StatusBadge>
-                  </div>
+                  {withRegion ? (
+                    <StatusBadge tone="neutral">
+                      {t(resource.region === "CN" ? "resources.regionCN" : "resources.regionKR")}
+                    </StatusBadge>
+                  ) : null}
                 </div>
 
                 <p className="mt-3 text-xs sm:text-sm leading-relaxed text-muted-foreground">

@@ -11,7 +11,7 @@ import { useApiQuery } from "@/lib/api/hooks";
 import { useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { usePageTitle } from "@/lib/use-page-title";
-import { CRISIS_HOTLINES } from "@/lib/resources/hotlines";
+import { CRISIS_HOTLINES, showsChinaLines } from "@/lib/resources/hotlines";
 import { useSession } from "@/lib/session/provider";
 
 /**
@@ -86,11 +86,14 @@ function SuspendedRecordsLink() {
  * curated directory loads best-effort (a failure leaves it empty, never an error wall).
  */
 export function SupportResourcesView() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const headingRef = usePageTitle(t("resources.title"));
   const { config } = useConfig();
   const directory = useApiQuery("support-resources", (signal) => getSupportResources({}, { signal }));
-  const enableChinaSupportInfo = directory.data?.enableChinaSupportInfo ?? config.support.enableChinaSupportInfo;
+  const chinaLines = showsChinaLines(
+    directory.data?.enableChinaSupportInfo ?? config.support.enableChinaSupportInfo,
+    locale
+  );
   const resources = directory.data?.resources ?? [];
 
   return (
@@ -121,17 +124,17 @@ export function SupportResourcesView() {
               <a
                 href="tel:109"
                 className="exit-beacon-pulse inline-flex min-h-[48px] items-center gap-2.5 rounded-2xl bg-emerald-500 px-5 py-3 text-sm font-extrabold text-slate-950 shadow-lg transition-all hover:bg-emerald-400 active:scale-[0.98]"
-                aria-label={`${t("resources.regionKR")} 109 ${t("resources.callDirectly")}`}
+                aria-label={`${t("resources.quickCall109")} ${t("resources.callDirectly")}`}
               >
                 <Phone className="h-4 w-4 fill-current" aria-hidden="true" />
-                <span className="text-box-trim">109 · {t("resources.callDirectly")}</span>
+                <span className="text-box-trim">{t("resources.quickCall109")}</span>
               </a>
 
-              {enableChinaSupportInfo ? (
+              {chinaLines ? (
                 <a
                   href="tel:4001619995"
                   className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-emerald-400/40 bg-white/10 px-4 py-3 text-sm font-bold text-white transition-all hover:bg-white/20 active:scale-[0.98]"
-                  aria-label={`${t("resources.regionCN")} 400-161-9995 ${t("resources.callDirectly")}`}
+                  aria-label={`${t("resources.quickCallCN")} ${t("resources.callDirectly")}`}
                 >
                   <Phone className="h-4 w-4 text-emerald-300" aria-hidden="true" />
                   <span className="text-box-trim">{t("resources.quickCallCN")}</span>
@@ -140,7 +143,7 @@ export function SupportResourcesView() {
                 <a
                   href="tel:1393"
                   className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-emerald-400/40 bg-white/10 px-4 py-3 text-sm font-bold text-white transition-all hover:bg-white/20 active:scale-[0.98]"
-                  aria-label={`${t("resources.regionKR")} 1393 ${t("resources.callDirectly")}`}
+                  aria-label={`${t("resources.quickCall1393")} ${t("resources.callDirectly")}`}
                 >
                   <Phone className="h-4 w-4 text-emerald-300" aria-hidden="true" />
                   <span className="text-box-trim">{t("resources.quickCall1393")}</span>
@@ -163,7 +166,7 @@ export function SupportResourcesView() {
       <SupportResourcesClient
         resources={resources}
         hotlines={[...CRISIS_HOTLINES]}
-        enableChinaSupportInfo={enableChinaSupportInfo}
+        chinaLines={chinaLines}
       />
     </section>
   );

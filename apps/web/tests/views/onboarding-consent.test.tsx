@@ -318,7 +318,7 @@ describe("onboarding under 14", () => {
       expect(text, key).toContain(translate("en_US", key));
     }
     expect(text).not.toMatch(/\{[A-Za-z0-9_]+\}/);
-    // The youth line first, then the primary line; Mainland China lines only when the operator shows them.
+    // The youth line first, then the primary line; the lines of Mainland China never on an English screen.
     expect(telLinks().slice(0, 2)).toEqual(["tel:1388", "tel:109"]);
     expect(telLinks()).not.toContain("tel:12355");
     const exit = container.querySelector('a[href="/support-resources"]');

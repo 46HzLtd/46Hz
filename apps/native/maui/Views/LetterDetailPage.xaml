@@ -31,6 +31,9 @@
                     <Label Text="{Binding StatusText}" FontSize="14" Style="{StaticResource Strong}" />
                 </Border>
                 <Label Text="{Binding MaskedText}" IsVisible="{Binding IsMasked}" Style="{StaticResource Muted}" />
+                <!-- The notice speaks of the support resources: they are one press away, as on the web. -->
+                <Button Text="{i18n:Translate Key=home.crisisButton}" Command="{Binding OpenExitCommand}"
+                        IsVisible="{Binding IsMasked}" Style="{StaticResource ExitButton}" />
 
                 <Border IsVisible="{Binding ShowsText}" Style="{StaticResource LetterCard}">
                     <VerticalStackLayout Spacing="6">

@@ -1,6 +1,7 @@
 //! Crisis support directory DTOs (spec-api §7.18). Strict geographic
 //! boundary: KR and CN only; CN rows and hotlines only when
-//! `enableChinaSupportInfo` is on.
+//! `enableChinaSupportInfo` is on, and a client shows them on a Chinese
+//! screen only (AGENTS.md section 4).
 
 use hz_core::SupportResource;
 use hz_core::resources::CrisisHotline;

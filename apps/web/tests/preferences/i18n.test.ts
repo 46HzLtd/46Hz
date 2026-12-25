@@ -251,6 +251,7 @@ describe("i18n preferences", () => {
       "resources.exitGuideAria",
       "resources.exitPrimaryBadge",
       "resources.quickCallCN",
+      "resources.quickCall109",
       "resources.quickCall1393",
       "resources.regionKR",
       "resources.regionCN",

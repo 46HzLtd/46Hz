@@ -32,13 +32,22 @@ public sealed class HotlineItemViewModel : LocalizedObject
 
     public string RegionText => T(Hotline.RegionLabelKey);
 
+    /// <summary>A Korean screen names Korean lines only, so there the region goes without saying (as on the web).</summary>
+    public bool ShowsRegion => !string.Equals(I18n.CurrentLocale, "ko_KR", StringComparison.Ordinal);
+
     /// <summary>"Call 109 · title" for screen readers.</summary>
     public string CallDescription => string.Join(" · ", T(LocaleKeys.ResourcesCallAction), Number, Title);
+
+    /// <summary>"109 · Suicide prevention line": a quick call says who answers, not just a number.</summary>
+    public string QuickCallText => CrisisHotlines.QuickCallKey(Hotline) is { } key ? T(key) : $"{Number} · {Title}";
+
+    /// <summary>The same words for screen readers and voice control, with what the button does.</summary>
+    public string QuickCallDescription => string.Join(" · ", QuickCallText, T(LocaleKeys.ResourcesCallAction));
 }
 
 /// <summary>
-/// EXIT support (spec §4.6), fully offline: bundled hotlines (CN rows only when the server enables China support
-/// or the remembered/offline default says so), one-tap dialing (the number is copied where the device cannot
+/// EXIT support (spec §4.6), fully offline: bundled hotlines (CN rows only on a Chinese screen, when the server offers
+/// them or the remembered/offline default says so), one-tap dialing (the number is copied where the device cannot
 /// dial), and the 4-5-4 breathing guide with gentle haptics that stay off with reduced motion.
 /// </summary>
 public sealed partial class ExitSupportViewModel : ViewModelBase, IDisposable
@@ -116,7 +125,7 @@ public sealed partial class ExitSupportViewModel : ViewModelBase, IDisposable
 
     private void LoadHotlines()
     {
-        var china = _config.EnableChinaSupport;
+        var china = CrisisHotlines.ShowsChinaLines(_config.EnableChinaSupport, I18n.CurrentLocale);
         Hotlines = [.. CrisisHotlines.Visible(china).Select(h => new HotlineItemViewModel(I18n, h))];
         QuickCalls = [.. CrisisHotlines.QuickCall(china).Select(h => new HotlineItemViewModel(I18n, h))];
     }
@@ -216,6 +225,7 @@ public sealed partial class ExitSupportViewModel : ViewModelBase, IDisposable
     protected override void OnLocaleChanged()
     {
         base.OnLocaleChanged();
+        LoadHotlines();
         Show(_cadence.State);
     }
 

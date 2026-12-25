@@ -6,18 +6,18 @@ import { ArrowRight, Phone } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
-import { visibleHotlines, type CrisisHotline } from "@/lib/resources/hotlines";
+import { showsChinaLines, visibleHotlines, type CrisisHotline } from "@/lib/resources/hotlines";
 import { cn, formatDate } from "@/lib/utils";
 
 /**
  * The lines shown to a person who answered "under 14", in this order: the youth line first, then the primary line
- * of the region. All of them come from the bundled EXIT list (Republic of Korea, and Mainland China only when the
- * operator shows those lines); no other line is ever added here.
+ * of the region. All of them come from the bundled EXIT list (Republic of Korea, and Mainland China on a Chinese screen
+ * whose operator offers those lines); no other line is ever added here.
  */
 const UNDER14_HOTLINE_IDS = ["kr-1388", "kr-109", "cn-12355", "cn-400"] as const;
 
-export function under14Hotlines(enableChinaSupportInfo: boolean): CrisisHotline[] {
-  const visible = visibleHotlines(enableChinaSupportInfo);
+export function under14Hotlines(chinaLines: boolean): CrisisHotline[] {
+  const visible = visibleHotlines(chinaLines);
   return UNDER14_HOTLINE_IDS.flatMap((id) => visible.filter((hotline) => hotline.id === id));
 }
 
@@ -40,7 +40,7 @@ export function Under14Notice({
   const { t, locale } = useI18n();
   const { config } = useConfig();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const hotlines = under14Hotlines(config.support.enableChinaSupportInfo);
+  const hotlines = under14Hotlines(showsChinaLines(config.support.enableChinaSupportInfo, locale));
 
   useEffect(() => {
     if (focusOnMount) headingRef.current?.focus();

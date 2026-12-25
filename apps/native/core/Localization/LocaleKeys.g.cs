@@ -1882,7 +1882,7 @@ public static class LocaleKeys
     /// <summary>전화번호 / 핫라인</summary>
     public const string AdminResourcePhoneLabel = "admin.resourcePhoneLabel";
 
-    /// <summary>예: 109 또는 400-161-9995</summary>
+    /// <summary>예: 109 또는 1577-0199</summary>
     public const string AdminResourcePhonePlaceholder = "admin.resourcePhonePlaceholder";
 
     /// <summary>전화번호</summary>
@@ -2287,13 +2287,10 @@ public static class LocaleKeys
     /// <summary>버전</summary>
     public const string AdminSettingsBrandVersionLabel = "admin.settingsBrandVersionLabel";
 
-    /// <summary>EXIT: 지원 정보 페이지에서 중국 대륙 긴급 핫라인(400-161-9995, 12355 등) 및 지역 필터 노출 여부를 제어해요. 국내 관계 기관 심사 시 비활성화(OFF)하…</summary>
+    /// <summary>켜면 중국어 화면의 EXIT와 만 14세 미만 안내에 중국 본토 상담 전화가 함께 나와요. 한국어와 영어 화면에는 나오지 않아요. 한국 번호로 오해할 수 있어서예요.</summary>
     public const string AdminSettingsChinaSupportDesc = "admin.settingsChinaSupportDesc";
 
-    /// <summary>중국 대륙 위기 지원 전화 정보 표시 전환</summary>
-    public const string AdminSettingsChinaSupportSrOnly = "admin.settingsChinaSupportSrOnly";
-
-    /// <summary>중국 대륙(CN) 위기 지원 핫라인 표시</summary>
+    /// <summary>중국어 화면에 중국 본토 상담 전화 보이기</summary>
     public const string AdminSettingsChinaSupportTitle = "admin.settingsChinaSupportTitle";
 
     /// <summary>동시 답장 홀딩 한도 (통)</summary>
@@ -5896,10 +5893,13 @@ public static class LocaleKeys
     /// <summary>온기 안심 보호 네트워크</summary>
     public const string ResourcesProtectionNetworkBadge = "resources.protectionNetworkBadge";
 
-    /// <summary>1393 · 자살예방 상담</summary>
+    /// <summary>109 · 자살예방 상담전화</summary>
+    public const string ResourcesQuickCall109 = "resources.quickCall109";
+
+    /// <summary>1393 · 자살예방 상담전화</summary>
     public const string ResourcesQuickCall1393 = "resources.quickCall1393";
 
-    /// <summary>CN 400-161-9995</summary>
+    /// <summary>400-161-9995 · 희망24 핫라인</summary>
     public const string ResourcesQuickCallCN = "resources.quickCallCN";
 
     /// <summary>중국 대륙</summary>
@@ -8106,7 +8106,6 @@ public static class LocaleKeys
         AdminSettingsBrandVersionError,
         AdminSettingsBrandVersionLabel,
         AdminSettingsChinaSupportDesc,
-        AdminSettingsChinaSupportSrOnly,
         AdminSettingsChinaSupportTitle,
         AdminSettingsClaimActiveLimitLabel,
         AdminSettingsClaimMaxLabel,
@@ -9308,6 +9307,7 @@ public static class LocaleKeys
         ResourcesNumberCopied,
         ResourcesPrivacyFreeBadge,
         ResourcesProtectionNetworkBadge,
+        ResourcesQuickCall109,
         ResourcesQuickCall1393,
         ResourcesQuickCallCN,
         ResourcesRegionCN,

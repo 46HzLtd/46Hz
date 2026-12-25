@@ -34,16 +34,35 @@ public static class CrisisHotlines
     ];
 
     /// <summary>
-    /// Hotlines for the EXIT page: CN lines only when <c>config/public.support.enableChinaSupportInfo</c> is on
-    /// (pass <c>false</c> while the config is unknown — the offline default).
+    /// Whether a screen names the lines of Mainland China: the server offers them
+    /// (<c>config/public.support.enableChinaSupportInfo</c>) and the screen is in Chinese. On a Korean or English one
+    /// they could be taken for Korean numbers (010-82951332 reads like a Korean mobile phone), so they never show there
+    /// (AGENTS.md section 4).
     /// </summary>
-    public static IReadOnlyList<CrisisHotline> Visible(bool enableChinaSupportInfo) =>
-        [.. All.Where(h => enableChinaSupportInfo || h.Region == CrisisRegion.Kr)];
+    public static bool ShowsChinaLines(bool enableChinaSupportInfo, string locale) =>
+        enableChinaSupportInfo && string.Equals(locale, "zh_CN", StringComparison.Ordinal);
 
-    /// <summary>The two hero quick-call lines (web parity): 109, then 400-161-9995 when China support is on,
-    /// else 1393.</summary>
-    public static IReadOnlyList<CrisisHotline> QuickCall(bool enableChinaSupportInfo) =>
-        [ById("kr-109"), ById(enableChinaSupportInfo ? "cn-400" : "kr-1393")];
+    /// <summary>The hotlines of the EXIT page (<paramref name="chinaLines"/>: see <see cref="ShowsChinaLines"/>).</summary>
+    public static IReadOnlyList<CrisisHotline> Visible(bool chinaLines) =>
+        [.. All.Where(h => chinaLines || h.Region == CrisisRegion.Kr)];
+
+    /// <summary>The two quick calls at the top of the EXIT page (as on the web): 109, then 400-161-9995 where the
+    /// lines of Mainland China show, else 1393.</summary>
+    public static IReadOnlyList<CrisisHotline> QuickCall(bool chinaLines) =>
+        [ById("kr-109"), ById(chinaLines ? "cn-400" : "kr-1393")];
+
+    /// <summary>The words on a quick call: the number and who answers it. <c>null</c> for a line that is none.</summary>
+    public static string? QuickCallKey(CrisisHotline hotline)
+    {
+        ArgumentNullException.ThrowIfNull(hotline);
+        return hotline.Id switch
+        {
+            "kr-109" => LocaleKeys.ResourcesQuickCall109,
+            "kr-1393" => LocaleKeys.ResourcesQuickCall1393,
+            "cn-400" => LocaleKeys.ResourcesQuickCallCN,
+            _ => null,
+        };
+    }
 
     public static CrisisHotline ById(string id) =>
         All.FirstOrDefault(h => string.Equals(h.Id, id, StringComparison.Ordinal))

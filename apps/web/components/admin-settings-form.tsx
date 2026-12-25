@@ -991,7 +991,6 @@ export function AdminSettingsForm({
                   onChange={(event) => set("enableChinaSupportInfo", event.target.checked)}
                   className="h-5 w-5 shrink-0 rounded border-border text-accent"
                 />
-                <span className="sr-only">{t("admin.settingsChinaSupportSrOnly")}</span>
               </label>
             </div>
           </section>

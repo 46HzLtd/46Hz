@@ -17,22 +17,29 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const RESOURCES = [
-  { id: "r1", title: "Seoul line", description: "Night counseling", region: "KR", phone: "1393", url: null },
-  { id: "r2", title: "Beijing line", description: "Hotline", region: "CN", phone: "12355", url: null }
-] as unknown as SupportResourceDto[];
+const RESOURCES: SupportResourceDto[] = [
+  { id: "r1", title: "Seoul line", description: "Night counseling", region: "KR", language: "en", phone: "1393", url: null },
+  { id: "r2", title: "Beijing line", description: "Hotline", region: "CN", language: "en", phone: "12355", url: null },
+  // The same line as a bundled one, written for readers of Korean; and one only the operator knows.
+  { id: "r3", title: "자살예방 상담전화", description: "24시간", region: "KR", language: "ko", phone: "109", url: null },
+  { id: "r4", title: "우리 동네 상담실", description: "평일", region: "KR", language: "ko", phone: "02-000-0000", url: null }
+];
+
+async function show(chinaLines: boolean) {
+  await act(async () => {
+    root?.render(
+      <I18nProvider locale="en_US">
+        <SupportResourcesClient resources={RESOURCES} hotlines={[...CRISIS_HOTLINES]} chinaLines={chinaLines} />
+      </I18nProvider>
+    );
+  });
+}
 
 async function render() {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => {
-    root?.render(
-      <I18nProvider locale="en_US">
-        <SupportResourcesClient resources={RESOURCES} hotlines={[...CRISIS_HOTLINES]} enableChinaSupportInfo />
-      </I18nProvider>
-    );
-  });
+  await show(true);
 }
 
 const en = (key: string, values?: Record<string, string>) => translate("en_US", key, values);
@@ -61,6 +68,32 @@ describe("SupportResourcesClient", () => {
     expect(input.hasAttribute("aria-label")).toBe(false);
   });
 
+  it("takes the region filter away with the lines of Mainland China, whatever was chosen in it", async () => {
+    await render();
+    const china = container.querySelector('input[type="radio"][value="CN"]') as HTMLInputElement;
+    await act(async () => china.click());
+    expect(container.textContent).toContain("Beijing line");
+    expect(container.textContent).not.toContain("Seoul line");
+    // The screen changes to a language that never names them: the Korean lines are back, not an empty list.
+    await show(false);
+    expect(container.querySelector("fieldset")).toBeNull();
+    expect(container.textContent).toContain("Seoul line");
+    expect(container.textContent).not.toContain("Beijing line");
+    expect(container.querySelector('a[href="tel:109"]')).not.toBeNull();
+  });
+
+  it("leaves out an entry in another language that repeats a line named above, and keeps one that does not", async () => {
+    await render();
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("자살예방 상담전화");
+    expect(text).toContain("우리 동네 상담실");
+    // Two regions on one page: each entry says its own in words, not as a code.
+    const directory = container.querySelector('section[aria-labelledby="all-resources-title"]')?.textContent ?? "";
+    expect(directory).toContain(en("resources.regionKR"));
+    expect(directory).toContain(en("resources.regionCN"));
+    expect(directory).not.toMatch(/\b(KR|CN)\b/);
+  });
+
   it("announces the result count once, after the search settles, and never clips a hotline description", async () => {
     vi.useFakeTimers();
     await render();
@@ -68,7 +101,7 @@ describe("SupportResourcesClient", () => {
     expect(status.textContent).toBe("");
     // The visible count is not a live region.
     const visible = Array.from(container.querySelectorAll("p")).find(
-      (p) => p.textContent === en("resources.showingCount", { count: "2" })
+      (p) => p.textContent === en("resources.showingCount", { count: "3" })
     );
     expect(visible?.hasAttribute("aria-live")).toBe(false);
 
@@ -79,7 +112,7 @@ describe("SupportResourcesClient", () => {
     await act(async () => {
       vi.advanceTimersByTime(500);
     });
-    expect(status.textContent).toBe(en("resources.showingCount", { count: "1" }));
+    expect(status.textContent).toBe(en("resources.showingCount", { count: "2" }));
 
     for (const p of Array.from(container.querySelectorAll("article p"))) {
       expect(p.className).not.toContain("line-clamp");
