@@ -231,7 +231,8 @@ public sealed class ServerConfigService
     }
 
     /// <summary>China (CN) hotlines: the server's switch, else the last one seen for this server, else the saved
-    /// server's region (offline default for a KR server: hidden).</summary>
+    /// server's region (offline default for a KR server: hidden). A screen shows them in Chinese only
+    /// (<see cref="Hz46.Core.Support.CrisisHotlines.ShowsChinaLines"/>).</summary>
     public bool EnableChinaSupport
     {
         get

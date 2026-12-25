@@ -77,7 +77,8 @@
 
 ## 4. Crisis Resource & Geographic Boundaries
 - Hotlines are strictly restricted to Republic of Korea (109, 1393, 1577-0199, 1388, 1588-9191, bbb Korea 1588-5644) and Mainland China (400-161-9995, 12355, 010-82951332).
-- The same lists apply in the web client, the MAUI offline crisis page and the server's support directory; never add another country's lines.
+- The same lists apply in the web client, the native clients' offline crisis page and the server's support directory; never add another country's lines.
+- **Mainland China's lines show on Chinese screens only** (the representative, 2026-12-25): on `zh_CN`, and only while the operator's `enableChinaSupportInfo` is on (`showsChinaLines` on the web, `CrisisHotlines.ShowsChinaLines` in the native clients). On a Korean or English screen they could be taken for Korean numbers, so no Korean or English text names one either; a test checks it. Staff's own list of resources shows every row.
 
 ---
 

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Quote, MessageSquareQuote } from "lucide-react";
+import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import { CopyButton } from "@/components/ui/copy-button";
 import type { LetterPool, LetterStatus } from "@/lib/api/types.gen";
 import { useI18n } from "@/lib/i18n";
@@ -108,6 +110,14 @@ export function LetterContentViewer({
         <div className="font-letter whitespace-pre-wrap text-base leading-relaxed text-foreground/90 font-normal break-words">
           {t(maskedNoticeKey(status, pool))}
         </div>
+        {/* The notice speaks of the support resources: they are one press away, as in the apps. */}
+        <Link
+          href="/support-resources"
+          className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-exit px-4 py-2 text-sm font-bold text-exit-foreground transition hover:brightness-90"
+        >
+          <ExitIsoIcon className="h-4 w-4 shrink-0" />
+          <span className="text-box-trim">{t("home.crisisButton")}</span>
+        </Link>
       </article>
     );
   }

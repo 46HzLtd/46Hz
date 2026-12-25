@@ -21,7 +21,7 @@ public sealed class ExitSupportViewModelTests : IDisposable
         new(_vm.Config, _vm.Dialer, _vm.Clipboard, _vm.Haptics, _vm.Accessibility, _vm.MainThread, _vm.I18n, _vm.Clock);
 
     [Fact]
-    public async Task Works_offline_with_kr_hotlines_only_and_shows_cn_when_the_server_enables_it()
+    public async Task Works_offline_with_kr_hotlines_only_and_shows_cn_on_a_chinese_screen_whose_server_offers_it()
     {
         _vm.Unreachable = true;
         using var vm = Create();
@@ -34,9 +34,36 @@ public sealed class ExitSupportViewModelTests : IDisposable
 
         _vm.Unreachable = false;
         _vm.OnJson("GET", "/api/v1/config/public", M.Config(china: true), HzJsonContext.Default.PublicConfig);
-        await vm.OnAppearingAsync();
+        // On a Korean or English screen 010-82951332 reads like a Korean mobile phone.
+        foreach (var locale in new[] { "ko_KR", "en_US" })
+        {
+            _vm.I18n.CurrentLocale = locale;
+            await vm.OnAppearingAsync();
+            Assert.All(vm.Hotlines, h => Assert.Equal(CrisisRegion.Kr, h.Hotline.Region));
+            Assert.Equal(["109", "1393"], vm.QuickCalls.Select(h => h.Number));
+            // Every line of a Korean screen is Korean: none says so.
+            Assert.All(vm.Hotlines, h => Assert.Equal(locale != "ko_KR", h.ShowsRegion));
+        }
+
+        // The open screen follows the language at once, both ways.
+        _vm.I18n.CurrentLocale = "zh_CN";
         Assert.Contains(vm.Hotlines, h => h.Hotline.Region == CrisisRegion.Cn);
         Assert.All(vm.Hotlines, h => Assert.Contains(h.Number, Allowed));
+        Assert.Equal(["109", "400-161-9995"], vm.QuickCalls.Select(h => h.Number));
+        _vm.I18n.CurrentLocale = "ko_KR";
+        Assert.All(vm.Hotlines, h => Assert.Equal(CrisisRegion.Kr, h.Hotline.Region));
+    }
+
+    [Fact]
+    public void A_quick_call_says_who_answers_and_the_button_name_holds_those_words()
+    {
+        using var vm = Create();
+        Assert.All(vm.QuickCalls, call =>
+        {
+            Assert.StartsWith(call.Number + " · ", call.QuickCallText, StringComparison.Ordinal);
+            Assert.Contains(call.QuickCallText, call.QuickCallDescription, StringComparison.Ordinal);
+            Assert.EndsWith(_vm.I18n[LocaleKeys.ResourcesCallAction], call.QuickCallDescription, StringComparison.Ordinal);
+        });
     }
 
     [Fact]

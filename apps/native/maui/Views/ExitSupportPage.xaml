@@ -18,7 +18,7 @@
             <Label Text="{i18n:Translate Key=resources.exitSlogan}" Style="{StaticResource Strong}" />
             <Label Text="{i18n:Translate Key=resources.intro}" Style="{StaticResource Muted}" />
 
-            <!-- Quick calls -->
+            <!-- Quick calls: the number and who answers it -->
             <Border Style="{StaticResource ExitCard}">
                 <VerticalStackLayout Spacing="10">
                     <Label Text="{i18n:Translate Key=resources.emergencyBannerTitle}" Style="{StaticResource Heading}" />
@@ -26,8 +26,8 @@
                     <VerticalStackLayout BindableLayout.ItemsSource="{Binding QuickCalls}" Spacing="8">
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="vm:HotlineItemViewModel">
-                                <Button Text="{Binding Number}" Style="{StaticResource ExitButton}"
-                                        SemanticProperties.Description="{Binding CallDescription}"
+                                <Button Text="{Binding QuickCallText}" Style="{StaticResource ExitButton}"
+                                        SemanticProperties.Description="{Binding QuickCallDescription}"
                                         Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ExitSupportViewModel}}, Path=CallCommand, x:DataType=vm:ExitSupportViewModel}"
                                         CommandParameter="{Binding .}" />
                             </DataTemplate>
@@ -73,14 +73,14 @@
             <Label Text="{i18n:Translate Key=resources.exitStep3Title}" Style="{StaticResource Heading}" />
             <Label Text="{i18n:Translate Key=resources.exitStep3Desc}" />
 
-            <!-- All bundled hotlines (KR; CN when enabled) -->
+            <!-- All bundled hotlines (KR; CN on a Chinese screen whose server offers them) -->
             <Label Text="{i18n:Translate Key=resources.directoryTitle}" Style="{StaticResource Heading}" />
             <VerticalStackLayout BindableLayout.ItemsSource="{Binding Hotlines}" Spacing="12">
                 <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="vm:HotlineItemViewModel">
                         <Border Style="{StaticResource ExitCard}">
                             <VerticalStackLayout Spacing="6">
-                                <Label Text="{Binding RegionText}" Style="{StaticResource Muted}" />
+                                <Label Text="{Binding RegionText}" IsVisible="{Binding ShowsRegion}" Style="{StaticResource Muted}" />
                                 <Label Text="{Binding Title}" Style="{StaticResource Heading}" />
                                 <Label Text="{Binding Subtitle}" Style="{StaticResource Strong}" />
                                 <Label Text="{Binding Description}" />

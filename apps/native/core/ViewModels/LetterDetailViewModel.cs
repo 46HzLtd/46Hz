@@ -394,7 +394,8 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     /// </summary>
     public bool CommentNeedsSupport => CommentErrorKey is LocaleKeys.ErrorCommentCrisisSignal or LocaleKeys.ErrorCommentBlocked;
 
-    /// <summary>Opens the EXIT support screen (offered when <see cref="CommentNeedsSupport"/>).</summary>
+    /// <summary>Opens the EXIT support screen (offered beside a masked letter's notice and when
+    /// <see cref="CommentNeedsSupport"/>).</summary>
     [RelayCommand]
     private Task OpenExitAsync() => _navigator.GoToAsync(AppRoutes.Exit);
 

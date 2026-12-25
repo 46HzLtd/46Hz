@@ -108,6 +108,8 @@ describe("a masked letter", () => {
     expect(text).not.toContain(t("letter.maskedPending"));
     expect(text).toContain(t("letter.noPeerRepliesTitle"));
     expect(text).not.toContain(t("letter.noRepliesTitle"));
+    // The notice speaks of the support resources: the way there is on the page.
+    expect(container.querySelector('a[href="/support-resources"]')?.textContent).toBe(t("home.crisisButton"));
   });
 
   it("says the same on its inbox card", async () => {

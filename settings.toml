@@ -168,5 +168,5 @@ thinking_level = "low"        # minimal | low | medium | high (Gemini only)
 store_interactions = false    # Gemini only; off by default to minimize external retention
 
 [support_resources]
-# Show Mainland China (CN) hotlines on the EXIT screen.
+# Offer the helplines of Mainland China (CN) on the EXIT screen. Clients show them on Chinese screens only.
 enable_china_support_info = false

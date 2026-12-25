@@ -9,7 +9,8 @@
     xmlns:vm="using:Hz46.Core.ViewModels">
 
     <!-- EXIT: offline crisis support. The content and its order stay as on every platform (design spec 8.3.7 (11));
-         only the controls and layout follow Fluent. Hotlines are KR always and CN only when the server enables it.
+         only the controls and layout follow Fluent. Hotlines are KR always and CN only on a Chinese screen whose server
+         offers them.
          The page itself takes the focus on arrival: its first control dials, and an Enter meant for the screen before
          must not call anyone. The next Tab is the first number. -->
     <ScrollViewer AutomationProperties.Name="{x:Bind Strings.ResourcesTitle, Mode=OneWay}" IsTabStop="True">
@@ -28,7 +29,8 @@
             <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.ResourcesExitSlogan, Mode=OneWay}" />
             <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.ResourcesIntro, Mode=OneWay}" />
 
-            <!-- Quick calls. A PC usually cannot dial: the button then copies the number and says so. -->
+            <!-- Quick calls: the number and who answers it. A PC usually cannot dial: the button then copies the number
+                 and says so. -->
             <Border Style="{StaticResource HzExitCardStyle}">
                 <StackPanel Spacing="10">
                     <TextBlock Style="{StaticResource HzSectionTitleTextStyle}" Text="{x:Bind Strings.ResourcesEmergencyBannerTitle, Mode=OneWay}" />
@@ -41,9 +43,9 @@
                             <DataTemplate x:DataType="vm:HotlineItemViewModel">
                                 <controls:ExitButton
                                     HorizontalAlignment="Stretch"
-                                    AutomationProperties.Name="{x:Bind CallDescription, Mode=OneWay}"
+                                    AutomationProperties.Name="{x:Bind QuickCallDescription, Mode=OneWay}"
                                     Click="Call_Click"
-                                    Content="{x:Bind Number}"
+                                    Content="{x:Bind QuickCallText, Mode=OneWay}"
                                     FontSize="18"
                                     FontWeight="SemiBold"
                                     Tag="{x:Bind}" />
@@ -118,7 +120,7 @@
                     <DataTemplate x:DataType="vm:HotlineItemViewModel">
                         <Border Style="{StaticResource HzExitCardStyle}">
                             <StackPanel Spacing="4">
-                                <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind RegionText, Mode=OneWay}" />
+                                <TextBlock Style="{StaticResource HzCaptionTextStyle}" Text="{x:Bind RegionText, Mode=OneWay}" Visibility="{x:Bind ShowsRegion, Mode=OneWay}" />
                                 <TextBlock
                                     AutomationProperties.HeadingLevel="Level3"
                                     Style="{StaticResource HzSectionTitleTextStyle}"

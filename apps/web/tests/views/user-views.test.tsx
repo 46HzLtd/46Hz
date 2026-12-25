@@ -41,7 +41,7 @@ import { ApiError } from "@/lib/api/client";
 import { getPublicConfig, getSupportResources, onboard } from "@/lib/api/endpoints";
 import type { PublicConfig } from "@/lib/api/types.gen";
 import { ConfigProvider } from "@/lib/config/provider";
-import { I18nProvider, translate } from "@/lib/i18n";
+import { I18nProvider, translate, type Locale } from "@/lib/i18n";
 
 /** What `/config/public` answers: the consent at onboarding states these retention months. */
 const LIVE = { privacy: { originRetentionMonths: 3, troublingRetentionMonths: 12 } } as unknown as PublicConfig;
@@ -50,12 +50,12 @@ let root: Root;
 let container: HTMLDivElement;
 
 /** `live` renders under a ConfigProvider whose `/config/public` answers LIVE (onboarding needs it for the consent). */
-async function render(node: React.ReactNode, { live = false } = {}) {
+async function render(node: React.ReactNode, { live = false, locale = "en_US" as Locale } = {}) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   if (live) vi.mocked(getPublicConfig).mockResolvedValue(LIVE);
-  const tree = <I18nProvider locale="en_US">{node}</I18nProvider>;
+  const tree = <I18nProvider locale={locale}>{node}</I18nProvider>;
   await act(async () => {
     root.render(live ? <ConfigProvider>{tree}</ConfigProvider> : tree);
   });
@@ -146,21 +146,38 @@ describe("SupportResourcesView", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it("adds the Mainland China lines when the server enables them", async () => {
+  // On a Korean or English screen 010-82951332 reads like a Korean mobile phone.
+  it.each([
+    ["zh_CN", true],
+    ["ko_KR", false],
+    ["en_US", false]
+  ] as const)("names the lines of Mainland China on a Chinese screen only, where the server offers them (%s)", async (locale, shown) => {
     vi.mocked(getSupportResources).mockResolvedValueOnce({
       degraded: false,
       enableChinaSupportInfo: true,
       hotlines: [],
       region: null,
-      resources: []
+      resources: [
+        { id: "r1", title: "Seoul line", description: "Night counseling", region: "KR", language: "ko", phone: "1393", url: null },
+        { id: "r2", title: "Beijing line", description: "Hotline", region: "CN", language: "zh", phone: "400-161-9995", url: null }
+      ]
     });
     search = new URLSearchParams("routed=1");
-    await render(<SupportResourcesView />);
+    await render(<SupportResourcesView />, { locale });
     await act(async () => Promise.resolve());
     const tels = Array.from(container.querySelectorAll('a[href^="tel:"]')).map((a) => a.getAttribute("href"));
-    expect(tels).toContain("tel:4001619995");
-    expect(tels).toContain("tel:12355");
-    expect(tels).toContain("tel:01082951332");
+    expect(tels).toContain("tel:109");
+    for (const tel of ["tel:4001619995", "tel:12355", "tel:01082951332"]) expect(tels.includes(tel), tel).toBe(shown);
+    const text = container.textContent ?? "";
+    for (const word of ["400-161-9995", "Beijing line", translate(locale, "resources.regionCN")]) {
+      expect(text.includes(word), word).toBe(shown);
+    }
+    expect(container.querySelector("fieldset") !== null).toBe(shown);
+    // On a Korean screen every line is Korean: no card says so.
+    const regions = Array.from(container.querySelectorAll("article span")).filter(
+      (span) => span.textContent === translate(locale, "resources.regionKR")
+    );
+    expect(regions.length > 0).toBe(locale !== "ko_KR");
     expect(container.querySelector('[role="status"]')).not.toBeNull();
   });
 

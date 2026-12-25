@@ -48,6 +48,28 @@ public sealed partial class CrisisHotlinesTests
     }
 
     [Fact]
+    public void China_lines_show_on_a_chinese_screen_whose_server_offers_them_and_on_no_other()
+    {
+        Assert.True(CrisisHotlines.ShowsChinaLines(true, "zh_CN"));
+        Assert.False(CrisisHotlines.ShowsChinaLines(true, "ko_KR"));
+        Assert.False(CrisisHotlines.ShowsChinaLines(true, "en_US"));
+        Assert.False(CrisisHotlines.ShowsChinaLines(false, "zh_CN"));
+    }
+
+    [Fact]
+    public void A_quick_call_names_its_number_and_who_answers_in_every_locale()
+    {
+        foreach (var hotline in CrisisHotlines.QuickCall(false).Concat(CrisisHotlines.QuickCall(true)))
+        {
+            var key = CrisisHotlines.QuickCallKey(hotline);
+            Assert.NotNull(key);
+            Assert.All(LocaleCatalog.SupportedLocales, locale =>
+                Assert.StartsWith(hotline.Number + " · ", LocaleCatalog.Embedded.Translate(locale, key), StringComparison.Ordinal));
+        }
+        Assert.Null(CrisisHotlines.QuickCallKey(CrisisHotlines.ById("kr-1388")));
+    }
+
+    [Fact]
     public void Tel_uris_dial_digits_only()
     {
         Assert.Equal("tel:15770199", CrisisHotlines.TelUri(CrisisHotlines.ById("kr-1577-0199")).ToString());
