@@ -15,6 +15,7 @@ use super::rfc3339;
 #[serde(rename_all = "camelCase")]
 pub struct PoolLetterDto {
     pub id: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub processed_text: String,
     pub emotion_tags: Vec<String>,
     pub situation_tags: Vec<String>,
@@ -134,6 +135,7 @@ impl LeaseState {
 #[serde(rename_all = "camelCase")]
 pub struct ClaimLetter {
     pub id: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub processed_text: String,
     pub emotion_tags: Vec<String>,
     pub situation_tags: Vec<String>,

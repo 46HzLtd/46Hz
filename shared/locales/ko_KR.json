@@ -2409,6 +2409,7 @@
   "write.aiSparksMoodAshamed": "자책 / 부끄러움",
   "write.aiSparksMoodBurnout": "지침 / 번아웃",
   "write.aiSparksMoodLonely": "외로움 / 고립",
+  "write.aiSparksNone": "지금은 첫 문장을 받지 못했어요. 떠오르는 말부터 적어도 괜찮아요.",
   "write.aiSparksRecommendedTags": "추천 감정 태그:",
   "write.aiSparksTitle": "AI 첫 문장 제안",
   "write.counter": "{current} / {min}자 이상",

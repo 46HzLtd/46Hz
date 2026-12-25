@@ -109,6 +109,38 @@ async fn preview_creates_a_screened_draft() {
     }
 }
 
+/// A Windows text box ends its lines with `\r` alone, a browser with `\n`.
+/// Whichever came, the letter is stored, screened and read the same.
+#[tokio::test]
+async fn a_letter_keeps_its_lines_whichever_client_wrote_it() {
+    for app in TestApp::engines().await {
+        // `떠나 … 날짜를 정했` in one sentence is a crisis phrase; on two lines it
+        // is a job and a day out.
+        let lines = [
+            "오래 다닌 회사를 떠나요",
+            "날짜를 정했어요, 친구들과 바다를 보러 가는 날이에요. 그래도 혼자 있는 저녁은 아직 많이 낯설어요.",
+        ];
+        let mut seen = Vec::new();
+        for end in ["\n", "\r", "\r\n"] {
+            let user = app.onboard().await;
+            let draft = preview(&app, &user, &lines.join(end)).await;
+            assert_eq!(draft["rawText"], lines.join("\n"), "sent with {end:?}");
+            let id = draft["id"].as_str().unwrap().to_owned();
+            // The check page of the Windows app sends the text back as its box holds it.
+            let confirmed = confirm(&app, &user, &id, &lines.join(end)).await;
+            confirmed.assert_status(200);
+            assert_eq!(confirmed.json()["reprocessed"], false, "not an edit");
+            approve_letter(&app, &id).await;
+            let letter = get_json(&app, &user, &format!("/api/v1/letters/{id}")).await;
+            assert_eq!(letter["processedText"], lines.join("\n"));
+            seen.push(draft["riskLevel"].clone());
+        }
+        assert_eq!(seen[0], seen[1], "the screen reads the same lines");
+        assert_eq!(seen[0], seen[2]);
+        app.close().await;
+    }
+}
+
 #[tokio::test]
 async fn preview_validates_and_requires_an_active_user() {
     let app = TestApp::new().await;

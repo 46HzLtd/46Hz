@@ -1,5 +1,18 @@
 //! Small text helpers shared by storage read models and the API.
 
+use std::borrow::Cow;
+
+/// Line ends as `\n`. A Windows text box ends its lines with `\r` alone:
+/// browsers and Android do not break a line there, and the offline safety
+/// patterns read `\n` as the end of a line.
+pub fn unix_lines(text: &str) -> Cow<'_, str> {
+    if text.contains('\r') {
+        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 /// v0.2.2 `excerpt`: texts up to `max` UTF-16 code units are returned as-is;
 /// longer ones are cut at `max` code units (never splitting a character),
 /// trimmed, and suffixed with `...`.
@@ -185,6 +198,12 @@ mod tests {
         assert_eq!(excerpt("abc def ghi", 4), "abc...");
         // astral characters count as two UTF-16 units and are never split
         assert_eq!(excerpt("😀😀😀", 3), "😀...");
+    }
+
+    #[test]
+    fn line_ends_become_one_kind() {
+        assert_eq!(unix_lines("a\rb\r\nc\n\r\rd"), "a\nb\nc\n\n\nd");
+        assert!(matches!(unix_lines("a\nb"), Cow::Borrowed("a\nb")));
     }
 
     #[test]

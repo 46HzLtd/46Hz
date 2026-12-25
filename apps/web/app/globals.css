@@ -182,6 +182,21 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* Korean puts spaces between its words and breaks there, never inside one; a word longer than its line still breaks
+   (overflow-wrap above). Chinese and Japanese have no spaces and break between characters, also where a letter in one of
+   them stands on a Korean page (letters and replies carry their own `lang`). */
+:where(:lang(ko)) {
+  word-break: keep-all;
+}
+
+:where(:lang(zh), :lang(ja), :lang(en)) {
+  word-break: normal;
+}
+
+:where(:lang(zh)) {
+  line-break: strict;
+}
+
 /* Ensure form controls, buttons, and textareas inherit typography */
 button,
 input,

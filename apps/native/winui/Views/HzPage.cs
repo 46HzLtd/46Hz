@@ -1,5 +1,6 @@
 using Hz46.Core.Localization;
 using Hz46.Core.ViewModels;
+using Hz46.WinUI.Controls;
 using Hz46.WinUI.Localization;
 using Hz46.WinUI.Services;
 using Microsoft.UI.Xaml;
@@ -43,6 +44,7 @@ public abstract partial class HzPage : Page
     {
         Loaded += OnFirstLoaded;
         Loaded += (_, _) => AnnounceNoticeSoon();
+        InfoBarTheme.Follow(this);
     }
 
     /// <summary>Every locale key as a bindable property.</summary>

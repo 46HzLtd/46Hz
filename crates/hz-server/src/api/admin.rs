@@ -757,6 +757,7 @@ pub struct AppliedReplyFilters {
 #[serde(rename_all = "camelCase")]
 pub struct AdminLetterItem {
     pub id: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub processed_text: String,
     pub emotion_tags: Vec<String>,
     pub situation_tags: Vec<String>,
@@ -895,7 +896,9 @@ pub struct AdminLetterDetail {
     pub id: String,
     pub author_handle: String,
     pub author_trust_score: i32,
+    #[serde(serialize_with = "super::text_lines")]
     pub raw_text: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub processed_text: String,
     pub emotion_tags: Vec<String>,
     pub situation_tags: Vec<String>,
@@ -941,12 +944,14 @@ pub struct AdminReplyItem {
     /// older servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_level: Option<RiskLevel>,
+    #[serde(serialize_with = "super::text_lines")]
     pub coached_text: String,
     #[schema(format = DateTime)]
     pub created_at: String,
     #[schema(required = true, format = DateTime)]
     pub delivered_at: Option<String>,
     pub letter_id: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub letter_processed_text: String,
     pub responder_handle: String,
     pub responder_trust_score: i32,
@@ -996,7 +1001,9 @@ pub struct AdminReplyDetail {
     /// SENSITIVE in the moderation request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_level: Option<RiskLevel>,
+    #[serde(serialize_with = "super::text_lines")]
     pub raw_text: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub coached_text: String,
     #[schema(format = DateTime)]
     pub created_at: String,
@@ -1007,6 +1014,7 @@ pub struct AdminReplyDetail {
     #[schema(required = true, format = DateTime)]
     pub dispatched_at: Option<String>,
     pub letter_id: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub letter_processed_text: String,
     pub responder_handle: String,
     pub responder_trust_score: i32,

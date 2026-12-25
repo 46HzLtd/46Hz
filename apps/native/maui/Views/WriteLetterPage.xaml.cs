@@ -11,6 +11,14 @@ public partial class WriteLetterPage : HzPage
     {
         _viewModel = viewModel;
         InitializeComponent();
+        // The page and its view model live and die together: nothing to unsubscribe.
+        viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(WriteLetterViewModel.HasNoSparks) && viewModel.SparksStatus is { } status)
+            {
+                SemanticScreenReader.Default.Announce(status);
+            }
+        };
     }
 
     private void OnMoodChecked(object? sender, CheckedChangedEventArgs e)

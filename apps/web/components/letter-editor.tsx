@@ -6,11 +6,12 @@ import { AlertCircle, Check, ClipboardCheck, Copy, Heart, PenLine, Shield, Shiel
 import { SubmitButton } from "@/components/ui/submit-button";
 import { WritingSparksHelper } from "@/components/writing-sparks-helper";
 import { ApiError, errorKey } from "@/lib/api/client";
-import { previewLetter } from "@/lib/api/endpoints";
+import { cancelLetterDraft, previewLetter } from "@/lib/api/endpoints";
 import { useConfig } from "@/lib/config/provider";
 import { useConsentGiven, withoutConsentError } from "@/lib/guards";
 import { createTranslator, type Locale } from "@/lib/i18n";
 import { formatLetterLengthError, validateLetterLength } from "@/lib/letter-validation";
+import { checkedUnsentLetter, keepUnsentLetter, unsentLetter } from "@/lib/unsent-letter";
 import { cn } from "@/lib/utils";
 
 const PROMPT_KEYS = [
@@ -70,7 +71,8 @@ export function LetterEditor({
 }) {
   const router = useRouter();
   const { config, publicConfig, status: configStatus } = useConfig();
-  const [text, setText] = useState("");
+  // What was being written before the check page or another page of this tab was opened.
+  const [text, setText] = useState(() => unsentLetter()?.text ?? "");
   const [insertedStarter, setInsertedStarter] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   useConsentGiven(() => setError(withoutConsentError));
@@ -120,6 +122,10 @@ export function LetterEditor({
         rawText: text,
         language: locale === "debug" ? null : locale
       });
+      // The draft of an earlier version, left with Back, is replaced: nobody would come back to it.
+      const earlier = unsentLetter()?.draftId;
+      if (earlier && earlier !== draft.id) void cancelLetterDraft(earlier).catch(() => undefined);
+      checkedUnsentLetter(text, draft.id);
       router.push(`/write/review?id=${encodeURIComponent(draft.id)}`);
     } catch (failure) {
       if (failure instanceof ApiError && failure.code === "SPAM_DETECTED") {
@@ -144,6 +150,7 @@ export function LetterEditor({
 
   function handleChange(nextValue: string) {
     setText(nextValue);
+    keepUnsentLetter(nextValue);
     setError(null);
     // Clear validation styling immediately once the draft satisfies the length bounds.
     if (showValidation && validateLetterLength(nextValue, minLength, maxLength) === null) {

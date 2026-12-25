@@ -51,6 +51,7 @@ pub struct SubmittedReply {
     /// servers always answer `PENDING`.
     pub status: ReplyStatus,
     /// The delivered text as stored (masked by the offline PII scrubber).
+    #[serde(serialize_with = "super::text_lines")]
     pub coached_text: String,
     #[schema(format = DateTime)]
     pub created_at: String,

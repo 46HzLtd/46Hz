@@ -50,6 +50,7 @@ pub struct CounselLetterItem {
     /// The kind of reply the writer hopes for.
     pub preferred_reply_type: ReplyType,
     /// The beginning of the processed (masked) text.
+    #[serde(serialize_with = "super::text_lines")]
     pub excerpt: String,
     /// Replies counselors wrote to it (not rejected ones).
     pub counselor_reply_count: i64,
@@ -86,6 +87,7 @@ pub struct CounselLetterListResponse {
 pub struct CounselReplyView {
     pub id: String,
     pub letter_id: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub text: String,
     /// APPROVED when sent (a moderator may reject it later).
     pub status: ReplyStatus,
@@ -137,6 +139,7 @@ pub struct CounselLetterDetailResponse {
     pub language: String,
     pub preferred_reply_type: ReplyType,
     /// The processed (masked) text; the raw text is never shown.
+    #[serde(serialize_with = "super::text_lines")]
     pub processed_text: String,
     pub answered_by_me: bool,
     /// Counselors' replies to it, oldest first (never a peer's).

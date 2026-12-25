@@ -25,6 +25,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { formatLetterLengthError, validateLetterLength } from "@/lib/letter-validation";
 import { useHeadingFocus, usePageTitle } from "@/lib/use-page-title";
 import { shouldShowSupportResources } from "@/lib/routing";
+import { forgetUnsentLetter } from "@/lib/unsent-letter";
 import { nonNullTags } from "@/lib/utils";
 
 function NoDraftPanel() {
@@ -106,6 +107,7 @@ export function WriteReviewView() {
     setSubmitting(true);
     try {
       const result = await confirmLetter({ letterId, processedText });
+      forgetUnsentLetter();
       // A counselor-pool letter (the writer is 14 to 17) says on the inbox that a counselor will answer, maybe later.
       const counselor = result.letter.pool === "COUNSELOR";
       router.push(
@@ -127,9 +129,11 @@ export function WriteReviewView() {
     setDiscarding(true);
     try {
       await cancelLetterDraft(letterId);
+      forgetUnsentLetter();
       router.replace("/write");
     } catch (failure) {
       if (isNotFoundError(failure)) {
+        forgetUnsentLetter();
         router.replace("/write");
         return;
       }

@@ -81,7 +81,10 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
     [NotifyCanExecuteChangedFor(nameof(ConfirmCommand))]
     public partial string ProcessedText { get; set; } = string.Empty;
 
-    public bool IsEdited => Draft is not null && !string.Equals(ProcessedText, Draft.ProcessedText, StringComparison.Ordinal);
+    /// <summary>Whether the person changed the text. A Windows text box gives it back with line ends of its own, which is
+    /// no change.</summary>
+    public bool IsEdited => Draft is not null
+        && !string.Equals(LineEnds.Unix(ProcessedText), LineEnds.Unix(Draft.ProcessedText), StringComparison.Ordinal);
 
     /// <summary>The kinds of detail that were masked, never the words themselves. The server gives the kinds its rules
     /// found fixed English names (<see cref="PiiCategories"/>), read here in the person's language; a kind it names in
@@ -205,7 +208,7 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
         }
         ConfirmResponse? confirmed = null;
         var left = _left;
-        var text = ProcessedText;
+        var text = LineEnds.Unix(ProcessedText);
         await RunAsync(
             async () => confirmed = await _api.ConfirmLetterAsync(new ConfirmRequest { LetterId = draft.Id, ProcessedText = text }),
             ex =>

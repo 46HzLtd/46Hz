@@ -161,6 +161,14 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     [ObservableProperty]
     public partial bool IsLoadingSparks { get; private set; }
 
+    /// <summary>Said beside the button when a fetch brought no first lines (AI off, failing or out of ideas), else
+    /// <c>null</c>: a press must not end in silence.</summary>
+    public string? SparksStatus => HasNoSparks ? T(LocaleKeys.WriteAiSparksNone) : null;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SparksStatus))]
+    public partial bool HasNoSparks { get; private set; }
+
     public override async Task OnAppearingAsync()
     {
         await _config.GetAsync();
@@ -222,7 +230,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
             ShowPiiWarning = ShowCrisisWarning = ShowSensitiveWarning = HasSafetyNotes = false;
             return;
         }
-        var assessment = _safety.Assess(Text, I18n.CurrentLocale);
+        var assessment = _safety.Assess(LineEnds.Unix(Text), I18n.CurrentLocale);
         PiiLabelKeys = assessment.PiiLabelKeys;
         ShowPiiWarning = assessment.HasPii;
         ShowCrisisWarning = assessment.IsCrisis;
@@ -248,7 +256,8 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
         }
     }
 
-    /// <summary>Fetches sparks for the selected mood; failures are silent (old sparks stay, web parity).</summary>
+    /// <summary>Fetches sparks for the selected mood; when none come, old sparks stay and <see cref="SparksStatus"/> says
+    /// so (as on the web).</summary>
     [RelayCommand]
     private async Task GetSparksAsync()
     {
@@ -257,6 +266,8 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
             return;
         }
         IsLoadingSparks = true;
+        HasNoSparks = false;
+        var came = false;
         try
         {
             var response = await _api.GetWritingSparksAsync(new WritingSparksRequest
@@ -270,6 +281,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
                 Sparks.Add(new SparkItem(spark.Id, spark.Text, spark.Prompt));
             }
             SuggestedTags = [.. response.SuggestedEmotionTags.Select(I18n.FormatTag)];
+            came = Sparks.Count > 0;
         }
         catch (ApiException)
         {
@@ -279,6 +291,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
         }
         finally
         {
+            HasNoSparks = !came;
             IsLoadingSparks = false;
         }
     }
@@ -303,7 +316,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
         LetterDraft? draft = null;
         await RunAsync(async () => draft = await _api.PreviewLetterAsync(new PreviewRequest
         {
-            RawText = submitted,
+            RawText = LineEnds.Unix(submitted),
             Language = I18n.CurrentLocale,
         }), ex =>
         {
@@ -347,11 +360,12 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
         CopyStatus = null;
         Sparks.Clear();
         SuggestedTags = [];
+        HasNoSparks = false;
         AssessNow();
     }
 
     private void Insert(string snippet)
     {
-        Text = string.IsNullOrWhiteSpace(Text) ? snippet + " " : Text.TrimEnd() + Environment.NewLine + snippet + " ";
+        Text = string.IsNullOrWhiteSpace(Text) ? snippet + " " : Text.TrimEnd() + "\n" + snippet + " ";
     }
 }

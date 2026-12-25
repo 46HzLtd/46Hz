@@ -5,6 +5,9 @@
 //!   enums use hz-core wire types (UPPER_SNAKE).
 //! - Timestamps are `String` fields built with [`rfc3339`] (UTC, milliseconds)
 //!   and annotated `#[schema(format = DateTime)]`.
+//! - A field with a person's text serializes through [`text_lines`] or
+//!   [`opt_text_lines`] (one kind of line end), except in a compliance packet,
+//!   whose text goes with its hash.
 //! - Request DTOs document the body for OpenAPI; handlers parse the raw
 //!   object with [`crate::extract::Fields`] so wrong types become `422 type`.
 //! - Never serialize another user's id, letter raw text to non-authors,
@@ -32,4 +35,4 @@ pub mod session;
 pub mod support;
 pub mod translations;
 
-pub use common::{ErrorBody, ErrorDetail, rfc3339, rfc3339_opt};
+pub use common::{ErrorBody, ErrorDetail, opt_text_lines, rfc3339, rfc3339_opt, text_lines};

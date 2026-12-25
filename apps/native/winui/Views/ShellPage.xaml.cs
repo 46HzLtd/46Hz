@@ -20,6 +20,7 @@ public sealed partial class ShellPage : HzPage
     public ShellPage()
     {
         InitializeComponent();
+        InfoBarTheme.Follow(OfflineBar);
         Exit = new ExitCover(ContentHost, ExitHost);
         ExitItem.Icon = ExitGlyph.Create(20);
         ContentHost.Navigated += (_, e) =>

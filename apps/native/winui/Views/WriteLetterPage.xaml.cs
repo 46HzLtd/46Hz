@@ -107,6 +107,10 @@ public sealed partial class WriteLetterPage : HzPage
                 AnnounceWhenShown(SparksLoadingText);
                 break;
             case nameof(WriteLetterViewModel.IsLoadingSparks):
+                if (Vm.SparksStatus is { } status)
+                {
+                    Say(status);
+                }
                 // New sparks: on to the first one, unless the user went elsewhere (the letter box) while they loaded.
                 if (Vm.Sparks.Count > 0 && !ReferenceEquals(Vm.Sparks[0], _firstSparkBeforeFetch) && FocusIsAtSparks())
                 {

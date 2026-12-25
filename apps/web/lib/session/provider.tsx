@@ -9,6 +9,7 @@ import { LOCALE_COOKIE, browserLanguages, resolveClientLocale } from "@/lib/i18n
 import { getClientLocale, setClientLocale } from "@/lib/i18n/store";
 import type { LocaleOption } from "@/lib/i18n/types";
 import { readCookie } from "@/lib/preferences-client";
+import { forgetUnsentLetter } from "@/lib/unsent-letter";
 
 export type SessionStatus = "loading" | "ready" | "error";
 
@@ -156,6 +157,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     );
     setStatus("ready");
   }, []);
+
+  // What was being written belongs to the letterbox it was written in: it goes when that letterbox closes here.
+  const letterbox = me?.user?.id ?? null;
+  const letterboxRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (letterboxRef.current !== null && letterboxRef.current !== letterbox) forgetUnsentLetter();
+    letterboxRef.current = letterbox;
+  }, [letterbox]);
 
   const currentRole = me?.staffRole ?? null;
   useEffect(() => {

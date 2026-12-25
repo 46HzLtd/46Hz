@@ -28,9 +28,10 @@ vi.mock("@/lib/session/provider", () => ({ useSession: () => session }));
 
 import { WriteReviewView } from "@/components/views/WriteReviewView";
 import { ApiError } from "@/lib/api/client";
-import { cancelLetterDraft, getLetterDraft } from "@/lib/api/endpoints";
+import { cancelLetterDraft, confirmLetter, getLetterDraft } from "@/lib/api/endpoints";
 import type { LetterDraft } from "@/lib/api/types.gen";
 import { I18nProvider, translate } from "@/lib/i18n";
+import { checkedUnsentLetter, forgetUnsentLetter, unsentLetter } from "@/lib/unsent-letter";
 import { clickDialogButton, installDialogPolyfill, pressEscape } from "../ui/dialog-polyfill";
 
 installDialogPolyfill();
@@ -59,6 +60,7 @@ const discardButton = () =>
 const dialog = () => container.querySelector("dialog");
 
 beforeEach(async () => {
+  checkedUnsentLetter(DRAFT.rawText, "d1");
   vi.mocked(getLetterDraft).mockResolvedValue(DRAFT);
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -71,6 +73,7 @@ afterEach(() => {
   act(() => root?.unmount());
   container.remove();
   vi.clearAllMocks();
+  forgetUnsentLetter();
 });
 
 describe("discarding the letter on the check page", () => {
@@ -88,6 +91,7 @@ describe("discarding the letter on the check page", () => {
     expect(cancelLetterDraft).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();
     expect(container.querySelector("textarea")?.value).toBe(DRAFT.processedText);
+    expect(unsentLetter()?.text).toBe(DRAFT.rawText);
   });
 
   it("discards it and goes back to the empty page once that is confirmed", async () => {
@@ -97,6 +101,15 @@ describe("discarding the letter on the check page", () => {
     await settle();
     expect(cancelLetterDraft).toHaveBeenCalledWith("d1");
     expect(router.replace).toHaveBeenCalledWith("/write");
+    expect(unsentLetter()).toBeNull();
+  });
+
+  it("forgets what was typed once the letter is sent", async () => {
+    vi.mocked(confirmLetter).mockResolvedValue({ letter: { id: "d1", pool: "PEER" }, routedToSupport: false } as never);
+    await act(async () => (container.querySelector("form") as HTMLFormElement).requestSubmit());
+    await settle();
+    expect(router.push).toHaveBeenCalledWith("/inbox?submitted=1");
+    expect(unsentLetter()).toBeNull();
   });
 
   it("keeps the letter on the page when it could not be discarded", async () => {

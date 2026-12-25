@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using Hz46.Core.Api;
 using Hz46.Core.Generated;
 using Hz46.Core.Localization;
+using Hz46.Core.Safety;
 using Hz46.Core.ViewModels;
 using Hz46.Tests.Api;
 
@@ -139,7 +140,7 @@ public sealed class WriteLetterViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Sparks_follow_config_and_insert_text_and_failures_are_silent()
+    public async Task Sparks_follow_config_and_insert_text_and_a_fetch_that_brings_none_says_so()
     {
         _vm.OnJson("GET", "/api/v1/config/public", M.Config(sparks: false), HzJsonContext.Default.PublicConfig);
         var vm = Create();
@@ -156,6 +157,7 @@ public sealed class WriteLetterViewModelTests : IDisposable
         await vm.GetSparksCommand.ExecuteAsync(null);
         Assert.Contains("\"mood\":\"lonely\"", _vm.Requests("POST", "/api/v1/ai/writing-sparks").Single().Body, StringComparison.Ordinal);
         Assert.Single(vm.Sparks);
+        Assert.Null(vm.SparksStatus);
         Assert.Equal([_vm.I18n.FormatTag("lonely")], vm.SuggestedTags);
 
         vm.InsertSparkCommand.Execute(vm.Sparks[0]);
@@ -165,6 +167,47 @@ public sealed class WriteLetterViewModelTests : IDisposable
         await vm.GetSparksCommand.ExecuteAsync(null);
         Assert.Single(vm.Sparks);
         Assert.Null(vm.ErrorKey);
+        Assert.Equal(_vm.I18n[LocaleKeys.WriteAiSparksNone], vm.SparksStatus);
+
+        // No model behind the server: it answers, with nothing. A press never ends in silence.
+        _vm.OnJson("POST", "/api/v1/ai/writing-sparks", new WritingSparksResponse
+        {
+            AiMode = AiMode.OfflineFallback,
+            Sparks = [],
+            SuggestedEmotionTags = [],
+        }, HzJsonContext.Default.WritingSparksResponse);
+        await vm.GetSparksCommand.ExecuteAsync(null);
+        Assert.Empty(vm.Sparks);
+        Assert.Equal(_vm.I18n[LocaleKeys.WriteAiSparksNone], vm.SparksStatus);
+    }
+
+    [Fact]
+    public void The_safety_preview_reads_what_was_typed_in_a_windows_text_box_line_by_line()
+    {
+        // "leaving ... set the date" in one breath is a crisis phrase; on two lines it is a job and a day out.
+        const string Lines = "오래 다닌 회사를 떠나요\r날짜를 정했어요, 친구들과 바다를 보러 가는 날이에요.";
+        var safety = new OfflineSafetyPreview();
+        Assert.True(safety.Assess(Lines, "ko_KR").IsCrisis);
+        Assert.False(safety.Assess(LineEnds.Unix(Lines), "ko_KR").IsCrisis);
+
+        var vm = Create();
+        vm.Text = Lines;
+        vm.AssessNow();
+        Assert.False(vm.ShowCrisisWarning);
+    }
+
+    [Fact]
+    public async Task A_letter_typed_in_a_windows_text_box_is_sent_with_the_lines_every_client_reads()
+    {
+        _vm.OnJson("GET", "/api/v1/config/public", M.Config(), HzJsonContext.Default.PublicConfig);
+        _vm.OnJson("POST", "/api/v1/letters/preview", M.Draft(), HzJsonContext.Default.LetterDraft);
+        var vm = Create();
+        await vm.OnAppearingAsync();
+        vm.Text = "이사 온 동네가 아직 낯설어요.\r저녁이면 전에 살던 곳을 검색해 보게 돼요.\r\n다들 언제쯤 마음을 붙이셨나요?";
+        await vm.ReviewCommand.ExecuteAsync(null);
+        var body = _vm.Requests("POST", "/api/v1/letters/preview").Single().Body;
+        Assert.DoesNotContain("\\r", body, StringComparison.Ordinal);
+        Assert.Equal(2, body!.Split("\\n").Length - 1);
     }
 
     [Fact]
@@ -240,6 +283,12 @@ public sealed class ReviewDiffViewModelTests : IDisposable
         // The kinds its rules found come from the server in English, a kind the model found in the letter's language.
         Assert.Equal([_vm.I18n[LocaleKeys.SafetyPiiName], "학교"], vm.FlaggedTerms);
         Assert.False(vm.IsEdited);
+
+        // A Windows text box gives the same text back with line ends of its own.
+        vm.Load(M.Draft(processed: "첫 줄이에요.\n둘째 줄이에요."));
+        vm.ProcessedText = "첫 줄이에요.\r둘째 줄이에요.";
+        Assert.False(vm.IsEdited);
+        vm.Load(M.Draft());
 
         vm.ProcessedText += " 덧붙인 말";
         Assert.True(vm.IsEdited);

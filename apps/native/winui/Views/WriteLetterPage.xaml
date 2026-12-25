@@ -179,6 +179,11 @@
                             Style="{StaticResource HzSecondaryTextStyle}"
                             Text="{x:Bind Strings.WriteAiSparksLoading, Mode=OneWay}"
                             Visibility="{x:Bind Vm.IsLoadingSparks, Mode=OneWay}" />
+                        <!-- No first line came: said here and read out by the page. -->
+                        <TextBlock
+                            Style="{StaticResource HzBodyTextStyle}"
+                            Text="{x:Bind Vm.SparksStatus, Mode=OneWay}"
+                            Visibility="{x:Bind Vm.HasNoSparks, Mode=OneWay}" />
                         <ItemsRepeater x:Name="SparksRepeater" ItemsSource="{x:Bind Vm.Sparks}">
                             <ItemsRepeater.Layout>
                                 <StackLayout Spacing="8" />
