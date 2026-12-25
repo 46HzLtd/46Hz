@@ -20,6 +20,10 @@ export function buttonVariants(
   );
 }
 
+/** A quiet action that reads as text. It is underlined, and as large a target as every other control. */
+export const textLinkClassName =
+  "inline-flex min-h-[44px] min-w-[44px] items-center text-base underline decoration-1 underline-offset-[0.28em] hover:decoration-2";
+
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "danger" | "ghost";

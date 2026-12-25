@@ -33,6 +33,15 @@
             <Color x:Key="HzPaperHighlightColor">#80FFFFFF</Color>
             <Color x:Key="HzCardHighlightColor">#73FFFFFF</Color>
             <Color x:Key="HzBackdropGlowColor">#D9FFFFFF</Color>
+            <Color x:Key="HzLetterSheetColor">#FFFFFDF8</Color>
+            <Color x:Key="HzLetterRuleColor">#2B2F6E64</Color>
+            <Color x:Key="HzLetterShadeColor">#333C301E</Color>
+            <Color x:Key="HzEnvelopeColor">#FFE8DDC9</Color>
+            <Color x:Key="HzEnvelopeFlapColor">#FFF0E7D7</Color>
+            <Color x:Key="HzEnvelopeEdgeColor">#2E463822</Color>
+            <Color x:Key="HzSkyHighColor">#FF8FD3F6</Color>
+            <Color x:Key="HzSkyMidColor">#FF4BB3BD</Color>
+            <Color x:Key="HzSkyLowColor">#FF2A7F74</Color>
 
             <!-- Purpose-named brushes -->
             <SolidColorBrush x:Key="HzPageBackgroundBrush" Color="{StaticResource HzBackgroundColor}" />
@@ -88,6 +97,15 @@
             <Color x:Key="HzPaperHighlightColor">#0DFFFFFF</Color>
             <Color x:Key="HzCardHighlightColor">#0AFFFFFF</Color>
             <Color x:Key="HzBackdropGlowColor">#591E293B</Color>
+            <Color x:Key="HzLetterSheetColor">#FF1B232F</Color>
+            <Color x:Key="HzLetterRuleColor">#3374CFBD</Color>
+            <Color x:Key="HzLetterShadeColor">#73000000</Color>
+            <Color x:Key="HzEnvelopeColor">#FF2A3341</Color>
+            <Color x:Key="HzEnvelopeFlapColor">#FF384354</Color>
+            <Color x:Key="HzEnvelopeEdgeColor">#26E9EDF3</Color>
+            <Color x:Key="HzSkyHighColor">#FF8FD3F6</Color>
+            <Color x:Key="HzSkyMidColor">#FF4BB3BD</Color>
+            <Color x:Key="HzSkyLowColor">#FF2A7F74</Color>
 
             <!-- Purpose-named brushes -->
             <SolidColorBrush x:Key="HzPageBackgroundBrush" Color="{StaticResource HzBackgroundColor}" />

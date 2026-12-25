@@ -269,7 +269,7 @@ describe("resonance meter", () => {
   it("states this letter's cap and the live expanded cap before an expansion", async () => {
     const text = await render(<ResonanceMeter current={2} max={5} letterId="l1" isAuthor t={t} />, { live: true });
     const values = { ...LIVE_VALUES, max: "5" };
-    for (const key of ["resonance.capBadge", "resonance.defaultDesc", "resonance.expandNote", "resonance.expandButton"]) {
+    for (const key of ["resonance.defaultDesc", "resonance.expandNote", "resonance.expandButton"]) {
       expect(text).toContain(t(key, values));
     }
     // The policy line takes the live default cap.

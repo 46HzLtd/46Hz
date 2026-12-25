@@ -304,14 +304,22 @@ describe("letters answered by counselors", () => {
     ...overrides
   });
 
+  /** What stands above a reply, before its time. */
+  const from = (key: string) => en(key).split("{time}")[0];
+  const unfold = () =>
+    act(async () => {
+      [...container.querySelectorAll("button")].find((b) => b.textContent === en("letter.unfold"))?.click();
+    });
+
   it("marks a counselor's reply on the letter page and shows no resonance meter", async () => {
     window.history.pushState({}, "", "/letters/l-1/");
     vi.mocked(getLetter).mockResolvedValueOnce(detail());
     const text = await render(<LetterDetailView />);
     expect(text).toContain("A counselor's careful answer.");
-    expect(text).toContain(en("letter.counselorReplyTitle"));
-    expect(text).toContain(en("letter.counselorReplyBadge"));
-    expect(text).not.toContain(en("letter.peerReplyTitle"));
+    expect(text).toContain(from("letter.replyFromStaff"));
+    expect(text).not.toContain(from("letter.replyFromOther"));
+    await unfold();
+    expect(container.textContent).toContain("A letter written at fifteen.");
     expect(container.querySelector(`[aria-label="${en("resonance.title")}"]`)).toBeNull();
     window.history.pushState({}, "", "/");
   });
@@ -330,10 +338,9 @@ describe("letters answered by counselors", () => {
     vi.mocked(getLetter).mockResolvedValueOnce(masked);
     const text = await render(<LetterDetailView />);
     expect(text).toContain("A counselor's careful answer.");
-    expect(text).toContain(en("letter.counselorReplyTitle"));
-    expect(text).toContain(en("letter.counselorReplyBadge"));
+    expect(text).toContain(from("letter.replyFromStaff"));
     expect(text).not.toContain("A peer's words that stay hidden.");
-    expect(text).not.toContain(en("letter.peerReplyTitle"));
+    expect(text).not.toContain(from("letter.replyFromOther"));
     // The writer can still tell the counselor how the reply felt.
     expect(text).toContain(en("letter.replyFeedbackTitle"));
     // The answer is here, so neither the waiting note nor peer wording is shown; the letter text stays hidden.
@@ -362,8 +369,9 @@ describe("letters answered by counselors", () => {
     peer.replies = [{ ...peer.replies[0], fromCounselor: undefined }];
     vi.mocked(getLetter).mockResolvedValueOnce(peer);
     const text = await render(<LetterDetailView />);
-    expect(text).toContain(en("letter.peerReplyTitle"));
-    expect(text).not.toContain(en("letter.counselorReplyBadge"));
+    expect(text).toContain(from("letter.replyFromOther"));
+    expect(text).not.toContain(from("letter.replyFromStaff"));
+    await unfold();
     expect(container.querySelector(`[aria-label="${en("resonance.title")}"]`)).not.toBeNull();
     window.history.pushState({}, "", "/");
   });

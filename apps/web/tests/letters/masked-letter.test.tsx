@@ -99,6 +99,7 @@ describe("a masked letter", () => {
     expect(text).not.toContain(t("letter.masked"));
     expect(text).not.toContain(t("letter.noPeerRepliesTitle"));
     expect(text).toContain(t("letter.noRepliesTitle"));
+    expect(text).toContain(t("letter.hopedReply"));
   });
 
   it("keeps the routed-away notice and closed peer replies once routed to support", async () => {
@@ -110,6 +111,8 @@ describe("a masked letter", () => {
     expect(text).not.toContain(t("letter.noRepliesTitle"));
     // The notice speaks of the support resources: the way there is on the page.
     expect(container.querySelector('a[href="/support-resources"]')?.textContent).toBe(t("home.crisisButton"));
+    // No reply will come, so nobody is asked which one they hope for.
+    expect(text).not.toContain(t("letter.hopedReply"));
   });
 
   it("says the same on its inbox card", async () => {
@@ -141,7 +144,7 @@ describe("a masked letter", () => {
 const PEER_WORDING = ["letter.maskedPending", "letter.masked"] as const;
 
 // A letter of someone aged 14 to 17 (pool COUNSELOR) waits for a counselor, not for moderation, and its notice never
-// says it was routed away from peers: that line would sit right above the counselor's reply.
+// says it was routed away from peers: that line would sit right below the counselor's reply.
 describe("a masked counselor-pool letter", () => {
   it("picks the notice by pool and status, and an absent pool is the peer pool", () => {
     expect(maskedNoticeKey("PENDING", "COUNSELOR")).toBe("letter.maskedCounselorPending");
@@ -160,7 +163,7 @@ describe("a masked counselor-pool letter", () => {
     for (const key of PEER_WORDING) expect(text).not.toContain(t(key));
   });
 
-  it("shows no peer or moderation wording above the counselor's reply", async () => {
+  it("shows the counselor's reply first and keeps the notice with the way to help in sight, in no peer wording", async () => {
     vi.mocked(getLetter).mockResolvedValue({
       ...maskedDetail("APPROVED", "SENSITIVE"),
       pool: "COUNSELOR",
@@ -181,7 +184,8 @@ describe("a masked counselor-pool letter", () => {
     expect(text).toContain(t("letter.maskedCounselor"));
     expect(text).toContain("Thank you for writing. Take your time.");
     for (const key of PEER_WORDING) expect(text).not.toContain(t(key));
-    expect(text.indexOf(t("letter.maskedCounselor"))).toBeLessThan(text.indexOf("Thank you for writing."));
+    expect(text.indexOf("Thank you for writing.")).toBeLessThan(text.indexOf(t("letter.maskedCounselor")));
+    expect(container.querySelector('a[href="/support-resources"]')).not.toBeNull();
   });
 
   it("says the same on its inbox card", async () => {
@@ -218,14 +222,13 @@ describe("a masked counselor-pool letter", () => {
 });
 
 describe("a pending-masking letter", () => {
-  it("shows the masking badge and notice on the detail view and inbox card", async () => {
+  it("says that it is being masked on the detail view and on the inbox card", async () => {
     vi.mocked(getLetter).mockResolvedValue({
       ...maskedDetail("PENDING", "NORMAL"),
       masked: false,
       maskState: "PENDING"
     });
     const detailText = await render(<LetterDetailView />);
-    expect(detailText).toContain(t("letter.maskingPending"));
     expect(detailText).toContain(t("letter.maskingPendingNotice"));
     act(() => root?.unmount());
     container.remove();

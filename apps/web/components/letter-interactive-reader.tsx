@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { LetterContentViewer } from "@/components/letter-content-viewer";
 import { LetterPassageComments, CommentItem } from "@/components/letter-passage-comments";
 import type { LetterPool, LetterStatus } from "@/lib/api/types.gen";
@@ -15,6 +15,8 @@ interface LetterInteractiveReaderProps {
   status: LetterStatus;
   /** The letter's pool (its author only; absent = `PEER`): picks the masked notice. */
   pool?: LetterPool | null;
+  /** Who wrote the letter and when, above its first line. */
+  when?: ReactNode;
   comments: CommentItem[];
   /** Refetch after a comment was created or deleted. */
   onCommentsChanged?: () => void;
@@ -29,6 +31,7 @@ export function LetterInteractiveReader({
   pendingMasking = false,
   status,
   pool,
+  when,
   comments,
   onCommentsChanged,
   t: customT
@@ -54,6 +57,7 @@ export function LetterInteractiveReader({
         pendingMasking={pendingMasking}
         status={status}
         pool={pool}
+        when={when}
         highlightedQuotes={highlightedQuotes}
         onSelectPassage={handleSelectPassage}
         t={t}

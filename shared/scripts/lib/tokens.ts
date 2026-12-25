@@ -265,6 +265,8 @@ export interface ContrastPair {
  */
 export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   { fg: "ink", bg: "surface", min: "inkOnSurface" },
+  { fg: "ink", bg: "letterSheet", min: "inkOnSurface" },
+  { fg: "inkMuted", bg: "letterSheet", min: "text" },
   { fg: "inkMuted", bg: "background", min: "text" },
   { fg: "inkMuted", bg: "surface", min: "text" },
   { fg: "accent", bg: "background", min: "text" },
