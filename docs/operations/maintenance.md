@@ -43,7 +43,7 @@
 
 새 판의 첫 시작이 데이터베이스를 올려요(마이그레이션). 한 번 올린 데이터베이스는 옛 판으로 열 수 없어요.
 
-- **먼저 백업해요**: 위의 `hz-server backup`(PostgreSQL은 `pg_dump`) 사본이 되돌아갈 유일한 길이에요.
+- **먼저 백업해요**: 위의 `hz-server backup`(PostgreSQL은 `pg_dump`) 사본이 되돌아갈 유일한 길이에요. 되돌리면 백업 뒤에 들어온 글은 잃고, 백업 뒤에 이용자가 지운 편지함과 글은 되살아나요.
 - **미리 보기**: `hz-server migrate --dry-run [--env-file <경로>] [--json]`은 데이터베이스를 읽기만 해요.
   - 지금 스키마 버전과 적용할 마이그레이션을 보여 줘요.
   - `migrate`가 끝까지 가지 못할 때는 이유를 알리고 종료 코드 1로 끝나요.
@@ -53,6 +53,7 @@
 - **운영진 역할 통합 (스키마 20)**: 기존 상담가 계정도 모더레이터가 돼요. 관리자와 모더레이터 모두 동료 편지 검토와 청소년 상담을 맡을 수 있으니 계정별 권한을 점검하세요.
 - **번역 캐시 (스키마 21)**: `content_translations`에 가린 편지와 답장의 번역문을 저장해요. 번역을 켜기 전에 AI 공급자와 처리방침을 확인하세요.
 - **익명 만족도 집계 (스키마 22)**: `anonymous_satisfaction_buckets`(UTC 일자·점수별 합산)와 `satisfaction_receipts`(중복 제출 방지)를 추가해요. 편지 본문이나 계정과 연결하지 않아요.
+- **본인 기록 요청 (스키마 23)**: 제공 근거에 본인의 요청(`SUBJECT_REQUEST`)을, `origin_records`에 `hold_only` 열을 더해요. 저장된 줄은 바뀌지 않아요. 새 판은 시작하자마자 `moderationLogRetentionMonths`가 지난 검토 이력과 `mailboxRetentionMonths` 넘게 닫혀 있던 빈 편지함을 지우니, 더 오래 두려면 옛 판을 멈춘 뒤, 처음 시작하기 전에 `settings.toml`에 적으세요. 옛 판은 이 두 설정이 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
 - **Windows Server에서의 순서**: [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 2절의 "업그레이드"를 따라요.
 
 ### 공개 전 판의 데이터베이스 (스키마 16 이하)
