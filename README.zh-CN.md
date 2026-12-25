@@ -5,35 +5,61 @@
 **不留姓名写下心事，回信由另一个真实的人来写。**
 
 [![CI](https://github.com/46HzLtd/46Hz/actions/workflows/ci.yml/badge.svg)](https://github.com/46HzLtd/46Hz/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/46HzLtd/46Hz)](https://github.com/46HzLtd/46Hz/releases/latest)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/reply-zh-dark.webp">
+  <img src="docs/images/reply-zh-light.webp" width="660" alt="打开一封已有回信的信时的网页画面：打开的信封上放着另一个人写的回信，下面还有一个没有拆开的信封。">
+</picture>
 
 > 本文件是[韩文 README](README.md) 的简体中文版。两者不一致时，以韩文 README 为准。“文档”一节列出的各篇文档目前只有韩文。
 
-## 这是什么
+46Hz 是一个不需要账号的匿名信箱软件。服务器、网页、Android 和 Windows 应用都在这个仓库里，任何人都可以在自己的服务器上运营。名字取自舒曼共振的第 7 阶模态（约 45.9Hz）。
 
-46Hz 是一个不需要账号的匿名信箱软件。名字取自舒曼共振的第 7 阶模态（约 45.9Hz）。
+## 一封信怎样往来
 
-- **没有账号**：只凭设备会话和信箱钥匙（`46HZ-XXXX-XXXX`）使用，不收集邮箱，也没有密码。
-- **送达之前先检查**：信、回信和段落评论在收到的瞬间就会封存原文，经离线规则和可选的本地个人信息模型遮蔽后，才交由工作人员和外部 AI 查看。只有工作人员（审核员）审核批准的信和回信才会送达。
-- **慢慢送达**：信经过延迟投递后才会让其他人看到；决定回信的人在 15 分钟的保留时间内写回信。
-- **没有 AI 时由人来看**：如果没有配置 AI 服务商，或者调用失败，系统不会猜测，而是把所有信和回信都标为 `SENSITIVE` 暂缓，由人审核。本地个人信息模型暂时不可用时，不会调用任何外部 AI，而是把待遮蔽文本加密暂存在队列里。离线的个人信息清除器和危机扫描器始终运行。
-- **按年龄区别对待**：未满 14 岁的人不会得到信箱，而是看到援助信息。自己选择 14~17 岁的人写的信只由咨询页面的工作人员（管理员和审核员）回信；他们也不会给同伴的信写回信。
-- **语言和运营**：启用翻译后，可对照韩、英、中三种语言的译文和原文。工作人员可下载[不含正文的运营汇总](docs/operations/staff.md)。
-- **尽量不留下能读取的个人信息**：第一次创建信箱时，会就敏感信息的处理单独征得同意。信、回信和段落评论的原文以及法律要求的连接记录，在收到时就用代表人的离线纯抗量子密钥封存，服务器和工作人员都无法打开。
-- **它不是什么**：不是医疗服务、诊断工具，也不是实时危机咨询聊天。危机援助信息只提供韩国和中国大陆的号码。
+1. **写信。** 不收集邮箱，也没有密码。换一台设备时，用信箱钥匙（`46HZ-XXXX-XXXX`）打开同一个信箱。
+2. **遮蔽。** 文字一到达就封存原文，并遮蔽姓名、联系方式等会透露身份的部分。其他用户和工作人员都只能读到遮蔽后的文字。
+3. **先由人来读。** 只有工作人员批准的信，才会在大约 46 分钟后让可能回信的人看到。
+4. **收到回信。** 一个人把信留在手里 15 分钟，写下回信。回信也由工作人员先读过再送达。一封信最多收到 7 封回信，写信的人可以增加到 15 封。
+
+时间和回信数量都可以由运营者调整。
+
+## 我们坚持的事
+
+- **只有人才能拒绝一封信。** 没有 AI 也能运行。即使使用 AI，也只发送遮蔽后的文字；AI 没有回应时，由工作人员亲自阅读。
+- **自己的文字自己删。** 信、回信、段落评论，乃至整个信箱，都可以自己删除。删除信箱之前，会告诉你哪些记录会保留。
+- **封存的内容，服务器也打不开。** 原文和法律要求的连接记录，只能用运营方代表人离线保管的密钥打开（[来源封存与密钥电脑](docs/operations/origin-seal.md)）。
+- **先顾及处在危机中的人。** 看起来处于危机的信会立即通知工作人员，并向写信的人显示可以求助的地方（EXIT）。提供韩国的求助电话；运营者启用后，中文界面也会显示中国大陆的求助电话。
+- **按年龄区别对待。** 未满 14 岁的人看到的不是信箱，而是可以求助的地方。14~17 岁的人写的信，只由工作人员回信。
+- **三种语言。** 界面有韩文、英文和中文。启用翻译后，也能读懂用其他语言写的文字。
+
+46Hz 不是医疗服务，不是诊断工具，也不是实时危机咨询。自动遮蔽和危机语句识别都可能出错。
 
 ## 快速开始
 
-需要 Rust stable 1.88 以上、Node.js 24 或 26 以上和 npm。可以在 Linux、macOS、Windows（x86_64 · Arm64）上开发。在 Windows 上，Rust 还需要 llvm-mingw 这套 C 工具链（不需要 Visual Studio）。
+在自己的电脑上运行看看。支持 Linux、macOS 和 Windows（x86_64 · Arm64）。
+
+- 需要 Rust stable 1.88 以上、Node.js 24 或 26 以上和 npm。
+- 在 Windows 上，Rust 还需要 llvm-mingw 这套 C 工具链（不需要 Visual Studio）。
 
 ```bash
 npm ci
 npm run dev
 ```
 
-在浏览器打开 `http://localhost:3000/`。
+在浏览器打开 `http://localhost:3000/`。全部工具、各平台的准备、开发用的工作人员账号和验证关卡，见[开发环境与验证](docs/development.md)（韩文）。
 
-全部工具、各平台的准备、开发用的工作人员账号和验证关卡，见[开发环境与验证](docs/development.md)（韩文）。
+## 自己运营
+
+服务器和应用的文件在[发布页面](https://github.com/46HzLtd/46Hz/releases/latest)。服务器可以用 [Docker 与 Compose](docs/operations/docker.md) 或 [Windows 服务](docs/operations/windows.md)运行。
+
+- **名称**：本代码的默认名称是“46Hz”。运营服务时，请设定自己的名称（[服务名称](docs/operations/configuration.md#서비스-이름)）。
+- **封存密钥**：没有封存密钥，生产模式的服务器不会启动。密钥要在不联网的电脑上生成（[来源封存与密钥电脑](docs/operations/origin-seal.md)）。
+- **隐私政策**：软件自带一份默认文本。开放服务之前，请填写运营者信息和生效日期，并核对内容（[记录与个人信息](docs/operations/compliance.md)）。
+- **人手**：信和回信要由工作人员读过才会送达，需要有人经常阅读（[安全审核](docs/operations/safety.md)）。
+- **源代码**：如果你运营的是修改过的版本，使用者必须能拿到那个版本的源代码（AGPL 第 13 条，[源代码链接](docs/operations/configuration.md#소스-코드-링크)）。
 
 ## 结构
 
@@ -66,7 +92,7 @@ npm run dev
 | [设置与环境变量](docs/operations/configuration.md) | 设置的来源、运营所需的环境变量、服务名称、源代码链接 |
 | [工作人员账号与三词登录](docs/operations/staff.md) | 第一位管理员、三词登录与自行更换、角色 |
 | [来源封存与密钥电脑](docs/operations/origin-seal.md) | 封存密钥、原文与来源封存、保留等级、密钥电脑应用和套件 |
-| [安全审核](docs/operations/safety.md) | 本地个人信息遮蔽、回信自动检查、危机提醒、14~17 岁的咨询师回信 |
+| [安全审核](docs/operations/safety.md) | 本地个人信息遮蔽、回信自动检查、危机提醒、14~17 岁的人写的信 |
 | [记录与个人信息](docs/operations/compliance.md) | 工作人员访问记录、执法机关的请求、同意和“我的记录”、隐私政策 |
 | [Docker 与 Compose](docs/operations/docker.md) | 用容器运行、备份、迁入 |
 | [Windows 服务器运维](docs/operations/windows.md) | Windows 服务、服务器管理应用、服务器管理命令 |
@@ -84,8 +110,7 @@ npm run dev
 - **贡献**：欢迎任何人参与。方法和需要遵守的事项见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 - **Issue**：我们接收与技术有关的 issue，例如缺陷、构建和安装问题、技术提议和技术疑问。Issue 是公开的，请不要写下心事或个人经历。如果此刻正感到难以承受，请联系当地的急救服务或援助机构（<https://zetin.46hz.kr/support-resources>）。
 - **安全漏洞**：请不要用公开的 issue 报告，而是按 [`SECURITY.md`](SECURITY.md) 里的方法私下告知。
-- **名称和标志**：使用规则见 [`TRADEMARK.md`](TRADEMARK.md)。本代码的默认名称是“46Hz”；运营服务时，请设定自己的名称（见[服务名称](docs/operations/configuration.md#서비스-이름)）。
-- **源代码链接**：如果你运营的是修改过的版本，使用者必须能拿到那个版本的源代码（AGPL 第 13 条，见[源代码链接](docs/operations/configuration.md#소스-코드-링크)）。
+- **名称和标志**：使用规则见 [`TRADEMARK.md`](TRADEMARK.md)。
 
 ## 许可证
 
