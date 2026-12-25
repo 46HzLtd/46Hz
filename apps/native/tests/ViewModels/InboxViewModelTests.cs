@@ -29,7 +29,7 @@ public sealed class InboxViewModelTests : IDisposable
         await vm.OnAppearingAsync();
 
         Assert.Equal(["l1", "l2"], vm.Letters.Select(l => l.Id));
-        Assert.Equal(_vm.I18n[LocaleKeys.StatusPending], vm.Letters[1].StatusText);
+        Assert.Equal(_vm.I18n[LocaleKeys.LetterStatusPending], vm.Letters[1].StatusText);
         Assert.True(vm.HasSentReplies);
         Assert.Contains(_vm.I18n[LocaleKeys.ReplyTypeComfort], vm.SentReplies[0].ContextText, StringComparison.Ordinal);
         Assert.False(vm.IsOffline);
@@ -273,7 +273,7 @@ public sealed class InboxViewModelTests : IDisposable
         await vm.OnAppearingAsync();
 
         Assert.Equal(2, _vm.Requests("GET", "/api/v1/letters/inbox").Count);
-        Assert.Equal(_vm.I18n[LocaleKeys.StatusApproved], vm.Letters[0].StatusText);
+        Assert.Equal(_vm.I18n[LocaleKeys.LetterStatusApproved], vm.Letters[0].StatusText);
         Assert.Null(vm.NoticeKey);
     }
 
@@ -290,7 +290,7 @@ public sealed class InboxViewModelTests : IDisposable
 
         Assert.Same(l1, vm.Letters[0]);
         Assert.NotSame(l2, vm.Letters[1]);
-        Assert.Equal(_vm.I18n[LocaleKeys.StatusApproved], vm.Letters[1].StatusText);
+        Assert.Equal(_vm.I18n[LocaleKeys.LetterStatusApproved], vm.Letters[1].StatusText);
     }
 
     [Fact]
@@ -483,20 +483,18 @@ public sealed class LetterDetailViewModelTests : IDisposable
     public async Task A_masked_letter_shows_only_the_notice_for_its_status(LetterStatus status, RiskLevel risk, string noticeKey,
         bool peerRepliesClosed)
     {
-        // As on the web: no letter card, view modes, resonance meter (the server still reports canExpand) or passage
-        // comments. Only a letter still waiting for review says so, and only its replies are not closed to peers.
-        // The raw text proves the view modes stay hidden even if a server sent one.
+        // As on the web: no letter card, resonance meter (the server still reports canExpand) or passage comments. Only
+        // a letter still waiting for review says so, and only its replies are not closed to peers. Nothing can be
+        // copied either, even if a server sent text with it.
         var vm = await OpenAsync(M.Detail(LetterId, resonance: M.Resonance(0, 7)) with
         {
-            Masked = true, ProcessedText = null, RawText = "원래 편지예요.", Replies = [], Comments = [], Status = status, RiskLevel = risk,
+            Masked = true, ProcessedText = "가린 편지예요.", RawText = null, Replies = [], Comments = [], Status = status, RiskLevel = risk,
         });
 
         Assert.True(vm.IsMasked);
         Assert.Equal(_vm.I18n[noticeKey], vm.MaskedText);
-        Assert.False(vm.IsProcessedMode);
-        Assert.False(vm.IsRawMode);
-        Assert.False(vm.IsCompareMode);
-        Assert.False(vm.ShowsViewModes);
+        Assert.False(vm.ShowsText);
+        Assert.False(vm.CanCopyLetter);
         Assert.True(vm.CanExpand);
         Assert.False(vm.ShowsResonance);
         Assert.False(vm.ShowsComments);
@@ -530,7 +528,7 @@ public sealed class LetterDetailViewModelTests : IDisposable
         var vm = await OpenAsync();
 
         Assert.False(vm.IsMasked);
-        Assert.True(vm.ShowsViewModes);
+        Assert.True(vm.ShowsText);
         Assert.True(vm.ShowsResonance);
         Assert.True(vm.ShowsComments);
         Assert.False(vm.ArePeerRepliesClosed);
@@ -574,11 +572,11 @@ public sealed class LetterDetailViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Falling_back_to_the_vault_copy_hides_the_meter_and_the_view_modes()
+    public async Task Falling_back_to_the_vault_copy_hides_the_meter_and_keeps_the_text()
     {
         var vm = await OpenAsync();
         Assert.True(vm.ShowsResonance);
-        Assert.True(vm.ShowsViewModes);
+        var text = vm.ProcessedText;
         var raised = new List<string?>();
         vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
 
@@ -587,9 +585,9 @@ public sealed class LetterDetailViewModelTests : IDisposable
 
         Assert.True(vm.IsOffline);
         Assert.False(vm.ShowsResonance);
-        Assert.False(vm.ShowsViewModes);
         Assert.Contains(nameof(vm.ShowsResonance), raised);
-        Assert.Contains(nameof(vm.ShowsViewModes), raised);
+        Assert.True(vm.ShowsText);
+        Assert.Equal(text, vm.ProcessedText);
     }
 
     [Fact]
@@ -610,15 +608,16 @@ public sealed class LetterDetailViewModelTests : IDisposable
         await vm.LoadCommand.ExecuteAsync(null);
 
         Assert.False(vm.IsMasked);
-        Assert.True(vm.ShowsViewModes);
+        Assert.True(vm.ShowsText);
+        Assert.True(vm.CanCopyLetter);
         Assert.True(vm.ShowsResonance);
         Assert.True(vm.ShowsComments);
         Assert.False(vm.ArePeerRepliesClosed);
         Assert.True(vm.ShowsNoRepliesYet);
         string[] dependents =
         [
-            nameof(vm.ShowsViewModes), nameof(vm.ShowsResonance), nameof(vm.ShowsComments), nameof(vm.ArePeerRepliesClosed),
-            nameof(vm.ShowsNoRepliesYet),
+            nameof(vm.ShowsText), nameof(vm.CanCopyLetter), nameof(vm.ShowsResonance), nameof(vm.ShowsComments),
+            nameof(vm.ArePeerRepliesClosed), nameof(vm.ShowsNoRepliesYet),
         ];
         Assert.All(dependents, name => Assert.Contains(name, raised));
     }
@@ -719,8 +718,7 @@ public sealed class LetterDetailViewModelTests : IDisposable
         Assert.Contains(nameof(vm.ShowsCounselorPoolNote), raised);
         Assert.False(vm.ShowsNoRepliesYet);
         Assert.False(vm.ArePeerRepliesClosed);
-        Assert.False(vm.IsProcessedMode);
-        Assert.False(vm.ShowsViewModes);
+        Assert.False(vm.ShowsText);
         Assert.False(vm.ShowsResonance);
         Assert.False(vm.ShowsComments);
         Assert.Equal(string.Empty, vm.ProcessedText);
@@ -773,11 +771,11 @@ public sealed class LetterDetailViewModelTests : IDisposable
         var vm = await OpenAsync();
 
         Assert.True(vm.IsAuthor);
-        Assert.True(vm.HasRawText);
         Assert.Equal(7, vm.ResonanceNodes.Count);
         Assert.Equal(2, vm.ResonanceNodes.Count(n => n.IsFilled));
         Assert.Equal(_vm.I18n.Format(LocaleKeys.ResonanceMeterLabel, ("current", 2), ("max", 7)), vm.MeterText);
-        Assert.Contains("7.83Hz", vm.ResonanceNodes[0].Title, StringComparison.Ordinal);
+        Assert.Equal(_vm.I18n.Format(LocaleKeys.ResonanceHarmonicNodeTitle, ("index", 1)), vm.ResonanceNodes[0].Title);
+        Assert.DoesNotContain("Hz", vm.ResonanceNodes[0].Title, StringComparison.Ordinal);
         Assert.True(vm.CanExpand);
 
         _vm.OnJson("POST", $"/api/v1/letters/{LetterId}/expand", new ExpandResponse { Changed = true, LetterId = LetterId, MaxReplies = 15 },
@@ -789,6 +787,18 @@ public sealed class LetterDetailViewModelTests : IDisposable
         Assert.Equal(15, vm.ResonanceNodes.Count);
         Assert.True(vm.IsExpanded);
         Assert.False(vm.CanExpand);
+    }
+
+    [Fact]
+    public async Task The_writer_copies_the_letter_as_everyone_reads_it()
+    {
+        var vm = await OpenAsync();
+        Assert.True(vm.CanCopyLetter);
+
+        await vm.CopyLetterCommand.ExecuteAsync(null);
+
+        Assert.Equal(vm.ProcessedText, _vm.Clipboard.Text);
+        Assert.Equal(LocaleKeys.CommonCopied, vm.NoticeKey);
     }
 
     [Fact]
@@ -1068,12 +1078,13 @@ public sealed class LetterDetailViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Others_letters_show_no_raw_text_no_expand_and_no_feedback()
+    public async Task Others_letters_show_no_copy_no_expand_and_no_feedback()
     {
         var vm = await OpenAsync(M.Detail(LetterId, author: false, replies: [M.Reply("r1", mine: true)]));
 
         Assert.False(vm.IsAuthor);
-        Assert.False(vm.HasRawText);
+        Assert.True(vm.ShowsText);
+        Assert.False(vm.CanCopyLetter);
         Assert.False(vm.CanExpand);
         Assert.False(vm.Replies[0].CanGiveFeedback);
         Assert.Null(await _vm.Vault.GetLetterAsync(VmWorld.Origin, LetterId));
@@ -1093,7 +1104,6 @@ public sealed class LetterDetailViewModelTests : IDisposable
             Status = LetterStatus.RoutedToSupport,
             RiskLevel = RiskLevel.High,
             RetainedOnDelete = true,
-            RetainedReason = "LETTER_CONFIRMED_HIGH_RISK",
             RetainedUntil = retainedUntil,
             AppealContact = "privacy@46hz.kr",
         };
@@ -1103,9 +1113,7 @@ public sealed class LetterDetailViewModelTests : IDisposable
         Assert.True(vm.ShowsDeleteLetterButton);
         Assert.True(vm.IsRetainedOnDelete);
         Assert.True(vm.HasRetainedUntil);
-        Assert.Equal(
-            _vm.I18n.Format(LocaleKeys.LetterDeleteRetainedReason, ("reason", _vm.I18n[LocaleKeys.AdminOriginTroublingReasonLetterConfirmedHighRisk])),
-            vm.RetainedReasonText);
+
         Assert.Equal(
             _vm.I18n.Format(LocaleKeys.LetterDeleteRetainedUntil, ("date", DisplayFormat.Date(retainedUntil, _vm.I18n.Culture))),
             vm.RetainedUntilText);
@@ -1114,7 +1122,8 @@ public sealed class LetterDetailViewModelTests : IDisposable
             vm.RetainedAppealText);
         Assert.Equal(_vm.I18n[LocaleKeys.LetterDeleteRetainedTitle], vm.DeleteConfirmTitle);
         Assert.Contains(_vm.I18n[LocaleKeys.LetterDeleteRetainedDesc], vm.DeleteConfirmMessage, StringComparison.Ordinal);
-        Assert.Contains(vm.RetainedReasonText!, vm.DeleteConfirmMessage, StringComparison.Ordinal);
+        // Why it stays is the staff's judgement: the writer is not told.
+        Assert.DoesNotContain(_vm.I18n[LocaleKeys.AdminOriginTroublingReasonLetterConfirmedHighRisk], vm.DeleteConfirmMessage, StringComparison.Ordinal);
         Assert.Contains(vm.RetainedUntilText!, vm.DeleteConfirmMessage, StringComparison.Ordinal);
         Assert.Contains(vm.RetainedAppealText!, vm.DeleteConfirmMessage, StringComparison.Ordinal);
 
@@ -1132,7 +1141,6 @@ public sealed class LetterDetailViewModelTests : IDisposable
         // Switching language updates all notice fields without placeholders.
         _vm.I18n.SetLocale("en_US");
         Assert.Equal(_vm.I18n[LocaleKeys.LetterDeleteRetainedTitle], vm.DeleteConfirmTitle);
-        Assert.Contains(_vm.I18n[LocaleKeys.AdminOriginTroublingReasonLetterConfirmedHighRisk], vm.RetainedReasonText!, StringComparison.Ordinal);
         Assert.Contains(DisplayFormat.Date(retainedUntil, _vm.I18n.Culture), vm.RetainedUntilText!, StringComparison.Ordinal);
         Assert.DoesNotContain("{", vm.DeleteConfirmMessage, StringComparison.Ordinal);
 
@@ -1174,7 +1182,6 @@ public sealed class LetterDetailViewModelTests : IDisposable
         var vm = await OpenAsync(M.Detail(LetterId) with
         {
             RetainedOnDelete = true,
-            RetainedReason = "REPLY_REPORTED",
             RetainedUntil = M.Now.AddMonths(24),
             AppealContact = null,
         });
@@ -1193,11 +1200,11 @@ public sealed class LetterDetailViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Retained_delete_handles_missing_optional_fields_unknown_reason_older_server_and_offline_reset()
+    public async Task Retained_delete_handles_missing_optional_fields_older_server_and_offline_reset()
     {
-        // Forward-compat partial troubling response (retainedUntil & appealContact omitted, unknown future reason code).
+        // Forward-compat partial troubling response (retainedUntil & appealContact omitted).
         var forwardJson = JsonSerializer.SerializeToNode(
-            M.Detail(LetterId) with { RetainedOnDelete = true, RetainedReason = "FUTURE_POLICY_V2" },
+            M.Detail(LetterId) with { RetainedOnDelete = true },
             HzJsonContext.Default.LetterDetailResponse)!.AsObject();
         forwardJson.Remove("retainedUntil");
         forwardJson.Remove("appealContact");
@@ -1210,9 +1217,7 @@ public sealed class LetterDetailViewModelTests : IDisposable
         Assert.True(vm.IsRetainedOnDelete);
         Assert.False(vm.HasRetainedUntil);
         Assert.Null(vm.RetainedUntilText);
-        Assert.Equal(
-            _vm.I18n.Format(LocaleKeys.LetterDeleteRetainedReason, ("reason", _vm.I18n[LocaleKeys.AdminOriginTroublingReasonUnknown])),
-            vm.RetainedReasonText);
+
         Assert.Equal(_vm.I18n[LocaleKeys.LetterDeleteRetainedAppealFallback], vm.RetainedAppealText);
         Assert.DoesNotContain("{", vm.DeleteConfirmMessage, StringComparison.Ordinal);
 
@@ -1227,7 +1232,6 @@ public sealed class LetterDetailViewModelTests : IDisposable
         Assert.False(vm.IsRetainedOnDelete);
         Assert.False(vm.IsConfirmingRetainedDelete);
         Assert.False(vm.ShowsDeleteLetterButton);
-        Assert.Null(vm.RetainedReasonText);
         Assert.Null(vm.RetainedUntilText);
         Assert.Null(vm.RetainedAppealText);
 
@@ -1239,7 +1243,7 @@ public sealed class LetterDetailViewModelTests : IDisposable
         await _vm.Config.GetAsync(refresh: true);
 
         var olderDetail = JsonSerializer.SerializeToNode(M.Detail(LetterId), HzJsonContext.Default.LetterDetailResponse)!.AsObject();
-        foreach (var field in new[] { "retainedOnDelete", "retainedReason", "retainedUntil", "appealContact" })
+        foreach (var field in new[] { "retainedOnDelete", "retainedUntil", "appealContact" })
         {
             olderDetail.Remove(field);
         }
@@ -1250,7 +1254,6 @@ public sealed class LetterDetailViewModelTests : IDisposable
         await ordinaryVm.OnAppearingAsync();
 
         Assert.False(ordinaryVm.IsRetainedOnDelete);
-        Assert.Null(ordinaryVm.RetainedReasonText);
         Assert.Null(ordinaryVm.RetainedUntilText);
         Assert.Null(ordinaryVm.RetainedAppealText);
         Assert.Equal(_vm.I18n[LocaleKeys.LetterDeleteConfirmTitle], ordinaryVm.DeleteConfirmTitle);

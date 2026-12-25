@@ -13,10 +13,6 @@ public sealed class LabelKeysTests
         {
             Assert.Contains(LabelKeys.Of(status), LocaleKeys.All);
         }
-        foreach (var risk in Enum.GetValues<RiskLevel>())
-        {
-            Assert.Contains(LabelKeys.Of(risk), LocaleKeys.All);
-        }
         foreach (var status in Enum.GetValues<ReplyStatus>())
         {
             Assert.Contains(LabelKeys.Of(status), LocaleKeys.All);
@@ -25,7 +21,9 @@ public sealed class LabelKeysTests
         {
             Assert.Contains(LabelKeys.Of(type), LocaleKeys.All);
         }
-        Assert.Equal(LocaleKeys.StatusRoutedToSupport, LabelKeys.Of(LetterStatus.RoutedToSupport));
+        // The writer's own words for where a letter or a reply is, not the staff's (`status.*`).
+        Assert.Equal(LocaleKeys.LetterStatusRoutedToSupport, LabelKeys.Of(LetterStatus.RoutedToSupport));
+        Assert.Equal(LocaleKeys.LetterStatusRejected, LabelKeys.Of(ReplyStatus.Rejected));
         Assert.Equal(LocaleKeys.ReplyTypeJustBeingHeard, LabelKeys.Of(ReplyType.JustBeingHeard));
     }
 
@@ -33,7 +31,6 @@ public sealed class LabelKeysTests
     public void A_value_from_a_newer_server_has_a_neutral_label()
     {
         Assert.Equal(LocaleKeys.StatusUnrecognized, LabelKeys.Of(LetterStatus.Unrecognized));
-        Assert.Equal(LocaleKeys.StatusUnrecognized, LabelKeys.Of(RiskLevel.Unrecognized));
         Assert.Equal(LocaleKeys.StatusUnrecognized, LabelKeys.Of(ReplyStatus.Unrecognized));
         Assert.Equal(LocaleKeys.ReplyTypeUnrecognized, LabelKeys.Of(ReplyType.Unrecognized));
     }
@@ -91,37 +88,5 @@ public sealed class LabelKeysTests
         Assert.Equal(LocaleKeys.RecordsClientUnknown, LabelKeys.OfRecordClient(null));
         Assert.Equal(LocaleKeys.RecordsClientUnknown, LabelKeys.OfRecordClient("glasses"));
         Assert.Equal(LocaleKeys.RecordsClientUnknown, LabelKeys.OfRecordClient("WEB"));
-    }
-
-    [Fact]
-    public void Every_troubling_reason_has_a_locale_key_and_unknown_ones_fall_back()
-    {
-        string[] codes =
-        [
-            "AUTHOR_SUSPENDED",
-            "LETTER_CONFIRMED_BLOCKED",
-            "LETTER_CONFIRMED_HIGH_RISK",
-            "LETTER_HIGH_RISK",
-            "LETTER_REJECTED",
-            "LETTER_RISK_OVERRIDDEN",
-            "REPLY_REJECTED",
-            "REPLY_REPORTED",
-            "REPLY_SUBMITTED_BLOCKED",
-            "REPLY_SUBMITTED_HIGH_RISK",
-        ];
-
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var code in codes)
-        {
-            var key = LabelKeys.TroublingReason(code);
-            Assert.Contains(key, LocaleKeys.All);
-            Assert.NotEqual(LocaleKeys.AdminOriginTroublingReasonUnknown, key);
-            Assert.True(keys.Add(key), code);
-        }
-
-        Assert.Equal(LocaleKeys.AdminOriginTroublingReasonUnknown, LabelKeys.TroublingReason(null));
-        Assert.Equal(LocaleKeys.AdminOriginTroublingReasonUnknown, LabelKeys.TroublingReason(""));
-        Assert.Equal(LocaleKeys.AdminOriginTroublingReasonUnknown, LabelKeys.TroublingReason("FUTURE_REASON"));
-        Assert.Contains(LocaleKeys.AdminOriginTroublingReasonUnknown, LocaleKeys.All);
     }
 }

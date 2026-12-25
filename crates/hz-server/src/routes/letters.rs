@@ -945,18 +945,18 @@ pub async fn detail(
     } else {
         None
     };
-    let (retained_on_delete, retained_until, retained_reason, appeal_contact) = match retention {
+    // Why a copy stays is the staff's judgement: the writer reads that one stays, until when and whom to ask.
+    let (retained_on_delete, retained_until, appeal_contact) = match retention {
         Some(info) if info.retained_on_delete => {
             let contact = settings.retention_appeal_contact.trim();
             (
                 Some(true),
                 rfc3339_opt(info.retained_until),
-                info.troubling_reason,
                 (!contact.is_empty()).then(|| contact.to_owned()),
             )
         }
-        Some(_) => (Some(false), None, None, None),
-        None => (None, None, None, None),
+        Some(_) => (Some(false), None, None),
+        None => (None, None, None),
     };
     Ok(Json(LetterDetailResponse {
         id: letter.id.clone(),
@@ -981,7 +981,6 @@ pub async fn detail(
         comments,
         retained_on_delete,
         retained_until,
-        retained_reason,
         appeal_contact,
         mask_state: Some(letter.mask_state),
     }))

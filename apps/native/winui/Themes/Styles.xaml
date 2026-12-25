@@ -18,7 +18,6 @@
     <FontFamily x:Key="HzTitleFontFamily">ms-appx:///Assets/Fonts/NanumSquareRoundOTFB.otf#NanumSquareRoundOTF, ms-appx:///Assets/Fonts/ResourceHanRoundedSC-Bold.ttf#Resource Han Rounded SC</FontFamily>
     <FontFamily x:Key="HzDisplayFontFamily">ms-appx:///Assets/Fonts/NanumSquareRoundOTFEB.otf#NanumSquareRoundOTF, ms-appx:///Assets/Fonts/ResourceHanRoundedSC-Bold.ttf#Resource Han Rounded SC</FontFamily>
     <FontFamily x:Key="HzLetterFontFamily">ms-appx:///Assets/Fonts/MaruBuri-Regular.otf#MaruBuriOTF, ms-appx:///Assets/Fonts/ResourceHanRoundedSC-Regular.ttf#Resource Han Rounded SC</FontFamily>
-    <FontFamily x:Key="HzLetterStrongFontFamily">ms-appx:///Assets/Fonts/MaruBuri-SemiBold.otf#MaruBuriOTF, ms-appx:///Assets/Fonts/ResourceHanRoundedSC-Bold.ttf#Resource Han Rounded SC</FontFamily>
     <FontFamily x:Key="HzCodeFontFamily">Cascadia Mono, Consolas</FontFamily>
     <!-- The system font for everything else, with the same Chinese face as a fallback (the system's own would pick
          Microsoft YaHei). Segoe UI Variable (Segoe UI before Windows 11) stays first for Latin; it has neither Han nor
@@ -116,15 +115,6 @@
     </Style>
     <!-- Letters and replies: MaruBuri with relaxed leading (line height 1.625 at 17 px). -->
     <Style x:Key="HzLetterTextStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource HzLetterFontFamily}" />
-        <Setter Property="FontSize" Value="17" />
-        <Setter Property="LineHeight" Value="28" />
-        <Setter Property="Foreground" Value="{ThemeResource HzTextPrimaryBrush}" />
-        <Setter Property="TextWrapping" Value="Wrap" />
-        <Setter Property="IsTextSelectionEnabled" Value="True" />
-    </Style>
-    <!-- The same text with changed passages marked (letter comparison): RichTextBlock runs. -->
-    <Style x:Key="HzLetterRichTextStyle" TargetType="RichTextBlock">
         <Setter Property="FontFamily" Value="{StaticResource HzLetterFontFamily}" />
         <Setter Property="FontSize" Value="17" />
         <Setter Property="LineHeight" Value="28" />

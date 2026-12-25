@@ -4233,14 +4233,6 @@ public sealed record LetterDetailResponse
     public bool? RetainedOnDelete { get; init; }
 
     /// <summary>
-    /// Author only: non-PII escalation reason code when `retainedOnDelete`
-    /// is `true` (e.g. `LETTER_REJECTED`, `REPLY_REPORTED`).
-    /// </summary>
-    [JsonPropertyName("retainedReason")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? RetainedReason { get; init; }
-
-    /// <summary>
     /// Author only: scheduled expiry (`troublingSince + troublingRetentionMonths`,
     /// RFC 3339 UTC) when `retainedOnDelete` is `true`.
     /// </summary>
@@ -8467,8 +8459,16 @@ public sealed record UserProfile
     [JsonPropertyName("themePreference")]
     public required string ThemePreference { get; init; }
 
+    /// <summary>
+    /// The internal safety score, for staff alone: no screen of the current
+    /// clients shows it, and a browser never receives it. App sessions still
+    /// get it, because the Android and Windows apps released until version 1.3
+    /// cannot read a profile without it (they show it in their settings); leave
+    /// it out once those versions are gone.
+    /// </summary>
     [JsonPropertyName("trustScore")]
-    public required int TrustScore { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TrustScore { get; init; }
 }
 
 public sealed record WritingSpark

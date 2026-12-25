@@ -2069,11 +2069,6 @@ export interface LetterDetailResponse {
    */
   retainedOnDelete?: boolean | null;
   /**
-   * Author only: non-PII escalation reason code when `retainedOnDelete`
-   * is `true` (e.g. `LETTER_REJECTED`, `REPLY_REPORTED`).
-   */
-  retainedReason?: string | null;
-  /**
    * Author only: scheduled expiry (`troublingSince + troublingRetentionMonths`,
    * RFC 3339 UTC) when `retainedOnDelete` is `true`.
    * @format date-time
@@ -4134,8 +4129,15 @@ export interface UserProfile {
   /** @format date-time */
   suspendedAt: string | null;
   themePreference: string;
-  /** @format int32 */
-  trustScore: number;
+  /**
+   * The internal safety score, for staff alone: no screen of the current
+   * clients shows it, and a browser never receives it. App sessions still
+   * get it, because the Android and Windows apps released until version 1.3
+   * cannot read a profile without it (they show it in their settings); leave
+   * it out once those versions are gone.
+   * @format int32
+   */
+  trustScore?: number | null;
 }
 
 export interface WritingSpark {

@@ -65,7 +65,7 @@
                             Style="{StaticResource HzStrongTextStyle}"
                             Text="{x:Bind Strings.WritePrivacyAssuranceBadge, Mode=OneWay}" />
                     </Border>
-                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.WritePrivacyAssurance, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.PrivacyAssuranceText, Mode=OneWay}" />
                 </StackPanel>
 
                 <StackPanel Spacing="6" Visibility="{x:Bind Vm.HasSpamNotice, Mode=OneWay}">

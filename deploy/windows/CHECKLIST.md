@@ -202,7 +202,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
   ```powershell
   .\hz-server.exe staff representative <아이디> --env-file C:\46Hz\hz-server.env
   ```
-- [ ] 필요하면 온기 모데레이터(MODERATOR) 계정을 추가로 만들었어요. 스스로 14~17세라고 고른 사람은 일반 답장함을 쓰지 못하고, 그 사람의 편지는 상담 대기열(`/admin/counsel`)로만 가서 운영진(MODERATOR 또는 ADMIN)이 답장해요. `/admin/counsel`에서는 가려진(마스킹된) 편지 내용만 보이고, 쓴 사람의 별칭·신뢰도·접속 기록은 보이지 않아요. 세 단어 발급과 로그인은 첫 관리자와 같아요.
+- [ ] 필요하면 온기 모데레이터(MODERATOR) 계정을 추가로 만들었어요. 스스로 14~17세라고 고른 사람은 일반 답장함을 쓰지 못하고, 그 사람의 편지는 상담 대기열(`/admin/counsel`)로만 가서 운영진(MODERATOR 또는 ADMIN)이 답장해요. `/admin/counsel`에서는 가려진(마스킹된) 편지 내용만 보이고, 쓴 사람의 익명 이름·신뢰도·접속 기록은 보이지 않아요. 세 단어 발급과 로그인은 첫 관리자와 같아요.
   ```powershell
   .\hz-server.exe staff add <아이디> --role moderator --name "<표시 이름>" --env-file C:\46Hz\hz-server.env
   ```
@@ -223,7 +223,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
 
 앱에서는 "Settings"의 `HZ_SESSION_SECRET` 칸에서 새 값을 만들고(값은 화면에 나오지 않아요, 바꾸기 전에 경고가 떠요), 다시 시작한 뒤 "Staff"에서 활성 계정마다 단어를 다시 발급해요. 오프라인 사본이 필요하면 1번처럼 직접 만든 값을 넣어요.
 
-페퍼(`HZ_MIGRATION_CODE_PEPPER`)는 바꾸지 않아요. 바꾸면 모든 이용자의 `46HZ-` 이동 코드가 무효가 돼요.
+페퍼(`HZ_MIGRATION_CODE_PEPPER`)는 바꾸지 않아요. 바꾸면 모든 이용자의 편지함 열쇠(`46HZ-XXXX-XXXX`)가 무효가 돼요.
 
 ## 9. 백업과 복원 연습
 
@@ -313,7 +313,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
 2. [ ] 미리 봐요: `C:\46Hz\hz-server.exe transfer --dry-run --env-file C:\46Hz\hz-server.env`. 아무것도 쓰지 않고 서비스가 도는 중에도 돼요. 첫 줄이 `dry run: every check passed; nothing was written`이어야 하고, `source:`의 크기(`bytes`)는 `46hz.db`와 `-wal`을 합한 값, `target:`은 주소를 비추지 않고 `DATABASE_URL from the environment file`을 보여 줘요. `FAIL` 줄이 있으면 그 줄에 적힌 대로 고친 뒤 다시 해요.
 3. [ ] 서비스를 멈춰요: `C:\46Hz\hz-server.exe service stop`. 서버 관리 앱은 닫아요(앱의 확인이 내장 데이터베이스를 열어 그사이 쓰기가 일어나면 `SOURCE_UNCHANGED`에서 막혀요). 이때부터 다시 시작할 때까지 이용자는 서비스를 쓸 수 없어요.
 4. [ ] 옮겨요: `C:\46Hz\hz-server.exe transfer --env-file C:\46Hz\hz-server.env`. 서버가 응답하는 동안에는 거절해요. 첫 줄이 `transferred <줄 수> rows in 23 tables to PostgreSQL: verified and committed`인지, `register:` 줄의 `head: entry <번호> <해시>`가 1단계에서 적은 것과 같은지 봐요(대장이 비어 있었다면 `register: empty (0 entries)`라고 나와요). 종료 코드 1이면 보통 검사 거절이나 커밋 전 오류라 아무것도 커밋하지 않은 것이니, 출력의 `FAIL` 줄이나 오류를 고친 뒤 다시 실행해요(`HZ_DB_ENGINE`은 아직 `embedded`라서, 그동안 `service start`로 내장 데이터베이스를 다시 열어 두어도 돼요). **단**, 표준 오류에 `the commit of the copy failed ... it is not known whether the copy was committed`라고 나오면 `COMMIT` 자체가 오류로 끝나 커밋 여부를 알 수 없는 경우예요: 다시 시도하기 전에 PostgreSQL 데이터베이스를 먼저 확인하고, 줄이 들어 있으면(편지를 포함한 전체 사본이 들어간 상태) 데이터베이스를 지우고 다시 만든 뒤 실행해요.
-5. [ ] 엔진만 바꿔요: `'{"HZ_DB_ENGINE": "postgres"}' | C:\46Hz\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin`(또는 서버 관리 앱을 다시 열어 "Settings"에서 바꿔요). 이때 `config set`이 이 전환만으로는 내장 데이터베이스가 옮겨지지 않는다는 경고를 내는 것은 정상이에요. **다른 값은 건드리지 않아요.** 페퍼(`HZ_MIGRATION_CODE_PEPPER`), `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, `HZ_PENDING_TEXT_KEY`(로컬 PII 모델 사용 시), 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 이동 코드, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
+5. [ ] 엔진만 바꿔요: `'{"HZ_DB_ENGINE": "postgres"}' | C:\46Hz\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin`(또는 서버 관리 앱을 다시 열어 "Settings"에서 바꿔요). 이때 `config set`이 이 전환만으로는 내장 데이터베이스가 옮겨지지 않는다는 경고를 내는 것은 정상이에요. **다른 값은 건드리지 않아요.** 페퍼(`HZ_MIGRATION_CODE_PEPPER`), `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, `HZ_PENDING_TEXT_KEY`(로컬 PII 모델 사용 시), 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 편지함 열쇠, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
 6. [ ] 시작해요: `C:\46Hz\hz-server.exe service start`.
 7. [ ] 확인해요: `Invoke-RestMethod http://127.0.0.1:4646/api/v1/health`의 `dbEngine`이 `postgres`이고 `schemaVersion`이 그대로인지, `verify-register`의 `head:` 줄이 1단계와 같은지(대장이 비어 있으면 비어 있다고 나와요), `origin stats`의 건수가 옮기기 전과 같은지, 관리자 화면에 세 단어로 들어가지는지, 관리 앱 "Overview"의 경고가 비어 있는지.
 8. [ ] 문제가 있으면 되돌려요: 서비스를 멈추고 `HZ_DB_ENGINE`을 `embedded`로 되돌린 뒤 시작해요. `data\46hz.db`는 옮기기 전 그대로예요. 바꾼 뒤 PostgreSQL에 쓰인 편지와 기록은 잃고, 그사이 PostgreSQL에서 지운 편지·편지함, 스케줄러가 보관 기한 만료로 지운 기록, 비활성화한 운영진 계정, 바꾼 세 단어, 폐기된 운영진 토큰은 옛 파일에서 다시 살아나요: 운영진 비활성화와 단어 초기화는 손으로 바로 다시 적용하고(기한이 지난 기록은 스케줄러가 다시 지워요), 되돌린 사실을 운영 기록에 남기며 되돌리기 창은 짧게 유지해요.
@@ -361,7 +361,7 @@ ASN 표는 `/diagnosis`("내 연결 진단")에서 방문자에게 자기 연결
    - 서버 서명 열쇠: 새 파일로 만들고(`.\hz-server.exe seal-signing-key keys\seal-signer-<날짜>.asc`), `HZ_SEAL_SIGNING_KEY`를 바꾼 뒤 `.\hz-server.exe service restart`로 다시 시작하고, 새 공개 쪽을 대표에게 줘요. 이 명령이 서비스 계정에 새 열쇠를 읽을 권한을 줘요(`Restart-Service`는 주지 않아서, 운영 서버가 새 열쇠를 못 읽고 시작하지 못해요). 새 공개 쪽(`keys\seal-signer-<날짜>.public.asc`)은 대표의 열쇠 PC로도 옮기고 그 지문을 `seal status`와 맞춰요(그 뒤에 내보낸 묶음의 서명을 확인하는 데 써요). 새어 나간 서명 열쇠로는 봉인을 열 수 없지만 가짜 서명을 만들 수 있어요.
    - 대표의 여는 열쇠: 노출되었거나 의심되면 키트 안내(`GUIDE-ko.txt`) 5절대로 새 열쇠를 만들어 `HZ_SEAL_PUBLIC_KEYS`를 먼저 바꾸고, 그다음에야 옛 열쇠의 폐기 인증서를 써요. 폐기 인증서를 `HZ_SEAL_PUBLIC_KEYS` 파일에 넣지 않아요(폐기된 열쇠는 서버가 거부해 시작하지 않아요).
    - AI 공급자 키, Cloudflare 토큰, 그 밖에 `hz-server.env`의 비밀 값.
-   - 페퍼는 바꾸면 모든 이동 코드가 무효가 되니 대표가 판단해요.
+   - 페퍼는 바꾸면 모든 편지함 열쇠가 무효가 되니 대표가 판단해요.
 3. [ ] 증거를 남겨요. 서버 로그(`C:\46Hz\logs`), Windows 이벤트 로그, Caddy 실행 로그, `/admin/access-log`의 스태프 접속 기록을 관리자만 여는 곳에 복사해요. 지우거나 덮어쓰기 전에 해요.
 4. [ ] 무엇이 나갔는지 정리해요. 데이터베이스나 백업이 나갔다면 개인정보를 가린 편지·답장 본문, 운영진이 보는 평문(시각, 앱 종류, OS 계열, 봉인 상태), 다이제스트가 포함돼요. 통신망(ASN)은 스키마 15부터 저장하지 않아요. 그 전에 뜬 백업이 나갔다면 그 백업에는 통신망 번호와 이름도, 스키마 18 전 백업에는 미봉인 원문도 들어 있을 수 있어요. 원문·출처 봉인값은 대표의 여는 열쇠 없이는 열리지 않아요. 여는 열쇠가 서버에 없었다는 점도 기록해요.
 5. [ ] 72시간 안에 알리고 신고해요. 개인정보 보호법 제34조와 시행령에 따라 알게 된 때부터 72시간 안에 정보주체에게 알리고, 신고 요건(예: 1천 명 이상, 민감정보, 외부의 불법 접근)에 해당하면 개인정보보호위원회나 한국인터넷진흥원(KISA)에 신고해요. 알릴 내용은 유출된 항목, 시점과 경위, 피해를 줄이는 방법, 우리가 한 조치와 피해 구제 절차, 피해 신고를 받는 연락처예요.

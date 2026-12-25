@@ -356,7 +356,6 @@ export function LetterDetailView() {
                 letterId={letter.id}
                 retainedOnDelete={letter.retainedOnDelete}
                 retainedUntil={letter.retainedUntil}
-                retainedReason={letter.retainedReason}
                 appealContact={letter.appealContact}
               />
             )}
@@ -364,10 +363,12 @@ export function LetterDetailView() {
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <StatusBadge tone={letter.status === "APPROVED" ? "good" : "neutral"}>{t(`status.${letter.status}`)}</StatusBadge>
-          <StatusBadge tone={letter.riskLevel === "NORMAL" ? "good" : "warning"}>
-            {t(`status.${letter.riskLevel}`)}
-          </StatusBadge>
+          {/* Where the letter is, in words for its writer: someone who only replied to it reads none. */}
+          {isAuthor ? (
+            <StatusBadge tone={letter.status === "APPROVED" ? "good" : "neutral"}>
+              {t(`letter.status.${letter.status}`)}
+            </StatusBadge>
+          ) : null}
           {pendingMasking ? (
             <StatusBadge tone="warning">{t("letter.maskingPending")}</StatusBadge>
           ) : null}
@@ -393,7 +394,6 @@ export function LetterDetailView() {
       <LetterInteractiveReader
         letterId={letter.id}
         processedText={letter.processedText ?? ""}
-        rawText={isAuthor ? (letter.rawText ?? "") : ""}
         isAuthor={isAuthor}
         maskContent={maskContent}
         pendingMasking={pendingMasking}

@@ -64,7 +64,6 @@ function letterWithReply(satisfactionGiven = false): LetterDetailResponse {
     createdAt: "2026-11-01T00:00:00Z",
     retainedOnDelete: false,
     retainedUntil: null,
-    retainedReason: null,
     appealContact: null,
     resonance: {
       current: 1,

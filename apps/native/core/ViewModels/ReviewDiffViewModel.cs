@@ -1,4 +1,3 @@
-using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -6,128 +5,17 @@ using Hz46.Core.Api;
 using Hz46.Core.Generated;
 using Hz46.Core.I18n;
 using Hz46.Core.Localization;
+using Hz46.Core.Safety;
 using Hz46.Core.Session;
 using Hz46.Core.Vault;
 
 namespace Hz46.Core.ViewModels;
 
-public enum DiffKind
-{
-    Same,
-    Removed,
-    Added,
-}
-
-/// <summary>A run of text in one column of the side-by-side diff.</summary>
-public sealed record DiffSegment(string Text, DiffKind Kind)
-{
-    public bool IsChanged => Kind != DiffKind.Same;
-}
-
-/// <summary>Word-level diff (LCS over whitespace-separated tokens, whitespace kept with each token).</summary>
-public static class TextDiff
-{
-    /// <summary>Above this many token pairs the diff degrades to "everything changed" (bounded memory).</summary>
-    public const int MaxCells = 4_000_000;
-
-    public static (IReadOnlyList<DiffSegment> Left, IReadOnlyList<DiffSegment> Right) Compute(string left, string right)
-    {
-        ArgumentNullException.ThrowIfNull(left);
-        ArgumentNullException.ThrowIfNull(right);
-        var a = Tokenize(left);
-        var b = Tokenize(right);
-        if ((long)a.Count * b.Count > MaxCells)
-        {
-            return ([new DiffSegment(left, DiffKind.Removed)], [new DiffSegment(right, DiffKind.Added)]);
-        }
-        var lcs = new int[a.Count + 1, b.Count + 1];
-        for (var i = a.Count - 1; i >= 0; i--)
-        {
-            for (var j = b.Count - 1; j >= 0; j--)
-            {
-                lcs[i, j] = string.Equals(a[i].Trim(), b[j].Trim(), StringComparison.Ordinal)
-                    ? lcs[i + 1, j + 1] + 1
-                    : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
-            }
-        }
-        var leftOut = new List<DiffSegment>();
-        var rightOut = new List<DiffSegment>();
-        int x = 0, y = 0;
-        while (x < a.Count && y < b.Count)
-        {
-            if (string.Equals(a[x].Trim(), b[y].Trim(), StringComparison.Ordinal))
-            {
-                Append(leftOut, a[x++], DiffKind.Same);
-                Append(rightOut, b[y++], DiffKind.Same);
-            }
-            else if (lcs[x + 1, y] >= lcs[x, y + 1])
-            {
-                Append(leftOut, a[x++], DiffKind.Removed);
-            }
-            else
-            {
-                Append(rightOut, b[y++], DiffKind.Added);
-            }
-        }
-        while (x < a.Count)
-        {
-            Append(leftOut, a[x++], DiffKind.Removed);
-        }
-        while (y < b.Count)
-        {
-            Append(rightOut, b[y++], DiffKind.Added);
-        }
-        return (leftOut, rightOut);
-    }
-
-    private static List<string> Tokenize(string text)
-    {
-        var tokens = new List<string>();
-        var current = new StringBuilder();
-        var inSpace = false;
-        foreach (var c in text)
-        {
-            var space = char.IsWhiteSpace(c);
-            if (!space && inSpace && current.Length > 0)
-            {
-                tokens.Add(current.ToString());
-                current.Clear();
-            }
-            current.Append(c);
-            inSpace = space;
-        }
-        if (current.Length > 0)
-        {
-            tokens.Add(current.ToString());
-        }
-        return tokens;
-    }
-
-    private static void Append(List<DiffSegment> output, string token, DiffKind kind)
-    {
-        if (output.Count > 0 && output[^1].Kind == kind)
-        {
-            output[^1] = output[^1] with { Text = output[^1].Text + token };
-        }
-        else
-        {
-            output.Add(new DiffSegment(token, kind));
-        }
-    }
-}
-
-public enum ReviewViewMode
-{
-    Processed,
-    Raw,
-    Compare,
-}
-
 /// <summary>
-/// Review before sending (spec §4.3): the raw text next to the processed (anonymized, editable) version with a
-/// word-level diff, the safety-routing notice, and confirm with the delayed-delivery note
-/// (<c>deliveryDelaySeconds</c> from <c>/config/public</c>, generic copy when it is 0 or unknown). Own letters are
-/// kept in the vault automatically.
+/// Review before sending (spec §4.3): the letter with its personal details masked, which its writer checks and may
+/// edit, the safety-routing notice, and confirm with the delayed-delivery note (<c>deliveryDelaySeconds</c> from
+/// <c>/config/public</c>, generic copy when it is 0 or unknown). There is no other version to compare it with: the
+/// server seals what was typed on receipt and gives it to no one. Own letters are kept in the vault automatically.
 /// </summary>
 public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<LetterboxLeftMessage>, IRecipient<ConsentRenewedMessage>
 {
@@ -188,8 +76,6 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
 
     public bool HasDraft => Draft is not null;
 
-    public string RawText => Draft?.RawText ?? string.Empty;
-
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEdited), nameof(CanConfirm), nameof(LengthHint), nameof(PreviewTranslationKo), nameof(HasPreviewTranslationKo))]
     [NotifyCanExecuteChangedFor(nameof(ConfirmCommand))]
@@ -197,30 +83,17 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
 
     public bool IsEdited => Draft is not null && !string.Equals(ProcessedText, Draft.ProcessedText, StringComparison.Ordinal);
 
-    [ObservableProperty]
-    public partial IReadOnlyList<DiffSegment> RawSegments { get; private set; } = [];
-
-    [ObservableProperty]
-    public partial IReadOnlyList<DiffSegment> ProcessedSegments { get; private set; } = [];
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsProcessedMode), nameof(IsRawMode), nameof(IsCompareMode))]
-    public partial ReviewViewMode ViewMode { get; set; } = ReviewViewMode.Compare;
-
-    public bool IsProcessedMode => ViewMode == ReviewViewMode.Processed;
-
-    public bool IsRawMode => ViewMode == ReviewViewMode.Raw;
-
-    public bool IsCompareMode => ViewMode == ReviewViewMode.Compare;
-
-    public IReadOnlyList<string> FlaggedTerms => Draft?.Analysis?.Anonymization.FlaggedTerms ?? [];
+    /// <summary>The kinds of detail that were masked, never the words themselves. The server gives the kinds its rules
+    /// found fixed English names (<see cref="PiiCategories"/>), read here in the person's language; a kind it names in
+    /// the letter's language stays as it is.</summary>
+    public IReadOnlyList<string> FlaggedTerms => [.. (Draft?.Analysis?.Anonymization.FlaggedTerms ?? [])
+        .Select(term => PiiCategories.TryParse(term, out var kind) ? T(PiiCategories.LabelKey(kind)) : term)
+        .Distinct(StringComparer.Ordinal)];
 
     public bool HasFlaggedTerms => FlaggedTerms.Count > 0;
 
     /// <summary>The letter will not reach peers (crisis routing); confirming opens the EXIT support screen.</summary>
     public bool IsSafetyRouted => Draft?.SafetyRouted == true;
-
-    public string? RiskText => Draft is { } d ? T(LabelKeys.Of(d.RiskLevel)) : null;
 
     public IReadOnlyList<string> TagTexts => Draft is { } d ? [.. d.EmotionTags.Concat(d.SituationTags).Select(I18n.FormatTag)] : [];
 
@@ -295,12 +168,9 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
     {
         Draft = draft;
         ProcessedText = draft?.ProcessedText ?? string.Empty;
-        RecomputeDiff();
-        OnPropertyChanged(nameof(RawText));
         OnPropertyChanged(nameof(FlaggedTerms));
         OnPropertyChanged(nameof(HasFlaggedTerms));
         OnPropertyChanged(nameof(IsSafetyRouted));
-        OnPropertyChanged(nameof(RiskText));
         OnPropertyChanged(nameof(TagTexts));
         OnPropertyChanged(nameof(CanConfirm));
         ConfirmCommand.NotifyCanExecuteChanged();
@@ -316,23 +186,6 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
             Load(draft);
         }
     }
-
-    partial void OnProcessedTextChanged(string value) => RecomputeDiff();
-
-    private void RecomputeDiff()
-    {
-        if (Draft is null)
-        {
-            RawSegments = ProcessedSegments = [];
-            return;
-        }
-        var (left, right) = TextDiff.Compute(Draft.RawText, ProcessedText);
-        RawSegments = left;
-        ProcessedSegments = right;
-    }
-
-    [RelayCommand]
-    private void SetViewMode(ReviewViewMode mode) => ViewMode = mode;
 
     [RelayCommand]
     private void ResetEdits()
@@ -386,7 +239,8 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
         }
     }
 
-    /// <summary>Discards the draft after the user confirms (the letter cannot be brought back), then goes back to the editor.</summary>
+    /// <summary>Discards the draft after the user confirms (the letter cannot be brought back), then goes back to the
+    /// editor, which clears its text.</summary>
     [RelayCommand]
     private async Task DiscardAsync()
     {
@@ -406,6 +260,7 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
             {
                 // Drafts expire server-side anyway.
             }
+            _messenger.Send(new LetterDiscardedMessage());
         }
         await _navigator.GoBackAsync();
     }

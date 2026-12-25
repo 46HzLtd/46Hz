@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Award, FileText, KeyRound, Loader2, ShieldCheck, Trash2, UserRound, Wifi } from "lucide-react";
+import { ArrowRight, FileText, KeyRound, Loader2, ShieldCheck, Trash2, UserRound, Wifi } from "lucide-react";
 import { MigrationCodeReveal } from "@/components/migration-code-reveal";
 import { PreferenceForm } from "@/components/preference-form";
 import { RegenerateMigrationCodeButton } from "@/components/regenerate-migration-code-button";
@@ -95,14 +95,6 @@ export function SettingsView() {
                 }}
               />
             </dd>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <dt className="text-muted-foreground flex items-center gap-1.5">
-              <Award className="h-4 w-4 text-accent" aria-hidden="true" />
-              <span>{t("settings.trustScore")}</span>
-            </dt>
-            <dd className="font-bold text-accent">{user.trustScore}</dd>
           </div>
 
           <div className="border-t border-border/60 pt-4 mt-2">

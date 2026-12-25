@@ -170,7 +170,7 @@ pub const ENV_VARS: &[EnvVar] = &[
         "secrets",
         Secret,
         None,
-        "Keys the digests of the 46HZ- migration codes (32 bytes or more). Keep a copy offline: replacing or losing it invalidates every migration code users hold.",
+        "Keys the digests of people's letterbox keys, 46HZ-XXXX-XXXX (32 bytes or more). Keep a copy offline: replacing or losing it invalidates every letterbox key users hold.",
     )),
     var(
         "HZ_SETTINGS_ENCRYPTION_KEY",

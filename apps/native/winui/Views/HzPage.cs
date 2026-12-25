@@ -56,7 +56,7 @@ public abstract partial class HzPage : Page
     /// Layout centres the capped column in the viewport, but the ScrollViewer also centres the content's visual by its
     /// desired width (its extent): with short content that is narrower than the column, so the two centrings differ
     /// and the column rendered off to the right, clipped. An explicit width equal to the arranged one keeps the extent
-    /// and the layout in step; the width follows the viewport and the column's MaxWidth (ReviewDiffPage changes it).
+    /// and the layout in step; the width follows the viewport and the column's MaxWidth.
     /// </summary>
     private void OnFirstLoaded(object sender, RoutedEventArgs e)
     {
@@ -67,7 +67,6 @@ public abstract partial class HzPage : Page
         }
         void Sync() => column.Width = scroller.ActualWidth > 0 ? Math.Min(scroller.ActualWidth, column.MaxWidth) : double.NaN;
         scroller.SizeChanged += (_, _) => Sync();
-        column.RegisterPropertyChangedCallback(MaxWidthProperty, (_, _) => Sync());
         Sync();
     }
 

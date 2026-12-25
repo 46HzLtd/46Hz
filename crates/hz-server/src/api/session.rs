@@ -4,7 +4,9 @@ use hz_core::{
     AgeRange, DisclosureItemKind, OnboardAgeRange, OriginTargetType, OriginTier, OsFamily,
     Redacted, ReplyType, SealState, StaffRole, User, redacted_presence,
 };
-use hz_storage::{MailboxContents, UserDisclosure, UserOriginRecord, UserRecords, UserSealedCopy};
+use hz_storage::{
+    MailboxContents, SessionClient, UserDisclosure, UserOriginRecord, UserRecords, UserSealedCopy,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -20,7 +22,13 @@ pub struct UserProfile {
     pub theme_preference: String,
     pub age_range: AgeRange,
     pub preferred_reply_type: ReplyType,
-    pub trust_score: i32,
+    /// The internal safety score, for staff alone: no screen of the current
+    /// clients shows it, and a browser never receives it. App sessions still
+    /// get it, because the Android and Windows apps released until version 1.3
+    /// cannot read a profile without it (they show it in their settings); leave
+    /// it out once those versions are gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_score: Option<i32>,
     pub suspended: bool,
     #[schema(format = DateTime, required = true)]
     pub suspended_at: Option<String>,
@@ -44,7 +52,8 @@ pub struct UserProfile {
 }
 
 impl UserProfile {
-    pub fn from_user(user: &User, consent_renewal: Option<String>) -> Self {
+    /// `client` is the client of the session that asks.
+    pub fn from_user(user: &User, consent_renewal: Option<String>, client: SessionClient) -> Self {
         Self {
             id: user.id.clone(),
             anonymous_handle: user.anonymous_handle.clone(),
@@ -52,7 +61,7 @@ impl UserProfile {
             theme_preference: user.theme_preference.clone(),
             age_range: user.age_range,
             preferred_reply_type: user.preferred_reply_type,
-            trust_score: user.trust_score,
+            trust_score: (client != SessionClient::Web).then_some(user.trust_score),
             suspended: user.suspended_at.is_some(),
             suspended_at: user.suspended_at.map(rfc3339),
             created_at: rfc3339(user.created_at),
@@ -522,7 +531,7 @@ mod tests {
             theme_preference: "system".into(),
             age_range: AgeRange::Adult,
             preferred_reply_type: ReplyType::Comfort,
-            trust_score: 50,
+            trust_score: Some(50),
             suspended: false,
             suspended_at: None,
             created_at: "2026-11-03T00:00:00.000Z".into(),

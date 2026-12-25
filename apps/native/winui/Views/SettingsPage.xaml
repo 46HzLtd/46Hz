@@ -41,12 +41,6 @@
                     </toolkit:SettingsCard.HeaderIcon>
                     <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Vm.AnonymousHandle, Mode=OneWay}" />
                 </toolkit:SettingsCard>
-                <toolkit:SettingsCard Header="{x:Bind Strings.SettingsTrustScore, Mode=OneWay}">
-                    <toolkit:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE735;" />
-                    </toolkit:SettingsCard.HeaderIcon>
-                    <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Vm.TrustScoreText, Mode=OneWay}" />
-                </toolkit:SettingsCard>
             </StackPanel>
 
             <!-- Preferences. -->

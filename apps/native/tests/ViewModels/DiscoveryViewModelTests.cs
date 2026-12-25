@@ -288,13 +288,9 @@ public sealed class AppShellViewModelTests : IDisposable
         Assert.Null(letter.LetterId);
         Assert.False(letter.IsLoaded);
         Assert.Empty(letter.ProcessedText);
-        Assert.Null(letter.RawText);
-        Assert.Empty(letter.RawSegments);
         Assert.Empty(letter.Replies);
         Assert.False(review.HasDraft);
-        Assert.Empty(review.RawText);
         Assert.Empty(review.ProcessedText);
-        Assert.Empty(review.RawSegments);
         Assert.Empty(reply.LetterText);
         Assert.Empty(reply.ReplyText);
         Assert.False(reply.IsWriting);

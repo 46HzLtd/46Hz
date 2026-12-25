@@ -497,10 +497,6 @@ pub struct LetterDetailResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(format = DateTime)]
     pub retained_until: Option<String>,
-    /// Author only: non-PII escalation reason code when `retainedOnDelete`
-    /// is `true` (e.g. `LETTER_REJECTED`, `REPLY_REPORTED`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retained_reason: Option<String>,
     /// Author only: administrator-configured retention appeal contact when
     /// `retainedOnDelete` is `true` and the setting is non-blank.
     #[serde(default, skip_serializing_if = "Option::is_none")]

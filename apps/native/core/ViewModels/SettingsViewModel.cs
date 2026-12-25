@@ -87,8 +87,6 @@ public sealed partial class SettingsViewModel : ViewModelBase, IRecipient<Consen
     /// <summary>The server asks for the consent again; until it is given, nothing new can be written.</summary>
     public bool AsksConsent => Profile?.ConsentRenewal is not null;
 
-    public string? TrustScoreText => Profile?.TrustScore.ToString(I18n.Culture);
-
     public string? ServerName => _active.Current?.NameFor(I18n.CurrentLocale);
 
     public string? ServerAddress => _active.Origin?.Value;
@@ -148,7 +146,6 @@ public sealed partial class SettingsViewModel : ViewModelBase, IRecipient<Consen
         {
             Profile = user;
             OnPropertyChanged(nameof(AnonymousHandle));
-            OnPropertyChanged(nameof(TrustScoreText));
             OnPropertyChanged(nameof(AsksConsent));
             _syncing = true;
             SelectedReplyType = ReplyTypeOptions.FirstOrDefault(o => o.Value == user.PreferredReplyType);

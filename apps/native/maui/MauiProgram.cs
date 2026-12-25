@@ -104,7 +104,6 @@ public static class MauiProgram
 
 #if ANDROID
         ChoiceChipAccessibility.Register();
-        ChipSelectionAccessibility.Register();
         RefreshIndicatorTheme.Register();
 #endif
         var app = builder.Build();

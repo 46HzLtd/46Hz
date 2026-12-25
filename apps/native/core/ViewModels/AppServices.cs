@@ -14,6 +14,10 @@ public sealed record HzEventMessage(HzEvent Event);
 /// <summary>A letter was confirmed (the editor clears its text).</summary>
 public sealed record LetterSubmittedMessage(string LetterId);
 
+/// <summary>Its writer discarded the letter on the check before sending, told that it will be gone: the editor clears its
+/// text.</summary>
+public sealed record LetterDiscardedMessage;
+
 /// <summary>The user left this letterbox on purpose (logout, deletion). Both apps keep the main screens alive between
 /// visits, so what those still hold of the person (an unsent letter, their letters) goes: the next letterbox opened on
 /// this device may be somebody else's. Not sent when a session merely expired: the unsent letter waits for its writer.</summary>
@@ -32,8 +36,9 @@ public static class LabelKeys
     public static string Of(ReplyType type) =>
         type == ReplyType.Unrecognized ? LocaleKeys.ReplyTypeUnrecognized : "replyType." + WireEnum.ToWire(type);
 
+    /// <summary>Where a letter is, in the words for the person who wrote it (<c>status.*</c> is the staff's wording).</summary>
     public static string Of(LetterStatus status) =>
-        status == LetterStatus.Unrecognized ? LocaleKeys.StatusUnrecognized : "status." + WireEnum.ToWire(status);
+        status == LetterStatus.Unrecognized ? LocaleKeys.StatusUnrecognized : "letter.status." + WireEnum.ToWire(status);
 
     /// <summary>The notice a masked letter shows instead of its text. A letter of the counselor pool (someone aged 14
     /// to 17) says that a counselor reads it, never the peer or moderation wording, which would sit right above a
@@ -43,11 +48,9 @@ public static class LabelKeys
         ? status == LetterStatus.Pending ? LocaleKeys.LetterMaskedCounselorPending : LocaleKeys.LetterMaskedCounselor
         : status == LetterStatus.Pending ? LocaleKeys.LetterMaskedPending : LocaleKeys.LetterMasked;
 
-    public static string Of(RiskLevel risk) =>
-        risk == RiskLevel.Unrecognized ? LocaleKeys.StatusUnrecognized : "status." + WireEnum.ToWire(risk);
-
+    /// <summary>Where a reply is, in the words for the person who wrote it.</summary>
     public static string Of(ReplyStatus status) =>
-        status == ReplyStatus.Unrecognized ? LocaleKeys.StatusUnrecognized : "status." + WireEnum.ToWire(status);
+        status == ReplyStatus.Unrecognized ? LocaleKeys.StatusUnrecognized : "letter.status." + WireEnum.ToWire(status);
 
     /// <summary>A stored age range. A value this build does not know (a newer server's) is "unknown", never "adult".</summary>
     public static string Of(AgeRange age) => age switch
@@ -148,22 +151,6 @@ public static class LabelKeys
         ThemeIds.Light => LocaleKeys.ThemeLight,
         ThemeIds.Dark => LocaleKeys.ThemeDark,
         _ => LocaleKeys.ThemeSystem,
-    };
-
-    /// <summary>Locale key for a troubling-letter retention or escalation reason code.</summary>
-    public static string TroublingReason(string? reason) => reason switch
-    {
-        "AUTHOR_SUSPENDED" => LocaleKeys.AdminOriginTroublingReasonAuthorSuspended,
-        "LETTER_CONFIRMED_BLOCKED" => LocaleKeys.AdminOriginTroublingReasonLetterConfirmedBlocked,
-        "LETTER_CONFIRMED_HIGH_RISK" => LocaleKeys.AdminOriginTroublingReasonLetterConfirmedHighRisk,
-        "LETTER_HIGH_RISK" => LocaleKeys.AdminOriginTroublingReasonLetterHighRisk,
-        "LETTER_REJECTED" => LocaleKeys.AdminOriginTroublingReasonLetterRejected,
-        "LETTER_RISK_OVERRIDDEN" => LocaleKeys.AdminOriginTroublingReasonLetterRiskOverridden,
-        "REPLY_REJECTED" => LocaleKeys.AdminOriginTroublingReasonReplyRejected,
-        "REPLY_REPORTED" => LocaleKeys.AdminOriginTroublingReasonReplyReported,
-        "REPLY_SUBMITTED_BLOCKED" => LocaleKeys.AdminOriginTroublingReasonReplySubmittedBlocked,
-        "REPLY_SUBMITTED_HIGH_RISK" => LocaleKeys.AdminOriginTroublingReasonReplySubmittedHighRisk,
-        _ => LocaleKeys.AdminOriginTroublingReasonUnknown,
     };
 
     public static IReadOnlyList<ReplyType> ReplyTypes { get; } =
@@ -283,6 +270,10 @@ public sealed class ServerConfigService
     public int LeaseMinutes => Current?.Claiming.LeaseDurationMinutes ?? BuildDefaults.LeaseDurationMinutes;
 
     private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>The server may use an external AI: true unless it says that AI is off, so also while it could not be
+    /// asked.</summary>
+    public bool MayUseAi => Current?.Ai.Enabled != false;
 
     public bool TranslationEnabled => Current?.Ai is { Enabled: true, Translation: true };
 

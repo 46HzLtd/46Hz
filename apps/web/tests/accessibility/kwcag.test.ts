@@ -22,7 +22,7 @@ describe("KWCAG 2.2 (한국형 웹 콘텐츠 접근성 지침 / KS X 9256) Compl
 
     // 2.2.1 충분한 시간 제공 (Sufficient lease duration and voluntary release)
     expect(BUILD_DEFAULTS.claiming.leaseDurationMinutes).toBeGreaterThanOrEqual(5);
-    expect(translate("ko_KR", "reply.skipClaim")).toContain("양보");
+    expect(translate("ko_KR", "reply.skipClaim")).toContain("다른 사람에게 넘기기");
   });
 
   it("Principle 3 (이해의 용이성): enforces default page language declaration and accessible feedback", () => {

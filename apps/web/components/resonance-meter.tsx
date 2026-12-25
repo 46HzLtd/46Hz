@@ -17,27 +17,6 @@ interface ResonanceMeterProps {
   onExpanded?: () => void;
 }
 
-// Empirical Earth-Ionosphere Schumann Resonance Modes (accounting for ionospheric conductivity & damping).
-// Resonant peaks are not a linear arithmetic multiple (7.83 * n), but non-linear standing wave peaks
-// where Mode 7 naturally settles at ~45.9Hz (approx 46Hz).
-export const SCHUMANN_HARMONICS = [
-  "7.8Hz",
-  "14.3Hz",
-  "20.8Hz",
-  "27.3Hz",
-  "33.8Hz",
-  "39.0Hz",
-  "45.9Hz",
-  "52.4Hz",
-  "58.9Hz",
-  "65.4Hz",
-  "71.9Hz",
-  "78.4Hz",
-  "84.9Hz",
-  "91.4Hz",
-  "97.9Hz"
-] as const;
-
 export function ResonanceMeter({
   current,
   max,
@@ -72,7 +51,7 @@ export function ResonanceMeter({
       aria-label={t("resonance.title")}
       className="rounded-2xl border border-border/80 bg-surface p-6 shadow-soft transition-all"
     >
-      {/* Header with Title and Harmonics Count */}
+      {/* Header: the title and how many replies came */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 text-foreground font-semibold">
           <div className="grid h-8 w-8 place-items-center rounded-xl bg-accent/10 text-accent">
@@ -109,7 +88,7 @@ export function ResonanceMeter({
         </div>
       </div>
 
-      {/* Schumann Harmonic Frequency Nodes with Accessible Progressbar */}
+      {/* One bar for each reply the letter can receive */}
       <div
         className="mt-5"
         role="progressbar"
@@ -123,13 +102,12 @@ export function ResonanceMeter({
           {Array.from({ length: max }).map((_, index) => {
             const isFilled = index < current;
             const isCurrentNode = index === current && !isFulfilled;
-            const freqLabel = SCHUMANN_HARMONICS[index] || `${index + 1}H`;
 
             return (
               <div
                 key={index}
                 className="flex flex-1 flex-col items-center gap-1.5 group select-none"
-                title={t("resonance.harmonicNodeTitle", { index: String(index + 1), freq: freqLabel })}
+                title={t("resonance.harmonicNodeTitle", { index: String(index + 1) })}
                 aria-hidden="true"
               >
                 <div
@@ -141,16 +119,13 @@ export function ResonanceMeter({
                       : "bg-muted/70 border border-border/40"
                   }`}
                 />
-                <span className="text-3xs text-muted-foreground hidden sm:inline tracking-tighter">
-                  {freqLabel}
-                </span>
               </div>
             );
           })}
         </div>
       </div>
 
-      {/* Story & Philosophy Note */}
+      {/* Why there is a limit */}
       <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
         {t("resonance.schumannNote", values)}
       </p>

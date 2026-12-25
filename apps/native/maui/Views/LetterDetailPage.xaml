@@ -23,48 +23,23 @@
             </Border>
 
             <VerticalStackLayout Spacing="14" IsVisible="{Binding IsLoaded}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <Label Text="{i18n:Translate Key=letter.title}" Style="{StaticResource Title}" IsVisible="{Binding IsAuthor}" />
-                    <Label Text="{i18n:Translate Key=letter.othersTitle}" Style="{StaticResource Title}" IsVisible="{Binding IsAuthor, Converter={StaticResource Not}}" />
-                    <Border Grid.Column="1" Style="{StaticResource Chip}" VerticalOptions="Center">
-                        <Label Text="{Binding StatusText}" FontSize="14" Style="{StaticResource Strong}" />
-                    </Border>
-                </Grid>
+                <Label Text="{i18n:Translate Key=letter.title}" Style="{StaticResource Title}" IsVisible="{Binding IsAuthor}" />
+                <Label Text="{i18n:Translate Key=letter.othersTitle}" Style="{StaticResource Title}" IsVisible="{Binding IsAuthor, Converter={StaticResource Not}}" />
                 <Label Text="{Binding DateText}" Style="{StaticResource Muted}" />
+                <!-- A line of its own: beside the title it left it no room at a large text size. Words for the writer. -->
+                <Border Style="{StaticResource Chip}" HorizontalOptions="Start" IsVisible="{Binding IsAuthor}">
+                    <Label Text="{Binding StatusText}" FontSize="14" Style="{StaticResource Strong}" />
+                </Border>
                 <Label Text="{Binding MaskedText}" IsVisible="{Binding IsMasked}" Style="{StaticResource Muted}" />
 
-                <HorizontalStackLayout Spacing="8" IsVisible="{Binding ShowsViewModes}" SemanticProperties.Description="{i18n:Translate Key=letter.viewModeAria}">
-                    <Button Text="{i18n:Translate Key=letter.viewProcessed}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsProcessedMode}"
-                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:LetterViewMode.Processed}" />
-                    <Button Text="{i18n:Translate Key=letter.viewRaw}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsRawMode}"
-                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:LetterViewMode.Raw}" />
-                    <Button Text="{i18n:Translate Key=letter.viewComparison}" Style="{StaticResource ChipButton}" views:ChipState.IsSelected="{Binding IsCompareMode}"
-                            Command="{Binding SetViewModeCommand}" CommandParameter="{x:Static vm:LetterViewMode.Compare}" />
-                </HorizontalStackLayout>
-
-                <Border IsVisible="{Binding IsProcessedMode}" Style="{StaticResource LetterCard}">
+                <Border IsVisible="{Binding ShowsText}" Style="{StaticResource LetterCard}">
                     <VerticalStackLayout Spacing="6">
-                        <Label Text="{i18n:Translate Key=letter.processedBadge}" Style="{StaticResource Muted}" />
                         <Label Text="{Binding Translation.DisplayText}" Style="{StaticResource LetterText}" />
                         <Button MinimumHeightRequest="44" MinimumWidthRequest="44" SemanticProperties.Description="{Binding Translation.ActionText}" Text="{Binding Translation.ActionText}" Command="{Binding Translation.ToggleCommand}" Style="{StaticResource SecondaryButton}" IsVisible="{Binding Translation.Available}" />
                         <Label Text="{Binding Translation.Failure}" />
+                        <Button Text="{i18n:Translate Key=letter.copy}" Command="{Binding CopyLetterCommand}" IsVisible="{Binding CanCopyLetter}" Style="{StaticResource SecondaryButton}" />
                     </VerticalStackLayout>
                 </Border>
-                <Border IsVisible="{Binding IsRawMode}" Style="{StaticResource LetterCard}">
-                    <VerticalStackLayout Spacing="6">
-                        <Label Text="{i18n:Translate Key=letter.rawDraftBadge}" Style="{StaticResource Muted}" />
-                        <Label Text="{Binding RawText}" Style="{StaticResource LetterText}" />
-                        <Button Text="{i18n:Translate Key=letter.copyRaw}" Command="{Binding CopyRawCommand}" Style="{StaticResource SecondaryButton}" />
-                    </VerticalStackLayout>
-                </Border>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsVisible="{Binding IsCompareMode}">
-                    <Border Style="{StaticResource LetterCard}">
-                        <Label FormattedText="{Binding RawSegments, Converter={StaticResource DiffText}}" Style="{StaticResource LetterText}" />
-                    </Border>
-                    <Border Grid.Column="1" Style="{StaticResource LetterCard}">
-                        <Label FormattedText="{Binding ProcessedSegments, Converter={StaticResource DiffText}}" Style="{StaticResource LetterText}" />
-                    </Border>
-                </Grid>
 
                 <FlexLayout BindableLayout.ItemsSource="{Binding Tags}" Wrap="Wrap">
                     <BindableLayout.ItemTemplate>
@@ -253,7 +228,6 @@
                     <VerticalStackLayout Spacing="10">
                         <Label Text="{i18n:Translate Key=letter.deleteRetainedTitle}" Style="{StaticResource Heading}" />
                         <Label Text="{i18n:Translate Key=letter.deleteRetainedDesc}" />
-                        <Label Text="{Binding RetainedReasonText}" Style="{StaticResource Strong}" />
                         <Label Text="{Binding RetainedUntilText}" IsVisible="{Binding HasRetainedUntil}" Style="{StaticResource Strong}" />
                         <Label Text="{Binding RetainedAppealText}" Style="{StaticResource Muted}" />
                         <Button x:Name="ConfirmRetainedDeleteButton" Text="{i18n:Translate Key=letter.deleteConfirmButton}"

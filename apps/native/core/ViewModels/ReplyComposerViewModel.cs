@@ -16,6 +16,7 @@ public enum ComposerState
     Writing,
     LeaseEnded,
     ReservedByOther,
+    TooManyHeld,
     AlreadyReplied,
     ResonanceFull,
     Unavailable,
@@ -106,7 +107,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
     public string? LetterId { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsWriting), nameof(IsLeaseEnded), nameof(IsReservedByOther), nameof(IsAlreadyReplied),
+    [NotifyPropertyChangedFor(nameof(IsWriting), nameof(IsLeaseEnded), nameof(IsReservedByOther), nameof(IsTooManyHeld), nameof(IsAlreadyReplied),
         nameof(IsResonanceFull), nameof(IsUnavailable), nameof(IsLoading), nameof(CanCoach), nameof(CanSubmit))]
     [NotifyCanExecuteChangedFor(nameof(CoachCommand), nameof(SubmitCommand))]
     public partial ComposerState State { get; private set; } = ComposerState.Loading;
@@ -118,6 +119,9 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
     public bool IsLeaseEnded => State == ComposerState.LeaseEnded;
 
     public bool IsReservedByOther => State == ComposerState.ReservedByOther;
+
+    /// <summary>The person already holds as many other letters as they may.</summary>
+    public bool IsTooManyHeld => State == ComposerState.TooManyHeld;
 
     public bool IsAlreadyReplied => State == ComposerState.AlreadyReplied;
 
@@ -156,6 +160,8 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
 
     /// <summary>Another responder holds the letter: we hold no lease, so the minutes are the server's configured lease.</summary>
     public string ReservedByOtherText => F(LocaleKeys.ReplyReservedByOtherDesc, ("minutes", _config.LeaseMinutes));
+
+    public string TooManyHeldText => F(LocaleKeys.ReplyTooManyHeldDesc, ("minutes", _config.LeaseMinutes));
 
     /// <summary>Last polite announcement (also shown in a status element).</summary>
     [ObservableProperty]
@@ -252,6 +258,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         OnPropertyChanged(nameof(CounterText));
         OnPropertyChanged(nameof(CoachAvailable));
         OnPropertyChanged(nameof(ReservedByOtherText));
+        OnPropertyChanged(nameof(TooManyHeldText));
         OnPropertyChanged(nameof(OriginNoticeText));
         if (State == ComposerState.Loading && LetterId is not null)
         {
@@ -295,6 +302,10 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
             case ErrorCode.LockedByAnother:
                 StopTimer();
                 State = ComposerState.ReservedByOther;
+                return true;
+            case ErrorCode.Conflict when ex.Fields.Any(static f => f.Code == "too_many_active"):
+                StopTimer();
+                State = ComposerState.TooManyHeld;
                 return true;
             case ErrorCode.AlreadyReplied:
                 StopTimer();

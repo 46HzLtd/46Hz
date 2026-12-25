@@ -59,7 +59,7 @@ use hz_core::domain::{
     needs_consent_renewal,
 };
 use hz_core::{ErrorCode, MatchStatus, OnboardAgeRange, ReplyType, User};
-use hz_storage::{MailboxDeletion, NewUser, PreferencesPatch, StorageError};
+use hz_storage::{MailboxDeletion, NewUser, PreferencesPatch, SessionClient, StorageError};
 use serde_json::Value;
 use utoipa::OpenApi;
 
@@ -111,9 +111,10 @@ fn secure(state: &AppState, headers: &HeaderMap, uri: &Uri) -> bool {
     state.config.cookie_secure || is_https(headers, uri)
 }
 
-/// The caller's profile, with the consent they still have to renew.
-fn profile(state: &AppState, user: &User) -> UserProfile {
-    UserProfile::from_user(user, consent_renewal(state, user))
+/// The caller's profile as their client gets it, with the consent they still
+/// have to renew.
+fn profile(state: &AppState, user: &User, client: SessionClient) -> UserProfile {
+    UserProfile::from_user(user, consent_renewal(state, user), client)
 }
 
 fn is_admin(staff: Option<&StaffSession>) -> bool {
@@ -290,7 +291,7 @@ pub async fn onboard(
     Ok((
         StatusCode::CREATED,
         Json(OnboardResponse {
-            user: profile(&state, &user),
+            user: profile(&state, &user, client_kind),
             migration_code: code,
             session_token: tokens_in_body(&headers).then_some(token),
             session_expires_at: rfc3339(now + Duration::seconds(max_age)),
@@ -370,7 +371,7 @@ pub async fn recover(
     cookies.push(session_cookie(&token, max_age, secure));
     cookies.push(preference_cookie(LOCALE_COOKIE, &user.language, secure));
     Ok(Json(RecoverResponse {
-        user: profile(&state, &user),
+        user: profile(&state, &user, client_kind),
         session_token: tokens_in_body(&headers).then_some(token),
         session_expires_at: rfc3339(now + Duration::seconds(max_age)),
     }))
@@ -456,7 +457,7 @@ pub async fn renew_consent(
         .storage
         .renew_consent(ctx.user_id(), &version, state.now())
         .await?;
-    Ok(Json(profile(&state, &user)))
+    Ok(Json(profile(&state, &user, ctx.session.client)))
 }
 
 /// `sensitiveConsent` must be `true`: absent and `false` are the same refusal.
@@ -586,22 +587,23 @@ pub async fn preferences(
                 && patch.theme_preference.is_none()
                 && patch.preferred_reply_type.is_none()
             {
-                Some(c.user)
+                Some((c.user, c.session.client))
             } else {
-                Some(state.storage.update_preferences(c.user_id(), patch).await?)
+                let user = state.storage.update_preferences(c.user_id(), patch).await?;
+                Some((user, c.session.client))
             }
         }
     };
     let effective_locale = locale
         .unwrap_or_else(|| resolve_request_locale(None, &headers, admin, &settings.default_locale));
     let effective_theme = theme
-        .or_else(|| user.as_ref().map(|u| u.theme_preference.clone()))
+        .or_else(|| user.as_ref().map(|(u, _)| u.theme_preference.clone()))
         .or_else(|| theme_cookie(&headers))
         .unwrap_or_else(|| settings.default_theme.clone());
     Ok(Json(PreferencesResponse {
         locale: effective_locale,
         theme: effective_theme,
-        user: user.as_ref().map(|user| profile(&state, user)),
+        user: user.map(|(user, client)| profile(&state, &user, client)),
     }))
 }
 
@@ -637,7 +639,9 @@ pub async fn me(
         .unwrap_or_else(|| settings.default_theme.clone());
     let available_locales: Vec<LocaleOption> = locale_options(admin);
     Json(MeResponse {
-        user: ctx.as_ref().map(|c| profile(&state, &c.user)),
+        user: ctx
+            .as_ref()
+            .map(|c| profile(&state, &c.user, c.session.client)),
         staff_role: staff.map(|s| s.role),
         locale,
         theme,

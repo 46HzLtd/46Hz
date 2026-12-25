@@ -97,7 +97,7 @@ impl From<AgeRange> for OnboardAgeRange {
 /// as the text and is not a live setting: an operator cannot change what the
 /// shipped screens say. It is stored with the consent
 /// (`users.consent_version`).
-pub const SENSITIVE_CONSENT_VERSION: &str = "2026-12-03";
+pub const SENSITIVE_CONSENT_VERSION: &str = "2026-12-25";
 
 /// The oldest consent this build still accepts, or `None` while every consent
 /// ever given is still good. `Some` only in the commit that changes what the

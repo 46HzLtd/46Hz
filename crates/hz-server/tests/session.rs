@@ -35,7 +35,7 @@ async fn onboarding_issues_a_device_session_and_a_one_time_code() {
         assert_eq!(user["language"], "en_US");
         assert_eq!(user["ageRange"], "ADULT");
         assert_eq!(user["preferredReplyType"], "JUST_BEING_HEARD");
-        assert_eq!(user["trustScore"], 50);
+        assert!(user.get("trustScore").is_none(), "only staff see the score");
         assert_eq!(user["suspended"], false);
         assert_eq!(user["themePreference"], "system");
         assert_eq!(user["hasMigrationCode"], true);
@@ -1741,4 +1741,62 @@ async fn logout_clears_every_session_cookie_name() {
     assert_eq!(http.cookie_value("46hz_session").as_deref(), Some(""));
     assert!(http.set_cookie("__Host-46hz_session").is_none());
     app.close().await;
+}
+
+/// The internal trust score is for staff: a browser never receives it, on no
+/// route that answers with the caller's profile. App sessions still do, because
+/// the apps released until version 1.3 cannot read a profile without it.
+#[tokio::test]
+async fn a_browser_never_receives_the_trust_score() {
+    for app in TestApp::engines().await {
+        for (client, sent) in [("web", false), ("maui", true), ("winui", true)] {
+            let res = app
+                .post("/api/v1/session/onboard")
+                .header("x-hz-client", client)
+                .json(&onboard_body(
+                    json!({"language":"ko_KR","ageRange":"ADULT","preferredReplyType":"COMFORT"}),
+                ))
+                .send()
+                .await;
+            res.assert_status(201);
+            let onboarded = res.json();
+            let cookie = format!("46hz_session={}", res.cookie_value("46hz_session").unwrap());
+            let recovered = app
+                .post("/api/v1/session/recover")
+                .header("x-hz-client", client)
+                .json(&json!({"migrationCode": onboarded["migrationCode"]}))
+                .send()
+                .await;
+            recovered.assert_status(200);
+            let me = app.get("/api/v1/session/me").cookie(&cookie).send().await;
+            let preferences = app
+                .patch("/api/v1/session/preferences")
+                .cookie(&cookie)
+                .json(&json!({"preferredReplyType": "ADVICE"}))
+                .send()
+                .await;
+            preferences.assert_status(200);
+            let consent = app
+                .post("/api/v1/session/consent")
+                .cookie(&cookie)
+                .json(&json!({"sensitiveConsent": true, "consentVersion": hz_core::SENSITIVE_CONSENT_VERSION}))
+                .send()
+                .await;
+            consent.assert_status(200);
+            for (route, user) in [
+                ("onboard", &onboarded["user"]),
+                ("recover", &recovered.json()["user"]),
+                ("me", &me.json()["user"]),
+                ("preferences", &preferences.json()["user"]),
+                ("consent", &consent.json()),
+            ] {
+                assert_eq!(user["ageRange"], "ADULT", "{client} {route}");
+                assert_eq!(
+                    user.get("trustScore").cloned(),
+                    sent.then(|| json!(50)),
+                    "{client} {route}"
+                );
+            }
+        }
+    }
 }

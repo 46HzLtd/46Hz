@@ -3,7 +3,6 @@ using System.ComponentModel;
 using Hz46.Core.Generated;
 using Hz46.Core.Localization;
 using Hz46.Core.ViewModels;
-using Hz46.WinUI.Controls;
 using Hz46.WinUI.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -16,17 +15,14 @@ namespace Hz46.WinUI.Views;
 
 /// <summary>
 /// Letter detail (route <c>letter</c>): its own screen, or the content of the inbox's detail pane. The view model is
-/// Hz46.Core's <see cref="LetterDetailViewModel"/>; this page adds the Windows parts: view-mode and reply-type selection
-/// kept in step with it, the comparison as rich text, the passage selection that offers a comment, and the item buttons.
+/// Hz46.Core's <see cref="LetterDetailViewModel"/>; this page adds the Windows parts: the reply-type selection kept in
+/// step with it, the passage selection that offers a comment, and the item buttons.
 /// </summary>
 public sealed partial class LetterDetailPage : HzPage
 {
     /// <summary>A selected passage of this length (in UTF-16 units, as on the web) offers "comment on selection".</summary>
     private const int QuoteMinLength = 2;
     private const int QuoteMaxLength = 400;
-
-    /// <summary>Width from which the comparison shows its two texts side by side.</summary>
-    private const double CompareSideBySideMinWidth = 560;
 
     private bool _syncing;
     private string _selectedPassage = string.Empty;
@@ -56,8 +52,6 @@ public sealed partial class LetterDetailPage : HzPage
         Vm.LoadCommand.PropertyChanged += LoadCommand_PropertyChanged;
         Vm.ExpandCommand.PropertyChanged += ExpandCommand_PropertyChanged;
         Vm.Comments.CollectionChanged += Comments_CollectionChanged;
-        // The probe's theme brush updates with the theme; render after it did.
-        ActualThemeChanged += (_, _) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, RenderComparison);
     }
 
     public LetterDetailViewModel Vm { get; } = App.GetService<LetterDetailViewModel>();
@@ -130,13 +124,6 @@ public sealed partial class LetterDetailPage : HzPage
     {
         switch (e.PropertyName)
         {
-            case nameof(LetterDetailViewModel.RawSegments):
-            case nameof(LetterDetailViewModel.ProcessedSegments):
-                RenderComparison();
-                break;
-            case nameof(LetterDetailViewModel.ViewMode):
-                ShowViewMode();
-                break;
             case nameof(LetterDetailViewModel.SelectedReplyType):
                 ShowReplyType();
                 break;
@@ -337,57 +324,6 @@ public sealed partial class LetterDetailPage : HzPage
         return null;
     }
 
-    // ---- view modes ----
-
-    private void ShowViewMode()
-    {
-        _syncing = true;
-        try
-        {
-            ViewModeBar.SelectedItem = Vm.ViewMode switch
-            {
-                LetterViewMode.Raw => RawModeItem,
-                LetterViewMode.Compare => CompareModeItem,
-                _ => ProcessedModeItem,
-            };
-        }
-        finally
-        {
-            _syncing = false;
-        }
-    }
-
-    private void ViewModeBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
-    {
-        if (_syncing || sender.SelectedItem is not { } item)
-        {
-            return;
-        }
-        var mode = item == RawModeItem ? LetterViewMode.Raw : item == CompareModeItem ? LetterViewMode.Compare : LetterViewMode.Processed;
-        if (mode != Vm.ViewMode)
-        {
-            Vm.SetViewModeCommand.Execute(mode);
-        }
-    }
-
-    // ---- comparison ----
-
-    private void RenderComparison()
-    {
-        var changedInk = DiffText.ChangedInk(ChangedInkProbe.Foreground);
-        DiffText.Fill(RawDiff, Vm.RawSegments, changedInk);
-        DiffText.Fill(ProcessedDiff, Vm.ProcessedSegments, changedInk);
-    }
-
-    private void CompareGrid_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        var sideBySide = e.NewSize.Width >= CompareSideBySideMinWidth;
-        CompareRightColumn.Width = sideBySide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        CompareGrid.ColumnSpacing = sideBySide ? 12 : 0;
-        Grid.SetColumn(ProcessedDiffCard, sideBySide ? 1 : 0);
-        Grid.SetRow(ProcessedDiffCard, sideBySide ? 0 : 1);
-    }
-
     // ---- desired reply type ----
 
     private void ShowReplyType()
@@ -573,15 +509,7 @@ public sealed partial class LetterDetailPage : HzPage
     private ScrollViewer BuildRetainedDeleteDialogContent()
     {
         var details = new StackPanel { Spacing = 6 };
-        if (Vm.RetainedReasonText is { Length: > 0 } reason)
-        {
-            details.Children.Add(new TextBlock
-            {
-                Text = reason,
-                Style = (Style)Application.Current.Resources["HzStrongTextStyle"],
-                TextWrapping = TextWrapping.Wrap,
-            });
-        }
+
         if (Vm.RetainedUntilText is { Length: > 0 } until)
         {
             details.Children.Add(new TextBlock

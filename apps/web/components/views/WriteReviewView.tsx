@@ -6,10 +6,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { OperatorTrustCard } from "@/components/operator-trust-card";
 import { OriginNotice } from "@/components/origin-notice";
-import { ReviewComparisonViewer } from "@/components/review-comparison-viewer";
+import { ReviewEditor } from "@/components/review-editor";
 import { TranslatedContentBox } from "@/components/translated-content-box";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonVariants } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
@@ -46,8 +47,9 @@ function NoDraftPanel() {
 }
 
 /**
- * `/write/review?id=` — compare the AI-anonymized draft with the original, edit, then confirm or cancel. For someone
- * aged 14 to 17 a note says a counselor will answer, and the inbox banner says it again after a counselor-pool confirm.
+ * `/write/review?id=` — check and edit the letter with its personal details masked, then send it, or discard it after a
+ * question (it is the only copy of what was written). For someone aged 14 to 17 a note says a counselor will answer, and
+ * the inbox banner says it again after a counselor-pool confirm.
  */
 export function WriteReviewView() {
   const guard = useRequireUser();
@@ -67,8 +69,9 @@ export function WriteReviewView() {
   const [validationError, setValidationError] = useState<string | null>(null);
   const [focusRequestKey, setFocusRequestKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const [cancelError, setCancelError] = useState<unknown>(null);
-  const [cancelling, setCancelling] = useState(false);
+  const [askDiscard, setAskDiscard] = useState(false);
+  const [discardError, setDiscardError] = useState<unknown>(null);
+  const [discarding, setDiscarding] = useState(false);
 
   if (!ready) return <GuardFallback guard={guard} />;
   if (!id) return <NoDraftPanel />;
@@ -119,9 +122,9 @@ export function WriteReviewView() {
     }
   }
 
-  async function handleCancel() {
-    setCancelError(null);
-    setCancelling(true);
+  async function handleDiscard() {
+    setDiscardError(null);
+    setDiscarding(true);
     try {
       await cancelLetterDraft(letterId);
       router.replace("/write");
@@ -130,8 +133,8 @@ export function WriteReviewView() {
         router.replace("/write");
         return;
       }
-      setCancelError(failure);
-      setCancelling(false);
+      setDiscardError(failure);
+      setDiscarding(false);
     }
   }
 
@@ -144,10 +147,6 @@ export function WriteReviewView() {
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("review.aiDraftNotice")}</p>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <StatusBadge tone={letter.riskLevel === "NORMAL" ? "good" : "warning"}>
-            {t(`status.${letter.riskLevel}`)}
-          </StatusBadge>
-          <StatusBadge>{t(`status.${letter.status}`)}</StatusBadge>
           <StatusBadge tone="neutral">{t(`replyType.${letter.desiredReplyType}`)}</StatusBadge>
           {emotionTags.map((tag) => (
             <span key={tag} className="text-xs text-muted-foreground font-medium">
@@ -198,9 +197,8 @@ export function WriteReviewView() {
         >
           <input type="hidden" name="letterId" value={letter.id} />
 
-          <ReviewComparisonViewer
+          <ReviewEditor
             key={letter.id}
-            rawText={letter.rawText}
             initialProcessedText={letter.processedText}
             minLength={letterMin}
             maxLength={letterMax}
@@ -232,7 +230,7 @@ export function WriteReviewView() {
                 {safetyRouted ? t("review.supportConnected") : t("review.moderationNotice")}
               </span>
               <SubmitButton pending={submitting} aria-describedby="letter-origin-notice">
-                {safetyRouted ? t("review.routeSupport") : t("review.submit")}
+                {t("review.submit")}
               </SubmitButton>
             </div>
           </div>
@@ -246,18 +244,31 @@ export function WriteReviewView() {
           ) : null}
           <button
             type="button"
-            onClick={() => void handleCancel()}
-            disabled={cancelling}
-            aria-busy={cancelling}
+            onClick={() => {
+              if (!discarding) setAskDiscard(true);
+            }}
+            aria-haspopup="dialog"
+            aria-disabled={discarding || undefined}
+            aria-busy={discarding || undefined}
             className={buttonVariants("ghost")}
           >
-            {t("common.cancel")}
+            {t("review.discard")}
           </button>
-          {cancelError ? (
+          {discardError ? (
             <p role="alert" className="mt-2 text-sm font-semibold text-danger">
-              {t(errorKey(cancelError))}
+              {t(errorKey(discardError))}
             </p>
           ) : null}
+          <ConfirmDialog
+            open={askDiscard}
+            onClose={(confirmed) => {
+              setAskDiscard(false);
+              if (confirmed) void handleDiscard();
+            }}
+            title={t("review.discardConfirmTitle")}
+            description={<p>{t("review.discardConfirmDesc")}</p>}
+            confirmLabel={t("review.discardConfirmButton")}
+          />
         </div>
       </div>
 

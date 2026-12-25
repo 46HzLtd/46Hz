@@ -195,6 +195,21 @@ export function ReplyComposeView() {
         />
       );
     }
+    if (error instanceof ApiError && error.fields?.some((f) => f.code === "too_many_active")) {
+      return (
+        <ClaimPanel
+          icon={Inbox}
+          title={t("reply.tooManyHeldTitle")}
+          body={t("reply.tooManyHeldDesc", { minutes })}
+          actions={
+            <Link href="/reply" className={buttonVariants("primary")}>
+              <ArrowLeft className="h-4 w-4 mr-1" aria-hidden="true" />
+              {t("reply.browseOtherLetters")}
+            </Link>
+          }
+        />
+      );
+    }
     if (code === "RESONANCE_LIMIT_REACHED") {
       return (
         <ClaimPanel

@@ -14,21 +14,18 @@ namespace Hz46.Core.ViewModels;
 /// <summary>One node of the resonance meter (7 by default, 15 once expanded).</summary>
 public sealed class ResonanceNodeViewModel : LocalizedObject
 {
-    public ResonanceNodeViewModel(I18nService i18n, int index, string? frequency, bool isFilled)
+    public ResonanceNodeViewModel(I18nService i18n, int index, bool isFilled)
         : base(i18n)
     {
         Index = index;
-        Frequency = frequency;
         IsFilled = isFilled;
     }
 
     public int Index { get; }
 
-    public string? Frequency { get; }
-
     public bool IsFilled { get; }
 
-    public string Title => F(LocaleKeys.ResonanceHarmonicNodeTitle, ("index", Index), ("freq", Frequency ?? string.Empty));
+    public string Title => F(LocaleKeys.ResonanceHarmonicNodeTitle, ("index", Index));
 }
 
 /// <summary>A reply on the letter (delivered replies for the author; the user's own reply otherwise).</summary>
@@ -132,16 +129,9 @@ public sealed partial class CommentItemViewModel : LocalizedObject
     public partial bool IsKept { get; set; }
 }
 
-public enum LetterViewMode
-{
-    Processed,
-    Raw,
-    Compare,
-}
-
 /// <summary>
-/// Letter detail (spec §4.5): text (processed / raw / side by side for the author), status and masking, the
-/// resonance meter (node labels from the server, 7 → 15 expand), desired reply type re-selector, replies with
+/// Letter detail (spec §4.5): the text with its personal details masked, status and masking, the
+/// resonance meter (7 → 15 expand), desired reply type re-selector, replies with
 /// feedback chips, passage comments, opt-in "keep in vault" for replies and comments (own letters are kept
 /// automatically), delete, and an offline read from the vault. A letter of the counselor pool (14 to 17) has no
 /// resonance meter or expansion, says that a counselor answers it, and its counselors' replies carry their own badge.
@@ -196,19 +186,16 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     public partial bool IsOffline { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsDeleteLetterButton))]
+    [NotifyPropertyChangedFor(nameof(ShowsDeleteLetterButton), nameof(CanCopyLetter))]
     public partial bool IsAuthor { get; private set; }
 
     // ---- troubling retention (P8) ----
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasRetainedUntil), nameof(RetainedReasonText), nameof(RetainedUntilText),
+    [NotifyPropertyChangedFor(nameof(HasRetainedUntil), nameof(RetainedUntilText),
         nameof(RetainedAppealText), nameof(DeleteConfirmTitle), nameof(DeleteConfirmMessage))]
     public partial bool IsRetainedOnDelete { get; private set; }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(RetainedReasonText), nameof(DeleteConfirmMessage))]
-    public partial string? RetainedReason { get; private set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasRetainedUntil), nameof(RetainedUntilText), nameof(DeleteConfirmMessage))]
@@ -222,9 +209,6 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
 
     public bool HasRetainedUntil => IsRetainedOnDelete && RetainedUntil is not null;
 
-    public string? RetainedReasonText => !IsRetainedOnDelete
-        ? null
-        : F(LocaleKeys.LetterDeleteRetainedReason, ("reason", T(LabelKeys.TroublingReason(RetainedReason))));
 
     public string? RetainedUntilText => IsRetainedOnDelete && RetainedUntil is { } until
         ? F(LocaleKeys.LetterDeleteRetainedUntil, ("date", DisplayFormat.Date(until, I18n.Culture)))
@@ -260,7 +244,6 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
             string?[] parts =
             [
                 T(LocaleKeys.LetterDeleteRetainedDesc),
-                RetainedReasonText,
                 RetainedUntilText,
                 RetainedAppealText,
             ];
@@ -271,18 +254,18 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     [ObservableProperty]
     public partial TranslationViewModel? Translation { get; private set; }
 
+    /// <summary>The letter with its personal details masked: the one text there is, for its writer too (the server
+    /// seals what was typed on receipt and gives it to no one).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCopyLetter))]
     public partial string ProcessedText { get; private set; } = string.Empty;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsViewModes))]
-    public partial string? RawText { get; private set; }
+    // As on the web, a masked letter shows only its notice: no letter card, resonance meter (or its expand button) and
+    // no passage comments. The server would accept a comment or an expansion but hide the result.
+    public bool ShowsText => !IsMasked;
 
-    public bool HasRawText => !string.IsNullOrEmpty(RawText);
-
-    // As on the web, a masked letter shows only its notice: no view modes, letter card, resonance meter (or its expand
-    // button) and no passage comments. The server would accept a comment or an expansion but hide the result.
-    public bool ShowsViewModes => HasRawText && !IsMasked;
+    /// <summary>The writer can copy the letter as it stands.</summary>
+    public bool CanCopyLetter => IsAuthor && ShowsText && ProcessedText.Length > 0;
 
     // A letter of the counselor pool has no peer resonance to show or expand: counselors answer it.
     public bool ShowsResonance => !IsOffline && !IsMasked && !IsCounselorPool;
@@ -303,23 +286,6 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     public bool ShowsComments => !IsMasked;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsProcessedMode), nameof(IsRawMode), nameof(IsCompareMode))]
-    public partial LetterViewMode ViewMode { get; set; } = LetterViewMode.Processed;
-
-    // A masked letter has no text to show: the masked notice stands alone instead of an empty letter card.
-    public bool IsProcessedMode => !IsMasked && (ViewMode == LetterViewMode.Processed || !HasRawText);
-
-    public bool IsRawMode => !IsMasked && ViewMode == LetterViewMode.Raw && HasRawText;
-
-    public bool IsCompareMode => !IsMasked && ViewMode == LetterViewMode.Compare && HasRawText;
-
-    [ObservableProperty]
-    public partial IReadOnlyList<DiffSegment> RawSegments { get; private set; } = [];
-
-    [ObservableProperty]
-    public partial IReadOnlyList<DiffSegment> ProcessedSegments { get; private set; } = [];
-
-    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(MaskedText), nameof(ArePeerRepliesClosed), nameof(ShowsNoRepliesYet))]
     public partial LetterStatus Status { get; private set; }
 
@@ -330,8 +296,8 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     public string MaskedText => T(LabelKeys.MaskedNotice(Status, IsCounselorPool ? LetterPool.Counselor : LetterPool.Peer));
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsProcessedMode), nameof(IsRawMode), nameof(IsCompareMode), nameof(ShowsViewModes),
-        nameof(ShowsResonance), nameof(ShowsComments), nameof(ArePeerRepliesClosed), nameof(ShowsNoRepliesYet))]
+    [NotifyPropertyChangedFor(nameof(ShowsText), nameof(CanCopyLetter), nameof(ShowsResonance), nameof(ShowsComments),
+        nameof(ArePeerRepliesClosed), nameof(ShowsNoRepliesYet))]
     public partial bool IsMasked { get; private set; }
 
     [ObservableProperty]
@@ -544,14 +510,6 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         ProcessedText = detail.ProcessedText ?? string.Empty;
         Translation = new TranslationViewModel(I18n, ProcessedText,
             !detail.Masked && _config.TranslationEnabled && detail.Language != I18n.CurrentLocale ? _api : null, detail.Id);
-        RawText = detail.IsAuthor ? detail.RawText : null;
-        OnPropertyChanged(nameof(HasRawText));
-        if (RawText is { } raw)
-        {
-            var (left, right) = TextDiff.Compute(raw, ProcessedText);
-            RawSegments = left;
-            ProcessedSegments = right;
-        }
         Status = detail.Status;
         IsMasked = detail.Masked;
         IsCounselorPool = detail.Pool == LetterPool.Counselor;
@@ -631,8 +589,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         ResonanceNodes.Clear();
         for (var i = 0; i < resonance.Max; i++)
         {
-            var label = i < resonance.NodeLabels.Count ? resonance.NodeLabels[i] : null;
-            ResonanceNodes.Add(new ResonanceNodeViewModel(I18n, i + 1, label, i < resonance.Current));
+            ResonanceNodes.Add(new ResonanceNodeViewModel(I18n, i + 1, i < resonance.Current));
         }
     }
 
@@ -668,8 +625,6 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         NoticeKey = LocaleKeys.VaultOfflineNotice;
         ProcessedText = entry.Letter.ProcessedText;
         Translation = new TranslationViewModel(I18n, ProcessedText);
-        RawText = null;
-        OnPropertyChanged(nameof(HasRawText));
         Status = entry.Letter.Status;
         DateText = DisplayFormat.Date(entry.Letter.CreatedAt, I18n.Culture);
         Tags = [.. entry.Letter.EmotionTags.Concat(entry.Letter.SituationTags).Select(I18n.FormatTag)];
@@ -689,9 +644,6 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         HasComments = Comments.Count > 0;
         IsLoaded = true;
     }
-
-    [RelayCommand]
-    private void SetViewMode(LetterViewMode mode) => ViewMode = mode;
 
     [RelayCommand]
     private async Task ExpandAsync()
@@ -928,11 +880,11 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     }
 
     [RelayCommand]
-    private async Task CopyRawAsync()
+    private async Task CopyLetterAsync()
     {
-        if (RawText is { } raw)
+        if (CanCopyLetter)
         {
-            await _clipboard.SetTextAsync(raw);
+            await _clipboard.SetTextAsync(ProcessedText);
             ShowNotice(LocaleKeys.CommonCopied);
         }
     }
@@ -1015,7 +967,6 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         if (detail is { IsAuthor: true, RetainedOnDelete: true })
         {
             IsRetainedOnDelete = true;
-            RetainedReason = detail.RetainedReason;
             RetainedUntil = detail.RetainedUntil;
             _detailAppealContact = !string.IsNullOrWhiteSpace(detail.AppealContact)
                 ? detail.AppealContact.Trim()
@@ -1024,7 +975,6 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         else
         {
             IsRetainedOnDelete = false;
-            RetainedReason = null;
             RetainedUntil = null;
             _detailAppealContact = null;
         }
@@ -1058,9 +1008,6 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         IsConfirmingRetainedDelete = false;
         ApplyRetention(null);
         ProcessedText = string.Empty;
-        RawText = null;
-        OnPropertyChanged(nameof(HasRawText));
-        RawSegments = ProcessedSegments = [];
         Translation = null;
         Tags = [];
         Replies.Clear();

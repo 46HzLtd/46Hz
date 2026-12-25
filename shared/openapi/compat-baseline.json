@@ -799,8 +799,7 @@
       "preferredReplyType",
       "suspended",
       "suspendedAt",
-      "themePreference",
-      "trustScore"
+      "themePreference"
     ],
     "WritingSpark": [
       "id",

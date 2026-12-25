@@ -30,10 +30,6 @@
                         <Label Text="{i18n:Translate Key=settings.anonymousHandle}" Style="{StaticResource Muted}" />
                         <Label Text="{Binding AnonymousHandle}" Style="{StaticResource Strong}" />
                     </HorizontalStackLayout>
-                    <HorizontalStackLayout Spacing="8">
-                        <Label Text="{i18n:Translate Key=settings.trustScore}" Style="{StaticResource Muted}" />
-                        <Label Text="{Binding TrustScoreText}" Style="{StaticResource Strong}" />
-                    </HorizontalStackLayout>
                 </VerticalStackLayout>
             </Border>
 

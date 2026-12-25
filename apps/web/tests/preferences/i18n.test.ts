@@ -78,8 +78,8 @@ describe("i18n preferences", () => {
     }
 
     // Warm, non-shadowban copy
-    expect(translate("zh_CN", "reply.alreadyRepliedTitle")).toBe("您已经送出过温暖的回信了");
-    expect(translate("ko_KR", "reply.alreadyRepliedTitle")).toBe("이미 따뜻한 답장을 보내셨어요");
+    expect(translate("zh_CN", "reply.alreadyRepliedTitle")).toBe("你已经回复过这封信了");
+    expect(translate("ko_KR", "reply.alreadyRepliedTitle")).toBe("이미 답장을 보낸 편지예요");
     expect(translate("en_US", "reply.alreadyRepliedTitle")).toBe("You have already replied to this letter");
 
     expect(translate("ko_KR", "reply.reservedByOtherTitle")).toBe("다른 사람이 이 편지에 답장을 쓰고 있어요");
@@ -92,6 +92,7 @@ describe("i18n preferences", () => {
       "write.counter",
       "write.sparks",
       "write.privacyAssurance",
+      "write.privacyAssuranceAi",
       "write.peacePacing",
       "reply.counter",
       "reply.draftEncouragement",
@@ -99,7 +100,8 @@ describe("i18n preferences", () => {
       "reply.coachEditableNote",
       "resonance.expandNote",
       "review.supportNoticeTitle",
-      "review.directlyEditable",
+      "review.editable",
+      "review.resetEdits",
       "review.supportConnected",
       "review.moderationNotice",
       "letter.backToInbox",
@@ -190,22 +192,12 @@ describe("i18n preferences", () => {
       "letter.deleteConfirmButton",
       "letter.deleteSuccess",
       "letter.submitSuccess",
-      "letter.viewModeAria",
-      "letter.viewProcessed",
-      "letter.viewRaw",
-      "letter.viewComparison",
-      "letter.rawDraftBadge",
-      "letter.processedBadge",
-      "letter.copyRaw",
-      "letter.restoreRaw",
-      "letter.restoredNotice",
-      "review.comparisonTitle",
-      "review.tabProcessed",
-      "review.tabRaw",
-      "review.tabComparison",
-      "review.rawNotice",
-      "review.comparisonHint",
-      "review.editInEditor",
+      "letter.copy",
+      "letter.status.DRAFT",
+      "letter.status.PENDING",
+      "letter.status.APPROVED",
+      "letter.status.REJECTED",
+      "letter.status.ROUTED_TO_SUPPORT",
       "write.privacyAssuranceBadge",
       "comment.title",
       "comment.subtitle",
@@ -238,7 +230,6 @@ describe("i18n preferences", () => {
       "nav.mobileAriaLabel",
       "nav.actionsAriaLabel",
       "shell.footerComplianceBadge",
-      "home.resonanceCapSuffix",
       "home.philosophyAriaLabel",
       "home.slowLoopBadge",
       "home.stepBadge",

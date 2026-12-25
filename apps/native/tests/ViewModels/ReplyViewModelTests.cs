@@ -706,6 +706,25 @@ public sealed class ReplyComposerViewModelTests : IDisposable
         Assert.Equal(0, _vm.Clock.ActiveTimers);
     }
 
+    /// <summary>One letter more than a person may hold is refused as a plain conflict: the field says which.</summary>
+    [Fact]
+    public async Task A_letter_too_many_says_what_to_do_first()
+    {
+        _vm.On("POST", $"/api/v1/letters/{LetterId}/claim", _ => Responses.Json(HttpStatusCode.Conflict,
+            """{"error":{"code":"CONFLICT","fields":[{"field":"claim","code":"too_many_active"}]}}"""));
+        var vm = new ReplyComposerViewModel(_vm.Api, _vm.Config, _vm.Navigator, _vm.Accessibility, _vm.Haptics, _vm.MainThread,
+            _vm.Messenger, _vm.I18n, _vm.Clock);
+        vm.ApplyParameters(new Dictionary<string, object> { [NavParams.LetterId] = LetterId });
+
+        await vm.OnAppearingAsync();
+
+        Assert.True(vm.IsTooManyHeld);
+        Assert.False(vm.HasError);
+        Assert.Equal(_vm.I18n.Format(LocaleKeys.ReplyTooManyHeldDesc, ("minutes", BuildDefaults.LeaseDurationMinutes)), vm.TooManyHeldText);
+        Assert.DoesNotContain("{", vm.TooManyHeldText, StringComparison.Ordinal);
+        Assert.Equal(0, _vm.Clock.ActiveTimers);
+    }
+
     [Fact]
     public async Task Reserved_by_another_states_the_configured_lease()
     {

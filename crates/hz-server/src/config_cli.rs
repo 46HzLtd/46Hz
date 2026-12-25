@@ -1157,7 +1157,7 @@ fn consequences(
     }
     if changed.iter().any(|c| c == "HZ_MIGRATION_CODE_PEPPER") && had("HZ_MIGRATION_CODE_PEPPER") {
         warnings.push(
-            "HZ_MIGRATION_CODE_PEPPER changed: every 46HZ- migration code users hold stops working after the restart".to_owned(),
+            "HZ_MIGRATION_CODE_PEPPER changed: every letterbox key (46HZ-XXXX-XXXX) users hold stops working after the restart".to_owned(),
         );
     }
     if changed.iter().any(|c| c == "HZ_SETTINGS_ENCRYPTION_KEY")

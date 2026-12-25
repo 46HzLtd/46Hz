@@ -9,7 +9,6 @@ import { useI18n } from "@/lib/i18n/context";
 interface LetterInteractiveReaderProps {
   letterId: string;
   processedText: string;
-  rawText: string;
   isAuthor: boolean;
   maskContent: boolean;
   pendingMasking?: boolean;
@@ -25,7 +24,6 @@ interface LetterInteractiveReaderProps {
 export function LetterInteractiveReader({
   letterId,
   processedText,
-  rawText,
   isAuthor,
   maskContent,
   pendingMasking = false,
@@ -51,7 +49,6 @@ export function LetterInteractiveReader({
     <div>
       <LetterContentViewer
         processedText={processedText}
-        rawText={rawText}
         isAuthor={isAuthor}
         maskContent={maskContent}
         pendingMasking={pendingMasking}

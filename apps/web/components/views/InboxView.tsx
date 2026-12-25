@@ -212,7 +212,7 @@ export function InboxView() {
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge tone="neutral">{t("inbox.othersLetter")}</StatusBadge>
                           <StatusBadge tone={reply.status === "APPROVED" ? "good" : "neutral"}>
-                            {t(`status.${reply.status}`)}
+                            {t(`letter.status.${reply.status}`)}
                           </StatusBadge>
                           {reply.maskState === "PENDING" ? (
                             <StatusBadge tone="warning">{t("letter.maskingPending")}</StatusBadge>

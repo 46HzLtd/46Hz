@@ -18,8 +18,8 @@ public sealed record SparkItem(string Id, string Text, string Prompt);
 /// (hidden when the server disables them), the advisory on-device safety preview (PII and crisis lexicon,
 /// debounced) and <c>POST /letters/preview</c> → review screen.
 /// </summary>
-public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<LetterSubmittedMessage>, IRecipient<LetterboxLeftMessage>,
-    IRecipient<ConsentRenewedMessage>
+public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<LetterSubmittedMessage>, IRecipient<LetterDiscardedMessage>,
+    IRecipient<LetterboxLeftMessage>, IRecipient<ConsentRenewedMessage>
 {
     public static readonly TimeSpan SafetyDebounce = TimeSpan.FromMilliseconds(350);
 
@@ -56,6 +56,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
         _time = timeProvider ?? TimeProvider.System;
         ArgumentNullException.ThrowIfNull(messenger);
         messenger.Register<LetterSubmittedMessage>(this);
+        messenger.Register<LetterDiscardedMessage>(this);
         messenger.Register<LetterboxLeftMessage>(this);
         messenger.Register<ConsentRenewedMessage>(this);
         Moods = [.. MoodKeys.Select(m => new OptionItem<string>(i18n, m.Id, m.Key))];
@@ -75,6 +76,12 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     public string LengthHint => LetterPresentation.LengthHint(I18n, _config, Text);
 
     public string OperatorTrust => LetterPresentation.Trust(I18n, _config);
+
+    /// <summary>Who sees what is written, and, unless the server says that AI is off, that an AI company gets the masked
+    /// text too.</summary>
+    public string PrivacyAssuranceText => _config.MayUseAi
+        ? T(LocaleKeys.WritePrivacyAssurance) + "\n" + T(LocaleKeys.WritePrivacyAssuranceAi)
+        : T(LocaleKeys.WritePrivacyAssurance);
 
     [ObservableProperty]
     public partial bool ShowTrust { get; private set; }
@@ -158,6 +165,7 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     {
         await _config.GetAsync();
         OnPropertyChanged(nameof(OperatorTrust));
+        OnPropertyChanged(nameof(PrivacyAssuranceText));
         OnPropertyChanged(nameof(LengthHint));
         OnPropertyChanged(nameof(MaxLength));
         OnPropertyChanged(nameof(IsTooShort));
@@ -321,6 +329,8 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
     private Task OpenExitAsync() => _navigator.GoToAsync(AppRoutes.Exit);
 
     public void Receive(LetterSubmittedMessage message) => Clear();
+
+    public void Receive(LetterDiscardedMessage message) => Clear();
 
     public void Receive(ConsentRenewedMessage message) => DropConsentError();
 

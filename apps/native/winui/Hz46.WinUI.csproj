@@ -107,7 +107,6 @@
     <Content Include="$(HzRepoRoot)apps\web\fonts\NanumSquareRoundOTFB.otf" Link="Assets\Fonts\NanumSquareRoundOTFB.otf" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(HzRepoRoot)apps\web\fonts\NanumSquareRoundOTFEB.otf" Link="Assets\Fonts\NanumSquareRoundOTFEB.otf" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(HzRepoRoot)apps\web\fonts\MaruBuri-Regular.otf" Link="Assets\Fonts\MaruBuri-Regular.otf" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="$(HzRepoRoot)apps\web\fonts\MaruBuri-SemiBold.otf" Link="Assets\Fonts\MaruBuri-SemiBold.otf" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(HzRepoRoot)apps\web\fonts\LICENSE.txt" Link="Assets\Fonts\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- Simplified Chinese: Resource Han Rounded SC (a 46Hz subset, SIL OFL 1.1; the licence travels with the files). -->
     <Content Include="$(HzRepoRoot)apps\web\fonts\ResourceHanRoundedSC-Regular.ttf" Link="Assets\Fonts\ResourceHanRoundedSC-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
