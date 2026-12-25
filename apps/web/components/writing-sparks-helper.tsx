@@ -20,6 +20,7 @@ export function WritingSparksHelper({
   const [loading, setLoading] = useState(false);
   const [sparks, setSparks] = useState<Array<{ id: string; text: string; prompt: string }>>([]);
   const [tags, setTags] = useState<string[]>([]);
+  const [cameEmpty, setCameEmpty] = useState(false);
   const { publicConfig } = useConfig();
 
   const moodOptions = [
@@ -31,12 +32,15 @@ export function WritingSparksHelper({
 
   async function handleFetchSparks() {
     setLoading(true);
+    setCameEmpty(false);
     try {
       const data = await writingSparks({ mood: selectedMood, language: locale === "debug" ? null : locale });
       setSparks(data.sparks || []);
       setTags(data.suggestedEmotionTags || []);
+      setCameEmpty(!data.sparks?.length);
     } catch {
-      // Gracefully silent; fallback will be handled by UI
+      // The lines of an earlier press stay.
+      setCameEmpty(true);
     } finally {
       setLoading(false);
     }
@@ -108,6 +112,11 @@ export function WritingSparksHelper({
           );
         })}
       </div>
+
+      {/* No model behind the server, or it is failing: a press never ends in silence. */}
+      <p role="status" className={cameEmpty ? "mt-3 text-sm leading-relaxed text-foreground" : "sr-only"}>
+        {cameEmpty ? t("write.aiSparksNone") : ""}
+      </p>
 
       {/* Sparks List */}
       {sparks.length > 0 && (

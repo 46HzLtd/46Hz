@@ -6,7 +6,8 @@
 //!   non-object is `422` (`*`/`type`).
 //! - [`Fields`]: typed reads with the field-code vocabulary (`type`, `enum`,
 //!   `length_{min}_{max}`, …). Wrong JSON types are `422 type`, never `400`.
-//!   Strings are trimmed and lengths count UTF-16 code units (zod parity).
+//!   Strings are trimmed, their line ends become `\n`, and lengths count
+//!   UTF-16 code units (zod parity).
 //!
 //! Handlers parse with `Fields` and call [`Fields::finish`]; request DTOs in
 //! [`crate::api`] exist for the OpenAPI document.
@@ -16,6 +17,7 @@ use axum::extract::{FromRequest, FromRequestParts, Request};
 use axum::http::header;
 use axum::http::request::Parts;
 use hz_core::settings::FieldError;
+use hz_core::text::unix_lines;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -210,10 +212,10 @@ impl<'a> Fields<'a> {
         !self.errors.is_empty()
     }
 
-    /// Optional string (trimmed); a non-string is `type`.
+    /// Optional string (trimmed, line ends as `\n`); a non-string is `type`.
     pub fn opt_string(&mut self, key: &str) -> Option<String> {
         match self.raw(key)? {
-            Value::String(s) => Some(s.trim().to_owned()),
+            Value::String(s) => Some(unix_lines(s.trim()).into_owned()),
             _ => {
                 self.push(key, "type");
                 None
@@ -412,6 +414,7 @@ mod tests {
             "n": 5,
             "big": 99,
             "emoji": "😀😀",
+            "lines": "one\rtwo\r\nthree\n",
             "nil": null
         });
         let obj = obj.as_object().unwrap();
@@ -428,6 +431,16 @@ mod tests {
             f.string_len("emoji", 4, 4).as_deref(),
             Some("😀😀"),
             "UTF-16 units"
+        );
+        assert_eq!(
+            f.string_len("lines", 13, 13).as_deref(),
+            Some("one\ntwo\nthree"),
+            "a line end is one unit, whichever kind was sent"
+        );
+        assert_eq!(
+            f.verbatim_string("lines").as_deref(),
+            Some("one\rtwo\r\nthree\n"),
+            "credentials are read as typed"
         );
         assert!(!f.has_errors());
         f.string("missing");

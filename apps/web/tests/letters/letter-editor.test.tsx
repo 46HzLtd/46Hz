@@ -8,9 +8,11 @@ import { getPublicConfig, previewLetter } from "@/lib/api/endpoints";
 import { ConfigValidationDefaults, type PublicConfig } from "@/lib/api/types.gen";
 import { ConfigProvider } from "@/lib/config/provider";
 import { translate } from "@/lib/i18n";
+import { forgetUnsentLetter } from "@/lib/unsent-letter";
 
 afterEach(() => {
   vi.clearAllMocks();
+  forgetUnsentLetter();
 });
 
 // The editor posts through the typed API client and navigates with the app router.

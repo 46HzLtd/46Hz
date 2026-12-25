@@ -75,6 +75,7 @@
                     </FlexLayout>
                     <Button Text="{i18n:Translate Key=write.aiSparksGet}" Command="{Binding GetSparksCommand}" Style="{StaticResource SecondaryButton}" />
                     <Label Text="{i18n:Translate Key=write.aiSparksLoading}" IsVisible="{Binding IsLoadingSparks}" Style="{StaticResource Muted}" />
+                    <Label Text="{Binding SparksStatus}" IsVisible="{Binding HasNoSparks}" />
                     <VerticalStackLayout BindableLayout.ItemsSource="{Binding Sparks}" Spacing="8">
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="vm:SparkItem">

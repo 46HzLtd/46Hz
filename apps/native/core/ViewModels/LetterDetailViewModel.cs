@@ -6,6 +6,7 @@ using Hz46.Core.Api;
 using Hz46.Core.Generated;
 using Hz46.Core.I18n;
 using Hz46.Core.Localization;
+using Hz46.Core.Safety;
 using Hz46.Core.Session;
 using Hz46.Core.Vault;
 
@@ -509,8 +510,9 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
             IsConfirmingRetainedDelete = false;
         }
         ProcessedText = detail.ProcessedText ?? string.Empty;
+        // As on the web, a translation is offered for what another person wrote in another language than the screen's.
         Translation = new TranslationViewModel(I18n, ProcessedText,
-            !detail.Masked && _config.TranslationEnabled && detail.Language != I18n.CurrentLocale ? _api : null, detail.Id);
+            !detail.IsAuthor && !detail.Masked && OffersTranslation(ProcessedText) ? _api : null, detail.Id);
         Status = detail.Status;
         IsMasked = detail.Masked;
         IsCounselorPool = detail.Pool == LetterPool.Counselor;
@@ -533,7 +535,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
                 reply.FeedbackGiven, reply.IsMine ? reply.Status : null, isFromCounselor: reply.FromCounselor == true)
             {
                 Translation = new TranslationViewModel(I18n, reply.CoachedText,
-                    _config.TranslationEnabled && !reply.IsMine ? _api : null, reply.Id,
+                    !reply.IsMine && OffersTranslation(reply.CoachedText) ? _api : null, reply.Id,
                     TranslationTargetType.Reply, detail.IsAuthor ? reply.AutoTranslation : null),
                 CanGiveFeedback = detail.IsAuthor && !reply.IsMine,
                 CanDelete = reply.IsMine && reply.FromCounselor != true,
@@ -834,6 +836,9 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         });
     }
 
+    private bool OffersTranslation(string text) =>
+        _config.TranslationEnabled && TextLanguage.NeedsTranslation(text, I18n.CurrentLocale);
+
     [RelayCommand]
     private async Task AddCommentAsync()
     {
@@ -845,8 +850,8 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         CommentErrorKey = null;
         await RunAsync(async () => created = await _api.CreateCommentAsync(letterId, new CreateCommentRequest
         {
-            Content = NewCommentText.Trim(),
-            SelectedText = string.IsNullOrWhiteSpace(NewCommentQuote) ? null : NewCommentQuote.Trim(),
+            Content = LineEnds.Unix(NewCommentText.Trim()),
+            SelectedText = string.IsNullOrWhiteSpace(NewCommentQuote) ? null : LineEnds.Unix(NewCommentQuote.Trim()),
         }), ex =>
         {
             CommentErrorKey = ErrorKeyFor(ex);

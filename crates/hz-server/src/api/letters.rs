@@ -23,7 +23,9 @@ use super::{rfc3339, rfc3339_opt};
 #[serde(rename_all = "camelCase")]
 pub struct LetterDraft {
     pub id: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub raw_text: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub processed_text: String,
     pub emotion_tags: Vec<String>,
     pub situation_tags: Vec<String>,
@@ -126,6 +128,7 @@ pub struct ConfirmedLetter {
     pub id: String,
     pub status: LetterStatus,
     pub risk_level: RiskLevel,
+    #[serde(serialize_with = "super::text_lines")]
     pub processed_text: String,
     /// Later reads hide this letter's text (as `masked` on inbox cards and the
     /// letter page), so clients must not keep a copy of it.
@@ -157,6 +160,7 @@ pub struct InboxLetter {
     pub id: String,
     /// `null` when `masked`.
     #[schema(required = true)]
+    #[serde(serialize_with = "super::opt_text_lines")]
     pub processed_text: Option<String>,
     pub masked: bool,
     pub emotion_tags: Vec<String>,
@@ -209,6 +213,7 @@ pub struct SentReplyDto {
     pub id: String,
     pub letter_id: String,
     pub status: ReplyStatus,
+    #[serde(serialize_with = "super::text_lines")]
     pub coached_text: String,
     #[schema(format = DateTime)]
     pub created_at: String,
@@ -239,6 +244,7 @@ impl SentReplyDto {
 pub struct ReceivedReplyDto {
     pub id: String,
     pub letter_id: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub coached_text: String,
     #[schema(format = DateTime)]
     pub delivered_at: String,
@@ -344,6 +350,7 @@ pub struct ReplyView {
     /// Written by the viewer.
     pub is_mine: bool,
     pub status: ReplyStatus,
+    #[serde(serialize_with = "super::text_lines")]
     pub coached_text: String,
     #[schema(format = DateTime)]
     pub created_at: String,
@@ -426,7 +433,9 @@ pub struct CommentView {
     pub is_mine: bool,
     /// Comment author or letter author.
     pub can_delete: bool,
+    #[serde(serialize_with = "super::text_lines")]
     pub selected_text: String,
+    #[serde(serialize_with = "super::text_lines")]
     pub content: String,
     #[schema(format = DateTime)]
     pub created_at: String,
@@ -477,9 +486,11 @@ pub struct LetterDetailResponse {
     pub pool: Option<LetterPool>,
     /// `null` when masked.
     #[schema(required = true)]
+    #[serde(serialize_with = "super::opt_text_lines")]
     pub processed_text: Option<String>,
     /// Author only, `null` when masked.
     #[schema(required = true)]
+    #[serde(serialize_with = "super::opt_text_lines")]
     pub raw_text: Option<String>,
     pub resonance: ResonanceState,
     /// Newest first. Empty when masked, except that the author of a

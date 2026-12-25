@@ -2409,6 +2409,7 @@
   "write.aiSparksMoodAshamed": "Self-blame / Heavy",
   "write.aiSparksMoodBurnout": "Burnout / Exhausted",
   "write.aiSparksMoodLonely": "Lonely / Isolated",
+  "write.aiSparksNone": "No first lines came this time. You can start with whatever comes to mind.",
   "write.aiSparksRecommendedTags": "Recommended Tags:",
   "write.aiSparksTitle": "AI opening lines",
   "write.counter": "{current} / min {min} chars",

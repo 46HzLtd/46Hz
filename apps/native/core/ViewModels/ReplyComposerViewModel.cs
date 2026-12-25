@@ -7,6 +7,7 @@ using Hz46.Core.Api;
 using Hz46.Core.Generated;
 using Hz46.Core.I18n;
 using Hz46.Core.Localization;
+using Hz46.Core.Safety;
 
 namespace Hz46.Core.ViewModels;
 
@@ -283,7 +284,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         {
             Letter = claim.Letter;
             Translation = new TranslationViewModel(I18n, LetterText,
-                _config.TranslationEnabled && Letter.Language != I18n.CurrentLocale ? _api : null, letterId);
+                _config.TranslationEnabled && TextLanguage.NeedsTranslation(LetterText, I18n.CurrentLocale) ? _api : null, letterId);
             OnPropertyChanged(nameof(LetterText));
             OnPropertyChanged(nameof(DesiredReplyTypeText));
             OnPropertyChanged(nameof(Tags));
@@ -582,7 +583,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         await RunAsync(async () => coach = await _api.CoachReplyAsync(new CoachRequest
         {
             LetterId = letterId,
-            ReplyText = ReplyText,
+            ReplyText = LineEnds.Unix(ReplyText),
             Language = I18n.CurrentLocale,
         }), ex => HandleLeaseError(ex) || HandlePeerRefusal(ex));
         if (coach is null || LetterId != letterId)
@@ -649,9 +650,9 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         {
             return;
         }
-        var final = string.IsNullOrWhiteSpace(CoachedText) ? ReplyText : CoachedText;
+        var final = LineEnds.Unix(string.IsNullOrWhiteSpace(CoachedText) ? ReplyText : CoachedText);
         SubmitReplyResponse? submitted = null;
-        var raw = ReplyText;
+        var raw = LineEnds.Unix(ReplyText);
         Volatile.Write(ref _submitting, true);
         try
         {
