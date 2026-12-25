@@ -116,6 +116,7 @@ export function ConsentView() {
         >
           <SensitiveConsent
             intro={t("consent.renewIntro")}
+            showChanges
             refuse={t("consent.renewRefuse")}
             requiredText={t("consent.renewRequired")}
             policyNote={t("consent.renewPolicyNote")}

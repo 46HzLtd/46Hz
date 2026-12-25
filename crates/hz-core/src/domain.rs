@@ -101,8 +101,9 @@ pub const SENSITIVE_CONSENT_VERSION: &str = "2026-12-03";
 
 /// The oldest consent this build still accepts, or `None` while every consent
 /// ever given is still good. `Some` only in the commit that changes what the
-/// consent covers: the text, `onboarding.consentVersion`,
-/// [`SENSITIVE_CONSENT_VERSION`] and this then say the same version. A person
+/// consent covers: the text, the summary of what changed (`consent.changes`),
+/// `onboarding.consentVersion`, [`SENSITIVE_CONSENT_VERSION`] and this then
+/// say the same version. A person
 /// whose stored consent is older is asked again
 /// ([`needs_consent_renewal`]); until they agree they send nothing new, and
 /// still read, delete, report and get help.

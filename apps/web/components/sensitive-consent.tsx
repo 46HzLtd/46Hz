@@ -4,7 +4,7 @@ import Link from "next/link";
 import { AlertCircle, ArrowRight, RotateCcw } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { useConfig } from "@/lib/config/provider";
-import { consentRetention } from "@/lib/consent";
+import { consentChanges, consentRetention } from "@/lib/consent";
 import { useI18n } from "@/lib/i18n/context";
 import { cn } from "@/lib/utils";
 
@@ -14,10 +14,12 @@ export type ConsentProblem = "required" | "unavailable";
 /**
  * The separate consent to the processing of sensitive information: purpose, items, retention with the server's live
  * months, the right to refuse, a link to the full privacy policy, and the box to tick. The sign-up and the page that
- * asks again show this one block, so both ask for the same wording (`onboarding.consentVersion`).
+ * asks again show this one block, so both ask for the same wording (`onboarding.consentVersion`). Asked again, it says
+ * first what changed, in short.
  */
 export function SensitiveConsent({
   intro,
+  showChanges = false,
   refuse,
   requiredText,
   policyNote,
@@ -29,6 +31,8 @@ export function SensitiveConsent({
 }: {
   /** The first sentence: why it is asked now. */
   intro: string;
+  /** Sums up what changed since the wording agreed to before (`consent.changes`). */
+  showChanges?: boolean;
   /** What refusing means here. */
   refuse: string;
   /** Said at the box when it was left unchecked. */
@@ -83,6 +87,16 @@ export function SensitiveConsent({
         </span>
       </legend>
       <p className="text-xs leading-relaxed text-muted-foreground">{intro}</p>
+      {showChanges ? (
+        <div data-testid="consent-changes" className="mt-3 rounded-xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm leading-relaxed text-foreground">
+          <h2 className="font-semibold">{t("consent.changesTitle")}</h2>
+          <ul className="mt-1.5 list-disc space-y-1 ps-5">
+            {consentChanges(t("consent.changes")).map((change) => (
+              <li key={change}>{change}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <dl className="mt-3 space-y-3 text-xs leading-relaxed">
         {rows.map(([label, body]) => (
           <div key={label}>

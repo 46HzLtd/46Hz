@@ -106,7 +106,7 @@
   - 문구를 바꾸면 세 로캘의 `onboarding.consentVersion`과 `hz_core::SENSITIVE_CONSENT_VERSION`을 함께 올려요(둘이 다르면 `hz-core` 테스트가 실패해요).
   - 버전만 올리면 이미 편지함이 있는 이용자에게 다시 동의를 받지 않아요. 각 계정에는 그때 본 버전이 남아요.
 - **바뀐 내용에 다시 동의받기**
-  - 동의가 다루는 내용이 바뀌면 `hz_core::REQUIRED_CONSENT_VERSION`에 새 버전을 적어요. 문구, `onboarding.consentVersion`, `SENSITIVE_CONSENT_VERSION`과 같은 커밋에서 바꾸고, 지금은 비어 있어서 아무에게도 묻지 않아요. 운영자가 설정으로 켜거나 끌 수 없어요.
+  - 동의가 다루는 내용이 바뀌면 `hz_core::REQUIRED_CONSENT_VERSION`에 새 버전을 적어요. 문구, `onboarding.consentVersion`, `SENSITIVE_CONSENT_VERSION`과 같은 커밋에서 바꾸고, 지금은 비어 있어서 아무에게도 묻지 않아요. 운영자가 설정으로 켜거나 끌 수 없어요. 다시 동의하는 화면은 바뀐 내용 요약(`consent.changes`, 한 줄에 한 가지)을 먼저 보여 주고 전체 문구를 이어서 보여 줘요. 요약에는 가장 오래된 동의부터 지금까지 바뀐 점을 모두 적고, 제목의 날짜(`consent.changesTitle`)를 새 버전으로 바꿔요(다르면 `hz-core` 테스트가 실패해요).
   - 그보다 앞선 버전에 동의한 사람은 다시 동의할 때까지 새 편지·답장·구절 댓글을 쓰거나 답장할 편지를 맡을 수 없어요(`403 CONSENT_REQUIRED`). 읽기, 지우기, 신고, 설정, "내 기록", 지원 안내는 그대로 열려 있어요.
   - 다시 동의하는 화면은 웹 `/settings/consent`와 두 앱에 있어요(`POST /api/v1/session/consent`). 쓰던 글은 지워지지 않아요: 웹은 글을 쓰는 화면에서 새 탭으로, Android는 쓰던 화면 위에, Windows는 대화 상자로 열어요. 두 앱에서 지원 안내(EXIT)를 열었다가 돌아와도 쓰던 글은 그대로예요.
   - 이 화면이 없는 예전 앱은 이유를 말해 주지 못해요. "요청을 이해하지 못했다"는 일반 오류만 보이고 업데이트하기 전에는 새 글을 쓸 수 없어요. 새 버전을 요구하기 전에 이 화면이 있는 앱이 이용자에게 닿았는지 먼저 확인해 주세요.

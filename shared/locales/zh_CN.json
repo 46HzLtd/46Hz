@@ -1063,6 +1063,8 @@
   "consent.banner": "敏感信息处理的同意内容已变更。重新同意后即可继续写信和回信。",
   "consent.bannerLink": "查看变更内容",
   "consent.bannerLinkNewTab": "查看变更内容（新标签页）",
+  "consent.changes": "新增：如果有人生命面临紧迫危险、警察或消防部门提出请求，在救援确有需要的范围内，我们可能会提供您写下的内容。",
+  "consent.changesTitle": "变更摘要（2026-12-03）",
   "consent.renewClose": "返回刚才的页面",
   "consent.renewDone": "您的同意已是最新。如有正在撰写的内容，可回到原页面继续。",
   "consent.renewIntro": "同意内容已变更。如需继续写信和回信，请阅读变更后的内容并重新同意。",

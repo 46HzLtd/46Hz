@@ -1063,6 +1063,8 @@
   "consent.banner": "What you consent to has changed. Consent again to go on writing letters and replies.",
   "consent.bannerLink": "See what changed",
   "consent.bannerLinkNewTab": "See what changed (new tab)",
+  "consent.changes": "Added: if the police or fire service ask because a life is in imminent danger, what you wrote may be provided, only as far as the rescue needs it.",
+  "consent.changesTitle": "What changed, in short (2026-12-03)",
   "consent.renewClose": "Back to where you were",
   "consent.renewDone": "Your consent is up to date. If you were writing something, go on where you left it.",
   "consent.renewIntro": "What you consent to has changed. To go on writing letters and replies, please read the new wording and consent again.",
