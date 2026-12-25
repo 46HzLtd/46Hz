@@ -43,7 +43,7 @@ public sealed class DialogService : IDialogs
 
     /// <summary>
     /// The consent asked again, over the page something was being written on: the page and what was typed stay as they are
-    /// (a screen pushed over it would make the frame drop them). "Consent" waits for the server's answer and closes the
+    /// (a screen pushed on the frame would make it drop them). "Consent" waits for the server's answer and closes the
     /// dialog only when it was taken. Returns whether the person asked for the support resources instead.
     /// </summary>
     public async Task<bool> ShowConsentAsync(ConsentViewModel viewModel, string title, string agree, string close)

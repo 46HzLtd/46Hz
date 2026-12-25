@@ -52,7 +52,7 @@
                         <FontIcon Glyph="&#xE70F;" />
                     </AppBarButton.Icon>
                     <AppBarButton.KeyboardAccelerators>
-                        <KeyboardAccelerator Key="N" Modifiers="Control" />
+                        <KeyboardAccelerator Key="N" Invoked="Write_Invoked" Modifiers="Control" />
                     </AppBarButton.KeyboardAccelerators>
                 </AppBarButton>
             </CommandBar>

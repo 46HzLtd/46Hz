@@ -196,7 +196,7 @@
                         Content="{x:Bind Strings.ReviewSubmit, Mode=OneWay}"
                         Style="{StaticResource HzAccentButtonStyle}">
                         <Button.KeyboardAccelerators>
-                            <KeyboardAccelerator Key="Enter" Modifiers="Control" />
+                            <KeyboardAccelerator Key="Enter" Invoked="Confirm_Invoked" Modifiers="Control" />
                         </Button.KeyboardAccelerators>
                     </Button>
                     <!-- Collapsed while idle: an inactive ring stays in the accessibility tree. -->

@@ -81,6 +81,9 @@ public sealed partial class MainWindow : Window
     /// <summary>The root frame: pre-session screens, then the shell page.</summary>
     public Frame RootFrame => RootHost;
 
+    /// <summary>Where EXIT shows over a pre-session screen.</summary>
+    public Frame RootExitFrame => RootExitHost;
+
     /// <summary>An element that always has an automation peer, for announcements made while nothing has focus.</summary>
     public UIElement AnnouncementSource => AppTitleBar;
 
@@ -118,7 +121,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void TitleBar_BackRequested(TitleBar sender, object args) => _ = _navigator.GoBackAsync();
+    private void TitleBar_BackRequested(TitleBar sender, object args) => _ = _navigator.LeaveScreenAsync();
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args) => _navigator.Shell?.TogglePane();
 

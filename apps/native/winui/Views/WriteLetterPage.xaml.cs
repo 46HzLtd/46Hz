@@ -70,6 +70,9 @@ public sealed partial class WriteLetterPage : HzPage
         }
     }
 
+    /// <summary>Ctrl+Enter elsewhere on the page.</summary>
+    private void Review_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args) => RunShortcut(args, Vm.ReviewCommand);
+
     private void RootGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         var twoColumns = e.NewSize.Width >= TwoColumnMinWidth;
@@ -129,7 +132,7 @@ public sealed partial class WriteLetterPage : HzPage
         {
             var text = string.Join(' ', _newSafetyNotes);
             _newSafetyNotes.Clear();
-            App.GetService<IAccessibility>().Announce(text);
+            Say(text);
         });
     }
 

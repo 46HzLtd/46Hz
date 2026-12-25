@@ -36,6 +36,9 @@ public abstract partial class HzPage : Page
     /// page's own, so a change made while the page is away is said when it comes back).</summary>
     private bool _watchingNotice;
 
+    /// <summary>What the page has to say while it is out of sight (the last of it): said when it is in front again.</summary>
+    private Action? _unsaid;
+
     protected HzPage()
     {
         Loaded += OnFirstLoaded;
@@ -77,6 +80,7 @@ public abstract partial class HzPage : Page
             return;
         }
         _current = true;
+        _unsaid = null;
         if (!_watchingNotice && target is ViewModelBase viewModel)
         {
             viewModel.PropertyChanged += OnTargetChanged;
@@ -90,6 +94,17 @@ public abstract partial class HzPage : Page
             parameters = parameters.Where(p => p.Key != NavParams.Notice).ToDictionary(p => p.Key, p => p.Value);
         }
         target.ApplyParameters(parameters);
+        await AppearAsync(target);
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        Leave();
+    }
+
+    private async Task AppearAsync(INavigationTarget target)
+    {
         try
         {
             await target.OnAppearingAsync();
@@ -100,12 +115,69 @@ public abstract partial class HzPage : Page
         }
     }
 
-    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    /// <summary>The page is left.</summary>
+    internal void Leave()
     {
-        base.OnNavigatedFrom(e);
         _current = false;
         Target?.OnDisappearing();
     }
+
+    /// <summary>EXIT was laid over this page (<see cref="ExitCover"/>), which stays as it is out of sight.</summary>
+    internal void Cover()
+    {
+        _current = false;
+        OnCovered();
+    }
+
+    /// <summary>EXIT over this page closed: the same page is in front again.</summary>
+    internal async void Uncover()
+    {
+        if (_current)
+        {
+            return;
+        }
+        AppTrace.Write("returned " + GetType().Name);
+        OnUncovered();
+        if (Target is not { } target)
+        {
+            return;
+        }
+        _current = true;
+        // What changed meanwhile is said now, behind the screen's title or the control focus goes back to.
+        AnnounceNoticeSoon();
+        if (_unsaid is { } say)
+        {
+            _unsaid = null;
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => SayInFront(say));
+        }
+        await AppearAsync(target);
+    }
+
+    /// <summary>What the page does when EXIT covers it: as when it is left, but a page can keep what must not be lost.</summary>
+    protected virtual void OnCovered() => Target?.OnDisappearing();
+
+    protected virtual void OnUncovered()
+    {
+    }
+
+    /// <summary>
+    /// Says something of this page to a screen reader while it is in front; under EXIT it waits until the page is back. A
+    /// transfer code or a lost reservation must not be read out over the helplines.
+    /// </summary>
+    protected void SayInFront(Action say)
+    {
+        ArgumentNullException.ThrowIfNull(say);
+        if (_current)
+        {
+            say();
+        }
+        else
+        {
+            _unsaid = say;
+        }
+    }
+
+    protected void Say(string text) => SayInFront(() => App.GetService<IAccessibility>().Announce(text));
 
     // ---- the screen's notice, said once ----
 
@@ -237,11 +309,11 @@ public abstract partial class HzPage : Page
     /// Has a screen reader read <paramref name="element"/> (a polite live region) once it shows: setting
     /// AutomationProperties.LiveSetting alone announces nothing, the LiveRegionChanged event does.
     /// </summary>
-    protected void AnnounceWhenShown(FrameworkElement element) => DispatcherQueue.TryEnqueue(() =>
+    protected void AnnounceWhenShown(FrameworkElement element) => SayInFront(() => DispatcherQueue.TryEnqueue(() =>
     {
         var peer = FrameworkElementAutomationPeer.FromElement(element) ?? FrameworkElementAutomationPeer.CreatePeerForElement(element);
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-    });
+    }));
 
     /// <summary>Runs a command from an item button or a list click, unless it is still running (a double click).</summary>
     protected static void Run(System.Windows.Input.ICommand command, object? parameter)
@@ -249,6 +321,20 @@ public abstract partial class HzPage : Page
         if (command.CanExecute(parameter))
         {
             command.Execute(parameter);
+        }
+    }
+
+    /// <summary>
+    /// Runs a command from the page's keyboard shortcut, only while the page is in front: under EXIT it is hidden but still
+    /// there, and Ctrl+Enter must not send a letter nobody sees.
+    /// </summary>
+    protected void RunShortcut(KeyboardAcceleratorInvokedEventArgs args, System.Windows.Input.ICommand command)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        args.Handled = true;
+        if (_current)
+        {
+            Run(command, null);
         }
     }
 

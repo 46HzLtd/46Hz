@@ -134,6 +134,19 @@ public sealed partial class InboxPage : HzPage
         base.OnNavigatedFrom(e);
     }
 
+    /// <summary>The letter in the detail pane goes out of sight and comes back with the inbox.</summary>
+    protected override void OnCovered()
+    {
+        base.OnCovered();
+        (DetailHost.Content as HzPage)?.Cover();
+    }
+
+    protected override void OnUncovered()
+    {
+        base.OnUncovered();
+        (DetailHost.Content as HzPage)?.Uncover();
+    }
+
     private static Dictionary<string, object> LetterParameters(string letterId) => new() { [NavParams.LetterId] = letterId };
 
     private void RootGrid_SizeChanged(object sender, SizeChangedEventArgs e) => SetTwoPane(e.NewSize.Width >= TwoPaneMinWidth);
@@ -316,6 +329,9 @@ public sealed partial class InboxPage : HzPage
     // ---- keeping focus when Retry's error bar closes under it ----
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => Run(Vm.RefreshCommand, null);
+
+    /// <summary>Ctrl+N.</summary>
+    private void Write_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args) => RunShortcut(args, Vm.WriteCommand);
 
     private void Vm_PropertyChanging(object? sender, PropertyChangingEventArgs e)
     {

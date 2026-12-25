@@ -82,7 +82,8 @@ public sealed class WinUiClipboard(DispatcherMainThread mainThread) : Hz46.Core.
 /// <summary>
 /// Hotline calls. A PC usually cannot dial: only when a <c>tel:</c> handler exists (for example a paired phone) is
 /// dialing reported as supported; otherwise the view model copies the number and says so. Only the bundled KR and CN
-/// numbers ever reach this class.
+/// numbers ever reach this class. A Debug build on a throwaway profile (<c>HZ46_DATA_DIR</c>, a test run) never hands a
+/// number over: a test once brought up a paired phone's "Call 109".
 /// </summary>
 public sealed class WinUiPhoneDialer : Hz46.Core.ViewModels.IPhoneDialer
 {
@@ -92,7 +93,17 @@ public sealed class WinUiPhoneDialer : Hz46.Core.ViewModels.IPhoneDialer
 
     public bool IsSupported => _supported;
 
-    public void Open(string number) => _ = Launcher.LaunchUriAsync(new Uri("tel:" + number));
+    public void Open(string number)
+    {
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("HZ46_DATA_DIR") is { Length: > 0 })
+        {
+            AppTrace.Write("dial-blocked: a test run calls nobody");
+            return;
+        }
+#endif
+        _ = Launcher.LaunchUriAsync(new Uri("tel:" + number));
+    }
 
     private async Task DetectAsync()
     {

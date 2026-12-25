@@ -9,8 +9,8 @@ namespace Hz46.WinUI.Views;
 
 /// <summary>
 /// The signed-in shell. Choosing a navigation item goes to that section's root (the navigator clears the content
-/// frame); the selected item follows the page shown, including after going back. The offline banner follows the
-/// session router.
+/// frame), except EXIT, which is laid over the page in use; the selected item follows the page shown, including after
+/// going back. The offline banner follows the session router.
 /// </summary>
 public sealed partial class ShellPage : HzPage
 {
@@ -20,6 +20,7 @@ public sealed partial class ShellPage : HzPage
     public ShellPage()
     {
         InitializeComponent();
+        Exit = new ExitCover(ContentHost, ExitHost);
         ExitItem.Icon = ExitGlyph.Create(20);
         ContentHost.Navigated += (_, e) =>
         {
@@ -121,6 +122,9 @@ public sealed partial class ShellPage : HzPage
 
     public Frame ContentFrame => ContentHost;
 
+    /// <summary>EXIT over the content frame's page.</summary>
+    internal ExitCover Exit { get; }
+
     /// <summary>After every navigation of the content frame, and when the pane changes mode (the window updates its
     /// back and EXIT buttons).</summary>
     public event EventHandler? ContentNavigated;
@@ -136,6 +140,9 @@ public sealed partial class ShellPage : HzPage
     /// <summary>Pushes a screen (back returns to the current one).</summary>
     public void Push(Type page, IReadOnlyDictionary<string, object> parameters) =>
         ContentHost.Navigate(page, parameters, new DrillInNavigationTransitionInfo());
+
+    /// <summary>EXIT opened over the page, or closed: the pane shows where the user is.</summary>
+    internal void SelectCurrentSection() => SelectSection(WinUiNavigator.SectionOf(Exit.Page?.GetType()));
 
     public void TogglePane() => NavView.IsPaneOpen = !NavView.IsPaneOpen;
 
@@ -160,10 +167,10 @@ public sealed partial class ShellPage : HzPage
         {
             return;
         }
-        if (WinUiNavigator.SectionOf(ContentHost.Content?.GetType()) == route && !ContentHost.CanGoBack)
+        if (!Exit.IsOpen && WinUiNavigator.SectionOf(ContentHost.Content?.GetType()) == route && !ContentHost.CanGoBack)
         {
             return;
         }
-        _ = _navigator.GoToRootAsync(route);
+        _ = _navigator.OpenSectionAsync(route);
     }
 }

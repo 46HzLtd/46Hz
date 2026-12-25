@@ -170,8 +170,14 @@ public sealed partial class WriteLetterViewModel : ViewModelBase, IRecipient<Let
 
     public override void OnDisappearing()
     {
-        _debounce?.Dispose();
+        if (_debounce is null)
+        {
+            return;
+        }
+        // The last words typed are looked at now, not dropped: the letter comes back with its note.
+        _debounce.Dispose();
         _debounce = null;
+        AssessNow();
     }
 
     partial void OnTextChanged(string value)

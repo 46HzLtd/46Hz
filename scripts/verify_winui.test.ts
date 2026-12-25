@@ -1,5 +1,6 @@
 // Unit tests for the WinUI launch check's pure helpers: node --test scripts/verify_winui.test.ts
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   appBuildArgs,
@@ -370,5 +371,17 @@ describe("buildErrors / parseTasklist / describeExitCode", () => {
     assert.equal(describeExitCode(-1073741189), "-1073741189 (0xC000027B)");
     assert.equal(describeExitCode(null, "SIGTERM"), "signal SIGTERM");
     assert.equal(describeExitCode(null), "no exit code");
+  });
+});
+
+describe("the hotline buttons", () => {
+  // A test run must call nobody, and an app people install must never lose its way to a crisis line.
+  it("are held back only in a Debug build on a throwaway profile", () => {
+    const source = readFileSync(new URL("../apps/native/winui/Services/PlatformServices.cs", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    const open = /public void Open\(string number\)\n {4}\{\n([\s\S]*?)\n {4}\}\n/.exec(source)?.[1];
+    assert.ok(open, "WinUiPhoneDialer.Open");
+    const debugOnly = /#if DEBUG\n([\s\S]*?)#endif\n/.exec(open)?.[1] ?? "";
+    assert.match(debugOnly, /"HZ46_DATA_DIR"[\s\S]*return;/);
+    assert.equal(open.replace(/#if DEBUG\n[\s\S]*?#endif\n/, "").trim(), '_ = Launcher.LaunchUriAsync(new Uri("tel:" + number));');
   });
 });
