@@ -50,5 +50,7 @@
         </TitleBar>
 
         <Frame x:Name="RootHost" Grid.Row="1" />
+        <!-- EXIT over a screen before a session (the shell page has its own). -->
+        <Frame x:Name="RootExitHost" Grid.Row="1" Visibility="Collapsed" />
     </Grid>
 </Window>

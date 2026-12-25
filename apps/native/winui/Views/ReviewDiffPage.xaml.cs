@@ -151,5 +151,9 @@ public sealed partial class ReviewDiffPage : HzPage
         }
     }
 
+    /// <summary>Ctrl+Enter elsewhere on the page.</summary>
+    private void Confirm_Invoked(Microsoft.UI.Xaml.Input.KeyboardAccelerator sender, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args) =>
+        RunShortcut(args, Vm.ConfirmCommand);
+
     private void BackToWrite_Click(object sender, RoutedEventArgs e) => _ = App.GetService<INavigator>().GoToRootAsync(AppRoutes.Write);
 }

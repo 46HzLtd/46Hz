@@ -78,8 +78,12 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
     /// (<see cref="ConsentRenewedMessage"/>), not on every return to the page, which would ask for the consent again.</summary>
     private bool _waitsForConsent;
 
-    /// <summary>The page is in front, or under a dialog: only then is a letter reserved for its reader.</summary>
+    /// <summary>The page is in front, or under a dialog: only then is a letter reserved for its reader, and only then is
+    /// anything of it said aloud.</summary>
     private bool _showing;
+
+    /// <summary>What was not said while the page was out of sight (under the helplines, say), as it is once it is back.</summary>
+    private Func<string?>? _unsaid;
 
     public ReplyComposerViewModel(HzApiClient api, ServerConfigService config, INavigator navigator, IAccessibility accessibility,
         IHaptics haptics, IMainThread mainThread, IMessenger messenger, I18nService i18n,
@@ -235,6 +239,14 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
             await _navigator.GoBackAsync();
             return;
         }
+        if (_unsaid is { } unsaid)
+        {
+            _unsaid = null;
+            if (unsaid() is { } text)
+            {
+                _accessibility.Announce(text);
+            }
+        }
         await _config.GetAsync();
         OnPropertyChanged(nameof(MinLength));
         OnPropertyChanged(nameof(CounterText));
@@ -381,9 +393,23 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
     private void Announce(int minutes)
     {
         LeaseAnnouncement = F(LocaleKeys.ReplyLeaseEndingSoon, ("minutes", minutes));
+        if (!_showing)
+        {
+            _unsaid = LeaseNews;
+            return;
+        }
         _accessibility.Announce(LeaseAnnouncement);
         _haptics.Perform(HapticKind.Tick);
     }
+
+    /// <summary>How the reservation stands now, for someone who comes back to the page: the minutes left, or that it
+    /// ended.</summary>
+    private string? LeaseNews() => State switch
+    {
+        ComposerState.LeaseEnded => T(LocaleKeys.ReplyLeaseExpiredTitle),
+        ComposerState.Writing => F(LocaleKeys.ReplyLeaseEndingSoon, ("minutes", (RemainingSeconds + 59) / 60)),
+        _ => null,
+    };
 
     private void EndLease()
     {
@@ -392,7 +418,14 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         if (State is ComposerState.Writing or ComposerState.Loading)
         {
             State = ComposerState.LeaseEnded;
-            _accessibility.Announce(T(LocaleKeys.ReplyLeaseExpiredTitle));
+            if (_showing)
+            {
+                _accessibility.Announce(T(LocaleKeys.ReplyLeaseExpiredTitle));
+            }
+            else
+            {
+                _unsaid = LeaseNews;
+            }
         }
     }
 
@@ -561,7 +594,14 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
             IsCoachOpen = false;
             // Not the screen's notice (NoticeKey), so announced here; the banner showing it does not announce itself.
             CoachNoticeKey = LocaleKeys.ReplyCoachUnavailable;
-            _accessibility.Announce(T(LocaleKeys.ReplyCoachUnavailable));
+            if (_showing)
+            {
+                _accessibility.Announce(T(LocaleKeys.ReplyCoachUnavailable));
+            }
+            else
+            {
+                _unsaid ??= () => T(LocaleKeys.ReplyCoachUnavailable);
+            }
             return;
         }
         Reframings.Clear();
@@ -699,6 +739,7 @@ public sealed partial class ReplyComposerViewModel : ViewModelBase, IRecipient<H
         StopTimer();
         _showing = false;
         _waitsForConsent = false;
+        _unsaid = null;
     }
 
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)

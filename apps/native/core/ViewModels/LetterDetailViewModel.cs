@@ -157,6 +157,10 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     private readonly IDialogs _dialogs;
     private readonly IClipboard _clipboard;
     private LetterDetailResponse? _detail;
+
+    /// <summary>Numbers what is loaded and shown: a page that comes back while its letter still loads asks for it again, and
+    /// only the newest answer counts.</summary>
+    private int _loads;
     private string? _detailAppealContact;
     private bool _syncingReplyType;
 
@@ -485,8 +489,14 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         }
         LetterDetailResponse? detail = null;
         var offline = false;
+        var load = ++_loads;
         await RunAsync(async () => detail = await _api.GetLetterAsync(letterId), ex =>
         {
+            if (load != _loads)
+            {
+                // A newer answer shows, or is on its way: this failure says nothing about it.
+                return true;
+            }
             if (ex.Code == ErrorCode.NotFound)
             {
                 IsNotFound = true;
@@ -495,9 +505,10 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
             offline = IsOfflineError(ex);
             return offline;
         });
-        if (LetterId != letterId)
+        if (LetterId != letterId || load != _loads)
         {
-            // The letterbox was left, or another letter opened, while this one was asked for.
+            // The letterbox was left, another letter opened, or the same one asked for again meanwhile (the page came
+            // back while it still loaded).
             return;
         }
         if (detail is not null)
@@ -513,6 +524,8 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     private async Task ShowAsync(ServerOrigin origin, LetterDetailResponse detail)
     {
         var asked = LetterId;
+        var load = ++_loads;
+        bool Replaced() => LetterId != asked || load != _loads;
         var sameLetter = string.Equals(_detail?.Id, detail.Id, StringComparison.Ordinal);
         _detail = detail;
         IsOffline = false;
@@ -567,9 +580,9 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
                 CanDelete = reply.IsMine && reply.FromCounselor != true,
                 IsKept = await SafeContainsReplyAsync(origin, reply.Id),
             };
-            if (LetterId != asked)
+            if (Replaced())
             {
-                // Left while the vault was asked.
+                // Left, or shown anew, while the vault was asked.
                 return;
             }
             Replies.Add(item);
@@ -580,7 +593,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         foreach (var comment in detail.Comments)
         {
             var kept = await SafeContainsCommentAsync(origin, comment.Id);
-            if (LetterId != asked)
+            if (Replaced())
             {
                 return;
             }
@@ -626,6 +639,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     private async Task ShowFromVaultAsync(ServerOrigin origin, string letterId)
     {
         VaultLetterEntry? entry;
+        var load = _loads;
         try
         {
             entry = await _vault.GetLetterAsync(origin, letterId);
@@ -634,7 +648,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
         {
             entry = null;
         }
-        if (LetterId != letterId)
+        if (LetterId != letterId || load != _loads)
         {
             return;
         }

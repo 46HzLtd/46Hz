@@ -62,7 +62,11 @@
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
 
-            <Frame x:Name="ContentHost" />
+            <Grid>
+                <Frame x:Name="ContentHost" />
+                <!-- EXIT over the screen being used, which stays as it is underneath (Services/ExitCover). -->
+                <Frame x:Name="ExitHost" Visibility="Collapsed" />
+            </Grid>
         </NavigationView>
     </Grid>
 </local:HzPage>

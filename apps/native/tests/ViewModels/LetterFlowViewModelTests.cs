@@ -78,6 +78,17 @@ public sealed class WriteLetterViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Leaving_the_page_right_after_the_last_words_keeps_their_safety_note()
+    {
+        var vm = Create();
+        vm.Text = "요즘은 그냥 죽고 싶다는 생각만 들어요.";
+        vm.OnDisappearing();
+        Assert.True(vm.ShowCrisisWarning);
+        _vm.Clock.Advance(WriteLetterViewModel.SafetyDebounce);
+        Assert.Equal(0, _vm.Clock.ActiveTimers);
+    }
+
+    [Fact]
     public async Task Review_previews_and_navigates_with_the_draft()
     {
         var draft = M.Draft();

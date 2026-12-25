@@ -326,6 +326,37 @@ public sealed class ReplyComposerViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Out_of_sight_the_reservation_goes_on_silently_and_how_it_stands_is_said_on_the_way_back()
+    {
+        var vm = await OpenAsync(remaining: 6 * 60);
+        vm.ReplyText = Reply;
+
+        // Under the helplines nothing of this page is read out.
+        vm.OnDisappearing();
+        _vm.Clock.Advance(TimeSpan.FromSeconds(2 * 60 + 30));
+        Assert.Equal("03:30", vm.RemainingTime);
+        Assert.Empty(_vm.Accessibility.Announced);
+        Assert.Empty(_vm.Haptics.Performed);
+        await vm.OnAppearingAsync();
+        Assert.Equal([_vm.I18n.Format(LocaleKeys.ReplyLeaseEndingSoon, ("minutes", 4))], _vm.Accessibility.Announced);
+        Assert.Equal(Reply, vm.ReplyText);
+
+        // Nothing new: nothing is said again.
+        vm.OnDisappearing();
+        await vm.OnAppearingAsync();
+        Assert.Single(_vm.Accessibility.Announced);
+
+        vm.OnDisappearing();
+        _vm.Clock.Advance(TimeSpan.FromSeconds(4 * 60));
+        Assert.True(vm.IsLeaseEnded);
+        Assert.Single(_vm.Accessibility.Announced);
+        await vm.OnAppearingAsync();
+        Assert.Equal(_vm.I18n[LocaleKeys.ReplyLeaseExpiredTitle], _vm.Accessibility.Announced[^1]);
+        Assert.Equal(2, _vm.Accessibility.Announced.Count);
+        Assert.Equal(Reply, vm.ReplyText);
+    }
+
+    [Fact]
     public async Task Lease_updated_for_our_lease_with_a_non_offered_status_ends_it_and_reclaim_keeps_the_drafts()
     {
         var vm = await OpenAsync();

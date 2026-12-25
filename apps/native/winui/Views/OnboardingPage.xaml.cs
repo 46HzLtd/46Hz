@@ -76,11 +76,11 @@ public sealed partial class OnboardingPage : HzPage
             case nameof(OnboardingViewModel.IsUnder14Blocked) when Vm.IsUnder14Blocked && IsLoaded:
                 Scroller.ChangeView(null, 0, null, disableAnimation: true);
                 MoveFocusSoon(Under14SupportButton);
-                App.GetService<IAccessibility>().Announce($"{Strings.OnboardingUnder14Title} {Strings.OnboardingUnder14Body}");
+                Say($"{Strings.OnboardingUnder14Title} {Strings.OnboardingUnder14Body}");
                 break;
             case nameof(OnboardingViewModel.MigrationCode) when Vm.IsCodeRevealed:
                 MoveFocusSoon(CopyCodeButton);
-                App.GetService<IAccessibility>().Announce($"{Strings.OnboardingCodeRevealTitle} {Vm.MigrationCode}");
+                Say($"{Strings.OnboardingCodeRevealTitle} {Vm.MigrationCode}");
                 break;
             case nameof(OnboardingViewModel.IsCodeCopied) when Vm.IsCodeCopied:
                 AnnounceWhenShown(CopiedText);

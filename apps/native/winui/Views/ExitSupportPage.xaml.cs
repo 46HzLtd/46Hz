@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace Hz46.WinUI.Views;
 
-/// <summary>EXIT support (section <c>exit</c>, also pushed from the title bar's EXIT button on every screen).</summary>
+/// <summary>EXIT support (section <c>exit</c>), laid over the screen in use (<see cref="ExitCover"/>).</summary>
 public sealed partial class ExitSupportPage : HzPage
 {
     public ExitSupportPage()

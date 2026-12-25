@@ -101,7 +101,7 @@ public sealed partial class ReplyComposerPage : HzPage
                 }
                 else
                 {
-                    App.GetService<IAccessibility>().Announce(Strings.ReplyReframingTitle);
+                    Say(Strings.ReplyReframingTitle);
                 }
                 break;
             case nameof(ReplyComposerViewModel.IsCoachOpen) when _focusInCoach:

@@ -53,6 +53,12 @@ public sealed partial class SettingsPage : HzPage
         return plus > 0 ? version[..plus] : version;
     }
 
+    /// <summary>A new transfer code shows once and replaced the old one: opening EXIT must not take it away. Leaving the
+    /// page does.</summary>
+    protected override void OnCovered()
+    {
+    }
+
     protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
     {
         // Leaving clears a revealed code (OnDisappearing): that is no reason to move focus on a page going away.
@@ -88,7 +94,7 @@ public sealed partial class SettingsPage : HzPage
             case nameof(SettingsViewModel.NewMigrationCode) when Vm.IsNewCodeRevealed:
                 DispatcherQueue.TryEnqueue(() => NewCodeCard.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = true }));
                 // Shown once: read the card's title and the code out, as onboarding does.
-                App.GetService<IAccessibility>().Announce($"{Strings.SettingsMigrationCodeNewTitle} {Vm.NewMigrationCode}");
+                Say($"{Strings.SettingsMigrationCodeNewTitle} {Vm.NewMigrationCode}");
                 break;
             case nameof(SettingsViewModel.NewMigrationCode) when _focusInNewCode && !_leaving:
                 // Confirm closed the card: back to the action that opened it.

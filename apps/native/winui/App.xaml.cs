@@ -50,7 +50,7 @@ public partial class App : Application
         MainWindow = new MainWindow(Strings, navigator, Services.GetRequiredService<IPreferences>());
         var theme = Services.GetRequiredService<ThemeService>();
         theme.ApplyToWindow(theme.Current);
-        navigator.Attach(MainWindow.RootFrame, queue);
+        navigator.Attach(MainWindow.RootFrame, MainWindow.RootExitFrame, queue);
         MainWindow.Activate();
 
         // Off the UI thread: compiling and running the ~45 safety patterns once takes a moment.

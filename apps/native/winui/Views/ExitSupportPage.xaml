@@ -9,8 +9,10 @@
     xmlns:vm="using:Hz46.Core.ViewModels">
 
     <!-- EXIT: offline crisis support. The content and its order stay as on every platform (design spec 8.3.7 (11));
-         only the controls and layout follow Fluent. Hotlines are KR always and CN only when the server enables it. -->
-    <ScrollViewer>
+         only the controls and layout follow Fluent. Hotlines are KR always and CN only when the server enables it.
+         The page itself takes the focus on arrival: its first control dials, and an Enter meant for the screen before
+         must not call anyone. The next Tab is the first number. -->
+    <ScrollViewer AutomationProperties.Name="{x:Bind Strings.ResourcesTitle, Mode=OneWay}" IsTabStop="True">
         <StackPanel MaxWidth="760" Style="{StaticResource HzPageColumnStyle}">
             <Image
                 Width="96"

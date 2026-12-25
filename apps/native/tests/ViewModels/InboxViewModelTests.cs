@@ -859,6 +859,44 @@ public sealed class LetterDetailViewModelTests : IDisposable
         Assert.Equal(string.Empty, offline.ProcessedText);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_page_that_comes_back_while_its_letter_loads_shows_only_the_newest_answer(bool firstFails)
+    {
+        var detail = M.Detail(LetterId, replies: [M.Reply("r1"), M.Reply("r2")]);
+        // A copy in the vault, which a late failure would show.
+        await OpenAsync(detail);
+        var vm = new LetterDetailViewModel(_vm.Api, _vm.Active, _vm.Config, _vm.Vault, _vm.Navigator, _vm.Dialogs, _vm.Clipboard,
+            _vm.Messenger, _vm.I18n);
+        vm.ApplyParameters(new Dictionary<string, object> { [NavParams.LetterId] = LetterId });
+        Task? second = null;
+        _vm.On("GET", $"/api/v1/letters/{LetterId}", _ =>
+        {
+            if (second is null)
+            {
+                // The first request is on its way when the page comes back and asks again; its answer is the later one.
+                second = Task.CompletedTask;
+                second = vm.OnAppearingAsync();
+                second.Wait(TimeSpan.FromSeconds(10));
+                if (firstFails)
+                {
+                    throw new HttpRequestException("connection refused");
+                }
+            }
+            return Responses.Json(HttpStatusCode.OK, JsonSerializer.Serialize(detail, HzJsonContext.Default.LetterDetailResponse));
+        });
+
+        await vm.OnAppearingAsync();
+        await second!;
+
+        Assert.True(vm.IsLoaded);
+        Assert.False(vm.IsOffline);
+        Assert.Null(vm.ErrorKey);
+        Assert.Null(vm.NoticeKey);
+        Assert.Equal(["r1", "r2"], vm.Replies.Select(r => r.Id));
+    }
+
     [Fact]
     public async Task Offline_reads_the_vault_copy()
     {
