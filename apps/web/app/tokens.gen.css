@@ -3,7 +3,7 @@
  * Opaque colors are bare HSL channel triplets, consumed as hsl(var(--name)) or hsl(var(--name) / 0.4).
  * Translucent colors carry their own alpha ("H S% L% / A") and must be consumed as hsl(var(--name)) only;
  * appending "/ alpha" makes the declaration invalid (use color-mix() or relative color syntax instead):
- * --paper-highlight, --card-highlight, --backdrop-glow.
+ * --paper-highlight, --card-highlight, --backdrop-glow, --letter-rule, --letter-shade, --envelope-edge.
  * Theme selectors mirror apps/web/app/globals.css (html.theme-light|dark|system) plus [data-theme] equivalents.
  * Non-color tokens are namespaced --hz-* so they never clobber Tailwind v4 theme variables. */
 
@@ -103,6 +103,15 @@ html.theme-light,
   --paper-highlight: 0 0% 100% / 0.5; /* #FFFFFF80 */
   --card-highlight: 0 0% 100% / 0.45; /* #FFFFFF73 */
   --backdrop-glow: 0 0% 100% / 0.85; /* #FFFFFFD9 */
+  --letter-sheet: 42.9 100% 98.6%; /* #FFFDF8 */
+  --letter-rule: 170.5 40.1% 30.8% / 0.17; /* #2F6E642B */
+  --letter-shade: 36 33.3% 17.6% / 0.2; /* #3C301E33 */
+  --envelope: 38.7 40.3% 84.9%; /* #E8DDC9 */
+  --envelope-flap: 38.4 45.5% 89.2%; /* #F0E7D7 */
+  --envelope-edge: 36.7 34.6% 20.4% / 0.18; /* #4638222E */
+  --sky-high: 200.4 85.1% 76.3%; /* #8FD3F6 */
+  --sky-mid: 185.3 46.3% 51.8%; /* #4BB3BD */
+  --sky-low: 172.2 50.3% 33.1%; /* #2A7F74 */
   --md-primary: 171.9 54.4% 26.7%; /* #1F695F */
   --md-on-primary: 0 0% 100%; /* #FFFFFF */
   --md-primary-container: 168.2 70.3% 80.2%; /* #A9F0E2 */
@@ -179,6 +188,15 @@ html.theme-dark,
   --paper-highlight: 0 0% 100% / 0.05; /* #FFFFFF0D */
   --card-highlight: 0 0% 100% / 0.04; /* #FFFFFF0A */
   --backdrop-glow: 217.2 32.6% 17.5% / 0.35; /* #1E293B59 */
+  --letter-sheet: 216 27% 14.5%; /* #1B232F */
+  --letter-rule: 168.1 48.7% 63.3% / 0.2; /* #74CFBD33 */
+  --letter-shade: 0 0% 0% / 0.45; /* #00000073 */
+  --envelope: 216.5 21.5% 21%; /* #2A3341 */
+  --envelope-flap: 216.4 20% 27.5%; /* #384354 */
+  --envelope-edge: 216 29.4% 93.3% / 0.15; /* #E9EDF326 */
+  --sky-high: 200.4 85.1% 76.3%; /* #8FD3F6 */
+  --sky-mid: 185.3 46.3% 51.8%; /* #4BB3BD */
+  --sky-low: 172.2 50.3% 33.1%; /* #2A7F74 */
   --md-primary: 168.5 61.9% 62%; /* #62DAC3 */
   --md-on-primary: 170.4 100% 11%; /* #00382F */
   --md-primary-container: 171.8 100% 15.7%; /* #005045 */
@@ -256,6 +274,15 @@ html.theme-dark,
     --paper-highlight: 0 0% 100% / 0.05; /* #FFFFFF0D */
     --card-highlight: 0 0% 100% / 0.04; /* #FFFFFF0A */
     --backdrop-glow: 217.2 32.6% 17.5% / 0.35; /* #1E293B59 */
+    --letter-sheet: 216 27% 14.5%; /* #1B232F */
+    --letter-rule: 168.1 48.7% 63.3% / 0.2; /* #74CFBD33 */
+    --letter-shade: 0 0% 0% / 0.45; /* #00000073 */
+    --envelope: 216.5 21.5% 21%; /* #2A3341 */
+    --envelope-flap: 216.4 20% 27.5%; /* #384354 */
+    --envelope-edge: 216 29.4% 93.3% / 0.15; /* #E9EDF326 */
+    --sky-high: 200.4 85.1% 76.3%; /* #8FD3F6 */
+    --sky-mid: 185.3 46.3% 51.8%; /* #4BB3BD */
+    --sky-low: 172.2 50.3% 33.1%; /* #2A7F74 */
     --md-primary: 168.5 61.9% 62%; /* #62DAC3 */
     --md-on-primary: 170.4 100% 11%; /* #00382F */
     --md-primary-container: 171.8 100% 15.7%; /* #005045 */

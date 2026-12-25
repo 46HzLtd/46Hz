@@ -874,8 +874,15 @@ describe("design tokens", () => {
 
     const tree = readJson<TokenTree>(join(DEFAULT_ROOT, PATHS.tokens));
     const translucent = translucentColorNames(tree).map((name) => colorCssVar(tree, name));
-    assert.deepEqual(translucent, ["--paper-highlight", "--card-highlight", "--backdrop-glow"]);
-    assert.match(renderTokensCss(tree), / \* --paper-highlight, --card-highlight, --backdrop-glow\.$/m);
+    assert.deepEqual(translucent, [
+      "--paper-highlight",
+      "--card-highlight",
+      "--backdrop-glow",
+      "--letter-rule",
+      "--letter-shade",
+      "--envelope-edge"
+    ]);
+    assert.ok(renderTokensCss(tree).includes(`\n * ${translucent.join(", ")}.\n`), "the generated header names each of them");
     const misuse = new RegExp(`hsla?\\(\\s*var\\(\\s*(${translucent.join("|")})\\s*\\)\\s*/`);
     const offenders = webSourceFiles(join(DEFAULT_ROOT, "apps", "web")).filter((file) => misuse.test(readFileSync(file, "utf8")));
     assert.deepEqual(offenders, [], "hsl(var(--translucent) / alpha) is invalid CSS; use hsl(var(--x)) or color-mix()");

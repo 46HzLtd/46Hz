@@ -109,6 +109,18 @@ async function renderView() {
   }
 }
 
+/** The form waits, closed, behind the question "How was this reply?". */
+async function openFeedback() {
+  const closed = () => container.querySelector('[data-testid="satisfaction-form-rep-1"]')?.closest("[hidden]");
+  expect(closed()).toBeTruthy();
+  await act(async () => {
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === translate("en_US", "letter.replyFeedbackTitle"))
+      ?.click();
+  });
+  expect(closed()).toBeNull();
+}
+
 beforeEach(() => {
   nav.pathname = "/letters/let-1";
   window.history.pushState({}, "", "/letters/let-1/");
@@ -127,6 +139,7 @@ describe("LetterDetailView anonymous reply satisfaction", () => {
     vi.mocked(submitSatisfaction).mockResolvedValueOnce({ replyId: "rep-1", recorded: true });
 
     await renderView();
+    await openFeedback();
     const form = container.querySelector('[data-testid="satisfaction-form-rep-1"]') as HTMLFormElement;
     expect(form).not.toBeNull();
     // Strictly zero free-text inputs inside the anonymous satisfaction form.
@@ -159,6 +172,7 @@ describe("LetterDetailView anonymous reply satisfaction", () => {
     vi.mocked(submitSatisfaction).mockRejectedValueOnce(new ApiError(409, "FEEDBACK_EXISTS"));
 
     await renderView();
+    await openFeedback();
     const form = container.querySelector('[data-testid="satisfaction-form-rep-1"]') as HTMLFormElement;
     const range = form.querySelector('input[type="range"].hz-rating') as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;

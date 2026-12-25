@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { Check, ChevronDown, Sparkles, Loader2 } from "lucide-react";
+import { Check, ChevronDown, Loader2 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { errorKey } from "@/lib/api/client";
 import { updateDesiredReplyType } from "@/lib/api/endpoints";
@@ -172,16 +172,15 @@ export function DesiredReplyTypeEditor({
         aria-controls={isOpen ? menuId : undefined}
         aria-describedby={helpId}
         aria-busy={isPending || undefined}
-        className="group inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border/80 bg-surface px-3 py-1 text-xs font-semibold text-foreground shadow-xs transition-all hover:border-accent hover:bg-muted/50 active:scale-98 aria-busy:cursor-progress"
+        className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-surface px-3.5 py-1 text-base text-foreground transition-colors hover:border-accent aria-busy:cursor-progress"
         aria-label={`${t("letter.changeDesiredReplyType")}: ${t(`replyType.${selectedType}`)}`}
       >
-        {isPending ? (
-          <Loader2 className="h-3 w-3 animate-spin text-accent" aria-hidden="true" />
-        ) : (
-          <Sparkles className="h-3 w-3 text-accent" aria-hidden="true" />
-        )}
         <span>{t(`replyType.${selectedType}`)}</span>
-        <ChevronDown className={`h-3 w-3 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+        {isPending ? (
+          <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
+        ) : (
+          <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+        )}
       </button>
       {/* Read with the button; shown in the open menu's header. */}
       <span id={helpId} hidden>
@@ -189,13 +188,10 @@ export function DesiredReplyTypeEditor({
       </span>
 
       {isOpen && (
-        <div className="absolute left-0 mt-2 z-50 w-64 rounded-2xl border border-border/90 bg-surface p-2 shadow-tactile animate-entry">
-          <div className="px-2 py-1.5 border-b border-border/50 mb-1" aria-hidden="true">
-            <span className="text-2xs font-bold text-foreground block">{t("letter.changeDesiredReplyType")}</span>
-            <span className="text-3xs text-muted-foreground block mt-0.5 leading-relaxed">
-              {t("letter.desiredReplyTypeHelp")}
-            </span>
-          </div>
+        <div className="absolute right-0 z-50 mt-2 w-64 rounded-lg border border-border bg-surface p-2 shadow-tactile animate-entry">
+          <p className="px-3 pb-2 pt-1 text-sm leading-relaxed text-muted-foreground" aria-hidden="true">
+            {t("letter.desiredReplyTypeHelp")}
+          </p>
 
           <div id={menuId} role="menu" aria-labelledby={triggerId} onKeyDown={onMenuKeyDown}>
             <div role="group" aria-label={t("letter.changeDesiredReplyType")} className="space-y-1">
@@ -212,12 +208,12 @@ export function DesiredReplyTypeEditor({
                     aria-checked={isSelected}
                     tabIndex={-1}
                     onClick={() => handleSelect(type)}
-                    className={`w-full min-h-[44px] flex items-center justify-between rounded-xl px-3 py-2 text-xs text-left transition-colors focus-visible:-outline-offset-2 ${
+                    className={`w-full min-h-[44px] flex items-center justify-between rounded-md px-3 py-2 text-base text-left transition-colors focus-visible:-outline-offset-2 ${
                       isSelected ? "bg-accent/15 text-accent font-bold" : "text-foreground hover:bg-muted focus:bg-muted"
                     }`}
                   >
                     <span>{t(`replyType.${type}`)}</span>
-                    {isSelected && <Check className="h-3.5 w-3.5 text-accent shrink-0" aria-hidden="true" />}
+                    {isSelected && <Check className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />}
                   </button>
                 );
               })}

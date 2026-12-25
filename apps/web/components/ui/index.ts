@@ -1,4 +1,4 @@
-export { Button, buttonVariants, buttonClassName, type ButtonProps } from "@/components/ui/button";
+export { Button, buttonVariants, buttonClassName, textLinkClassName, type ButtonProps } from "@/components/ui/button";
 export { SubmitButton } from "@/components/ui/submit-button";
 export {
   TactileSelect,
@@ -28,6 +28,8 @@ export {
   type SubTabBadgeTone
 } from "@/components/ui/sub-tabs";
 export { EmptyState } from "@/components/ui/empty-state";
+export { ClosedEnvelope, OpenedEnvelope } from "@/components/ui/envelope";
+export { LetterSheet } from "@/components/ui/letter-sheet";
 export { CopyButton } from "@/components/ui/copy-button";
 export { ConfirmDialog, type ConfirmDialogProps } from "@/components/ui/confirm-dialog";
 export { PageSkeleton } from "@/components/ui/page-skeleton";

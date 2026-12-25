@@ -211,6 +211,89 @@ textarea {
   font-family: var(--font-serif);
 }
 
+/* Letter paper and envelopes (components/ui/letter-sheet.tsx, components/ui/envelope.tsx). The ruling is drawn behind
+   the words from the line height, so every line of writing sits on its own ruled line at any text size. */
+.letter-sheet {
+  --pitch: 2.25rem;
+  position: relative;
+  padding: 1.75rem 1.5rem 1.5rem;
+  background-color: hsl(var(--letter-sheet));
+  /* Seen in forced colors, where the shadow is not. */
+  border: 1px solid transparent;
+  border-radius: 3px;
+  box-shadow: 0 1px 1px hsl(var(--letter-shade)), 0 8px 18px -10px hsl(var(--letter-shade));
+}
+
+.letter-lines {
+  font: 400 1.1875rem / var(--pitch, 2.25rem) var(--font-serif);
+  color: hsl(var(--foreground));
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  background-image: repeating-linear-gradient(
+    transparent 0 calc(var(--pitch, 2.25rem) - 1px),
+    hsl(var(--letter-rule)) calc(var(--pitch, 2.25rem) - 1px) var(--pitch, 2.25rem)
+  );
+  background-position-y: -0.34rem;
+}
+
+.letter-when {
+  margin-bottom: 0.875rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: hsl(var(--muted-foreground));
+}
+
+/* The reply lies on the open flap: what stays in sight ends just below the seventh wave. */
+.letter-opened > .envelope + * {
+  position: relative;
+  margin-top: -11%;
+}
+
+.envelope {
+  display: block;
+  height: auto;
+  filter: drop-shadow(0 7px 9px hsl(var(--letter-shade)));
+}
+
+.envelope-small {
+  filter: drop-shadow(0 3px 4px hsl(var(--letter-shade)));
+}
+
+.envelope-body {
+  fill: hsl(var(--envelope));
+}
+
+.envelope-flap {
+  fill: hsl(var(--envelope-flap));
+  stroke: hsl(var(--envelope-edge));
+  stroke-width: 1.3;
+}
+
+.envelope-wave {
+  fill: none;
+  stroke: white;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.34;
+}
+
+.envelope-wave-seventh {
+  stroke-width: 2.6;
+  opacity: 0.95;
+}
+
+@media (forced-colors: active) {
+  .letter-sheet {
+    border-color: CanvasText;
+  }
+
+  .envelope-body,
+  .envelope-flap {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+}
+
 html.theme-dark body {
   background:
     radial-gradient(circle at 50% 0%, rgba(30, 41, 59, 0.35), rgba(15, 19, 26, 0) 360px),
@@ -831,11 +914,15 @@ dialog::backdrop {
   }
 }
 
+/* Controls take the face, size and line height of the text around them. Their weight stays what each one asks for: a
+   button looks the same as a link that is styled as one. */
 textarea,
 input,
 select,
 button {
-  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
 }
 
 textarea,
@@ -1167,7 +1254,9 @@ input[type="range"].hz-rating {
   inline-size: calc(var(--_offset) + var(--max) * var(--star-size));
   block-size: max(var(--star-size), 2.75rem);
   appearance: none;
+  /* The slot of "no rating yet" is clipped away: the first star starts where the text above it does. */
   margin: 0;
+  margin-inline-start: calc(-1 * var(--_offset));
   border: 0;
   background: transparent;
   cursor: pointer;

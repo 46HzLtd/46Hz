@@ -102,6 +102,42 @@
         "$value": "rgba(255, 255, 255, 0.85)",
         "$description": "Radial glow at the top of the page backdrop."
       },
+      "letterSheet": {
+        "$value": "#FFFDF8",
+        "$description": "Letter paper: the sheet a letter or a reply is written on."
+      },
+      "letterRule": {
+        "$value": "rgba(47, 110, 100, 0.17)",
+        "$description": "The ruled lines of the letter paper."
+      },
+      "letterShade": {
+        "$value": "rgba(60, 48, 30, 0.2)",
+        "$description": "The shadow under a sheet or an envelope."
+      },
+      "envelope": {
+        "$value": "#E8DDC9",
+        "$description": "Envelope paper."
+      },
+      "envelopeFlap": {
+        "$value": "#F0E7D7",
+        "$description": "The envelope's flap, in the light."
+      },
+      "envelopeEdge": {
+        "$value": "rgba(70, 56, 34, 0.18)",
+        "$description": "The edge and the seams of an envelope."
+      },
+      "skyHigh": {
+        "$value": "#8FD3F6",
+        "$description": "The sky inside an opened envelope, at the top (theme-invariant). Only for a letter that was answered."
+      },
+      "skyMid": {
+        "$value": "#4BB3BD",
+        "$description": "The sky inside an opened envelope, halfway."
+      },
+      "skyLow": {
+        "$value": "#2A7F74",
+        "$description": "The sky inside an opened envelope, at the bottom."
+      },
       "mdPrimary": { "$value": "#1F695F", "$description": "Material 3 role: derived by shared/scripts/m3-scheme.ts from the brand anchors; never edit by hand." },
       "mdOnPrimary": { "$value": "#FFFFFF" },
       "mdPrimaryContainer": { "$value": "#A9F0E2" },
@@ -251,6 +287,42 @@
       "backdropGlow": {
         "$value": "rgba(30, 41, 59, 0.35)",
         "$description": "Radial glow at the top of the page backdrop."
+      },
+      "letterSheet": {
+        "$value": "#1B232F",
+        "$description": "Letter paper: the sheet a letter or a reply is written on."
+      },
+      "letterRule": {
+        "$value": "rgba(116, 207, 189, 0.2)",
+        "$description": "The ruled lines of the letter paper."
+      },
+      "letterShade": {
+        "$value": "rgba(0, 0, 0, 0.45)",
+        "$description": "The shadow under a sheet or an envelope."
+      },
+      "envelope": {
+        "$value": "#2A3341",
+        "$description": "Envelope paper."
+      },
+      "envelopeFlap": {
+        "$value": "#384354",
+        "$description": "The envelope's flap, in the light."
+      },
+      "envelopeEdge": {
+        "$value": "rgba(233, 237, 243, 0.15)",
+        "$description": "The edge and the seams of an envelope."
+      },
+      "skyHigh": {
+        "$value": "#8FD3F6",
+        "$description": "The sky inside an opened envelope, at the top (theme-invariant). Only for a letter that was answered."
+      },
+      "skyMid": {
+        "$value": "#4BB3BD",
+        "$description": "The sky inside an opened envelope, halfway."
+      },
+      "skyLow": {
+        "$value": "#2A7F74",
+        "$description": "The sky inside an opened envelope, at the bottom."
       },
       "mdPrimary": { "$value": "#62DAC3", "$description": "Material 3 role: derived by shared/scripts/m3-scheme.ts from the brand anchors; never edit by hand." },
       "mdOnPrimary": { "$value": "#00382F" },

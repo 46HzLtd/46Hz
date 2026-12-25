@@ -215,6 +215,7 @@ describe("a reply on the letter's page", () => {
     await render(<LetterDetailView />);
     expect(buttons(en("reply.delete"))).toHaveLength(0);
     vi.mocked(getLetter).mockResolvedValue(letter(true, []));
+    await act(async () => buttons(en("letter.replyFeedbackTitle"))[0].click());
     await act(async () => buttons(en("feedback.save"))[0].click());
     await settle();
     expect(getLetter).toHaveBeenCalledTimes(2);

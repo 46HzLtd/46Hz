@@ -109,7 +109,8 @@ const button = (name: string) =>
   [...container.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes(name));
 
 /** The badges of a view: a text that stands alone in one element. */
-const standsAlone = (text: string) => [...container.querySelectorAll("span")].some((element) => element.textContent === text);
+const standsAlone = (text: string) =>
+  [...container.querySelectorAll("span, dd")].some((element) => element.textContent === text);
 
 afterEach(() => {
   act(() => root?.unmount());

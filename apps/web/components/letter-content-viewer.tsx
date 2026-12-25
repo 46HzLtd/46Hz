@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Quote, MessageSquareQuote } from "lucide-react";
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
+import { LetterSheet } from "@/components/ui/letter-sheet";
 import { CopyButton } from "@/components/ui/copy-button";
 import type { LetterPool, LetterStatus } from "@/lib/api/types.gen";
 import { useI18n } from "@/lib/i18n";
@@ -18,6 +19,8 @@ interface LetterContentViewerProps {
   status: LetterStatus;
   /** Picks the masked notice too: a counselor-pool letter says a counselor reads it. Absent = `PEER`. */
   pool?: LetterPool | null;
+  /** Who wrote the letter and when, above its first line. */
+  when?: ReactNode;
   highlightedQuotes?: string[];
   onSelectPassage?: (quote: string) => void;
   t?: (key: string, values?: Record<string, string>) => string;
@@ -42,7 +45,7 @@ function renderTextWithHighlights(text: string, quotes: string[], highlightTitle
       return (
         <mark
           key={index}
-          className="rounded bg-accent/20 px-1 py-0.5 text-foreground border-b-2 border-accent font-medium select-text"
+          className="bg-accent/18 text-foreground select-text"
           title={highlightTitle}
         >
           {part}
@@ -60,6 +63,7 @@ export function LetterContentViewer({
   pendingMasking = false,
   status,
   pool,
+  when,
   highlightedQuotes = [],
   onSelectPassage,
   t: customT
@@ -106,10 +110,8 @@ export function LetterContentViewer({
 
   if (maskContent) {
     return (
-      <article className="stationery-paper p-6 sm:p-8">
-        <div className="font-letter whitespace-pre-wrap text-base leading-relaxed text-foreground/90 font-normal break-words">
-          {t(maskedNoticeKey(status, pool))}
-        </div>
+      <LetterSheet when={when}>
+        <p className="letter-lines">{t(maskedNoticeKey(status, pool))}</p>
         {/* The notice speaks of the support resources: they are one press away, as in the apps. */}
         <Link
           href="/support-resources"
@@ -118,29 +120,27 @@ export function LetterContentViewer({
           <ExitIsoIcon className="h-4 w-4 shrink-0" />
           <span className="text-box-trim">{t("home.crisisButton")}</span>
         </Link>
-      </article>
+      </LetterSheet>
     );
   }
 
   if (pendingMasking) {
     return (
-      <article className="stationery-paper p-6 sm:p-8">
-        <div className="font-letter whitespace-pre-wrap text-base leading-relaxed text-foreground/90 font-normal break-words">
-          {t("letter.maskingPendingNotice")}
-        </div>
-      </article>
+      <LetterSheet when={when}>
+        <p className="letter-lines">{t("letter.maskingPendingNotice")}</p>
+      </LetterSheet>
     );
   }
 
   // One text for everyone, its writer included: the original is sealed on receipt and nobody gets it back.
   return (
-    <article
+    <LetterSheet
       ref={articleRef}
-      className="stationery-paper p-6 sm:p-8"
+      when={when}
       onMouseUp={handleTextSelection}
       onTouchEnd={handleTextSelection}
     >
-      <div className="font-letter whitespace-pre-wrap text-base leading-relaxed text-foreground/90 font-normal break-words">
+      <div className="letter-lines">
         {renderTextWithHighlights(processedText, highlightedQuotes, t("comment.highlightedQuoteTitle"))}
       </div>
 
@@ -151,7 +151,7 @@ export function LetterContentViewer({
       ) : null}
 
       {selectionSnippet && onSelectPassage && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/10 p-3 text-xs animate-entry">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-base animate-entry">
           <div className="flex items-center gap-1.5 text-foreground font-medium truncate max-w-md">
             <Quote className="h-3.5 w-3.5 text-accent shrink-0" aria-hidden="true" />
             <span className="font-letter truncate">&ldquo;{selectionSnippet}&rdquo;</span>
@@ -162,13 +162,13 @@ export function LetterContentViewer({
               onSelectPassage(selectionSnippet);
               setSelectionSnippet("");
             }}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground shadow-xs hover:bg-accent/90"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1 text-sm font-semibold text-accent-foreground hover:bg-accent/90"
           >
             <MessageSquareQuote className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{t("comment.commentOnSelection")}</span>
           </button>
         </div>
       )}
-    </article>
+    </LetterSheet>
   );
 }

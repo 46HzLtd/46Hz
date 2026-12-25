@@ -29,6 +29,15 @@
     <Color x:Key="PaperHighlightLight">#80FFFFFF</Color>
     <Color x:Key="CardHighlightLight">#73FFFFFF</Color>
     <Color x:Key="BackdropGlowLight">#D9FFFFFF</Color>
+    <Color x:Key="LetterSheetLight">#FFFDF8</Color>
+    <Color x:Key="LetterRuleLight">#2B2F6E64</Color>
+    <Color x:Key="LetterShadeLight">#333C301E</Color>
+    <Color x:Key="EnvelopeLight">#E8DDC9</Color>
+    <Color x:Key="EnvelopeFlapLight">#F0E7D7</Color>
+    <Color x:Key="EnvelopeEdgeLight">#2E463822</Color>
+    <Color x:Key="SkyHighLight">#8FD3F6</Color>
+    <Color x:Key="SkyMidLight">#4BB3BD</Color>
+    <Color x:Key="SkyLowLight">#2A7F74</Color>
     <Color x:Key="MdPrimaryLight">#1F695F</Color>
     <Color x:Key="MdOnPrimaryLight">#FFFFFF</Color>
     <Color x:Key="MdPrimaryContainerLight">#A9F0E2</Color>
@@ -102,6 +111,15 @@
     <Color x:Key="PaperHighlightDark">#0DFFFFFF</Color>
     <Color x:Key="CardHighlightDark">#0AFFFFFF</Color>
     <Color x:Key="BackdropGlowDark">#591E293B</Color>
+    <Color x:Key="LetterSheetDark">#1B232F</Color>
+    <Color x:Key="LetterRuleDark">#3374CFBD</Color>
+    <Color x:Key="LetterShadeDark">#73000000</Color>
+    <Color x:Key="EnvelopeDark">#2A3341</Color>
+    <Color x:Key="EnvelopeFlapDark">#384354</Color>
+    <Color x:Key="EnvelopeEdgeDark">#26E9EDF3</Color>
+    <Color x:Key="SkyHighDark">#8FD3F6</Color>
+    <Color x:Key="SkyMidDark">#4BB3BD</Color>
+    <Color x:Key="SkyLowDark">#2A7F74</Color>
     <Color x:Key="MdPrimaryDark">#62DAC3</Color>
     <Color x:Key="MdOnPrimaryDark">#00382F</Color>
     <Color x:Key="MdPrimaryContainerDark">#005045</Color>
@@ -175,6 +193,15 @@
     <SolidColorBrush x:Key="PaperHighlightLightBrush" Color="{StaticResource PaperHighlightLight}" />
     <SolidColorBrush x:Key="CardHighlightLightBrush" Color="{StaticResource CardHighlightLight}" />
     <SolidColorBrush x:Key="BackdropGlowLightBrush" Color="{StaticResource BackdropGlowLight}" />
+    <SolidColorBrush x:Key="LetterSheetLightBrush" Color="{StaticResource LetterSheetLight}" />
+    <SolidColorBrush x:Key="LetterRuleLightBrush" Color="{StaticResource LetterRuleLight}" />
+    <SolidColorBrush x:Key="LetterShadeLightBrush" Color="{StaticResource LetterShadeLight}" />
+    <SolidColorBrush x:Key="EnvelopeLightBrush" Color="{StaticResource EnvelopeLight}" />
+    <SolidColorBrush x:Key="EnvelopeFlapLightBrush" Color="{StaticResource EnvelopeFlapLight}" />
+    <SolidColorBrush x:Key="EnvelopeEdgeLightBrush" Color="{StaticResource EnvelopeEdgeLight}" />
+    <SolidColorBrush x:Key="SkyHighLightBrush" Color="{StaticResource SkyHighLight}" />
+    <SolidColorBrush x:Key="SkyMidLightBrush" Color="{StaticResource SkyMidLight}" />
+    <SolidColorBrush x:Key="SkyLowLightBrush" Color="{StaticResource SkyLowLight}" />
     <SolidColorBrush x:Key="MdPrimaryLightBrush" Color="{StaticResource MdPrimaryLight}" />
     <SolidColorBrush x:Key="MdOnPrimaryLightBrush" Color="{StaticResource MdOnPrimaryLight}" />
     <SolidColorBrush x:Key="MdPrimaryContainerLightBrush" Color="{StaticResource MdPrimaryContainerLight}" />
@@ -246,6 +273,15 @@
     <SolidColorBrush x:Key="PaperHighlightDarkBrush" Color="{StaticResource PaperHighlightDark}" />
     <SolidColorBrush x:Key="CardHighlightDarkBrush" Color="{StaticResource CardHighlightDark}" />
     <SolidColorBrush x:Key="BackdropGlowDarkBrush" Color="{StaticResource BackdropGlowDark}" />
+    <SolidColorBrush x:Key="LetterSheetDarkBrush" Color="{StaticResource LetterSheetDark}" />
+    <SolidColorBrush x:Key="LetterRuleDarkBrush" Color="{StaticResource LetterRuleDark}" />
+    <SolidColorBrush x:Key="LetterShadeDarkBrush" Color="{StaticResource LetterShadeDark}" />
+    <SolidColorBrush x:Key="EnvelopeDarkBrush" Color="{StaticResource EnvelopeDark}" />
+    <SolidColorBrush x:Key="EnvelopeFlapDarkBrush" Color="{StaticResource EnvelopeFlapDark}" />
+    <SolidColorBrush x:Key="EnvelopeEdgeDarkBrush" Color="{StaticResource EnvelopeEdgeDark}" />
+    <SolidColorBrush x:Key="SkyHighDarkBrush" Color="{StaticResource SkyHighDark}" />
+    <SolidColorBrush x:Key="SkyMidDarkBrush" Color="{StaticResource SkyMidDark}" />
+    <SolidColorBrush x:Key="SkyLowDarkBrush" Color="{StaticResource SkyLowDark}" />
     <SolidColorBrush x:Key="MdPrimaryDarkBrush" Color="{StaticResource MdPrimaryDark}" />
     <SolidColorBrush x:Key="MdOnPrimaryDarkBrush" Color="{StaticResource MdOnPrimaryDark}" />
     <SolidColorBrush x:Key="MdPrimaryContainerDarkBrush" Color="{StaticResource MdPrimaryContainerDark}" />

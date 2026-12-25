@@ -55,7 +55,8 @@
 
 ## 3. UI/UX, Accessibility & Copywriting
 - **Unified UI Assets (`apps/web/components/ui`)**:
-  - All reusable tactile design-system primitives must reside under `apps/web/components/ui/` (`TactileSelect`, `Button`, `SubmitButton`, `StatusBadge`, `TactileIcon`) and be exported via `components/ui/index.ts`.
+  - All reusable tactile design-system primitives must reside under `apps/web/components/ui/` (`TactileSelect`, `Button`, `SubmitButton`, `StatusBadge`, `TactileIcon`, `LetterSheet`, `OpenedEnvelope`, `ClosedEnvelope`) and be exported via `components/ui/index.ts`.
+  - **The letter is the hero** (the representative, 2026-12-25): what a person wrote stands on `LetterSheet`, its lines in the class `letter-lines`, and everything around it stays quiet: no badges, icon tiles or boxes inside boxes. The bright sky lining (`OpenedEnvelope`) is kept for a letter that was answered, so it says "a reply came" before a word is read; what still waits is a `ClosedEnvelope`.
 - **Zero Function Props Across RSC Boundary (CRITICAL)**:
   - **Never pass React Component functions or `forwardRef` objects** (e.g. `lucide-react` icon components like `icon={Languages}`) as props from Server Components into Client Components (`"use client"`). In React 19 / Next.js App Router, functions cannot be serialized across RSC flight payloads.
   - Always pass serializable string identifiers typed by `TactileIconName` (e.g. `icon="languages"`, `icon="heart-handshake"`) backed by `components/ui/icon.tsx` (`TactileIcon`).
