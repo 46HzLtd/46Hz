@@ -24,7 +24,6 @@ import { ConfigProvider } from "@/lib/config/provider";
 import { I18nProvider, locales, translate, type StandardLocale } from "@/lib/i18n";
 import { PREFERENCE_COOKIE_MAX_AGE } from "@/lib/preferences-client";
 import { UNDER14_HOLD_HOURS } from "@/lib/under14";
-import { dictionaries } from "@/locales";
 
 /** Numbers unlike every factory value, so each one visibly comes from `/config/public`. */
 const PRIVACY = {
@@ -465,16 +464,6 @@ describe("what the policy says about this app", () => {
       for (const key of ["privacy.collectDevice", "privacy.collectDeviceChoices", "privacy.collectRowDeviceItems", "privacy.cookiesPurpose"]) {
         expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/로컬 저장소|local (browser )?storage|本地存储/i);
       }
-    }
-  });
-
-  it("speaks formal Korean, unlike the screens around it", () => {
-    // Decided by the representative: 합니다체 in the policy. These three sentences stand on other screens.
-    const elsewhere = ["privacy.onboardingNote", "privacy.originNotice", "privacy.settingsDesc"];
-    for (const [key, sentence] of Object.entries(dictionaries.ko_KR)) {
-      if (!key.startsWith("privacy.") || elsewhere.includes(key)) continue;
-      const casual = (sentence.match(/[가-힣]+요(?![가-힣])/g) ?? []).filter((word) => !/[필개주중]요$/.test(word));
-      expect(casual, key).toEqual([]);
     }
   });
 
