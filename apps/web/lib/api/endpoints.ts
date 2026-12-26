@@ -538,7 +538,13 @@ export const resetAdminSettings = (o?: RequestOptions) =>
 
 /** `POST /admin/ai/test-connection` (ADMIN) */
 export const testAiConnection = (body: AiTestConnectionRequest, o?: RequestOptions) =>
-  api<AiConnectionTestResult>("/admin/ai/test-connection", { ...o, method: "POST", body });
+  api<AiConnectionTestResult>("/admin/ai/test-connection", {
+    ...o,
+    method: "POST",
+    body,
+    // An AI that does not answer is an answer too: 400 with `ok: false` and the reason.
+    isAnswer: (json) => typeof (json as { ok?: unknown } | null)?.ok === "boolean"
+  });
 
 /** `POST /admin/ai/models` (ADMIN) */
 export const listAdminAiModels = (body: AiModelsListRequest, o?: RequestOptions) =>

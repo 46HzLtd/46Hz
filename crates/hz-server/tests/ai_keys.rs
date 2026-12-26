@@ -30,15 +30,21 @@ fn provider_env() -> AiEnv {
     }
 }
 
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .expect("http client")
+}
+
 async fn apps() -> Vec<TestApp> {
     TestApp::engines_with(|builder| {
         builder.ai_from_settings(|settings| {
-            let http = reqwest::Client::builder()
-                .no_proxy()
-                .build()
-                .expect("http client");
-            Arc::new(LlmMiddleware::with_client(http, settings, provider_env()))
-                as Arc<dyn AiMiddleware>
+            Arc::new(LlmMiddleware::with_client(
+                client(),
+                settings,
+                provider_env(),
+            )) as Arc<dyn AiMiddleware>
         })
     })
     .await
@@ -131,6 +137,48 @@ async fn a_saved_foreign_base_url_never_receives_the_env_key() {
     assert!(received.iter().all(|r| carries(r, TYPED_KEY)));
     assert!(received.iter().all(|r| !carries(r, ENV_KEY)));
     app.close().await;
+}
+
+/// `AI_PROVIDER` beats the provider an ADMIN picked. An empty probe asks the AI
+/// that letters really go to and names it; naming the picked one does not.
+#[tokio::test]
+async fn an_empty_probe_asks_the_ai_in_use() {
+    let in_use = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "choices": [{"message": {"content": "{\"status\":\"ok\",\"message\":\"ready\"}"}}]
+        })))
+        .mount(&in_use)
+        .await;
+    let env = AiEnv {
+        ai_provider: Some("openai".into()),
+        openai_api_key: Some(ENV_KEY.into()),
+        openai_base_url: Some(format!("{}/v1", in_use.uri())),
+        ..AiEnv::new()
+    };
+    let apps = TestApp::engines_with(|builder| {
+        let env = env.clone();
+        builder.ai_from_settings(move |settings| {
+            Arc::new(LlmMiddleware::with_client(client(), settings, env)) as Arc<dyn AiMiddleware>
+        })
+    })
+    .await;
+    for app in apps {
+        let probe = |body: serde_json::Value| {
+            app.post("/api/v1/admin/ai/test-connection")
+                .admin()
+                .json(&body)
+                .send()
+        };
+        let live = probe(json!({})).await;
+        live.assert_status(200);
+        assert_eq!(live.json()["provider"], "openai");
+        assert_eq!(live.json()["message"], "OK");
+        let picked = probe(json!({"provider": "gemini"})).await;
+        picked.assert_status(400);
+        assert_eq!(picked.json()["message"], "UNCONFIGURED");
+        app.close().await;
+    }
 }
 
 /// The operator's own `settings.toml` `[ai] base_url` is trusted like the

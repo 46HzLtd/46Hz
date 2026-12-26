@@ -266,7 +266,7 @@ describe("i18n preferences", () => {
       "admin.settingsSecI18nTitle",
       "admin.settingsChinaSupportTitle",
       "admin.settingsSecSecurityTitle",
-      "admin.settingsSecAiTitle",
+      "admin.settingsAiConnectionGroup",
       "admin.settingsSyncNote"
     ];
 

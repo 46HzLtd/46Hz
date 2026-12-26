@@ -16,7 +16,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use hz_core::EditableSystemSettings;
 use hz_core::ai::{
-    AiConnectionOverrides, AiConnectionTestResult, AiModelOption, AiModelsListResult,
+    AiConnectionOverrides, AiConnectionTestResult, AiEnvironment, AiModelOption,
+    AiModelsListResult, AiRefusal,
 };
 use hz_core::domain::{SUPPORTED_LOCALES, SUPPORTED_THEMES};
 use hz_core::settings::{
@@ -91,6 +92,7 @@ pub async fn get_settings(
             locales: strings(SUPPORTED_LOCALES),
             themes: strings(SUPPORTED_THEMES),
         },
+        ai_environment: state.ai.environment(),
         bounds: EditableSystemSettings::bounds(),
     })
 }
@@ -167,31 +169,54 @@ fn truthy(value: Option<&Value>) -> bool {
     }
 }
 
-/// spec-ai §10.3: provider from the body only (`openai` or `bedrock`, else
-/// `gemini`), a valid thinking level or the live one, `storeInteractions` from
-/// the body (missing → false), blank strings fall back to settings /
-/// environment and `********` means the stored key.
+/// spec-ai §10.3: a stated provider (`openai` or `bedrock`, else `gemini`) or,
+/// left out, the one in use, which the environment may have chosen
+/// (`AI_PROVIDER`): an empty body asks the AI that letters go to. A valid
+/// thinking level or the live one, `storeInteractions` from the body (missing →
+/// false), a blank model or key falls back to settings / environment and
+/// `********` means the stored key. A blank `baseUrl` is an address field left
+/// empty (the provider's own address); left out, it is the saved address. A
+/// limit counts when the settings would take it.
 pub fn connection_overrides(
     body: &JsonObject,
     settings: &EditableSystemSettings,
 ) -> AiConnectionOverrides {
-    let provider = match body.get("provider").and_then(Value::as_str) {
-        Some("openai") => "openai",
-        Some("bedrock") => "bedrock",
-        _ => "gemini",
-    };
+    let provider = body
+        .get("provider")
+        .and_then(Value::as_str)
+        .map(|stated| match stated {
+            "openai" => "openai",
+            "bedrock" => "bedrock",
+            _ => "gemini",
+        });
     let thinking_level = body
         .get("thinkingLevel")
         .and_then(Value::as_str)
         .filter(|l| SUPPORTED_THINKING_LEVELS.contains(l))
         .map_or_else(|| settings.ai_thinking_level.clone(), str::to_owned);
+    let bounds = EditableSystemSettings::bounds();
+    let limit = |field: &str, setting: &str| {
+        body.get(field)
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| {
+                bounds
+                    .get(setting)
+                    .is_some_and(|b| b.contains(f64::from(*n)))
+            })
+    };
     AiConnectionOverrides {
-        provider: Some(provider.to_owned()),
+        provider: provider.map(str::to_owned),
         model: non_empty(body, "model"),
         api_key: non_empty(body, "apiKey").filter(|k| k != REDACTED_SECRET),
-        base_url: non_empty(body, "baseUrl"),
+        base_url: body
+            .get("baseUrl")
+            .and_then(Value::as_str)
+            .map(|url| url.trim().to_owned()),
         thinking_level: Some(thinking_level),
         store_interactions: Some(truthy(body.get("storeInteractions"))),
+        max_tokens: limit("maxTokens", "aiMaxTokens"),
+        timeout_ms: limit("timeoutMs", "aiTimeoutMs"),
     }
 }
 
@@ -204,7 +229,7 @@ pub fn connection_overrides(
     security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
     responses(
         (status = 200, description = "The provider answered (`ok: true`)", body = AiConnectionTestResult),
-        (status = 400, description = "The probe failed (`ok: false`; `message` is a stable status code, `error` that code plus the HTTP status, never the provider's response)", body = AiConnectionTestResult),
+        (status = 400, description = "The probe failed (`ok: false`; `message` is a stable status code, `error` that code plus the HTTP status, `reason` why the service turned the call down when its answer tells; never the provider's response)", body = AiConnectionTestResult),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody)
     )
@@ -264,6 +289,8 @@ pub async fn list_ai_models(
         SettingsOptions,
         AiTestConnectionRequest,
         AiConnectionTestResult,
+        AiRefusal,
+        AiEnvironment,
         AiModelsListRequest,
         AiModelOption,
         AiModelsListResult,
@@ -305,13 +332,34 @@ mod tests {
         assert_eq!(o.api_key.as_deref(), Some("sk-live"));
         assert_eq!(o.base_url.as_deref(), Some("https://llm.example/v1"));
         assert_eq!(o.model, None);
+        let limits = |body: Value| {
+            let o = overrides(body);
+            (o.max_tokens, o.timeout_ms)
+        };
+        assert_eq!(
+            limits(json!({"maxTokens": 32768, "timeoutMs": 5000})),
+            (Some(32_768), Some(5_000))
+        );
+        assert_eq!(
+            limits(json!({"maxTokens": 1, "timeoutMs": 4_000_000_000_u64})),
+            (None, None),
+            "what the settings would refuse is no limit to test with"
+        );
+        let base_url = |body: Value| overrides(body).base_url;
+        assert_eq!(base_url(json!({"provider": "openai"})), None, "live one");
+        assert_eq!(base_url(json!({"baseUrl": null})), None);
+        assert_eq!(
+            base_url(json!({"baseUrl": " "})).as_deref(),
+            Some(""),
+            "an address field left empty"
+        );
         assert_eq!(o.thinking_level.as_deref(), Some("high"));
         assert_eq!(o.store_interactions, Some(true));
 
         let o = overrides(json!({"apiKey": "********", "thinkingLevel": "extreme"}));
         assert_eq!(o.api_key, None, "the mask means the stored key");
         assert_eq!(o.thinking_level.as_deref(), Some("medium"));
-        assert_eq!(o.provider.as_deref(), Some("gemini"));
+        assert_eq!(o.provider, None, "left out: the provider in use");
 
         let o = overrides(json!({
             "provider": "bedrock",

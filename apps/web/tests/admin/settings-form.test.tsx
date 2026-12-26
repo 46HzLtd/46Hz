@@ -7,27 +7,29 @@ vi.mock("@/lib/api/endpoints", () => ({
   listAdminAiModels: vi.fn(),
   updateAdminSettings: vi.fn(),
   resetAdminSettings: vi.fn(),
-  testAiConnection: vi.fn()
+  // The AI settings ask when they are on screen; here the answer never comes.
+  testAiConnection: vi.fn(() => new Promise(() => {}))
 }));
 
+import { REDACTED_KEY } from "@/components/admin-ai-settings";
 import {
   AdminSettingsForm,
-  REDACTED_KEY,
   SETTINGS_TABS,
-  aiTestMessage,
   boundReplacements,
   buildSettingsPayload,
-  buildTestConnectionPayload,
   factoryReplacements,
   fieldTab,
   settingsTabParam,
   type SettingsTab
 } from "@/components/admin-settings-form";
 import { ApiError } from "@/lib/api/client";
-import { listAdminAiModels, updateAdminSettings } from "@/lib/api/endpoints";
+import { resetAdminSettings, updateAdminSettings } from "@/lib/api/endpoints";
 import type { AdminSettingsResponse, SystemSettings } from "@/lib/api/types.gen";
 import { I18nProvider, locales, translate, type StandardLocale } from "@/lib/i18n";
+import { installDialogPolyfill } from "../ui/dialog-polyfill";
 import { BOUNDS, RESPONSE, SETTINGS, withoutServed } from "./settings-fixtures";
+
+installDialogPolyfill();
 
 let root: Root;
 let container: HTMLDivElement;
@@ -92,19 +94,6 @@ describe("settings payload helpers", () => {
     expect(buildSettingsPayload({ ...SETTINGS, aiApiKey: "" }).aiApiKey).toBe("");
   });
 
-  it("sends the probe key only when it was typed", () => {
-    expect(buildTestConnectionPayload(SETTINGS).apiKey).toBeNull();
-    expect(buildTestConnectionPayload({ ...SETTINGS, aiApiKey: " " }).apiKey).toBeNull();
-    expect(buildTestConnectionPayload({ ...SETTINGS, aiApiKey: "typed" }).apiKey).toBe("typed");
-  });
-
-  it("maps probe codes onto ai.testConnection.* keys", () => {
-    expect(aiTestMessage("OK")).toEqual({ key: "ai.testConnection.OK" });
-    expect(aiTestMessage("HTTP_401")).toEqual({ key: "ai.testConnection.HTTP", values: { status: "401" } });
-    expect(aiTestMessage("INVALID_RESPONSE").key).toBe("ai.testConnection.INVALID_RESPONSE");
-    expect(aiTestMessage("whatever").key).toBe("error.INTERNAL");
-  });
-
   it("formats bounds for copy, with one decimal when the input steps below 1", () => {
     expect(boundReplacements({ min: 1, max: 40 })).toEqual({ min: "1", max: "40" });
     expect(boundReplacements({ min: 0, max: 2 }, 0.1)).toEqual({ min: "0.0", max: "2.0" });
@@ -145,7 +134,7 @@ describe("AdminSettingsForm", () => {
       "deliveryDelaySeconds",
       "claimMaxPerClient",
       "sseMaxStreamsPerIp",
-      "aiTemperature",
+      "aiMaxTokens",
       "staffEnrollmentDays",
       "originRetentionMonths",
       "troublingRetentionMonths",
@@ -180,9 +169,6 @@ describe("AdminSettingsForm", () => {
       translate("en_US", "admin.settingsBrandNameError", { min: String(min), max: String(max) })
     );
     expect(container.querySelector("#brandName-error")?.textContent).toContain(`${min} and ${max}`);
-    const temperature = container.querySelector('input[name="aiTemperature"]') as HTMLInputElement;
-    const t = BOUNDS.aiTemperature;
-    expect(temperature.labels?.[0]?.textContent).toContain(`(${t.min.toFixed(1)} ~ ${t.max.toFixed(1)})`);
   });
 
   it("states the response's factory defaults, and no number by hand, in every locale", async () => {
@@ -255,14 +241,14 @@ describe("AdminSettingsForm", () => {
 
   it("saves a value between two spinner steps (PUT checks bounds, not steps)", async () => {
     vi.mocked(updateAdminSettings).mockResolvedValueOnce({ aiApiKeyConfigured: true, encryptsAtRest: false, settings: SETTINGS });
-    const offStep = { ...SETTINGS, aiTemperature: 0.75, aiTimeoutMs: 1250 };
+    const offStep = { ...SETTINGS, aiTimeoutMs: 1250 };
     await renderForm(true, {}, { ...RESPONSE, settings: offStep });
-    const temperature = container.querySelector('input[name="aiTemperature"]') as HTMLInputElement;
-    expect(temperature.validity.stepMismatch).toBe(true);
+    const timeout = container.querySelector('input[name="aiTimeoutMs"]') as HTMLInputElement;
+    expect(timeout.validity.stepMismatch).toBe(true);
     await submitForm();
     expect(updateAdminSettings).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(updateAdminSettings).mock.calls[0][0].aiTemperature).toBe(0.75);
-    expect(temperature.getAttribute("aria-invalid")).toBeNull();
+    expect(vi.mocked(updateAdminSettings).mock.calls[0][0].aiTimeoutMs).toBe(1250);
+    expect(timeout.getAttribute("aria-invalid")).toBeNull();
   });
 
   it("marks 422 fields aria-invalid and asks for the validation banner", async () => {
@@ -444,106 +430,6 @@ describe("AdminSettingsForm", () => {
     expect(body.preservationExtensionDays).toBe(30);
   });
 
-  it("offers Amazon Bedrock and OpenAI with branded selects, provider-specific fields, and hidden Gemini-only options", async () => {
-    await renderForm(true);
-    const selects = Array.from(container.querySelectorAll("select"));
-    expect(selects.length).toBeGreaterThanOrEqual(5);
-    expect(selects.every((select) => select.classList.contains("hz-select"))).toBe(true);
-
-    const provider = container.querySelector('select[name="aiDefaultProvider"]') as HTMLSelectElement;
-    expect(Array.from(provider.options).map((option) => option.value)).toEqual(["gemini", "openai", "bedrock"]);
-    const geminiFieldset = container.querySelector('select[name="aiThinkingLevel"]')?.closest("fieldset") as HTMLFieldSetElement;
-    expect(geminiFieldset.hidden).toBe(false);
-
-    await act(async () => {
-      provider.value = "bedrock";
-      provider.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-
-    const bedrockSelect = container.querySelector("#aiModelSelect") as HTMLSelectElement | null;
-    expect(bedrockSelect).not.toBeNull();
-    expect(bedrockSelect?.classList.contains("hz-select")).toBe(true);
-    expect(bedrockSelect?.value).toBe("amazon.nova-lite-v1:0");
-    expect(Array.from(bedrockSelect?.options ?? []).some((opt) => opt.value === "apac.amazon.nova-lite-v1:0")).toBe(true);
-    expect(geminiFieldset.hidden).toBe(true);
-    expect(container.querySelector("#aiDefaultProvider-desc")?.textContent).toBe(
-      translate("en_US", "admin.settingsAiBedrockHint")
-    );
-    const modelHidden = container.querySelector('input[name="aiModel"]') as HTMLInputElement;
-    expect(modelHidden.type).toBe("hidden");
-    expect(modelHidden.value).toBe("amazon.nova-lite-v1:0");
-    const baseUrl = container.querySelector('input[name="aiBaseUrl"]') as HTMLInputElement;
-    expect(baseUrl.placeholder).toBe("https://bedrock-runtime.ap-northeast-2.amazonaws.com");
-    expect(container.querySelector("#aiBaseUrl-desc")?.textContent).toBe(
-      translate("en_US", "admin.settingsAiBedrockBaseUrlDesc")
-    );
-    expect(buildTestConnectionPayload({ ...SETTINGS, aiDefaultProvider: "bedrock", aiModel: "amazon.nova-lite-v1:0" })).toMatchObject({
-      provider: "bedrock",
-      model: "amazon.nova-lite-v1:0"
-    });
-
-    // Choosing custom reveals the bounded monospace model ID input with provider-specific placeholder.
-    await act(async () => {
-      bedrockSelect!.value = "__custom__";
-      bedrockSelect!.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    const customInput = container.querySelector('input[name="aiModel"]') as HTMLInputElement;
-    expect(customInput.type).toBe("text");
-    expect(customInput.placeholder).toBe(translate("en_US", "admin.settingsAiBedrockModelPlaceholder"));
-    expect(customInput.maxLength).toBe(BOUNDS.aiModel.max);
-
-    // Fetching live models populates a live optgroup cleanly and reports the count.
-    vi.mocked(listAdminAiModels).mockResolvedValueOnce({
-      ok: true,
-      provider: "bedrock",
-      liveFetched: true,
-      message: "OK",
-      models: [
-        { id: "amazon.nova-lite-v1:0", label: "Amazon Nova Lite", tier: "balanced", source: "curated" },
-        { id: "amazon.nova-2-lite-v1:0", label: "Nova 2 Lite", tier: "live", source: "live" }
-      ]
-    });
-    const fetchBtn = container.querySelector('[data-testid="ai-model-fetch-btn"]') as HTMLButtonElement;
-    await act(async () => {
-      fetchBtn.click();
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(listAdminAiModels).toHaveBeenCalledWith({
-      provider: "bedrock",
-      apiKey: null,
-      baseUrl: null
-    });
-    expect(Array.from(bedrockSelect?.options ?? []).some((opt) => opt.value === "amazon.nova-2-lite-v1:0")).toBe(true);
-    expect(container.querySelector('[data-testid="ai-model-fetch-status"]')?.textContent).toBe(
-      translate("en_US", "admin.settingsAiModelFetchSuccess", { count: "1" })
-    );
-
-    await act(async () => {
-      provider.value = "openai";
-      provider.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    const openAiSelect = container.querySelector("#aiModelSelect") as HTMLSelectElement | null;
-    expect(openAiSelect?.value).toBe("gpt-4o-mini");
-    expect(geminiFieldset.hidden).toBe(true);
-    expect((container.querySelector('input[name="aiModel"]') as HTMLInputElement).value).toBe("gpt-4o-mini");
-    expect(container.querySelector('label[for="aiApiKey"]')?.textContent).toBe(
-      translate("en_US", "admin.settingsAiOpenAiApiKeyLabel")
-    );
-    expect(container.querySelector("#aiBaseUrl-desc")?.textContent).toBe(
-      translate("en_US", "admin.settingsAiOpenAiBaseUrlDesc")
-    );
-
-    await act(async () => {
-      provider.value = "gemini";
-      provider.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect((container.querySelector("#aiModelSelect") as HTMLSelectElement | null)?.value).toBe("gemini-3.8-flash");
-    expect(geminiFieldset.hidden).toBe(false);
-    expect((container.querySelector('input[name="aiModel"]') as HTMLInputElement).value).toBe("gemini-3.8-flash");
-  });
-
   it("organizes settings into six accessible sub-tabs and switches panels cleanly", async () => {
     for (const key of Object.keys(SETTINGS)) {
       const owner = fieldTab(key);
@@ -601,6 +487,8 @@ describe("AdminSettingsForm", () => {
     });
     expect(brand.value).toBe(SETTINGS.brandName);
     expect(container.textContent).not.toContain(translate("en_US", "admin.settingsDiscardButton"));
+    // The pressed button is gone; the focus stays in the bar.
+    expect(document.activeElement).toBe(container.querySelector('button[type="submit"]'));
   });
 
   it("switches to the owning sub-tab and reports it when server 422 marks a hidden-tab field invalid", async () => {
@@ -620,6 +508,25 @@ describe("AdminSettingsForm", () => {
     expect(privacyTab.getAttribute("aria-selected")).toBe("true");
     expect(privacyTab.textContent).toContain("1");
     expect(document.activeElement).toBe(container.querySelector('input[name="privacyPolicyEffectiveDate"]'));
+  });
+
+  it("asks before it resets the settings of every tab", async () => {
+    vi.mocked(resetAdminSettings).mockResolvedValue({ aiApiKeyConfigured: false, encryptsAtRest: false, settings: SETTINGS });
+    const onReset = vi.fn();
+    await renderForm(true, { onReset });
+    const button = (name: string) => Array.from(container.querySelectorAll("button")).find((b) => b.textContent === translate("en_US", name)) as HTMLButtonElement;
+    const dialog = () => container.querySelector("dialog") as HTMLDialogElement | null;
+
+    await act(async () => button("admin.settingsResetButton").click());
+    expect(dialog()?.textContent).toContain(translate("en_US", "admin.settingsResetConfirmDesc"));
+    await act(async () => button("common.cancel").click());
+    expect(dialog()).toBeNull();
+    expect(resetAdminSettings).not.toHaveBeenCalled();
+
+    await act(async () => button("admin.settingsResetButton").click());
+    await act(async () => button("admin.settingsResetConfirmYes").click());
+    expect(resetAdminSettings).toHaveBeenCalledTimes(1);
+    expect(onReset).toHaveBeenCalledTimes(1);
   });
 
   it("copies the settings.toml preview to the clipboard from the preview sub-tab", async () => {

@@ -3,6 +3,8 @@
 //! Precedence for key / base URL / model: live settings > provider-specific
 //! env > generic `AI_*` env > built-in default. The provider itself is the
 //! other way round: a non-empty `AI_PROVIDER` env beats `aiDefaultProvider`.
+//! The generic `AI_*` names then speak of that provider only, and the key,
+//! base URL and model of the settings count only for the one they name.
 //!
 //! **Key binding**: an environment key (`GEMINI_API_KEY` / `OPENAI_API_KEY` /
 //! `BEDROCK_API_KEY` / `AWS_BEARER_TOKEN_BEDROCK` / `AI_API_KEY`) is sent only
@@ -19,7 +21,7 @@
 
 use std::fmt;
 
-use hz_core::ai::{AiConnectionOverrides, AiModelOption};
+use hz_core::ai::{AiConnectionOverrides, AiEnvironment, AiModelOption};
 use hz_core::settings::{
     DEFAULT_AI_PROMPT_ANONYMIZATION, DEFAULT_AI_PROMPT_REPLY_COACH,
     DEFAULT_AI_PROMPT_RESONANCE_MATCH, DEFAULT_AI_PROMPT_RISK_SAFETY,
@@ -172,7 +174,7 @@ impl AiEnv {
             Provider::OpenAi => &self.openai_api_key,
             Provider::Bedrock => &self.bedrock_api_key,
         };
-        clean(specific.clone()).or_else(|| clean(self.ai_api_key.clone()))
+        clean(specific.clone()).or_else(|| self.generic_for(provider, &self.ai_api_key))
     }
 
     fn base_url_for(&self, provider: Provider) -> Option<String> {
@@ -181,7 +183,7 @@ impl AiEnv {
             Provider::OpenAi => &self.openai_base_url,
             Provider::Bedrock => &self.bedrock_base_url,
         };
-        clean(specific.clone()).or_else(|| clean(self.ai_base_url.clone()))
+        clean(specific.clone()).or_else(|| self.generic_for(provider, &self.ai_base_url))
     }
 
     fn model_for(&self, provider: Provider) -> Option<String> {
@@ -190,7 +192,44 @@ impl AiEnv {
             Provider::OpenAi => &self.openai_model,
             Provider::Bedrock => &self.bedrock_model,
         };
-        clean(specific.clone()).or_else(|| clean(self.ai_model.clone()))
+        clean(specific.clone()).or_else(|| self.generic_for(provider, &self.ai_model))
+    }
+
+    /// An `AI_*` value speaks of the provider `AI_PROVIDER` names; without
+    /// one, of whichever provider is chosen.
+    fn generic_for(&self, provider: Provider, value: &Option<String>) -> Option<String> {
+        self.fixed_provider()
+            .is_none_or(|fixed| fixed == provider)
+            .then(|| clean(value.clone()))
+            .flatten()
+    }
+
+    /// The provider `AI_PROVIDER` names, whatever the settings say.
+    fn fixed_provider(&self) -> Option<Provider> {
+        self.ai_provider
+            .as_deref()
+            .and_then(non_blank)
+            .map(|name| Provider::parse_lenient(&name))
+    }
+
+    /// What this environment decides, for the settings page.
+    pub fn facts(&self) -> AiEnvironment {
+        AiEnvironment {
+            provider: self.fixed_provider().map(|p| p.as_str().to_owned()),
+            base_urls: [Provider::Gemini, Provider::OpenAi, Provider::Bedrock]
+                .into_iter()
+                .map(|p| (p.as_str().to_owned(), sanitize_url(&self.endpoint_for(p))))
+                .collect(),
+        }
+    }
+
+    /// The address `provider` is asked at while the settings name none.
+    fn endpoint_for(&self, provider: Provider) -> String {
+        normalize_base_url(
+            provider,
+            self.base_url_for(provider).as_deref(),
+            self.bedrock_region.as_deref(),
+        )
     }
 }
 
@@ -339,14 +378,18 @@ impl fmt::Debug for ResolvedConfig {
 
 impl ResolvedConfig {
     /// Resolves the live configuration; `overrides` are the admin "test
-    /// connection" draft values (blank fields fall back).
+    /// connection" draft values (a blank key or model falls back, a blank
+    /// address is the provider's own).
     ///
-    /// A stored secret (settings key or `*_API_KEY` env) is bound to the live
-    /// provider and base URL: a draft that changes either must carry its own
-    /// non-redacted key, otherwise the result is unconfigured. This keeps the
-    /// probe from sending a stored or server-only key to a draft endpoint.
-    /// On top of that an environment key is used only when the effective
-    /// base URL is the environment's own (see the module docs).
+    /// The key, address and model of the settings belong to the provider the
+    /// settings name: while `AI_PROVIDER` chooses another one they are left
+    /// alone, or its service would receive the other one's key.
+    ///
+    /// The stored key goes only to the provider and the address it was saved
+    /// with, an environment key only to the live provider at the environment's
+    /// (or the operator's `settings.toml`) address. A draft that changes either
+    /// must carry its own non-redacted key, otherwise the result is
+    /// unconfigured: no probe sends a stored or server-only key elsewhere.
     pub fn resolve(
         settings: &EditableSystemSettings,
         env: &AiEnv,
@@ -362,47 +405,50 @@ impl ResolvedConfig {
             .unwrap_or(live_provider);
 
         let bedrock_region = env.bedrock_region.as_deref();
-        let stored_base = |p: Provider| {
-            let raw = non_blank(&settings.ai_base_url).or_else(|| env.base_url_for(p));
-            normalize_base_url(p, raw.as_deref(), bedrock_region)
+        let normalize = |url: &str| normalize_base_url(provider, Some(url), bedrock_region);
+        let env_endpoint = env.endpoint_for(provider);
+        let operator_endpoint = env.operator_base_url.as_deref().map(normalize);
+        let saved_address = non_blank(&settings.ai_base_url).map(|url| normalize(&url));
+        // An address in the operator's `settings.toml` is for the live provider,
+        // whichever file or variable names that one.
+        let settings_apply = Provider::parse_lenient(&settings.ai_default_provider) == provider
+            || (provider == live_provider
+                && saved_address.is_some()
+                && saved_address == operator_endpoint);
+        let saved_base = saved_address
+            .filter(|_| settings_apply)
+            .unwrap_or_else(|| env_endpoint.clone());
+        let base_url = match ov.base_url.as_deref().map(str::trim) {
+            None => saved_base.clone(),
+            // An address field left empty: the provider's own address.
+            Some("") => env_endpoint.clone(),
+            Some(draft) => normalize(draft),
         };
-        let base_url = match ov.base_url.as_deref().and_then(non_blank) {
-            Some(draft) => normalize_base_url(provider, Some(&draft), bedrock_region),
-            None => stored_base(provider),
-        };
-
-        // An env key belongs to the env-configured (or default) endpoint and
-        // to the operator's own `settings.toml` endpoint.
-        let env_endpoint = normalize_base_url(
-            provider,
-            env.base_url_for(provider).as_deref(),
-            bedrock_region,
-        );
-        let operator_endpoint = env
-            .operator_base_url
-            .as_deref()
-            .map(|url| normalize_base_url(provider, Some(url), bedrock_region));
         let stored_key = || {
-            usable_secret(&settings.ai_api_key).or_else(|| {
-                (base_url == env_endpoint || operator_endpoint.as_ref() == Some(&base_url))
-                    .then(|| env.key_for(provider))
-                    .flatten()
-                    .as_deref()
-                    .and_then(usable_secret)
-            })
+            (settings_apply && base_url == saved_base)
+                .then(|| usable_secret(&settings.ai_api_key))
+                .flatten()
         };
-        let same_endpoint = provider == live_provider && base_url == stored_base(live_provider);
+        let env_key = || {
+            (provider == live_provider
+                && (base_url == env_endpoint || operator_endpoint.as_ref() == Some(&base_url)))
+            .then(|| env.key_for(provider))
+            .flatten()
+            .as_deref()
+            .and_then(usable_secret)
+        };
         let api_key = ov
             .api_key
             .as_deref()
             .and_then(usable_secret)
-            .or_else(|| same_endpoint.then(stored_key).flatten());
+            .or_else(stored_key)
+            .or_else(env_key);
 
         let raw_model = ov
             .model
             .as_deref()
             .and_then(non_blank)
-            .or_else(|| non_blank(&settings.ai_model))
+            .or_else(|| non_blank(&settings.ai_model).filter(|_| settings_apply))
             .or_else(|| env.model_for(provider))
             .unwrap_or_else(|| match provider {
                 Provider::Gemini => GEMINI_DEFAULT_MODEL.to_owned(),
@@ -462,9 +508,9 @@ impl ResolvedConfig {
             base_url,
             model,
             system_prompt: prompt_or(&settings.ai_system_prompt, DEFAULT_AI_SYSTEM_PROMPT),
-            timeout_ms: u64::from(settings.ai_timeout_ms.max(1)),
+            timeout_ms: u64::from(ov.timeout_ms.unwrap_or(settings.ai_timeout_ms).max(1)),
             temperature: settings.ai_temperature,
-            max_tokens: settings.ai_max_tokens,
+            max_tokens: ov.max_tokens.unwrap_or(settings.ai_max_tokens),
             thinking_level,
             store_interactions: ov
                 .store_interactions
@@ -587,31 +633,18 @@ pub fn curated_models_for(provider: Provider) -> Vec<AiModelOption> {
             ("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite", "fast"),
             ("gemma-4-31b-it", "Gemma 4 31B", "fast"),
         ],
+        // What answers at the default address (Seoul) as of 2026-12, by the
+        // model cards of AWS: an id without a prefix stays in that region.
         Provider::Bedrock => &[
-            ("amazon.nova-lite-v1:0", "Amazon Nova Lite", "balanced"),
-            ("amazon.nova-micro-v1:0", "Amazon Nova Micro", "fast"),
-            ("amazon.nova-pro-v1:0", "Amazon Nova Pro", "flagship"),
+            ("anthropic.claude-sonnet-5", "Claude Sonnet 5", "balanced"),
+            ("anthropic.claude-opus-5-5", "Claude Opus 5.5", "flagship"),
+            ("apac.amazon.nova-lite-v1:0", "Amazon Nova Lite", "fast"),
+            ("apac.amazon.nova-pro-v1:0", "Amazon Nova Pro", "balanced"),
             (
-                "apac.amazon.nova-lite-v1:0",
-                "Amazon Nova Lite (APAC CRIS)",
-                "balanced",
+                "global.anthropic.claude-haiku-5-5",
+                "Claude Haiku 5.5",
+                "fast",
             ),
-            (
-                "apac.amazon.nova-pro-v1:0",
-                "Amazon Nova Pro (APAC CRIS)",
-                "flagship",
-            ),
-            (
-                "apac.anthropic.claude-sonnet-4-20250514-v1:0",
-                "Claude Sonnet 4 (APAC CRIS)",
-                "flagship",
-            ),
-            (
-                "apac.anthropic.claude-3-5-sonnet-20241022-v2:0",
-                "Claude 3.5 Sonnet v2 (APAC CRIS)",
-                "balanced",
-            ),
-            ("google.gemma-3-27b-it", "Gemma 3 27B (Bedrock)", "fast"),
         ],
         Provider::OpenAi => &[
             ("gpt-4o-mini", "GPT-4o mini", "fast"),
@@ -666,6 +699,36 @@ pub fn encode_bedrock_model_id(model_id: &str) -> String {
         }
     }
     out
+}
+
+/// Whether a Bedrock model is known to take a `temperature`. Claude 4.7 and
+/// later answer HTTP 400 to one ("`temperature` is deprecated for this model").
+pub(crate) fn takes_temperature(model_id: &str) -> bool {
+    let lower = model_id.to_ascii_lowercase();
+    let Some((_, name)) = lower.split_once("claude-") else {
+        // Kimi K3 and Ergo refuse one as well, and the ARN of an application
+        // profile or of provisioned throughput does not name its model.
+        return ![
+            "moonshotai.kimi-k3",
+            "amazon.ergo-",
+            "application-inference-profile/",
+            "provisioned-model/",
+        ]
+        .iter()
+        .any(|refuses| lower.contains(refuses));
+    };
+    // The version is the first one or two short numbers, wherever they stand:
+    // `3-5-sonnet-20241022-v2:0`, `sonnet-4-20250514-v1:0`, `opus-4-7`, `sonnet-5`.
+    let mut version = name
+        .split('-')
+        .map(|part| part.parse::<u32>().ok().filter(|_| part.len() <= 2))
+        .skip_while(Option::is_none)
+        .map_while(|number| number);
+    match version.next() {
+        Some(major) => (major, version.next().unwrap_or(0)) < (4, 7),
+        // Only the first ones went by other names: `claude-v2:1`, `claude-instant-v1`.
+        None => name.starts_with('v') || name.starts_with("instant"),
+    }
 }
 
 fn strip_bedrock_converse_path(url: &str) -> &str {
@@ -1077,8 +1140,11 @@ mod tests {
             base_url: Some("http://127.0.0.1:1/".into()),
             thinking_level: Some("ultra".into()),
             store_interactions: Some(true),
+            max_tokens: Some(777),
+            timeout_ms: None,
         };
         let cfg = ResolvedConfig::resolve(&s, &AiEnv::new(), Some(&ov));
+        assert_eq!((cfg.max_tokens, cfg.timeout_ms), (777, 20_000));
         assert_eq!(cfg.provider, Provider::Gemini);
         // Same provider and (normalized) base URL as the live config.
         assert_eq!(cfg.api_key(), "stored-key");
@@ -1145,6 +1211,180 @@ mod tests {
             ResolvedConfig::resolve(&factory(), &env, Some(&same)).api_key(),
             "env-gemini"
         );
+    }
+
+    #[test]
+    fn a_draft_without_an_address_asks_the_provider_and_not_the_live_address() {
+        let mut s = factory();
+        s.ai_default_provider = "openai".into();
+        s.ai_base_url = "http://127.0.0.1:11434/v1".into();
+        s.ai_api_key = "stored-key".into();
+        let resolve = |provider: Option<&str>, base_url: Option<&str>, api_key: Option<&str>| {
+            ResolvedConfig::resolve(
+                &s,
+                &AiEnv::new(),
+                Some(&AiConnectionOverrides {
+                    provider: provider.map(str::to_owned),
+                    base_url: base_url.map(str::to_owned),
+                    api_key: api_key.map(str::to_owned),
+                    ..Default::default()
+                }),
+            )
+        };
+        // Another provider: its typed key never reaches the live server.
+        for base_url in [None, Some(""), Some("  ")] {
+            let cfg = resolve(Some("bedrock"), base_url, Some("ABSK-typed"));
+            assert_eq!(cfg.base_url, BEDROCK_DEFAULT_BASE_URL, "{base_url:?}");
+            assert_eq!(cfg.api_key(), "ABSK-typed");
+        }
+        // The same provider with the address cleared: its own address, and the
+        // stored key stays with the live one.
+        let cleared = resolve(None, Some(""), None);
+        assert_eq!(cleared.base_url, OPENAI_DEFAULT_BASE_URL);
+        assert!(!cleared.is_configured());
+        // Nothing stated is still the live configuration.
+        let live = resolve(None, None, None);
+        assert_eq!(live.base_url, "http://127.0.0.1:11434/v1");
+        assert_eq!(live.api_key(), "stored-key");
+    }
+
+    #[test]
+    fn what_was_saved_for_another_provider_than_the_environment_chose_stays_put() {
+        let env = AiEnv {
+            ai_provider: Some("gemini".into()),
+            gemini_api_key: Some("env-gemini".into()),
+            ..AiEnv::new()
+        };
+        let mut s = factory();
+        s.ai_default_provider = "bedrock".into();
+        s.ai_base_url = "https://bedrock-runtime.us-east-1.amazonaws.com".into();
+        s.ai_api_key = "ABSK-saved".into();
+        s.ai_model = "anthropic.claude-sonnet-5".into();
+        // Letters go on with the provider in use, by its own key, address and
+        // model: the AWS key is not sent to Google.
+        let live = ResolvedConfig::resolve(&s, &env, None);
+        assert_eq!(live.provider, Provider::Gemini);
+        assert_eq!(live.api_key(), "env-gemini");
+        assert_eq!(live.base_url, GEMINI_DEFAULT_BASE_URL);
+        assert_eq!(live.model, GEMINI_DEFAULT_MODEL);
+        // What is saved can be tested where it belongs, and only there.
+        let bedrock = |base_url: Option<&str>| {
+            ResolvedConfig::resolve(
+                &s,
+                &env,
+                Some(&AiConnectionOverrides {
+                    provider: Some("bedrock".into()),
+                    base_url: base_url.map(str::to_owned),
+                    ..Default::default()
+                }),
+            )
+        };
+        let saved = bedrock(None);
+        assert_eq!(saved.base_url, s.ai_base_url);
+        assert_eq!(saved.api_key(), "ABSK-saved");
+        assert_eq!(saved.model, "anthropic.claude-sonnet-5");
+        assert!(!bedrock(Some("")).is_configured());
+    }
+
+    #[test]
+    fn the_operators_address_serves_the_provider_the_environment_names() {
+        // `[ai] base_url` and `model` in settings.toml, the provider and its
+        // key in the environment: text must not leave for the public service.
+        let env = AiEnv {
+            ai_provider: Some("openai".into()),
+            openai_api_key: Some("env-openai".into()),
+            ..AiEnv::new()
+        }
+        .with_operator_base_url("http://127.0.0.1:9/v1");
+        let mut s = factory();
+        s.ai_base_url = "http://127.0.0.1:9/v1/".into();
+        s.ai_model = "llama3".into();
+        let live = ResolvedConfig::resolve(&s, &env, None);
+        assert_eq!(live.base_url, "http://127.0.0.1:9/v1");
+        assert_eq!(live.api_key(), "env-openai");
+        assert_eq!(live.model, "llama3");
+        // It is not the address of a draft for another provider.
+        let draft = AiConnectionOverrides {
+            provider: Some("bedrock".into()),
+            api_key: Some("ABSK-typed".into()),
+            ..Default::default()
+        };
+        let draft = ResolvedConfig::resolve(&s, &env, Some(&draft));
+        assert_eq!(draft.base_url, BEDROCK_DEFAULT_BASE_URL);
+        assert_eq!(draft.model, BEDROCK_DEFAULT_MODEL);
+    }
+
+    #[test]
+    fn generic_names_speak_of_the_provider_the_environment_names() {
+        let mut env = AiEnv {
+            ai_provider: Some("openai".into()),
+            ai_api_key: Some("env-generic".into()),
+            ai_base_url: Some("http://user:pass@gateway.internal/v1".into()),
+            ai_model: Some("gateway-model".into()),
+            bedrock_region: Some("us-east-1".into()),
+            ..AiEnv::new()
+        };
+        let draft = AiConnectionOverrides {
+            provider: Some("bedrock".into()),
+            api_key: Some("ABSK-typed".into()),
+            base_url: Some(String::new()),
+            ..Default::default()
+        };
+        let seoul = "https://bedrock-runtime.us-east-1.amazonaws.com";
+        let cfg = ResolvedConfig::resolve(&factory(), &env, Some(&draft));
+        assert_eq!(cfg.base_url, seoul, "not the gateway");
+        assert_eq!(cfg.model, BEDROCK_DEFAULT_MODEL);
+        let live = ResolvedConfig::resolve(&factory(), &env, None);
+        assert_eq!(live.api_key(), "env-generic");
+        assert_eq!(live.model, "gateway-model");
+
+        // What the settings page is told, without the credentials.
+        let facts = env.facts();
+        assert_eq!(facts.provider.as_deref(), Some("openai"));
+        assert_eq!(facts.base_urls["openai"], "http://gateway.internal/v1");
+        assert_eq!(facts.base_urls["bedrock"], format!("{seoul}/"));
+        assert_eq!(facts.base_urls["gemini"], GEMINI_DEFAULT_BASE_URL);
+        // Without AI_PROVIDER they speak of whichever one is chosen.
+        env.ai_provider = Some(" ".into());
+        let facts = env.facts();
+        assert_eq!(facts.provider, None);
+        assert_eq!(facts.base_urls["gemini"], "http://gateway.internal/v1");
+    }
+
+    #[test]
+    fn models_that_refuse_a_temperature_are_sent_none() {
+        for takes in [
+            "amazon.nova-lite-v1:0",
+            "apac.amazon.nova-pro-v1:0",
+            "openai.gpt-oss-120b-1:0",
+            "anthropic.claude-v2:1",
+            "anthropic.claude-instant-v1",
+            "anthropic.claude-3-haiku-20240307-v1:0",
+            "apac.anthropic.claude-3-5-sonnet-20241022-v2:0",
+            "apac.anthropic.claude-sonnet-4-20250514-v1:0",
+            "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            "global.anthropic.claude-opus-4-6-v1",
+            "global.anthropic.claude-sonnet-4-6",
+        ] {
+            assert!(takes_temperature(takes), "{takes}");
+        }
+        for refuses in [
+            "global.anthropic.claude-opus-4-7",
+            "anthropic.claude-sonnet-5",
+            "ANTHROPIC.CLAUDE-SONNET-5",
+            "global.anthropic.claude-sonnet-5-6",
+            "anthropic.claude-opus-5-5",
+            "global.anthropic.claude-haiku-5-5",
+            "us.anthropic.claude-fable-5-2",
+            "anthropic.claude-mythos-preview",
+            "global.moonshotai.kimi-k3.1",
+            "global.amazon.ergo-1.0",
+            "arn:aws:bedrock:ap-northeast-2:123456789012:application-inference-profile/abc123",
+            "arn:aws:bedrock:ap-northeast-2:123456789012:provisioned-model/abc123",
+            "arn:aws:bedrock:ap-northeast-2:123456789012:inference-profile/global.anthropic.claude-sonnet-5",
+        ] {
+            assert!(!takes_temperature(refuses), "{refuses}");
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { REDACTED_KEY } from "@/components/admin-settings-form";
+import { REDACTED_KEY } from "@/components/admin-ai-settings";
 import type { AdminSettingsResponse, Bounds, SystemSettings } from "@/lib/api/types.gen";
 
 /** `GET /admin/settings` for the settings form and view tests. */
@@ -92,6 +92,13 @@ export const RESPONSE: AdminSettingsResponse = {
   bounds: BOUNDS,
   canEdit: true,
   encryptsAtRest: false,
+  aiEnvironment: {
+    baseUrls: {
+      bedrock: "https://bedrock-runtime.ap-northeast-2.amazonaws.com",
+      gemini: "https://generativelanguage.googleapis.com/v1beta",
+      openai: "https://api.openai.com/v1"
+    }
+  },
   factoryDefaults: { ...SETTINGS, aiApiKey: "" },
   options: {
     aiProviders: ["gemini", "openai", "bedrock"],

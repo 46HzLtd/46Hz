@@ -320,7 +320,53 @@ textarea {
   opacity: 0.95;
 }
 
+/* A line that says whether something answers (components/ui/wave-line.tsx): it waves while it does and lies flat while it
+   is silent. While the answer is awaited it travels, low, by one wave at a time. */
+.wave-line {
+  display: block;
+  width: 100%;
+  height: 1.5rem;
+  overflow: hidden;
+}
+
+.wave-line path {
+  fill: none;
+  stroke: hsl(var(--accent));
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  transform-origin: 0 12px;
+  transition: scale 0.7s cubic-bezier(0.22, 0.61, 0.36, 1), stroke 0.4s ease;
+}
+
+/* Not quite nothing: what is scaled to nothing is not drawn at all. */
+.wave-line[data-state="flat"] path {
+  scale: 1 0.001;
+  stroke: hsl(var(--border));
+}
+
+.wave-line[data-state="travels"] path {
+  scale: 1 0.45;
+  animation: wave-travel 1.4s linear infinite;
+}
+
+@keyframes wave-travel {
+  to {
+    translate: -64px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wave-line path {
+    transition: none;
+    animation: none !important;
+  }
+}
+
 @media (forced-colors: active) {
+  .wave-line path {
+    stroke: CanvasText;
+  }
+
   .letter-sheet {
     border-color: CanvasText;
   }
