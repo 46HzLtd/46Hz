@@ -102,6 +102,15 @@ describe("the page of an answered letter", () => {
     expect(other.querySelector(".letter-lines")?.textContent).toBe(FIRST.coachedText);
   });
 
+  // globals.css draws the envelope around `.letter-opened > .letter-sheet`, down to the end of `.letter-opened`.
+  it("lays only the letter on the envelope, and what can be done with it below", async () => {
+    await open([FIRST, SECOND]);
+    const envelopes = container.querySelectorAll(".letter-opened");
+    expect(envelopes).toHaveLength(1);
+    expect([...envelopes[0].children].map((child) => child.classList[0])).toEqual(["envelope", "letter-sheet"]);
+    expect(container.querySelector("details .letter-opened")).toBeNull();
+  });
+
   it("keeps the reply being read where it is when another arrives", async () => {
     await open([FIRST]);
     expect(container.querySelector(".letter-opened .letter-lines")?.textContent).toBe(FIRST.coachedText);
@@ -180,6 +189,22 @@ describe("reporting a reply", () => {
       act(() => root?.unmount());
       root = createRoot(container);
     }
+  });
+
+  it("never leaves the words behind for another reply when this one is gone", async () => {
+    await writeReport(REPORT);
+    vi.mocked(getLetter).mockResolvedValue(letter([FIRST, SECOND]));
+    await act(async () => events.handlers.get("reply.delivered")?.());
+    await settle();
+    expect(field().value).toBe(REPORT);
+
+    // Its writer took the reply back: the server no longer knows it.
+    vi.mocked(submitFeedback).mockRejectedValueOnce(new ApiError(404, "NOT_FOUND"));
+    vi.mocked(getLetter).mockResolvedValue(letter([SECOND]));
+    await send();
+    expect(container.querySelector(".letter-opened .letter-lines")?.textContent).toBe(SECOND.coachedText);
+    expect((container.querySelector("#report-only-r2") as HTMLTextAreaElement).value).toBe("");
+    expect(panelOf(en("common.report")).hidden).toBe(true);
   });
 
   it("does not send spaces", async () => {

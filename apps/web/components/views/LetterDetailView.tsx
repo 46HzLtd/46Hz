@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { DeleteLetterButton } from "@/components/delete-letter-button";
 import { DesiredReplyTypeEditor } from "@/components/desired-reply-type-editor";
-import { ClosedEnvelope, OpenedEnvelope } from "@/components/ui/envelope";
+import { ClosedEnvelope } from "@/components/ui/envelope";
 import { LetterInteractiveReader } from "@/components/letter-interactive-reader";
 import { MoreReplies, ReplyLetter } from "@/components/reply-letter";
 import { ResonanceMeter } from "@/components/resonance-meter";
@@ -220,9 +220,9 @@ export function LetterDetailView() {
           <h1 ref={headingRef} tabIndex={-1} className="sr-only">
             {title}
           </h1>
-          <div className="letter-opened mt-2">
-            <OpenedEnvelope className="w-full" />
-            <ReplyLetter reply={open} {...replyProps} />
+          <div className="mt-2">
+            {/* The key: words written about a reply never stay behind for the next one. */}
+            <ReplyLetter key={open.id} reply={open} opened {...replyProps} />
           </div>
           <MoreReplies replies={more} {...replyProps} />
 

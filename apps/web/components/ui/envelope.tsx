@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { cn } from "@/lib/utils";
 
 /** One wave across the lining: half-waves of a sine, each a cubic Bezier. */
@@ -18,32 +18,36 @@ const WAVES = Array.from({ length: 7 }, (_, mode) => wave(60 + mode * 13.5, 4 + 
 const LINING = "M50 236L250 58Q300 26 350 58L550 236Z";
 
 /**
- * The open flap of the envelope a reply comes out of: paper outside, a clear sky printed with waves inside. The sheet
- * with the reply lies on it and hides the rest of the envelope, however short the reply is. The bright lining is for a
- * letter that was answered and for nothing else, so it says "a reply came" before a word is read. Decorative.
+ * The opened envelope a letter came in, with the letter lying on it: the open flap above, a clear sky printed with waves
+ * inside, and the envelope's paper on both sides and below, as long as the letter. That paper is drawn in globals.css,
+ * which counts on the size of the flap here. The bright lining is for a letter that was answered and for nothing else, so
+ * it says "a reply came" before a word is read. The drawing is decorative.
  */
-export function OpenedEnvelope({ className }: { className?: string }) {
+export function OpenedEnvelope({ children }: { children: ReactNode }) {
   const id = useId().replace(/[^\w-]/g, "");
   return (
-    <svg viewBox="0 0 600 236" aria-hidden="true" focusable="false" className={cn("envelope", className)}>
-      <defs>
-        <linearGradient id={`${id}-sky`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="hsl(var(--sky-high))" />
-          <stop offset="0.55" stopColor="hsl(var(--sky-mid))" />
-          <stop offset="1" stopColor="hsl(var(--sky-low))" />
-        </linearGradient>
-        <clipPath id={`${id}-lining`}>
-          <path d={LINING} />
-        </clipPath>
-      </defs>
-      <path className="envelope-flap" d="M16 236L242 42Q300 4 358 42L584 236Z" />
-      <path d={LINING} fill={`url(#${id}-sky)`} />
-      <g clipPath={`url(#${id}-lining)`}>
-        {WAVES.map((path, mode) => (
-          <path key={path} className={mode === 6 ? "envelope-wave envelope-wave-seventh" : "envelope-wave"} d={path} />
-        ))}
-      </g>
-    </svg>
+    <div className="letter-opened">
+      <svg viewBox="16 20 568 220" aria-hidden="true" focusable="false" className="envelope w-full">
+        <defs>
+          <linearGradient id={`${id}-sky`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="hsl(var(--sky-high))" />
+            <stop offset="0.55" stopColor="hsl(var(--sky-mid))" />
+            <stop offset="1" stopColor="hsl(var(--sky-low))" />
+          </linearGradient>
+          <clipPath id={`${id}-lining`}>
+            <path d={LINING} />
+          </clipPath>
+        </defs>
+        <path className="envelope-flap" d="M16 240V236L242 42Q300 4 358 42L584 236V240" />
+        <path d={LINING} fill={`url(#${id}-sky)`} />
+        <g clipPath={`url(#${id}-lining)`}>
+          {WAVES.map((path, mode) => (
+            <path key={path} className={mode === 6 ? "envelope-wave envelope-wave-seventh" : "envelope-wave"} d={path} />
+          ))}
+        </g>
+      </svg>
+      {children}
+    </div>
   );
 }
 

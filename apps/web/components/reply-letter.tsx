@@ -2,7 +2,7 @@
 
 import { AfterReading } from "@/components/after-reading";
 import { DeleteReplyButton } from "@/components/delete-reply-button";
-import { ClosedEnvelope } from "@/components/ui/envelope";
+import { ClosedEnvelope, OpenedEnvelope } from "@/components/ui/envelope";
 import { LetterSheet } from "@/components/ui/letter-sheet";
 import { TranslatedContentBox } from "@/components/translated-content-box";
 import type { ReplyView } from "@/lib/api/types.gen";
@@ -21,8 +21,16 @@ interface ReplyProps {
 
 const sentAt = (reply: ReplyView) => reply.deliveredAt ?? reply.createdAt;
 
-/** One reply on its sheet, with what can be done once it is read. */
-export function ReplyLetter({ reply, isAuthor, uiLocale, translationEnabled, onChanged, onDeleted }: ReplyProps) {
+/** One reply on its sheet, with what can be done once it is read. `opened`: the sheet lies on its opened envelope. */
+export function ReplyLetter({
+  reply,
+  opened = false,
+  isAuthor,
+  uiLocale,
+  translationEnabled,
+  onChanged,
+  onDeleted
+}: ReplyProps & { opened?: boolean }) {
   const { t, locale } = useI18n();
   const fromSomeoneElse = isAuthor && !reply.isMine;
   const who = reply.fromCounselor
@@ -31,32 +39,36 @@ export function ReplyLetter({ reply, isAuthor, uiLocale, translationEnabled, onC
       ? "letter.replyFromMe"
       : "letter.replyFromOther";
 
+  const sheet = (
+    <LetterSheet
+      when={
+        <time dateTime={new Date(sentAt(reply)).toISOString()}>
+          {t(who, { time: formatDate(sentAt(reply), locale) })}
+        </time>
+      }
+    >
+      {reply.maskState === "PENDING" ? (
+        <p className="letter-lines">{t("letter.maskingPendingNotice")}</p>
+      ) : (
+        <TranslatedContentBox
+          textClassName="letter-lines"
+          originalText={reply.coachedText}
+          initialTranslation={fromSomeoneElse ? reply.autoTranslation : null}
+          targetType="REPLY"
+          targetId={reply.id}
+          targetLocale={uiLocale}
+          scope="user"
+          translationEnabled={translationEnabled}
+          autoBadge={Boolean(fromSomeoneElse && reply.autoTranslation)}
+          testId={`reply-translation-${reply.id}`}
+        />
+      )}
+    </LetterSheet>
+  );
+
   return (
     <div>
-      <LetterSheet
-        when={
-          <time dateTime={new Date(sentAt(reply)).toISOString()}>
-            {t(who, { time: formatDate(sentAt(reply), locale) })}
-          </time>
-        }
-      >
-        {reply.maskState === "PENDING" ? (
-          <p className="letter-lines">{t("letter.maskingPendingNotice")}</p>
-        ) : (
-          <TranslatedContentBox
-            textClassName="letter-lines"
-            originalText={reply.coachedText}
-            initialTranslation={fromSomeoneElse ? reply.autoTranslation : null}
-            targetType="REPLY"
-            targetId={reply.id}
-            targetLocale={uiLocale}
-            scope="user"
-            translationEnabled={translationEnabled}
-            autoBadge={Boolean(fromSomeoneElse && reply.autoTranslation)}
-            testId={`reply-translation-${reply.id}`}
-          />
-        )}
-      </LetterSheet>
+      {opened ? <OpenedEnvelope>{sheet}</OpenedEnvelope> : sheet}
 
       {reply.isMine && !reply.fromCounselor ? (
         // Without the reply this letter is closed to its writer: back to the inbox.
