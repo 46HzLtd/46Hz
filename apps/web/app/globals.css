@@ -1169,6 +1169,7 @@ input::placeholder {
 
 @container (width < 600px) {
   .privacy-table,
+  .privacy-table caption,
   .privacy-table tbody,
   .privacy-table tr,
   .privacy-table th,
@@ -1208,6 +1209,15 @@ input::placeholder {
 
   .privacy-table tbody td:last-child {
     border-bottom: 0;
+  }
+
+  /* Every row is a card of its own here, the last one too: its lines stay. */
+  .privacy-table tbody tr:last-child th {
+    border-bottom: 1px solid hsl(var(--border) / 0.6);
+  }
+
+  .privacy-table tbody tr:last-child td:not(:last-child) {
+    border-bottom: 1px solid hsl(var(--border) / 0.4);
   }
 
   .privacy-table tbody td::before {

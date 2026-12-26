@@ -149,7 +149,11 @@
   - 보관 기간: 평범한 기록, 문제 기록, 스태프 접속 기록, 검토 이력, 쓰지 않는 편지함, 보존 요청, 제공 대장 7년
   - 삭제한 문제 편지의 봉인 사본
   - 봉인을 여는 조건(대표만, 오프라인에서, 본인의 요구, 법원이 관여한 서류나 서면 긴급 요청이 있을 때)과 긴급 제공에서 내보낼 수 있는 것(접속 기록, 구조에 필요하면 글)
-  - AI 위탁
+  - 웹의 쿠키: 로그인, 언어와 화면 설정(1년), 만 14세 미만을 고른 것(24시간)
+  - 신뢰 점수: 무엇에 따라 오르내리고 무엇을 제한하는지
+  - 신고 사유는 가리지 않고 운영진이 그대로 읽는다는 점
+  - AI 위탁: 하는 일(번역 포함)과 나가는 항목, 검토 화면까지만 간 편지도 가린 글이 나간다는 점
+  - 자동으로 정해지는 일: 위협으로 읽힌 답장, 신뢰 점수에 따른 제한, 광고로 보이는 편지, 위기 신호가 보이는 구절 댓글
   - 권리 행사: "내 기록", 삭제, 이의 제기, `/diagnosis` 연결 확인
   - 보호책임자, 파기, 편지와 답장을 보류하는 기준, 14세 미만, 안전 조치, 구제 기관
 - **회사 정보는 실시간 설정이에요**
@@ -164,7 +168,7 @@
 | `privacyContact` | `contact` | 0~200자 | 개인정보 문의처(메일, 전화번호, 주소) |
 | `privacyAiProcessorName` | `ai_processor_name` | 0~200자 | 개인정보를 가린 글을 처리하는 AI 업체와 연락처 |
 | `privacyAiProcessingRegion` | `ai_processing_region` | `domestic` · `overseas` · 빈 값 | AI가 글을 처리하는 곳(공개 설정에서는 `DOMESTIC` · `OVERSEAS`) |
-| `privacyAiProcessingCountry` | `ai_processing_country` | 0~80자 | 국외라면 처리 국가 |
+| `privacyAiProcessingCountry` | `ai_processing_country` | 0~80자 | 국외라면 처리 국가. `global.` 모델처럼 여러 나라로 나뉘어 갈 수 있으면 그것도 적어요 |
 | `privacyPolicyEffectiveDate` | `policy_effective_date` | 빈 값 또는 `YYYY-MM-DD` | 시행일 |
 
 - **AI 처리 지역**
@@ -173,7 +177,9 @@
   - 공급자(`AI_PROVIDER`)를 정하거나 바꾸면 업체 이름과 처리 지역도 함께 고쳐 주세요.
 - **이의 제기**
   - 이의 제기 연락처는 따로 두지 않고 삭제 사본 안내와 같은 `retentionAppealContact`를 써요(비어 있으면 위 문의처로 안내해요).
+- **문구가 바뀔 때**
   - 판을 올려 처리방침 문구가 바뀌면 `/admin/settings`에서 시행일(`privacyPolicyEffectiveDate`)도 새로 맞춰요.
+  - 문구를 고치는 사람은 제24조의 목록(`privacy.changes*`)에 무엇을 어떻게 고쳤는지 함께 적어요.
 - **감사 기록**: 회사 정보를 바꾸면 설정 변경 감사 기록(`SYSTEM_SETTINGS_UPDATED`) 끝에 `Privacy policy: updated`만 붙고, 적은 내용은 남지 않아요.
 - **저장해 둔 문장이 앞서요**: 공장 기본값 `legalBasis`와 `dataMinimizationNotice`도 같은 표현이에요. 기본 문장이 바뀐 판으로 올려도 `/admin/settings`에 저장해 둔 문장이 앞서니 거기서 고쳐 주세요.
 - **운영 전에 할 일**: 회사명, 보호책임자, 연락처, AI 위탁 업체와 처리 지역(국외라면 국가), 시행일을 채우고, 처리방침에 적힌 법령 조항과 구제 기관 연락처를 공개 전에 확인하세요.

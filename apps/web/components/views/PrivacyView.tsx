@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowRight, RotateCcw } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { AiProcessingRegionValues, type AiProcessingRegion, type PublicConfig } from "@/lib/api/types.gen";
-import { brandReplacements, useConfig } from "@/lib/config/provider";
+import { brandReplacements, sourceUrl, useConfig } from "@/lib/config/provider";
 import { intlLocale } from "@/lib/dates";
 import { useI18n } from "@/lib/i18n/context";
 import { usePageTitle } from "@/lib/use-page-title";
@@ -108,6 +108,11 @@ export function missingLiveNumbers(facts: PrivacyFacts): boolean {
 }
 
 const POLICY_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+/**
+ * The day of the wording that Article 24 lists the corrections of. An operator who states this date or a later one has
+ * gone through their own facts again, the country of processing among them.
+ */
+const WORDING_DATE = "2026-12-26";
 
 /**
  * The effective date in the UI locale. The setting is a calendar date, not an instant, so it is formatted in UTC (a
@@ -257,6 +262,8 @@ export function PrivacyView() {
   const failed = !facts && status === "error";
   const incomplete = facts !== null && missingLiveNumbers(facts);
   const notPublished = t("privacy.notPublished");
+  // Earlier versions of these sentences are in the published source: the last article says so where there is one.
+  const source = sourceUrl(publicConfig);
   const live = (key: TranslationKey, values: Record<string, string | null | undefined>) =>
     facts ? liveSentence(t, key, values) : null;
 
@@ -281,15 +288,20 @@ export function PrivacyView() {
 
   const deviceSentence = live("privacy.collectDevice", { cookieDays: facts?.cookieDays });
 
-  const aiRegionSentence = facts
-    ? facts.aiRegion === "DOMESTIC"
-      ? t("privacy.aiDomestic")
-      : facts.aiRegion === "OVERSEAS"
-        ? t("privacy.aiOverseas", { country: facts.aiCountry ?? notPublished })
-        : t("privacy.aiRegionUnpublished")
-    : null;
-
   const overseasActive = facts !== null && facts.aiEnabled && facts.aiRegion === "OVERSEAS";
+
+  const factsRestated = POLICY_DATE.test(facts?.effectiveDate ?? "") && (facts?.effectiveDate ?? "") >= WORDING_DATE;
+
+  // Processing abroad is told here only where Article 10 then gives the details.
+  const aiRegionSentence = !facts
+    ? null
+    : facts.aiRegion === "DOMESTIC"
+      ? t("privacy.aiDomestic")
+      : facts.aiRegion !== "OVERSEAS"
+        ? t("privacy.aiRegionUnpublished")
+        : overseasActive
+          ? t("privacy.aiOverseas", { country: facts.aiCountry ?? notPublished })
+          : null;
 
   const overseasBody = !facts ? (
     <p>{t("privacy.overseasLoadingNote")}</p>
@@ -374,7 +386,7 @@ export function PrivacyView() {
             ]}
           />
           <SubHeading>{t("privacy.collectAccountTitle")}</SubHeading>
-          <Bullets items={[t("privacy.collectAccount"), t("privacy.collectCredentials")]} />
+          <Bullets items={[t("privacy.collectAccount"), t("privacy.collectCredentials"), t("privacy.collectTrustScore")]} />
           <SubHeading>{t("privacy.collectContentTitle")}</SubHeading>
           <p>{t("privacy.collectContent")}</p>
           <p className="rounded-xl border border-border/70 bg-background/60 p-3.5 text-foreground">{t("privacy.collectContentCaution")}</p>
@@ -392,6 +404,7 @@ export function PrivacyView() {
           </div>
           <SubHeading>{t("privacy.collectDeviceTitle")}</SubHeading>
           {deviceSentence ? <p>{deviceSentence}</p> : null}
+          <p>{t("privacy.collectDeviceChoices")}</p>
           <SubHeading>{t("privacy.collectStaffTitle")}</SubHeading>
           <p>{t("privacy.collectStaff")}</p>
         </>
@@ -629,12 +642,20 @@ export function PrivacyView() {
               t("privacy.reviewMinors"),
               t("privacy.reviewSensitive"),
               t("privacy.reviewHigh"),
-              t("privacy.reviewBlocked"),
               t("privacy.reviewFailsafe"),
-              t("privacy.reviewTroubling"),
-              t("privacy.reviewAppeal")
+              t("privacy.reviewTroubling")
             ]}
           />
+          <SubHeading>{t("privacy.reviewAutomaticTitle")}</SubHeading>
+          <Bullets
+            items={[
+              t("privacy.reviewBlocked"),
+              t("privacy.reviewTrust"),
+              t("privacy.reviewSpam"),
+              t("privacy.reviewComments")
+            ]}
+          />
+          <p>{t("privacy.reviewAppeal")}</p>
         </>
       )
     },
@@ -702,6 +723,30 @@ export function PrivacyView() {
         <>
           <p>{t("privacy.changesBody")}</p>
           {effectiveDate}
+          <SubHeading>{t("privacy.changesListTitle")}</SubHeading>
+          <p>{t("privacy.changesListLead")}</p>
+          <Bullets
+            items={[
+              t("privacy.changesCookies"),
+              t("privacy.changesAi"),
+              overseasActive && factsRestated && t("privacy.changesCountry"),
+              t("privacy.changesRefuse"),
+              t("privacy.changesAutomatic"),
+              t("privacy.changesTrust"),
+              t("privacy.changesReport"),
+              t("privacy.changesMinors"),
+              t("privacy.changesSealedCopy"),
+              t("privacy.changesQueue")
+            ]}
+          />
+          {source ? (
+            <>
+              <p>{t("privacy.changesOlder")}</p>
+              <a href={source} target="_blank" rel="noopener noreferrer" className={buttonVariants("secondary")}>
+                {t("shell.sourceLink")}
+              </a>
+            </>
+          ) : null}
         </>
       )
     }
