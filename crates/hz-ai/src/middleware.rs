@@ -10,8 +10,8 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use hz_core::ai::{
-    AiConnectionOverrides, AiConnectionTestResult, AiMiddleware, AiMode, AiModelOption,
-    AiModelsListResult, AnonymizationInput, AnonymizationResult, CoachReplyInput,
+    AiConnectionOverrides, AiConnectionTestResult, AiEnvironment, AiMiddleware, AiMode,
+    AiModelOption, AiModelsListResult, AnonymizationInput, AnonymizationResult, CoachReplyInput,
     CoachedReplyResult, ProcessLetterInput, ProcessedLetterResult, ReframingTone, ReplyReframing,
     ResonanceMatchInput, ResonanceMatchResult, RiskClassificationInput, RiskClassificationResult,
     ToneMetrics, TranslateTextInput, TranslateTextResult, WritingSpark, WritingSparksInput,
@@ -714,6 +714,10 @@ impl AiMiddleware for LlmMiddleware {
         }
     }
 
+    fn environment(&self) -> AiEnvironment {
+        self.env.facts()
+    }
+
     async fn test_connection(&self, overrides: AiConnectionOverrides) -> AiConnectionTestResult {
         let settings = snapshot(&self.settings);
         let cfg = ResolvedConfig::resolve(&settings, &self.env, Some(&overrides));
@@ -728,6 +732,7 @@ impl AiMiddleware for LlmMiddleware {
             latency_ms: 0,
             message: String::new(),
             error: None,
+            reason: None,
         };
         if !cfg.is_configured() {
             let err = AiError::Unconfigured(cfg.provider);
@@ -747,9 +752,11 @@ impl AiMiddleware for LlmMiddleware {
                 result.message = "OK".to_owned();
             }
             Err(err) => {
+                result.reason = err.refusal();
                 tracing::warn!(
                     target: "hz_ai",
                     error = %err.code(),
+                    reason = ?result.reason,
                     "[LlmMiddleware] AI connection test failed"
                 );
                 // Never the provider's body: only the code and HTTP status.

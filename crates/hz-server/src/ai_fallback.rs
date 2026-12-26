@@ -98,6 +98,7 @@ impl AiMiddleware for HoldForReviewAi {
             latency_ms: 0,
             message: "UNCONFIGURED".to_owned(),
             error: None,
+            reason: None,
         }
     }
 }

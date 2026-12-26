@@ -14,7 +14,8 @@ vi.mock("@/lib/api/endpoints", () => ({
   getAdminSettings: vi.fn(),
   getPublicConfig: vi.fn(),
   resetAdminSettings: vi.fn(),
-  testAiConnection: vi.fn(),
+  // The AI settings ask when they are on screen; here the answer never comes.
+  testAiConnection: vi.fn(() => new Promise(() => {})),
   updateAdminSettings: vi.fn()
 }));
 const session = {

@@ -9,19 +9,21 @@ use std::fmt;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use hz_core::ai::AiModelOption;
+use hz_core::ai::{AiModelOption, AiRefusal};
 use hz_core::domain::RedactedText;
 use regex::Regex;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::config::{GEMINI_API_REVISION, GenerationConfig, Provider, ResolvedConfig};
+use crate::config::{
+    GEMINI_API_REVISION, GenerationConfig, Provider, ResolvedConfig, takes_temperature,
+};
 use crate::offline::{JS_WHITESPACE, JS_WHITESPACE_CHARS as JS_TRIM};
 use crate::prompts::Schema;
 
-/// Max characters of a provider error body kept for the admin probe.
-const ERROR_BODY_LIMIT: usize = 300;
+/// Max characters of a provider error body kept to read the reason from.
+const ERROR_BODY_LIMIT: usize = 2_000;
 
 /// Max bytes read from a successful provider response (a structured answer
 /// is a few KiB; anything near this is a misbehaving endpoint).
@@ -64,6 +66,16 @@ impl AiError {
         }
     }
 
+    /// Why the provider turned the call down, as far as its answer tells. The
+    /// status alone does not: Amazon Bedrock answers 403 both to a wrong key
+    /// and to an account that may not use the model.
+    pub fn refusal(&self) -> Option<AiRefusal> {
+        match self {
+            AiError::Http { status, body, .. } => read_refusal(*status, body),
+            _ => None,
+        }
+    }
+
     /// What the admin probe may return: the stable [`code`](Self::code) and,
     /// for HTTP failures, the status — never provider-supplied text (error
     /// bodies and payload details can reflect request headers, keys or
@@ -73,6 +85,82 @@ impl AiError {
             AiError::Http { status, .. } => format!("{} (HTTP status {status})", self.code()),
             other => other.code(),
         }
+    }
+}
+
+/// Reads the refusals of Amazon Bedrock, OpenAI (and servers that speak like
+/// it) and Gemini. What names its cause most exactly comes first: a refused
+/// payment, for one, also says that access to the model is denied.
+fn read_refusal(status: u16, body: &str) -> Option<AiRefusal> {
+    if !(400..500).contains(&status) {
+        return None;
+    }
+    let said = body.to_lowercase();
+    let says = |words: &[&str]| words.iter().any(|word| said.contains(word));
+
+    if says(&["use case details"]) {
+        Some(AiRefusal::UseCaseNeeded)
+    } else if status == 402
+        || says(&[
+            "invalid_payment_instrument",
+            "insufficient_quota",
+            "credit balance",
+            "credit_balance",
+        ])
+    {
+        Some(AiRefusal::PaymentNeeded)
+    } else if status == 429 {
+        // Before the words for a key: a gateway names the key that was limited.
+        Some(AiRefusal::LimitReached)
+    } else if says(&["still being processed"]) {
+        Some(AiRefusal::ModelPending)
+    } else if says(&["on-demand throughput"]) {
+        Some(AiRefusal::ProfileNeeded)
+    } else if status == 401 && !says(&["not available for this account"])
+        || says(&[
+            "api key",
+            "api_key",
+            "bearer token",
+            "callwithbearertoken",
+            "security token",
+            "authentication failed",
+        ])
+    {
+        Some(AiRefusal::KeyRefused)
+    } else if says(&[
+        "not available for this account",
+        "not allowed for this account",
+        "model access is denied",
+        "access to the model",
+        "access to model",
+        "not authorized to access this model",
+        "not authorized to perform",
+        "operation not allowed",
+    ]) {
+        Some(AiRefusal::ModelNotAllowed)
+    } else if says(&[
+        "model identifier is invalid",
+        "model_not_found",
+        "end of its life",
+        "marked by provider as legacy",
+    ]) || status == 404 && says(&["model"])
+    {
+        Some(AiRefusal::ModelNotFound)
+    } else if matches!(status, 400 | 422)
+        && says(&[
+            "temperature",
+            "max_tokens",
+            "max_completion_tokens",
+            "max_output_tokens",
+            "maxtokens",
+            "maximum tokens",
+            "unsupported_parameter",
+            "unsupported_value",
+        ])
+    {
+        Some(AiRefusal::SettingRefused)
+    } else {
+        None
     }
 }
 
@@ -201,7 +289,8 @@ struct BedrockMessage<'a> {
 #[serde(rename_all = "camelCase")]
 struct BedrockInferenceConfig {
     max_tokens: u32,
-    temperature: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -300,9 +389,11 @@ pub(crate) async fn call(
                 inference_config: BedrockInferenceConfig {
                     // Always send `maxTokens` explicitly so Bedrock never
                     // reserves an oversized default output quota, and clamp
-                    // `temperature` to Bedrock's `[0.0, 1.0]` contract.
+                    // `temperature` to Bedrock's `[0.0, 1.0]` contract for
+                    // the models that still take one.
                     max_tokens: cfg.max_tokens.max(50),
-                    temperature: cfg.temperature.clamp(0.0, 1.0),
+                    temperature: takes_temperature(&cfg.model)
+                        .then(|| cfg.temperature.clamp(0.0, 1.0)),
                 },
             };
             let bytes = serde_json::to_vec(&body)
@@ -1104,6 +1195,187 @@ mod tests {
             "Amazon Bedrock Converse API responded with 403"
         );
         assert_eq!(truncate("abcdef", 3), "abc…");
+    }
+
+    /// The words are those the services answer with (2026-12).
+    #[test]
+    fn refusals_are_read_from_the_answer() {
+        use AiRefusal::*;
+        for (status, body, reason) in [
+            // Amazon Bedrock: 403 is a wrong key, a closed account, a missing
+            // payment method or a model still being opened.
+            (
+                403,
+                r#"{"Message":"Invalid API Key format: Base64 decoding failed"}"#,
+                Some(KeyRefused),
+            ),
+            (
+                403,
+                r#"{"Message":"Authentication failed: Please make sure your API Key is valid."}"#,
+                Some(KeyRefused),
+            ),
+            (
+                403,
+                r#"{"message":"The security token included in the request is expired"}"#,
+                Some(KeyRefused),
+            ),
+            (
+                403,
+                r#"{"message":"anthropic.claude-sonnet-5 is not available for this account. You can explore other available models on Amazon Bedrock."}"#,
+                Some(ModelNotAllowed),
+            ),
+            (
+                401,
+                r#"{"error":{"code":"access_denied","message":"openai.gpt-5.6-luna is not available for this account."}}"#,
+                Some(ModelNotAllowed),
+            ),
+            (
+                403,
+                r#"{"message":"You don't have access to the model with the specified model ID."}"#,
+                Some(ModelNotAllowed),
+            ),
+            (
+                403,
+                r#"{"Message":"User: arn:aws:iam::123456789012:user/BedrockAPIKey-a1b2 is not authorized to perform: bedrock:InvokeModel on resource: arn:aws:bedrock:ap-northeast-2::foundation-model/anthropic.claude-sonnet-5"}"#,
+                Some(ModelNotAllowed),
+            ),
+            (
+                403,
+                r#"{"message":"Model access is denied due to IAM user or service role is not authorized to perform the required AWS Marketplace actions (aws-marketplace:ViewSubscriptions, aws-marketplace:Subscribe) to enable access to this model."}"#,
+                Some(ModelNotAllowed),
+            ),
+            (
+                400,
+                r#"{"message":"Operation not allowed"}"#,
+                Some(ModelNotAllowed),
+            ),
+            (
+                403,
+                r#"{"message":"Model access is denied due to INVALID_PAYMENT_INSTRUMENT:A valid payment instrument must be provided."}"#,
+                Some(PaymentNeeded),
+            ),
+            (
+                403,
+                r#"{"message":"Your account is not authorized to access this model. Your AWS Marketplace subscription for this model is still being processed. Try again after 15 minutes."}"#,
+                Some(ModelPending),
+            ),
+            (
+                404,
+                r#"{"message":"Model use case details have not been submitted for this account. Fill out the Anthropic use case details form before using the model."}"#,
+                Some(UseCaseNeeded),
+            ),
+            (
+                400,
+                r#"{"message":"Invocation of model ID amazon.nova-lite-v1:0 with on-demand throughput isn’t supported. Retry your request with the ID or ARN of an inference profile that contains this model."}"#,
+                Some(ProfileNeeded),
+            ),
+            (
+                400,
+                r#"{"message":"The provided model identifier is invalid."}"#,
+                Some(ModelNotFound),
+            ),
+            (
+                404,
+                r#"{"message":"This model version has reached the end of its life. Please refer to the AWS documentation for more details."}"#,
+                Some(ModelNotFound),
+            ),
+            (
+                400,
+                r#"{"message":"`temperature` is deprecated for this model."}"#,
+                Some(SettingRefused),
+            ),
+            (
+                400,
+                r#"{"message":"This model doesn't support the temperature field. Remove temperature and try again."}"#,
+                Some(SettingRefused),
+            ),
+            (
+                400,
+                r#"{"message":"The model returned the following errors: Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 5 instead."}"#,
+                Some(SettingRefused),
+            ),
+            (
+                404,
+                r#"{"message":"Access denied. This Model is marked by provider as Legacy and you have not been actively using the model in the last 30 days."}"#,
+                Some(ModelNotFound),
+            ),
+            (
+                429,
+                r#"{"message":"Too many tokens per day, please wait before trying again."}"#,
+                Some(LimitReached),
+            ),
+            // OpenAI and servers that speak like it.
+            (
+                401,
+                r#"{"error":{"message":"Incorrect API key provided: sk-made-**-key.","code":"invalid_api_key"}}"#,
+                Some(KeyRefused),
+            ),
+            (
+                403,
+                r#"{"error":{"message":"Project `proj_1` does not have access to model `gpt-4.1`","code":"model_not_found"}}"#,
+                Some(ModelNotAllowed),
+            ),
+            (
+                404,
+                r#"{"error":{"message":"The model `gpt-0` does not exist or you do not have access to it.","code":"model_not_found"}}"#,
+                Some(ModelNotFound),
+            ),
+            (
+                404,
+                r#"{"error":{"message":"model \"llama9\" not found, try pulling it first"}}"#,
+                Some(ModelNotFound),
+            ),
+            (
+                400,
+                r#"{"error":{"message":"Unsupported parameter: 'max_tokens' is not supported with this model.","code":"unsupported_parameter"}}"#,
+                Some(SettingRefused),
+            ),
+            (
+                429,
+                r#"{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","code":"insufficient_quota"}}"#,
+                Some(PaymentNeeded),
+            ),
+            (
+                429,
+                r#"{"error":{"message":"Rate limit reached for gpt-4.1","code":"rate_limit_exceeded"}}"#,
+                Some(LimitReached),
+            ),
+            (
+                429,
+                r#"{"error":{"message":"Rate limit exceeded for api_key: 88dc28d0","type":"throttling_error"}}"#,
+                Some(LimitReached),
+            ),
+            (
+                429,
+                r#"{"error":{"message":"You have used up your prepaid credits.","code":"credit_balance_exhausted"}}"#,
+                Some(PaymentNeeded),
+            ),
+            (402, "Insufficient Balance", Some(PaymentNeeded)),
+            // Gemini answers 400, not 401, to a wrong key.
+            (
+                400,
+                r#"[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]"#,
+                Some(KeyRefused),
+            ),
+            (
+                404,
+                r#"{"error":{"code":404,"message":"models/gemini-0 is not found for API version v1beta"}}"#,
+                Some(ModelNotFound),
+            ),
+            // What says nothing more stays the bare status.
+            (403, "Forbidden", None),
+            (404, "404 page not found", None),
+            (400, r#"{"message":"Malformed input request"}"#, None),
+            (503, "The model is not available for this account", None),
+        ] {
+            let err = AiError::Http {
+                provider: Provider::Bedrock,
+                status,
+                body: body.into(),
+            };
+            assert_eq!(err.refusal(), reason, "{status} {body}");
+        }
+        assert_eq!(AiError::Timeout.refusal(), None);
     }
 
     #[test]

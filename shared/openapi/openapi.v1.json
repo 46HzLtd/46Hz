@@ -412,7 +412,7 @@
             }
           },
           "400": {
-            "description": "The probe failed (`ok: false`; `message` is a stable status code, `error` that code plus the HTTP status, never the provider's response)",
+            "description": "The probe failed (`ok: false`; `message` is a stable status code, `error` that code plus the HTTP status, `reason` why the service turned the call down when its answer tells; never the provider's response)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7878,11 +7878,16 @@
           "encryptsAtRest",
           "factoryDefaults",
           "options",
+          "aiEnvironment",
           "bounds"
         ],
         "properties": {
           "aiApiKeyConfigured": {
             "type": "boolean"
+          },
+          "aiEnvironment": {
+            "$ref": "#/components/schemas/AiEnvironment",
+            "description": "What the server's environment decides about the AI."
           },
           "bounds": {
             "type": "object",
@@ -8038,11 +8043,48 @@
           "provider": {
             "type": "string"
           },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AiRefusal",
+                "description": "Why the service turned the call down, when its answer tells."
+              }
+            ]
+          },
           "storeInteractions": {
             "type": "boolean"
           },
           "thinkingLevel": {
             "type": "string"
+          }
+        }
+      },
+      "AiEnvironment": {
+        "type": "object",
+        "description": "What the server's environment decides about the AI, for the settings page.",
+        "required": [
+          "baseUrls"
+        ],
+        "properties": {
+          "baseUrls": {
+            "type": "object",
+            "description": "Provider → the address it is asked at while the address setting is\nempty (`*_BASE_URL`, `BEDROCK_REGION` or its own), without credentials.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider `AI_PROVIDER` names: it beats the setting, whose key,\naddress and model are then left alone unless they are this provider's."
           }
         }
       },
@@ -8098,14 +8140,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Blank is an address field left empty: the provider's own address. Left\nout, the live address (of the live provider)."
           },
           "provider": {
             "type": [
               "string",
               "null"
             ],
-            "description": "`openai` or `bedrock`; anything else is `gemini`."
+            "description": "`openai` or `bedrock`, anything else is `gemini`; left out, the provider\nin use (`AI_PROVIDER` or the live setting)."
           }
         }
       },
@@ -8155,9 +8198,24 @@
           "OVERSEAS"
         ]
       },
+      "AiRefusal": {
+        "type": "string",
+        "description": "Why an AI service turned a call down, as far as its answer tells. Only this\ncode leaves the server: the service's own words may echo a key, or carry\nwhatever a custom endpoint chose to send.",
+        "enum": [
+          "KEY_REFUSED",
+          "MODEL_NOT_ALLOWED",
+          "USE_CASE_NEEDED",
+          "PAYMENT_NEEDED",
+          "MODEL_PENDING",
+          "MODEL_NOT_FOUND",
+          "PROFILE_NEEDED",
+          "SETTING_REFUSED",
+          "LIMIT_REACHED"
+        ]
+      },
       "AiTestConnectionRequest": {
         "type": "object",
-        "description": "Unsaved form values to probe (all optional). `apiKey` `********` means\n\"the stored key\"; blank strings mean \"use settings / environment\".\n`maxTokens`, `timeoutMs` and `systemPrompt` are accepted for v0.2.2 form\ncompatibility; the probe uses the live values for them.",
+        "description": "Unsaved form values to probe (all optional). `apiKey` `********` means\n\"the stored key\"; a blank key or model means \"use settings / environment\".\n`maxTokens` and `timeoutMs` count when the settings would take them, else\nthe live values do; `systemPrompt` is accepted for v0.2.2 form\ncompatibility and not used.",
         "properties": {
           "apiKey": {
             "type": [
@@ -8169,7 +8227,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Blank is an address field left empty: the provider's own address. Left\nout, the live address (of the live provider)."
           },
           "maxTokens": {
             "type": [
@@ -8189,7 +8248,7 @@
               "string",
               "null"
             ],
-            "description": "`openai` or `bedrock`; anything else is `gemini`."
+            "description": "`openai` or `bedrock`, anything else is `gemini`; left out, the provider\nin use (`AI_PROVIDER` or the live setting)."
           },
           "storeInteractions": {
             "type": [

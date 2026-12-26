@@ -1434,6 +1434,8 @@ pub struct AdminSettingsResponse {
     /// Factory values (redacted), for "reset this field" actions.
     pub factory_defaults: hz_core::EditableSystemSettings,
     pub options: SettingsOptions,
+    /// What the server's environment decides about the AI.
+    pub ai_environment: hz_core::ai::AiEnvironment,
     /// Inclusive bounds of every bounded setting, exactly what `PUT` validates:
     /// the trimmed length (Unicode scalar values) of a text setting, the value
     /// of a number. Booleans and choice settings (`options`) have none.
@@ -1451,15 +1453,19 @@ pub struct SettingsSavedResponse {
 }
 
 /// Unsaved form values to probe (all optional). `apiKey` `********` means
-/// "the stored key"; blank strings mean "use settings / environment".
-/// `maxTokens`, `timeoutMs` and `systemPrompt` are accepted for v0.2.2 form
-/// compatibility; the probe uses the live values for them.
+/// "the stored key"; a blank key or model means "use settings / environment".
+/// `maxTokens` and `timeoutMs` count when the settings would take them, else
+/// the live values do; `systemPrompt` is accepted for v0.2.2 form
+/// compatibility and not used.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AiTestConnectionRequest {
-    /// `openai` or `bedrock`; anything else is `gemini`.
+    /// `openai` or `bedrock`, anything else is `gemini`; left out, the provider
+    /// in use (`AI_PROVIDER` or the live setting).
     pub provider: Option<String>,
     pub api_key: Option<String>,
+    /// Blank is an address field left empty: the provider's own address. Left
+    /// out, the live address (of the live provider).
     pub base_url: Option<String>,
     pub model: Option<String>,
     pub thinking_level: Option<String>,
@@ -1473,9 +1479,12 @@ pub struct AiTestConnectionRequest {
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AiModelsListRequest {
-    /// `openai` or `bedrock`; anything else is `gemini`.
+    /// `openai` or `bedrock`, anything else is `gemini`; left out, the provider
+    /// in use (`AI_PROVIDER` or the live setting).
     pub provider: Option<String>,
     pub api_key: Option<String>,
+    /// Blank is an address field left empty: the provider's own address. Left
+    /// out, the live address (of the live provider).
     pub base_url: Option<String>,
 }
 

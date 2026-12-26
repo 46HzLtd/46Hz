@@ -75,9 +75,9 @@ describe("Debug Locale Mode", () => {
       expect(translate("en_US", "onboarding.restoreInputAriaLabel")).toBe("Last part of the letterbox key");
       expect(translate("zh_CN", "onboarding.restoreInputAriaLabel")).toBe("信箱钥匙后半部分");
 
-      expect(translate("ko_KR", "admin.aiApiKeyPlaceholder")).toContain(".env 우선");
-      expect(translate("en_US", "admin.aiApiKeyPlaceholder")).toContain(".env takes precedence");
-      expect(translate("zh_CN", "admin.aiApiKeyPlaceholder")).toContain(".env 优先");
+      expect(translate("ko_KR", "admin.settingsAiBedrockModelPlaceholder")).toContain("추론 프로필 ID");
+      expect(translate("en_US", "admin.settingsAiBedrockModelPlaceholder")).toContain("inference profile ID");
+      expect(translate("zh_CN", "admin.settingsAiBedrockModelPlaceholder")).toContain("推理配置文件 ID");
     });
   });
 });

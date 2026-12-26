@@ -60,6 +60,9 @@
 
 - **1단계 로컬 PII 모델**: `HZ_AI_PII_ENABLED`, `HZ_AI_PII_REQUIRED`, `HZ_AI_PII_BASE_URL`(운영 환경에서는 루프백 전용, 기본 `http://127.0.0.1:9931`), `HZ_AI_PII_API_KEY`, `HZ_AI_PII_MODEL`, `HZ_AI_PII_TIMEOUT_MS`, `HZ_AI_PII_MAX_CONCURRENCY` ([안전 검토](safety.md)).
 - **외부 AI 공급자**: `AI_PROVIDER`(`gemini` | `openai` | `bedrock`), `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `BEDROCK_API_KEY`(또는 `AWS_BEARER_TOKEN_BEDROCK`), `BEDROCK_REGION`(기본 `ap-northeast-2`), `BEDROCK_BASE_URL`, `BEDROCK_MODEL`(기본 `amazon.nova-lite-v1:0`) — 개인정보를 가린 글만 전송해요.
+- Bedrock의 기본 모델은 서울 리전에서 부를 수 없어요. `BEDROCK_MODEL`을 정하거나 `/admin/settings`의 AI 탭에서 모델을 골라 주세요. 접두사가 없는 모델(`anthropic.claude-sonnet-5`)은 고른 리전 안에서, `apac.`나 `global.`로 시작하는 모델은 다른 나라에서도 글을 처리해요.
+- AWS 계정마다 쓸 수 있는 모델이 달라요. 같은 탭에 키를 넣고 "모델 호출 테스트"를 누르면 저장하기 전에 확인할 수 있어요.
+- `AI_PROVIDER`는 설정 화면의 선택보다 먼저예요. 화면에서 고르려면 정하지 마세요(고르기 전에는 `gemini`예요).
 - 고른 외부 AI 공급자에 함께 쓰는 이름: `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`
 
 ### 웹과 Compose 보조

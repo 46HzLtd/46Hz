@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { smallTextLinkClassName } from "@/components/ui/button";
 import { listAdminAiModels } from "@/lib/api/endpoints";
-import type { AiModelOption, AiModelsListResult } from "@/lib/api/types.gen";
+import type { AiModelOption } from "@/lib/api/types.gen";
 import { useI18n } from "@/lib/i18n/context";
 import { cn } from "@/lib/utils";
 
@@ -12,9 +12,10 @@ const CUSTOM_MODEL = "__custom__";
 export const PROVIDER_DEFAULT_MODELS: Record<string, string> = {
   gemini: "gemini-3.8-flash",
   openai: "gpt-4o-mini",
-  bedrock: "amazon.nova-lite-v1:0"
+  bedrock: "anthropic.claude-sonnet-5"
 };
 
+/** The same as `curated_models_for` in hz-ai, which says why these. */
 const CURATED_BY_PROVIDER: Record<string, ReadonlyArray<AiModelOption>> = {
   gemini: [
     { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", tier: "balanced", source: "curated" },
@@ -24,14 +25,11 @@ const CURATED_BY_PROVIDER: Record<string, ReadonlyArray<AiModelOption>> = {
     { id: "gemma-4-31b-it", label: "Gemma 4 31B", tier: "fast", source: "curated" }
   ],
   bedrock: [
-    { id: "amazon.nova-lite-v1:0", label: "Amazon Nova Lite", tier: "balanced", source: "curated" },
-    { id: "amazon.nova-micro-v1:0", label: "Amazon Nova Micro", tier: "fast", source: "curated" },
-    { id: "amazon.nova-pro-v1:0", label: "Amazon Nova Pro", tier: "flagship", source: "curated" },
-    { id: "apac.amazon.nova-lite-v1:0", label: "Amazon Nova Lite (APAC CRIS)", tier: "balanced", source: "curated" },
-    { id: "apac.amazon.nova-pro-v1:0", label: "Amazon Nova Pro (APAC CRIS)", tier: "flagship", source: "curated" },
-    { id: "apac.anthropic.claude-sonnet-4-20250514-v1:0", label: "Claude Sonnet 4 (APAC CRIS)", tier: "flagship", source: "curated" },
-    { id: "apac.anthropic.claude-3-5-sonnet-20241022-v2:0", label: "Claude 3.5 Sonnet v2 (APAC CRIS)", tier: "balanced", source: "curated" },
-    { id: "google.gemma-3-27b-it", label: "Gemma 3 27B (Bedrock)", tier: "fast", source: "curated" }
+    { id: "anthropic.claude-sonnet-5", label: "Claude Sonnet 5", tier: "balanced", source: "curated" },
+    { id: "anthropic.claude-opus-5-5", label: "Claude Opus 5.5", tier: "flagship", source: "curated" },
+    { id: "apac.amazon.nova-lite-v1:0", label: "Amazon Nova Lite", tier: "fast", source: "curated" },
+    { id: "apac.amazon.nova-pro-v1:0", label: "Amazon Nova Pro", tier: "balanced", source: "curated" },
+    { id: "global.anthropic.claude-haiku-5-5", label: "Claude Haiku 5.5", tier: "fast", source: "curated" }
   ],
   openai: [
     { id: "gpt-4o-mini", label: "GPT-4o mini", tier: "fast", source: "curated" },
@@ -43,9 +41,19 @@ const CURATED_BY_PROVIDER: Record<string, ReadonlyArray<AiModelOption>> = {
 const TIER_LABEL_KEYS: Record<string, string> = {
   fast: "admin.settingsAiModelTierFast",
   balanced: "admin.settingsAiModelTierBalanced",
-  flagship: "admin.settingsAiModelTierFlagship",
-  live: "admin.settingsAiModelTierLive"
+  flagship: "admin.settingsAiModelTierFlagship"
 };
+
+/** Where Amazon Bedrock processes a text beyond the chosen Region: the first part of the model's id says so. */
+const PLACE_KEYS: Record<string, string> = {
+  apac: "admin.ai.placeApac",
+  global: "admin.ai.placeGlobal"
+};
+
+/** The name people know a model by, or its id. */
+export function modelName(provider: string, id: string): string {
+  return CURATED_BY_PROVIDER[provider]?.find((item) => item.id === id)?.label ?? id;
+}
 
 export interface AiModelSelectorProps {
   provider: string;
@@ -57,19 +65,18 @@ export interface AiModelSelectorProps {
   minLength?: number;
   maxLength?: number;
   invalid?: boolean;
+  /** The class of a text input of the form. */
+  inputClassName: string;
+  /** What else can be done with the chosen model, before the search for newer ones. */
+  actions?: ReactNode;
   onChange: (modelId: string) => void;
   onBlur?: React.FocusEventHandler<HTMLInputElement>;
   onInput?: React.FormEventHandler<HTMLInputElement>;
 }
 
-const INPUT_CLASS =
-  "min-h-[44px] w-full rounded-xl border border-input bg-background/85 px-3.5 py-2.5 text-sm font-mono text-foreground transition-colors focus:border-accent focus:bg-surface disabled:cursor-not-allowed disabled:opacity-60";
-
 /**
- * Unified model picker for Gemini, Amazon Bedrock and OpenAI-compatible providers.
- * Always shows provider-curated presets immediately, supports fetching the live
- * provider model catalog via `POST /api/v1/admin/ai/models`, and toggles cleanly
- * into custom model ID input without clunky browser `<datalist>` menus.
+ * The model of any provider: the known ones right away, newer ones from the provider on request
+ * (`POST /api/v1/admin/ai/models`), or an id typed by hand. The label is the caller's (`htmlFor="aiModelSelect"`).
  */
 export function AiModelSelector({
   provider,
@@ -81,6 +88,8 @@ export function AiModelSelector({
   minLength,
   maxLength,
   invalid = false,
+  inputClassName,
+  actions,
   onChange,
   onBlur,
   onInput
@@ -88,11 +97,7 @@ export function AiModelSelector({
   const { t } = useI18n();
   const [liveByProvider, setLiveByProvider] = useState<Record<string, AiModelOption[]>>({});
   const [fetching, setFetching] = useState(false);
-  const [fetchStatus, setFetchStatus] = useState<{
-    provider: string;
-    tone: "good" | "muted" | "warning";
-    text: string;
-  } | null>(null);
+  const [fetchStatus, setFetchStatus] = useState<{ provider: string; text: string } | null>(null);
 
   const curatedModels = useMemo<AiModelOption[]>(() => {
     const base = CURATED_BY_PROVIDER[provider] ?? CURATED_BY_PROVIDER.gemini;
@@ -106,69 +111,44 @@ export function AiModelSelector({
     return merged;
   }, [provider, serverGeminiModels]);
 
-  const liveModels = useMemo<AiModelOption[]>(() => {
-    const fetched = liveByProvider[provider] ?? [];
-    return fetched.filter((item) => !curatedModels.some((curated) => curated.id === item.id));
-  }, [curatedModels, liveByProvider, provider]);
-
-  const allModels = useMemo(() => [...curatedModels, ...liveModels], [curatedModels, liveModels]);
+  const notCurated = (models: AiModelOption[]) => models.filter((item) => !curatedModels.some((curated) => curated.id === item.id));
+  const liveModels = notCurated(liveByProvider[provider] ?? []);
+  const allModels = [...curatedModels, ...liveModels];
   const isKnownModel = allModels.some((item) => item.id === value);
-  const [customMode, setCustomMode] = useState(!isKnownModel);
+  const [customMode, setCustomMode] = useState(false);
+  const typedHere = useRef<string | null>(null);
 
-  // When switching providers or loading a saved preset, keep custom mode in sync with the known catalog.
+  // A known model from elsewhere (another service, a discarded change) goes back to the list. One that was just typed
+  // stays in the field: `gpt-4.1` may be on its way to `gpt-4.1-nano`.
   useEffect(() => {
-    if (isKnownModel) setCustomMode(false);
-    else if (value.trim().length > 0) setCustomMode(true);
-  }, [provider, isKnownModel, value]);
+    if (value !== typedHere.current) setCustomMode(false);
+  }, [provider, value]);
 
-  const activeOption = allModels.find((item) => item.id === value) ?? null;
-  const selectValue = customMode || !isKnownModel ? CUSTOM_MODEL : value;
-  const statusForProvider = fetchStatus?.provider === provider ? fetchStatus : null;
+  const typed = customMode || !isKnownModel;
+  const statusForProvider = fetchStatus?.provider === provider ? fetchStatus.text : null;
 
-  function formatOptionText(option: AiModelOption): string {
-    const tierKey = option.tier ? TIER_LABEL_KEYS[option.tier] : undefined;
-    const tierLabel = tierKey ? t(tierKey) : null;
-    const title = option.label === option.id ? option.id : `${option.label} (${option.id})`;
-    return tierLabel ? `${title} · ${tierLabel}` : title;
+  function optionText(option: AiModelOption): string {
+    const place = provider === "bedrock" ? PLACE_KEYS[option.id.split(".")[0]] : undefined;
+    const notes = [option.tier ? TIER_LABEL_KEYS[option.tier] : undefined, place].filter((key) => key !== undefined).map((key) => t(key));
+    return notes.length > 0 ? `${option.label} (${notes.join(", ")})` : option.label;
   }
 
   async function handleFetchLive() {
     if (disabled || fetching) return;
     setFetching(true);
     setFetchStatus(null);
+    const say = (key: string, values?: Record<string, string>) => setFetchStatus({ provider, text: t(key, values) });
     try {
-      const result: AiModelsListResult = await listAdminAiModels({
-        provider,
-        apiKey: apiKey ?? null,
-        baseUrl: baseUrl ?? null
-      });
+      const result = await listAdminAiModels({ provider, apiKey: apiKey ?? null, baseUrl: baseUrl ?? null });
       setLiveByProvider((previous) => ({ ...previous, [provider]: result.models }));
+      const found = notCurated(result.models).length;
       if (result.liveFetched) {
-        const liveCount = result.models.filter((item) => item.source === "live").length;
-        setFetchStatus({
-          provider,
-          tone: "good",
-          text: t("admin.settingsAiModelFetchSuccess", { count: String(liveCount || result.models.length) })
-        });
-      } else if (result.message === "UNCONFIGURED") {
-        setFetchStatus({
-          provider,
-          tone: "muted",
-          text: t("admin.settingsAiModelFetchUnconfigured")
-        });
-      } else {
-        setFetchStatus({
-          provider,
-          tone: "warning",
-          text: t("admin.settingsAiModelFetchFallback", { code: result.message })
-        });
-      }
+        if (found > 0) say("admin.settingsAiModelFetchSuccess", { count: String(found) });
+        else say("admin.ai.noNewModels");
+      } else if (result.message === "UNCONFIGURED") say("admin.settingsAiModelFetchUnconfigured");
+      else say("admin.settingsAiModelFetchFallback", { code: result.message });
     } catch {
-      setFetchStatus({
-        provider,
-        tone: "warning",
-        text: t("admin.settingsAiModelFetchFallback", { code: "NETWORK" })
-      });
+      say("admin.settingsAiModelFetchFallback", { code: "NETWORK" });
     } finally {
       setFetching(false);
     }
@@ -182,66 +162,42 @@ export function AiModelSelector({
         : t("admin.settingsAiCustomModelPlaceholder");
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor="aiModelSelect" className="block text-xs font-semibold leading-snug text-foreground">
-        {t("admin.settingsAiModelLabel")}
-      </label>
-
-      <div className="flex items-stretch gap-2">
-        <select
-          id="aiModelSelect"
-          disabled={disabled}
-          value={selectValue}
-          onChange={(event) => {
-            const next = event.target.value;
-            if (next === CUSTOM_MODEL) {
-              setCustomMode(true);
-              return;
-            }
-            setCustomMode(false);
-            onChange(next);
-          }}
-          className="hz-select flex-1 min-w-0"
-        >
-          <optgroup label={t("admin.settingsAiModelGroupCurated")}>
-            {curatedModels.map((item) => (
+    <div className="space-y-2">
+      <select
+        id="aiModelSelect"
+        disabled={disabled}
+        value={typed ? CUSTOM_MODEL : value}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (next === CUSTOM_MODEL) {
+            setCustomMode(true);
+            return;
+          }
+          setCustomMode(false);
+          onChange(next);
+        }}
+        className="hz-select text-base!"
+      >
+        <optgroup label={t("admin.settingsAiModelGroupCurated")}>
+          {curatedModels.map((item) => (
+            <option key={item.id} value={item.id}>
+              {optionText(item)}
+            </option>
+          ))}
+        </optgroup>
+        {liveModels.length > 0 ? (
+          <optgroup label={t("admin.settingsAiModelGroupLive")}>
+            {liveModels.map((item) => (
               <option key={item.id} value={item.id}>
-                {formatOptionText(item)}
+                {optionText(item)}
               </option>
             ))}
           </optgroup>
-          {liveModels.length > 0 ? (
-            <optgroup label={t("admin.settingsAiModelGroupLive")}>
-              {liveModels.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {formatOptionText(item)}
-                </option>
-              ))}
-            </optgroup>
-          ) : null}
-          <option value={CUSTOM_MODEL}>{t("admin.settingsAiModelCustom")}</option>
-        </select>
+        ) : null}
+        <option value={CUSTOM_MODEL}>{t("admin.settingsAiModelCustom")}</option>
+      </select>
 
-        <button
-          type="button"
-          data-testid="ai-model-fetch-btn"
-          onClick={() => void handleFetchLive()}
-          disabled={disabled || fetching}
-          aria-busy={fetching}
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-foreground transition-colors hover:border-accent/40 hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {fetching ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
-          ) : (
-            <RefreshCw className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-          )}
-          <span className="hidden sm:inline">
-            {fetching ? t("admin.settingsAiModelFetching") : t("admin.settingsAiModelFetchBtn")}
-          </span>
-        </button>
-      </div>
-
-      {customMode || !isKnownModel ? (
+      {typed ? (
         <input
           id="aiModel"
           name="aiModel"
@@ -257,46 +213,35 @@ export function AiModelSelector({
           autoCapitalize="none"
           spellCheck={false}
           placeholder={customPlaceholder}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            typedHere.current = event.target.value;
+            setCustomMode(true);
+            onChange(event.target.value);
+          }}
           onBlur={onBlur}
           onInput={onInput}
-          className={cn(INPUT_CLASS, invalid && "user-invalid-fallback")}
+          className={cn(inputClassName, "font-mono", invalid && "user-invalid-fallback")}
         />
       ) : (
-        <>
-          <input type="hidden" name="aiModel" value={value} />
-          <p className="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
-            <span>{t("admin.settingsAiModelSelectedId")}:</span>
-            <code className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-2xs text-foreground">{value}</code>
-            {activeOption?.tier && TIER_LABEL_KEYS[activeOption.tier] ? (
-              <span className="rounded-full bg-accent/12 px-2 py-0.5 font-semibold text-accent">
-                {t(TIER_LABEL_KEYS[activeOption.tier])}
-              </span>
-            ) : null}
-          </p>
-        </>
+        <input type="hidden" name="aiModel" value={value} />
       )}
 
-      {provider === "bedrock" ? (
-        <p className="text-2xs leading-relaxed text-muted-foreground">{t("admin.settingsAiModelBedrockHint")}</p>
-      ) : null}
-
-      <div role="status" aria-live="polite">
-        {statusForProvider ? (
-          <p
-            data-testid="ai-model-fetch-status"
-            className={cn(
-              "text-2xs leading-relaxed",
-              statusForProvider.tone === "good"
-                ? "font-semibold text-emerald-700 dark:text-emerald-400"
-                : statusForProvider.tone === "warning"
-                  ? "font-semibold text-warning-text"
-                  : "text-muted-foreground"
-            )}
-          >
-            {statusForProvider.text}
-          </p>
-        ) : null}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+        {actions}
+        <button
+          type="button"
+          data-testid="ai-model-fetch-btn"
+          onClick={() => void handleFetchLive()}
+          disabled={disabled}
+          aria-disabled={fetching || undefined}
+          aria-busy={fetching}
+          className={cn(smallTextLinkClassName, "text-foreground disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60")}
+        >
+          {fetching ? t("admin.settingsAiModelFetching") : t("admin.settingsAiModelFetchBtn")}
+        </button>
+        <p role="status" data-testid="ai-model-fetch-status" className="text-sm text-muted-foreground">
+          {statusForProvider}
+        </p>
       </div>
     </div>
   );

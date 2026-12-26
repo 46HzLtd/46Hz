@@ -2444,6 +2444,7 @@ impl AiMiddleware for ProbeAi {
             latency_ms: 1,
             message: if ok { "OK" } else { "UNCONFIGURED" }.into(),
             error: None,
+            reason: None,
         }
     }
 }
@@ -2519,7 +2520,7 @@ async fn ai_test_connection_applies_v022_override_rules() {
     assert_eq!(probes[1].store_interactions, Some(true));
     assert_eq!(probes[2].api_key, None, "******** means the stored key");
     assert_eq!(probes[2].thinking_level.as_deref(), Some("low"));
-    assert_eq!(probes[3].provider.as_deref(), Some("gemini"));
+    assert_eq!(probes[3].provider, None, "none stated: the one in use");
     assert_eq!(probes[4].provider.as_deref(), Some("bedrock"));
     assert_eq!(probes[4].api_key.as_deref(), Some("ABSK-test"));
     assert_eq!(probes[4].model.as_deref(), Some("amazon.nova-lite-v1:0"));

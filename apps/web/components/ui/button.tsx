@@ -20,9 +20,13 @@ export function buttonVariants(
   );
 }
 
+const TEXT_LINK = "inline-flex min-h-[44px] min-w-[44px] items-center underline decoration-1 underline-offset-[0.28em] hover:decoration-2";
+
 /** A quiet action that reads as text. It is underlined, and as large a target as every other control. */
-export const textLinkClassName =
-  "inline-flex min-h-[44px] min-w-[44px] items-center text-base underline decoration-1 underline-offset-[0.28em] hover:decoration-2";
+export const textLinkClassName = `${TEXT_LINK} text-base`;
+
+/** The same beside small print. (`!`: a button otherwise takes the size of the text around it, globals.css.) */
+export const smallTextLinkClassName = `${TEXT_LINK} text-sm!`;
 
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {

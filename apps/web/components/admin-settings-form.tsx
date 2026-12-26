@@ -1,43 +1,33 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import {
-  Activity,
-  AlertCircle,
   ArrowRight,
-  Bot,
   Check,
-  CheckCircle2,
-  ChevronDown,
   Copy,
   Database,
-  Eye,
-  EyeOff,
   FileCode2,
   Globe,
   Loader2,
   Mail,
-  RotateCcw,
   Save,
   Scale,
   ShieldCheck,
-  Sliders,
-  Undo2,
   Waves
 } from "lucide-react";
-import { AiModelSelector, PROVIDER_DEFAULT_MODELS } from "@/components/ai-model-selector";
+import { AdminAiSettings, REDACTED_KEY, type SettingsFields } from "@/components/admin-ai-settings";
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import type { TactileIconName } from "@/components/ui/icon";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SubTabPanel, SubTabs, type SubTab } from "@/components/ui/sub-tabs";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants, smallTextLinkClassName } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ApiError, errorKey } from "@/lib/api/client";
-import { resetAdminSettings, testAiConnection, updateAdminSettings } from "@/lib/api/endpoints";
+import { resetAdminSettings, updateAdminSettings } from "@/lib/api/endpoints";
 import type {
   AdminSettingsResponse,
-  AiConnectionTestResult,
-  AiTestConnectionRequest,
   Bounds,
   EditableSystemSettings,
   SystemSettings
@@ -46,17 +36,12 @@ import { useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { cn } from "@/lib/utils";
 
-/** `GET /admin/settings` shows a stored AI key as this mask; sending it back (or omitting the key) keeps the key. */
-export const REDACTED_KEY = "********";
-
 type NumberKey = {
   [K in keyof SystemSettings]: SystemSettings[K] extends number ? K : never;
 }[keyof SystemSettings];
+
 type StringKey = {
   [K in keyof SystemSettings]: SystemSettings[K] extends string ? K : never;
-}[keyof SystemSettings];
-type BooleanKey = {
-  [K in keyof SystemSettings]: SystemSettings[K] extends boolean ? K : never;
 }[keyof SystemSettings];
 
 /** A numeric setting; its `min`/`max` come from `GET /admin/settings` `bounds` (what `PUT` validates). */
@@ -322,30 +307,8 @@ export function factoryReplacements(defaults: SystemSettings): Record<string, st
   return values;
 }
 
-const AI_FUNCTIONS: ReadonlyArray<{ flag: BooleanKey; prompt: StringKey; labelKey: string; descKey: string }> = [
-  { flag: "enableAiRiskSafety", prompt: "aiPromptRiskSafety", labelKey: "admin.settingsAiRiskSafetyLabel", descKey: "admin.settingsAiPromptRiskSafetyDesc" },
-  { flag: "enableAiAnonymization", prompt: "aiPromptAnonymization", labelKey: "admin.settingsAiAnonymizationLabel", descKey: "admin.settingsAiPromptAnonymizationDesc" },
-  { flag: "enableAiReplyCoach", prompt: "aiPromptReplyCoach", labelKey: "admin.settingsAiReplyCoachLabel", descKey: "admin.settingsAiPromptReplyCoachDesc" },
-  { flag: "enableAiWritingSparks", prompt: "aiPromptWritingSparks", labelKey: "admin.settingsAiWritingSparksLabel", descKey: "admin.settingsAiPromptWritingSparksDesc" },
-  { flag: "enableAiResonanceMatch", prompt: "aiPromptResonanceMatch", labelKey: "admin.settingsAiResonanceMatchLabel", descKey: "admin.settingsAiPromptResonanceMatchDesc" },
-  { flag: "enableAiTranslation", prompt: "aiPromptTranslation", labelKey: "admin.settingsAiTranslationLabel", descKey: "admin.settingsAiPromptTranslationDesc" }
-];
-
-const THINKING_LABELS: Record<string, string> = {
-  minimal: "admin.settingsAiThinkingMinimal",
-  low: "admin.settingsAiThinkingLow",
-  medium: "admin.settingsAiThinkingMedium",
-  high: "admin.settingsAiThinkingHigh"
-};
-
 const LOCALE_LABELS: Record<string, string> = { ko_KR: "common.langKo", en_US: "common.langEn", zh_CN: "common.langZh" };
 const THEME_LABELS: Record<string, string> = { system: "theme.system", light: "theme.light", dark: "theme.dark" };
-const PROVIDER_LABELS: Record<string, string> = {
-  gemini: "admin.settingsAiProviderGemini",
-  openai: "admin.settingsAiProviderOpenAi",
-  bedrock: "admin.settingsAiProviderBedrock"
-};
-
 /**
  * `privacyAiProcessingRegion`: the values `PUT /admin/settings` accepts (hz-core `SUPPORTED_PRIVACY_AI_REGIONS`; empty
  * = not published) and their labels. The public policy states the region from it, never from fixed copy.
@@ -374,32 +337,6 @@ const PRIVACY_FACT_KEYS: Array<keyof SystemSettings> = [
 export function buildSettingsPayload(draft: SystemSettings): EditableSystemSettings {
   const { aiApiKey, ...rest } = draft;
   return aiApiKey === REDACTED_KEY ? rest : { ...rest, aiApiKey };
-}
-
-/** Probe body: the unsaved draft; `apiKey` only when typed (mask/blank ⇒ the stored or environment key). */
-export function buildTestConnectionPayload(draft: SystemSettings): AiTestConnectionRequest {
-  const key = draft.aiApiKey.trim();
-  return {
-    provider: draft.aiDefaultProvider,
-    apiKey: key && key !== REDACTED_KEY ? key : null,
-    baseUrl: draft.aiBaseUrl.trim() || null,
-    model: draft.aiModel,
-    thinkingLevel: draft.aiThinkingLevel,
-    storeInteractions: draft.aiStoreInteractions,
-    maxTokens: draft.aiMaxTokens,
-    timeoutMs: draft.aiTimeoutMs,
-    systemPrompt: draft.aiSystemPrompt
-  };
-}
-
-/** Locale key for a probe status code (`OK`, `UNCONFIGURED`, `TIMEOUT`, `HTTP_401`, `NETWORK`, `INVALID_RESPONSE`). */
-export function aiTestMessage(code: string): { key: string; values?: Record<string, string> } {
-  const http = /^HTTP_(\d{3})$/.exec(code);
-  if (http) return { key: "ai.testConnection.HTTP", values: { status: http[1] } };
-  if (["OK", "UNCONFIGURED", "TIMEOUT", "NETWORK", "INVALID_RESPONSE"].includes(code)) {
-    return { key: `ai.testConnection.${code}` };
-  }
-  return { key: "error.INTERNAL" };
 }
 
 const toml = (value: string | number | boolean) => (typeof value === "string" ? JSON.stringify(value) : String(value));
@@ -566,15 +503,11 @@ export function AdminSettingsForm({
   const options = initial.options;
   /** What `PUT` validates for `name`: the value range of a number, the trimmed length of a text. */
   const bound = (name: keyof SystemSettings): Bounds | undefined => initial.bounds?.[name];
-  const models = options.geminiModels;
-  const [showApiKey, setShowApiKey] = useState(false);
-  const [testingAi, setTestingAi] = useState(false);
-  const [aiTest, setAiTest] = useState<AiConnectionTestResult | null>(null);
-  const [aiTestError, setAiTestError] = useState<unknown>(null);
   const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [isResetting, startReset] = useTransition();
+  const [asksReset, setAsksReset] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const pendingFocusRef = useRef<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -643,17 +576,32 @@ export function AdminSettingsForm({
     });
 
   // Required-field feedback bridge: blur validates, input re-validates only fields already marked invalid.
-  const fieldEvents = (name: string, kind: "input" | "select" = "input") => ({
-    onBlur: (event: React.FocusEvent<FieldElement>) => markInvalid(name, blocksSave(event.currentTarget.validity)),
-    onInput: (event: React.FormEvent<FieldElement>) => {
+  const events: SettingsFields["events"] = (name) => ({
+    onBlur: (event) => markInvalid(name, blocksSave(event.currentTarget.validity)),
+    onInput: (event) => {
       if (invalid.has(name)) markInvalid(name, blocksSave(event.currentTarget.validity));
     },
-    "aria-invalid": invalid.has(name) ? true : undefined,
+    "aria-invalid": invalid.has(name) ? true : undefined
+  });
+  const fieldEvents = (name: string, kind: "input" | "select" = "input") => ({
+    ...events(name),
     className: cn(kind === "select" ? SELECT : INPUT, invalid.has(name) && "user-invalid-fallback")
   });
+  const fields: SettingsFields = {
+    baseline,
+    draft,
+    disabled,
+    patch: (values) => setDraft((previous) => ({ ...previous, ...values })),
+    bound,
+    replacements: (name, step) => boundReplacements(bound(name), step),
+    isInvalid: (name) => invalid.has(name),
+    events
+  };
 
   const focusField = (name: string) => {
     const element = formRef.current?.querySelector<HTMLElement>(`[name="${name.replace(/[^A-Za-z0-9_]/g, "")}"]`);
+    // A folded part opens first: nothing in it could take the focus.
+    for (let part = element?.closest("details"); part; part = part.parentElement?.closest("details")) part.open = true;
     element?.focus();
   };
 
@@ -712,9 +660,13 @@ export function AdminSettingsForm({
   }
 
   function handleDiscard() {
-    setDraft(baseline);
-    setInvalid(new Set());
-    setSubmitError(null);
+    flushSync(() => {
+      setDraft(baseline);
+      setInvalid(new Set());
+      setSubmitError(null);
+    });
+    // The button that was pressed is gone with the changes: the keyboard stays in the same bar.
+    formRef.current?.querySelector<HTMLElement>('button[type="submit"]')?.focus({ preventScroll: true });
   }
 
   function handleReset() {
@@ -744,19 +696,6 @@ export function AdminSettingsForm({
       }, 2000);
     } catch {
       // Clipboard may be unavailable in restricted contexts; keep preview selectable.
-    }
-  }
-
-  async function handleTestAi() {
-    setTestingAi(true);
-    setAiTest(null);
-    setAiTestError(null);
-    try {
-      setAiTest(await testAiConnection(buildTestConnectionPayload(draft)));
-    } catch (failure) {
-      setAiTestError(failure);
-    } finally {
-      setTestingAi(false);
     }
   }
 
@@ -850,51 +789,7 @@ export function AdminSettingsForm({
     );
   };
 
-  const promptEditor = (name: StringKey, rows: number) => (
-    <textarea
-      id={name}
-      name={name}
-      rows={rows}
-      maxLength={bound(name)?.max}
-      disabled={disabled}
-      value={draft[name]}
-      onChange={(event) => set(name, event.target.value)}
-      {...fieldEvents(name)}
-      className={cn(INPUT, "text-xs font-mono leading-relaxed", invalid.has(name) && "user-invalid-fallback")}
-    />
-  );
-
-  const aiMessage = aiTest ? aiTestMessage(aiTest.message) : null;
   const panel = (id: SettingsTab) => ({ idPrefix: SETTINGS_TAB_PREFIX, id, selected: activeTab === id });
-  const isGemini = draft.aiDefaultProvider === "gemini";
-  const isBedrock = draft.aiDefaultProvider === "bedrock";
-  const isOpenAi = draft.aiDefaultProvider === "openai";
-
-  function handleProviderChange(provider: string) {
-    const suggested = PROVIDER_DEFAULT_MODELS[provider];
-    const switchedFromDifferent = draft.aiDefaultProvider !== provider;
-    const nextModel = switchedFromDifferent && suggested ? suggested : draft.aiModel;
-    setDraft((previous) => ({
-      ...previous,
-      aiDefaultProvider: provider,
-      aiModel: nextModel
-    }));
-  }
-
-  function handleModelChange(nextModel: string) {
-    setDraft((previous) => ({
-      ...previous,
-      aiModel: nextModel,
-      // v0.2.2: the large Gemini model needs a bigger budget and at least `low` thinking.
-      ...(previous.aiDefaultProvider === "gemini" && nextModel === "gemini-4-argon"
-        ? {
-            aiMaxTokens: Math.max(32768, previous.aiMaxTokens),
-            aiThinkingLevel: previous.aiThinkingLevel === "minimal" ? "low" : previous.aiThinkingLevel
-          }
-        : {})
-    }));
-  }
-
   return (
     <div className="space-y-4">
       <SubTabs
@@ -1017,350 +912,8 @@ export function AdminSettingsForm({
           </section>
         </SubTabPanel>
 
-        <SubTabPanel {...panel("ai")} className="space-y-5">
-          <section className="stationery-card p-6 animate-entry">
-            <SectionHeader
-              icon={Bot}
-              title={t("admin.settingsSecAiTitle")}
-              desc={t("admin.settingsSecAiDesc")}
-              action={
-                <button
-                  type="button"
-                  onClick={() => void handleTestAi()}
-                  disabled={testingAi || disabled}
-                  aria-busy={testingAi}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-accent/35 bg-accent/10 px-3.5 py-2 text-xs font-bold text-accent transition-colors hover:bg-accent/15 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {testingAi ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>{testingAi ? t("admin.settingsAiTestingConnection") : t("admin.settingsAiTestConnectionBtn")}</span>
-                </button>
-              }
-            />
-
-            <div role="status" aria-live="polite">
-              {aiTest && aiMessage ? (
-                <div
-                  className={`mt-4 rounded-xl border p-3.5 text-xs ${
-                    aiTest.ok ? "border-emerald-500/40 bg-emerald-500/10" : "border-danger/40 bg-danger/10"
-                  } text-foreground`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-bold">
-                      {aiTest.ok ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                      ) : (
-                        <AlertCircle className="h-4 w-4 text-danger" aria-hidden="true" />
-                      )}
-                      <span>{t(aiMessage.key, aiMessage.values)}</span>
-                    </div>
-                    <span className="rounded-full bg-background/80 px-2.5 py-0.5 font-mono text-2xs text-muted-foreground">
-                      {aiTest.provider.toUpperCase()} · {aiTest.model} · {aiTest.latencyMs}ms
-                    </span>
-                  </div>
-                  <p className="mt-1 font-mono text-2xs text-muted-foreground break-all">
-                    {t("admin.aiTestEndpointLine", {
-                      endpoint: aiTest.endpoint,
-                      thinking: aiTest.thinkingLevel,
-                      store: String(aiTest.storeInteractions)
-                    })}
-                  </p>
-                </div>
-              ) : aiTestError ? (
-                <p className="mt-4 rounded-xl border border-danger/40 bg-danger/10 p-3.5 text-xs font-semibold text-danger">
-                  {t(errorKey(aiTestError))}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="mt-5 flex min-h-[44px] items-center justify-between gap-4 rounded-xl border border-border/70 bg-background/60 p-4">
-              <label htmlFor="enableAi" className="flex-1 cursor-pointer">
-                <span className="block text-sm font-semibold text-foreground">{t("admin.settingsAiEnabledLabel")}</span>
-                <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{t("admin.settingsAiEnabledDesc")}</span>
-              </label>
-              <input
-                id="enableAi"
-                name="enableAi"
-                type="checkbox"
-                disabled={disabled}
-                checked={draft.enableAi}
-                onChange={(event) => set("enableAi", event.target.checked)}
-                className="h-5 w-5 shrink-0 rounded border-border text-accent"
-              />
-            </div>
-
-            <fieldset className="mt-6 space-y-3 border-0 p-0">
-              <legend className={LEGEND}>{t("admin.settingsAiConnectionGroup")}</legend>
-              <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="aiDefaultProvider" className="block text-xs font-semibold leading-snug text-foreground">
-                    {t("admin.settingsAiProviderLabel")}
-                  </label>
-                  <select
-                    id="aiDefaultProvider"
-                    name="aiDefaultProvider"
-                    disabled={disabled}
-                    value={draft.aiDefaultProvider}
-                    onChange={(event) => handleProviderChange(event.target.value)}
-                    aria-describedby="aiDefaultProvider-desc"
-                    {...fieldEvents("aiDefaultProvider", "select")}
-                  >
-                    {(options.aiProviders.length > 0 ? options.aiProviders : ["gemini"]).map((value) => (
-                      <option key={value} value={value}>
-                        {PROVIDER_LABELS[value] ? t(PROVIDER_LABELS[value]) : value}
-                      </option>
-                    ))}
-                  </select>
-                  <p id="aiDefaultProvider-desc" className="text-2xs leading-relaxed text-muted-foreground">
-                    {isBedrock
-                      ? t("admin.settingsAiBedrockHint")
-                      : isOpenAi
-                        ? t("admin.settingsAiOpenAiHint")
-                        : t("admin.settingsAiEngineDesc", brand)}
-                  </p>
-                </div>
-
-                <AiModelSelector
-                  provider={draft.aiDefaultProvider}
-                  value={draft.aiModel}
-                  apiKey={draft.aiApiKey && draft.aiApiKey !== REDACTED_KEY ? draft.aiApiKey : null}
-                  baseUrl={draft.aiBaseUrl.trim() || null}
-                  serverGeminiModels={models}
-                  disabled={disabled}
-                  minLength={bound("aiModel")?.min}
-                  maxLength={bound("aiModel")?.max}
-                  invalid={invalid.has("aiModel")}
-                  onChange={handleModelChange}
-                  onBlur={(event) => markInvalid("aiModel", blocksSave(event.currentTarget.validity))}
-                  onInput={(event) => {
-                    if (invalid.has("aiModel")) markInvalid("aiModel", blocksSave(event.currentTarget.validity));
-                  }}
-                />
-
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="aiApiKey" className="block text-xs font-semibold leading-snug text-foreground">
-                    {isBedrock
-                      ? t("admin.settingsAiBedrockApiKeyLabel")
-                      : isOpenAi
-                        ? t("admin.settingsAiOpenAiApiKeyLabel")
-                        : t("admin.settingsAiApiKeyLabel")}
-                  </label>
-                  <div className="flex items-stretch gap-2">
-                    <input
-                      id="aiApiKey"
-                      name="aiApiKey"
-                      type={showApiKey ? "text" : "password"}
-                      autoComplete="off"
-                      autoCorrect="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      maxLength={bound("aiApiKey")?.max}
-                      disabled={disabled}
-                      value={draft.aiApiKey}
-                      placeholder={
-                        isBedrock ? "ABSK..." : isOpenAi ? "sk-..." : t("admin.aiApiKeyPlaceholder")
-                      }
-                      onFocus={(event) => {
-                        // Typing replaces the selected mask; leaving it untouched keeps the stored key.
-                        if (draft.aiApiKey === REDACTED_KEY) event.currentTarget.select();
-                      }}
-                      onChange={(event) => set("aiApiKey", event.target.value)}
-                      aria-describedby="aiApiKey-desc"
-                      {...fieldEvents("aiApiKey")}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowApiKey((value) => !value)}
-                      disabled={disabled}
-                      aria-pressed={showApiKey}
-                      aria-label={showApiKey ? t("admin.settingsAiHideKey") : t("admin.settingsAiShowKey")}
-                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-input bg-background/85 text-muted-foreground transition-colors hover:border-accent/55 hover:bg-surface hover:text-foreground disabled:opacity-50"
-                    >
-                      {showApiKey ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
-                    </button>
-                  </div>
-                  <p id="aiApiKey-desc" className="text-2xs leading-relaxed text-muted-foreground">
-                    {initial.aiApiKeyConfigured && draft.aiApiKey === REDACTED_KEY
-                      ? t("admin.settingsAiKeyStored")
-                      : isBedrock
-                        ? t("admin.settingsAiBedrockApiKeyDesc")
-                        : isOpenAi
-                          ? t("admin.settingsAiOpenAiApiKeyDesc")
-                          : t("admin.settingsAiApiKeyDesc")}
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="aiBaseUrl" className="block text-xs font-semibold leading-snug text-foreground">
-                    {isBedrock
-                      ? t("admin.settingsAiBedrockBaseUrlLabel")
-                      : isOpenAi
-                        ? t("admin.settingsAiOpenAiBaseUrlLabel")
-                        : t("admin.settingsAiBaseUrlLabel")}
-                  </label>
-                  <input
-                    id="aiBaseUrl"
-                    name="aiBaseUrl"
-                    type="url"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    maxLength={bound("aiBaseUrl")?.max}
-                    disabled={disabled}
-                    value={draft.aiBaseUrl}
-                    placeholder={
-                      isBedrock
-                        ? "https://bedrock-runtime.ap-northeast-2.amazonaws.com"
-                        : isOpenAi
-                          ? "https://api.openai.com/v1"
-                          : "https://generativelanguage.googleapis.com/v1beta"
-                    }
-                    onChange={(event) => set("aiBaseUrl", event.target.value)}
-                    aria-describedby="aiBaseUrl-desc"
-                    {...fieldEvents("aiBaseUrl")}
-                  />
-                  <p id="aiBaseUrl-desc" className="text-2xs leading-relaxed text-muted-foreground">
-                    {isBedrock
-                      ? t("admin.settingsAiBedrockBaseUrlDesc")
-                      : isOpenAi
-                        ? t("admin.settingsAiOpenAiBaseUrlDesc")
-                        : t("admin.settingsAiBaseUrlDesc")}
-                  </p>
-                </div>
-              </div>
-            </fieldset>
-
-            <fieldset className="mt-6 space-y-3 border-0 border-t border-border/50 p-0 pt-5">
-              <legend className={LEGEND}>{t("admin.settingsAiGenerationGroup")}</legend>
-              <div className="grid gap-x-6 gap-y-5 sm:grid-cols-3">
-                {numberInput({ name: "aiTemperature", labelKey: "admin.settingsAiTemperatureLabel", step: 0.1 })}
-                {numberInput({ name: "aiMaxTokens", labelKey: "admin.settingsAiMaxTokensLabel" })}
-                {numberInput({ name: "aiTimeoutMs", labelKey: "admin.settingsAiTimeoutLabel", step: 500 })}
-              </div>
-            </fieldset>
-
-            <fieldset
-              hidden={!isGemini}
-              className="mt-6 space-y-3 border-0 border-t border-border/50 p-0 pt-5"
-            >
-              <legend className={LEGEND}>{t("admin.settingsAiGeminiOptionsGroup")}</legend>
-              <div className="grid items-start gap-x-6 gap-y-5 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="aiThinkingLevel" className="block text-xs font-semibold leading-snug text-foreground">
-                    {t("admin.settingsAiThinkingLevelLabel")}
-                  </label>
-                  <select
-                    id="aiThinkingLevel"
-                    name="aiThinkingLevel"
-                    disabled={disabled}
-                    value={draft.aiThinkingLevel}
-                    onChange={(event) => set("aiThinkingLevel", event.target.value)}
-                    {...fieldEvents("aiThinkingLevel", "select")}
-                  >
-                    {(options.thinkingLevels.length > 0 ? options.thinkingLevels : Object.keys(THINKING_LABELS)).map((value) => (
-                      <option key={value} value={value}>
-                        {THINKING_LABELS[value] ? t(THINKING_LABELS[value]) : value}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border/70 bg-background/60 p-3.5 sm:mt-5">
-                  <label htmlFor="aiStoreInteractions" className="flex-1 cursor-pointer">
-                    <span className="block text-xs font-semibold text-foreground">{t("admin.settingsAiStoreInteractionsLabel")}</span>
-                    <span className="mt-0.5 block text-2xs leading-relaxed text-muted-foreground">{t("admin.settingsAiStoreInteractionsDesc", brand)}</span>
-                  </label>
-                  <input
-                    id="aiStoreInteractions"
-                    name="aiStoreInteractions"
-                    type="checkbox"
-                    disabled={disabled}
-                    checked={draft.aiStoreInteractions}
-                    onChange={(event) => set("aiStoreInteractions", event.target.checked)}
-                    className="h-5 w-5 shrink-0 rounded border-border text-accent"
-                  />
-                </div>
-              </div>
-            </fieldset>
-          </section>
-
-          <section className="stationery-card p-6 animate-entry space-y-5">
-            <SectionHeader
-              icon={Sliders}
-              title={t("admin.settingsAiFunctionPromptsTitle")}
-              desc={t("admin.settingsAiFunctionPromptsDesc")}
-            />
-
-            <div className="flex flex-col gap-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <label htmlFor="aiSystemPrompt" className="block text-xs font-semibold text-foreground">
-                    {t("admin.settingsAiSystemPromptLabel")}
-                  </label>
-                  <span className="rounded-md bg-muted/70 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground tabular-nums">
-                    {t("common.characterCount", { count: String(draft.aiSystemPrompt.length) })}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => set("aiSystemPrompt", initial.factoryDefaults.aiSystemPrompt)}
-                  className="inline-flex min-h-[44px] items-center text-2xs font-semibold text-accent hover:underline disabled:opacity-50"
-                >
-                  {t("admin.settingsAiResetPrompt")}
-                </button>
-              </div>
-              <p className="text-2xs leading-relaxed text-muted-foreground">{t("admin.settingsAiSystemPromptDesc", brand)}</p>
-              {promptEditor("aiSystemPrompt", 4)}
-            </div>
-
-            <div className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-background/50">
-              {AI_FUNCTIONS.map(({ flag, prompt, labelKey, descKey }) => (
-                <div key={flag} className="p-4">
-                  <div className="flex min-h-[44px] items-center justify-between gap-4">
-                    <label htmlFor={flag} className="flex-1 cursor-pointer">
-                      <span className="block text-xs font-semibold text-foreground">{t(labelKey)}</span>
-                      <span className="mt-0.5 block text-2xs leading-relaxed text-muted-foreground">{t(descKey)}</span>
-                    </label>
-                    <input
-                      id={flag}
-                      name={flag}
-                      type="checkbox"
-                      disabled={disabled || !draft.enableAi}
-                      checked={draft[flag]}
-                      onChange={(event) => set(flag, event.target.checked)}
-                      className="h-5 w-5 shrink-0 rounded border-border text-accent"
-                    />
-                  </div>
-                  <details name="ai-function-prompt-accordion" className="group mt-2">
-                    <summary className="inline-flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 text-2xs font-semibold text-accent hover:underline">
-                      <span>{t("admin.settingsAiEditFunctionPrompt")}</span>
-                      <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" />
-                    </summary>
-                    <div className="mt-2 space-y-1.5 border-t border-border/40 pt-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <label htmlFor={prompt} className="font-mono text-3xs text-muted-foreground tabular-nums">
-                          {t("common.characterCount", { count: String(draft[prompt].length) })}
-                        </label>
-                        <button
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => set(prompt, initial.factoryDefaults[prompt])}
-                          className="inline-flex min-h-[44px] items-center text-2xs font-semibold text-accent hover:underline disabled:opacity-50"
-                        >
-                          {t("admin.settingsAiResetPrompt")}
-                        </button>
-                      </div>
-                      {promptEditor(prompt, 4)}
-                    </div>
-                  </details>
-                </div>
-              ))}
-            </div>
-          </section>
+        <SubTabPanel {...panel("ai")} className="animate-entry pt-3">
+          <AdminAiSettings fields={fields} response={initial} active={activeTab === "ai"} />
         </SubTabPanel>
 
         <SubTabPanel {...panel("security")} className="space-y-5">
@@ -1532,42 +1085,52 @@ export function AdminSettingsForm({
         ) : null}
 
         {canEdit ? (
-          <div className="sticky bottom-20 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface/95 px-5 py-3.5 shadow-tactile backdrop-blur-md sm:bottom-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="submit" disabled={saving} aria-busy={saving} className={buttonVariants("primary")}>
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
-                <span>{t("admin.settingsSaveButton")}</span>
-              </button>
-              {dirtyFields.size > 0 ? (
-                <>
-                  <span role="status" className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300 tabular-nums">
-                    {t("admin.settingsUnsavedCount", { count: String(dirtyFields.size) })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleDiscard}
-                    disabled={saving}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground disabled:opacity-50"
-                  >
-                    <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{t("admin.settingsDiscardButton")}</span>
-                  </button>
-                </>
-              ) : null}
-            </div>
-            <button
-              type="button"
-              onClick={handleReset}
-              disabled={isResetting}
-              aria-busy={isResetting}
-              className={buttonVariants("secondary")}
-            >
-              <RotateCcw className={`h-4 w-4 ${isResetting ? "animate-spin" : ""}`} aria-hidden="true" />
-              <span>{t("admin.settingsResetButton")}</span>
+          // It floats only while there is something to save, so it never covers a page that is just being read.
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-x-5 gap-y-2",
+              dirtyFields.size > 0
+                ? "sticky bottom-20 z-20 rounded-2xl border border-border bg-surface/95 px-4 py-3 shadow-tactile backdrop-blur-md sm:bottom-4"
+                : "border-t border-border/70 pt-5"
+            )}
+          >
+            <button type="submit" disabled={saving} aria-busy={saving} className={buttonVariants("primary")}>
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
+              <span>{t("admin.settingsSaveButton")}</span>
             </button>
+            {dirtyFields.size > 0 ? (
+              <>
+                <span role="status" className="text-sm font-bold tabular-nums text-warning-text">
+                  {t("admin.settingsUnsavedCount", { count: String(dirtyFields.size) })}
+                </span>
+                <button type="button" onClick={handleDiscard} disabled={saving} className={cn(smallTextLinkClassName, "text-foreground disabled:opacity-60")}>
+                  {t("admin.settingsDiscardButton")}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAsksReset(true)}
+                disabled={isResetting}
+                aria-busy={isResetting}
+                className={cn(smallTextLinkClassName, "text-muted-foreground disabled:opacity-60")}
+              >
+                {t("admin.settingsResetButton")}
+              </button>
+            )}
           </div>
         ) : null}
       </form>
+      <ConfirmDialog
+        open={asksReset}
+        onClose={(confirmed) => {
+          setAsksReset(false);
+          if (confirmed) handleReset();
+        }}
+        title={t("admin.settingsResetConfirmTitle")}
+        description={t("admin.settingsResetConfirmDesc")}
+        confirmLabel={t("admin.settingsResetConfirmYes")}
+      />
     </div>
   );
 }

@@ -78,6 +78,8 @@ export interface ApiRequest extends RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   query?: QueryParams;
+  /** Tells an answer from an error where the API sends one with an error status; without it every such status throws. */
+  isAnswer?: (json: unknown) => boolean;
 }
 
 const KNOWN_CODES = new Set<string>(ErrorCodeValues);
@@ -127,7 +129,7 @@ export async function api<T>(path: string, options: ApiRequest = {}): Promise<T>
       json = null;
     }
   }
-  if (!response.ok) {
+  if (!response.ok && !options.isAnswer?.(json)) {
     const code = errorCodeOf(response.status, json);
     if (code === "CONSENT_REQUIRED" && typeof window !== "undefined") window.dispatchEvent(new Event(CONSENT_REQUIRED_EVENT));
     const fields = (json as { error?: { fields?: FieldError[] | null } } | null)?.error?.fields ?? undefined;

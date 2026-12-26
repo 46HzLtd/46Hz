@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use hz_ai::prompts::{CLASSIFY_RISK_SCHEMA, PROCESS_LETTER_SCHEMA};
 use hz_ai::{AiEnv, LlmMiddleware};
 use hz_core::ai::{
-    AiConnectionOverrides, AiMiddleware, AiMode, AnonymizationInput, CoachReplyInput,
+    AiConnectionOverrides, AiMiddleware, AiMode, AiRefusal, AnonymizationInput, CoachReplyInput,
     ProcessLetterInput, ReframingTone, ResonanceCandidate, ResonanceMatchInput,
     RiskClassificationInput, ToneMetrics, WritingSparksInput,
 };
@@ -1198,6 +1198,8 @@ async fn test_connection_overrides_and_redacted_key() {
             model: Some("gemini-2.5-pro".into()),
             thinking_level: Some("minimal".into()),
             store_interactions: Some(true),
+            max_tokens: None,
+            timeout_ms: None,
         })
         .await;
     assert!(r.ok, "{r:?}");
@@ -1642,12 +1644,65 @@ async fn bedrock_converse_test_connection_and_fail_safe_on_unfinished_stop_reaso
 }
 
 #[tokio::test]
+async fn bedrock_probe_tells_a_closed_account_from_a_wrong_key() {
+    let server = MockServer::start().await;
+    let ask = |status: u16, body: &'static str| {
+        let server = &server;
+        async move {
+            server.reset().await;
+            Mock::given(method("POST"))
+                .and(path("/model/anthropic.claude-sonnet-5/converse"))
+                .respond_with(ResponseTemplate::new(status).set_body_string(body))
+                .mount(server)
+                .await;
+            let mut s = settings(&server.uri(), "ABSK-key");
+            s.ai_default_provider = "bedrock".into();
+            s.ai_model = "anthropic.claude-sonnet-5".into();
+            let (ai, _) = engine(s);
+            ai.test_connection(AiConnectionOverrides::default()).await
+        }
+    };
+
+    let closed = ask(
+        403,
+        r#"{"message":"anthropic.claude-sonnet-5 is not available for this account. SECRET_UPSTREAM"}"#,
+    )
+    .await;
+    assert!(!closed.ok);
+    assert_eq!(closed.message, "HTTP_403");
+    assert_eq!(closed.reason, Some(AiRefusal::ModelNotAllowed));
+    let sent = serde_json::to_value(&closed).unwrap();
+    assert_eq!(sent["reason"], "MODEL_NOT_ALLOWED");
+    assert!(!sent.to_string().contains("SECRET_UPSTREAM"));
+
+    let wrong_key = ask(
+        403,
+        r#"{"Message":"Invalid API Key format: Base64 decoding failed"}"#,
+    )
+    .await;
+    assert_eq!(wrong_key.message, "HTTP_403");
+    assert_eq!(wrong_key.reason, Some(AiRefusal::KeyRefused));
+
+    // Claude 5 refuses any `temperature`: none is sent, so an open account works.
+    let open = ask(
+        200,
+        r#"{"stopReason":"end_turn","output":{"message":{"content":[{"reasoningContent":{}},{"text":"{\"status\":\"ok\",\"message\":\"ready\"}"}]}}}"#,
+    )
+    .await;
+    assert!(open.ok, "{open:?}");
+    assert_eq!(open.reason, None);
+    let seen = requests(&server).await;
+    let body = body_of(&seen[0]);
+    assert_eq!(body["inferenceConfig"], json!({"maxTokens": 4096}));
+}
+
+#[tokio::test]
 async fn list_models_returns_curated_presets_and_merges_live_provider_models() {
     // 1. Unconfigured returns curated presets for each provider without making network calls.
     let (ai, _) = engine(EditableSystemSettings::factory());
     for (provider, expected_id) in [
         ("gemini", "gemini-3.8-flash"),
-        ("bedrock", "amazon.nova-lite-v1:0"),
+        ("bedrock", "anthropic.claude-sonnet-5"),
         ("openai", "gpt-4o-mini"),
     ] {
         let res = ai
@@ -1820,7 +1875,11 @@ async fn list_models_returns_curated_presets_and_merges_live_provider_models() {
         .await;
     assert!(!res.ok && !res.live_fetched);
     assert_eq!(res.message, "HTTP_403");
-    assert!(res.models.iter().any(|m| m.id == "amazon.nova-lite-v1:0"));
+    assert!(
+        res.models
+            .iter()
+            .any(|m| m.id == "anthropic.claude-sonnet-5")
+    );
     assert!(!format!("{res:?}").contains("SECRET_UPSTREAM_LEAK"));
 }
 

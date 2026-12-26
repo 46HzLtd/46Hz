@@ -501,7 +501,7 @@ pub const ENV_VARS: &[EnvVar] = &[
         "ai",
         Text,
         None,
-        "The Amazon Bedrock model or inference profile ID when the web console sets none (default amazon.nova-lite-v1:0).",
+        "The Amazon Bedrock model or inference profile ID when the web console sets none (default amazon.nova-lite-v1:0, which Seoul serves only as apac.amazon.nova-lite-v1:0).",
     ),
     var(
         "AI_API_KEY",

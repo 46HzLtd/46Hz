@@ -355,6 +355,7 @@ impl AiMiddleware for FakeAi {
             latency_ms: 1,
             message: "OK".into(),
             error: None,
+            reason: None,
         }
     }
 }

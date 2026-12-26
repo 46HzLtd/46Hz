@@ -133,8 +133,16 @@ impl AiSource {
 /// [`LlmMiddleware`] over `settings`, with the boot log of its state (no key
 /// values, URLs or other secrets).
 fn llm_engine(settings: SharedSettings, env: AiEnv) -> Arc<dyn AiMiddleware> {
+    let saved = hz_core::settings::snapshot(&settings);
     let engine = LlmMiddleware::new(settings, env.clone());
     let resolved = engine.resolved_config();
+    if !saved.ai_api_key.is_empty() && saved.ai_default_provider != resolved.provider.as_str() {
+        tracing::warn!(
+            provider = resolved.provider.as_str(),
+            saved_for = %saved.ai_default_provider,
+            "AI_PROVIDER names another AI provider than the settings: the key saved there is not used"
+        );
+    }
     if engine.is_configured() {
         tracing::info!(
             provider = resolved.provider.as_str(),

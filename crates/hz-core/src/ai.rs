@@ -105,7 +105,9 @@ pub struct TranslateTextInput {
 }
 
 /// Optional overrides for an admin "test connection" probe (test unsaved
-/// settings). `None` fields use the live settings / environment.
+/// settings). `None` fields use the live settings / environment. A blank
+/// `base_url` is an address field left empty: the environment's or the
+/// provider's own address, not the live one.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AiConnectionOverrides {
@@ -115,6 +117,8 @@ pub struct AiConnectionOverrides {
     pub base_url: Option<String>,
     pub thinking_level: Option<String>,
     pub store_interactions: Option<bool>,
+    pub max_tokens: Option<u32>,
+    pub timeout_ms: Option<u32>,
 }
 
 // Written by hand: shows whether a key was typed, never the key.
@@ -128,6 +132,8 @@ impl std::fmt::Debug for AiConnectionOverrides {
             .field("base_url", &redacted_presence(&self.base_url))
             .field("thinking_level", &self.thinking_level)
             .field("store_interactions", &self.store_interactions)
+            .field("max_tokens", &self.max_tokens)
+            .field("timeout_ms", &self.timeout_ms)
             .finish()
     }
 }
@@ -277,6 +283,48 @@ pub struct TranslateTextResult {
     pub ai_mode: AiMode,
 }
 
+/// What the server's environment decides about the AI, for the settings page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AiEnvironment {
+    /// The provider `AI_PROVIDER` names: it beats the setting, whose key,
+    /// address and model are then left alone unless they are this provider's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// Provider → the address it is asked at while the address setting is
+    /// empty (`*_BASE_URL`, `BEDROCK_REGION` or its own), without credentials.
+    pub base_urls: BTreeMap<String, String>,
+}
+
+/// Why an AI service turned a call down, as far as its answer tells. Only this
+/// code leaves the server: the service's own words may echo a key, or carry
+/// whatever a custom endpoint chose to send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AiRefusal {
+    /// The key is wrong or has expired.
+    KeyRefused,
+    /// The key is fine, but its account may not use this model.
+    ModelNotAllowed,
+    /// The account must first say what it will use the model for (the form for
+    /// Anthropic's models on Amazon Bedrock).
+    UseCaseNeeded,
+    /// The account has no valid payment method, or no credit left.
+    PaymentNeeded,
+    /// The service is still opening the model for this account.
+    ModelPending,
+    /// No model can be called by this id here: a typing error, another region,
+    /// or a model that has ended.
+    ModelNotFound,
+    /// Amazon Bedrock takes this model in this region only by the id of an
+    /// inference profile (`apac....`, `global....`).
+    ProfileNeeded,
+    /// The model does not take one of the values this server sends.
+    SettingRefused,
+    /// Too many calls, or a quota is used up.
+    LimitReached,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AiConnectionTestResult {
@@ -294,6 +342,9 @@ pub struct AiConnectionTestResult {
     /// (e.g. `HTTP_401 (HTTP status 401)`). Never provider response text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why the service turned the call down, when its answer tells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<AiRefusal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -363,6 +414,10 @@ pub trait AiMiddleware: Send + Sync + 'static {
             model: None,
             ai_mode: AiMode::Disabled,
         }
+    }
+    /// What the server's environment decides about the AI.
+    fn environment(&self) -> AiEnvironment {
+        AiEnvironment::default()
     }
     /// Admin probe; works even when AI is disabled (v0.2.2 parity).
     async fn test_connection(&self, overrides: AiConnectionOverrides) -> AiConnectionTestResult;
