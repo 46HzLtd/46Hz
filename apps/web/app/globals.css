@@ -243,10 +243,48 @@ textarea {
   color: hsl(var(--muted-foreground));
 }
 
-/* The reply lies on the open flap: what stays in sight ends just below the seventh wave. */
-.letter-opened > .envelope + * {
+/* A letter on its opened envelope. The sheet keeps the measure of the page and the envelope reaches out around it: at
+   every width, and however long the letter is, its paper shows on both sides and below. With only the flap in sight it
+   reads as a mountain, not as an envelope. The percentages are shares of the envelope's width: the drawing of the flap is
+   38.73 % high, it folds at 38.03 %, and the letter begins at 26.4 %, just below the seventh wave. */
+.letter-opened {
+  --reach: calc(2.5 * var(--spacing));
   position: relative;
-  margin-top: -11%;
+  isolation: isolate;
+  margin-inline: calc(-1 * var(--reach));
+  padding-bottom: 0.875rem;
+}
+
+@media (width >= 40rem) {
+  .letter-opened {
+    --reach: calc(4.5 * var(--spacing));
+  }
+}
+
+/* Behind the paper and a little longer than its fold: edges that only met would let a hairline of the page through. */
+.letter-opened > .envelope {
+  position: relative;
+  z-index: -1;
+}
+
+/* The envelope from the fold down: a box, not a drawing, so it is as long as the letter. */
+.letter-opened::before {
+  --seam: transparent calc(50% - 1px), hsl(var(--envelope-edge)) calc(50% - 0.3px) calc(50% + 0.3px), transparent calc(50% + 1px);
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin-top: 38.03%;
+  border: 1px solid hsl(var(--envelope-edge));
+  border-radius: 0 0 0.375rem 0.375rem;
+  background:
+    linear-gradient(to bottom right, var(--seam)) left bottom / 4rem 2.25rem no-repeat,
+    linear-gradient(to bottom left, var(--seam)) right bottom / 4rem 2.25rem no-repeat,
+    hsl(var(--envelope));
+  box-shadow: 0 7px 14px hsl(var(--letter-shade));
+}
+
+.letter-opened > .letter-sheet {
+  margin: -12.33% var(--reach) 0;
 }
 
 .envelope {
