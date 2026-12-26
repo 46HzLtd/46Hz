@@ -419,17 +419,25 @@ describe("locales", () => {
     }
   });
 
-  test("Korean copy is in 해요체: no 합니다체 endings outside NAVER's font notice and the documents for an authority", () => {
-    // AGENTS.md keeps Korean copy in the warm 해요체. license.fontNotice* reproduce NAVER's official notice word for word.
+  test("Korean copy is in 해요체, and official texts are in 합니다체: the privacy policy, NAVER's font notice, the documents for an authority", () => {
+    // AGENTS.md keeps the screens people use in the warm 해요체 and the privacy policy in formal 합니다체. Three sentences
+    // named privacy.* stand on other screens. license.fontNotice* reproduce NAVER's official notice word for word.
     // disclosureDoc.* is not screen copy: hz-unseal writes these lines into the papers the representative hands to an
     // authority (the provision record, the request to limit use, the receipt), which are formal documents.
     const formal = /[가-힣](?:니다|니까)(?=$|[\s.!?,)…·"'\]:;~-])|십시오|십시요/u;
     const exempt = ["license.fontNotice", "disclosureDoc."];
     const map = readJson<LocaleMap>(join(DEFAULT_ROOT, PATHS.locale("ko_KR")));
+    const policy = (key: string) =>
+      key.startsWith("privacy.") && !["privacy.onboardingNote", "privacy.originNotice", "privacy.settingsDesc"].includes(key);
     const offenders = Object.entries(map)
-      .filter(([key, value]) => !exempt.some((prefix) => key.startsWith(prefix)) && formal.test(value))
+      .filter(([key, value]) => !policy(key) && !exempt.some((prefix) => key.startsWith(prefix)) && formal.test(value))
       .map(([key, value]) => `${key}: ${value}`);
     assert.deepEqual(offenders, []);
+    // Nouns such as 필요 end like the casual form.
+    const casual = Object.entries(map)
+      .filter(([key, value]) => policy(key) && (value.match(/[가-힣]요(?![가-힣])/gu) ?? []).some((end) => !/[필개주중]요/u.test(end)))
+      .map(([key, value]) => `${key}: ${value}`);
+    assert.deepEqual(casual, [], "the privacy policy speaks in 합니다체");
   });
 
   test("non-canonical formatting is reported with the canonical text; CRLF and BOM are tolerated", () => {

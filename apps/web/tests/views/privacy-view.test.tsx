@@ -22,6 +22,8 @@ import type { PublicConfig } from "@/lib/api/types.gen";
 import { BUILD_DEFAULTS } from "@/lib/config/defaults";
 import { ConfigProvider } from "@/lib/config/provider";
 import { I18nProvider, locales, translate, type StandardLocale } from "@/lib/i18n";
+import { PREFERENCE_COOKIE_MAX_AGE } from "@/lib/preferences-client";
+import { UNDER14_HOLD_HOURS } from "@/lib/under14";
 
 /** Numbers unlike every factory value, so each one visibly comes from `/config/public`. */
 const PRIVACY = {
@@ -299,6 +301,53 @@ describe("privacy policy", () => {
     expect(page).not.toMatch(UNFILLED);
   });
 
+  it("tells of no processing abroad while the AI is off, whatever region is set", async () => {
+    await render({ live: config({ ...PRIVACY, aiProcessingRegion: "OVERSEAS", aiProcessingCountry: "United States" }, { enabled: false }) });
+    const page = text();
+    expect(page).toContain(en("privacy.aiDisabled"));
+    expect(page).toContain(en("privacy.overseasNoneDisabled"));
+    expect(page).not.toContain("United States");
+  });
+
+  it("lists what is decided automatically, apart from what a person decides", async () => {
+    await render();
+    const section = container.querySelector("#privacy-review");
+    const heading = Array.from(section?.querySelectorAll("h3") ?? []).find((node) => node.textContent === en("privacy.reviewAutomaticTitle"));
+    const automatic = Array.from(heading?.nextElementSibling?.querySelectorAll("li") ?? []).map((item) => item.textContent);
+    expect(automatic).toEqual(
+      ["privacy.reviewBlocked", "privacy.reviewTrust", "privacy.reviewSpam", "privacy.reviewComments"].map((key) => en(key))
+    );
+    // The introduction sends the reader to that list by its name.
+    for (const locale of locales) {
+      expect(translate(locale, "privacy.reviewAutomatedIntro"), locale).toContain(translate(locale, "privacy.reviewAutomaticTitle"));
+    }
+  });
+
+  it("says what was corrected, and where the earlier wording is when the source is published", async () => {
+    await render();
+    const changes = () => container.querySelector("#privacy-changes")?.textContent ?? "";
+    for (const key of ["Cookies", "Ai", "Refuse", "Automatic", "Trust", "Report", "Minors", "SealedCopy", "Queue"]) {
+      expect(changes(), key).toContain(en(`privacy.changes${key}`));
+    }
+    expect(changes()).not.toContain(en("privacy.changesOlder"));
+    // The country is the operator's own fact: it counts as checked again only with the date they then state.
+    for (const [policyEffectiveDate, aiProcessingRegion, told] of [
+      ["2026-12-25", "OVERSEAS", false],
+      ["2026-12-26", "OVERSEAS", true],
+      ["2027-01-02", "OVERSEAS", true],
+      ["2026-12-26", "DOMESTIC", false],
+      ["soon", "OVERSEAS", false]
+    ] as const) {
+      unmount();
+      await render({ live: config({ ...PRIVACY, policyEffectiveDate, aiProcessingRegion, aiProcessingCountry: "Iceland" }) });
+      expect(changes().includes(en("privacy.changesCountry")), `${policyEffectiveDate} ${aiProcessingRegion}`).toBe(told);
+    }
+    unmount();
+    await render({ live: { ...LIVE, brand: { sourceUrl: "https://code.example/tree/abc" } } as unknown as PublicConfig });
+    expect(changes()).toContain(en("privacy.changesOlder"));
+    expect(container.querySelector("#privacy-changes a")?.getAttribute("href")).toBe("https://code.example/tree/abc");
+  });
+
   it("says a blank fact is not published yet, and states no region it was not told", async () => {
     const blank = {
       originRetentionMonths: 5,
@@ -394,6 +443,49 @@ describe("privacy policy", () => {
     expect(hrefs).toContain("/settings/records");
     expect(hrefs).toContain("/diagnosis");
     expect(hrefs).toContain("/");
+  });
+});
+
+describe("what the policy says about this app", () => {
+  // The text states these two times itself: whoever changes a constant changes the sentences too.
+  it("names the cookies the web app writes and how long they last", () => {
+    expect(PREFERENCE_COOKIE_MAX_AGE).toBe(365 * 24 * 60 * 60);
+    expect(UNDER14_HOLD_HOURS).toBe(24);
+    const lasts: Record<StandardLocale, [string, string]> = {
+      ko_KR: ["1년", "24시간"],
+      en_US: ["one year", "24 hours"],
+      zh_CN: ["一年", "24小时"]
+    };
+    for (const locale of locales) {
+      for (const key of ["privacy.collectDeviceChoices", "privacy.cookiesPurpose"]) {
+        for (const time of lasts[locale]) expect(translate(locale, key), `${locale} ${key}`).toContain(time);
+      }
+      // Nothing is kept in the browser's storage (static-export-guard.test.ts): only the note on the old text names it.
+      for (const key of ["privacy.collectDevice", "privacy.collectDeviceChoices", "privacy.collectRowDeviceItems", "privacy.cookiesPurpose"]) {
+        expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/로컬 저장소|local (browser )?storage|本地存储/i);
+      }
+    }
+  });
+
+  it("never says again what turned out to be wrong", () => {
+    for (const locale of locales) {
+      const t = (key: string) => translate(locale, key);
+      // Translation goes to the external AI as well.
+      for (const key of ["privacy.purposeSafety", "privacy.aiWhat", "privacy.overseasItems", "privacy.overseasWhen"]) {
+        expect(t(key), `${locale} ${key}`).toMatch(/번역|translat|翻译/i);
+      }
+      // The trust score is one of the items processed, and it is kept with the letterbox.
+      for (const key of ["privacy.collectTrustScore", "privacy.collectRowAccountItems", "privacy.retentionAccount", "privacy.purposeSafety"]) {
+        expect(t(key), `${locale} ${key}`).toMatch(/신뢰 점수|trust score|信任分/i);
+      }
+      // Processing abroad ends only with the letterbox: the text names the way there as the settings page does.
+      expect(t("privacy.overseasRefuse"), locale).toContain(t("mailbox.delete"));
+      // Whoever reads that a letter's sealed original goes with it is sent to the exception by its name.
+      const [exception] = t("privacy.retentionSealedCopy").split(/[:：]/);
+      for (const key of ["privacy.retentionContent", "privacy.retentionExpiredMailbox", "privacy.rightsErase"]) {
+        expect(t(key), `${locale} ${key}`).toContain(exception);
+      }
+    }
   });
 });
 
