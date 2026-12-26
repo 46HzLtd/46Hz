@@ -15,7 +15,7 @@ WinUI and the server's localized answers. No Korean, English or Chinese copy is 
   three files, the **same `{placeholder}` set** in each translation of a key.
 - Configurable numbers (limits, minutes, lengths) are `{placeholders}` filled from config, never written into the
   text (several i18n tests check this).
-- Korean in gentle, dignified 해요체 ("~해요", "~해 주세요"). English plain and warm. Simplified Chinese for mainland
+- Korean in gentle, dignified 해요체 ("~해요", "~해 주세요"); the privacy policy (`privacy.*`) in formal 합니다체. English plain and warm. Simplified Chinese for mainland
   China. Crisis copy names only Korean and mainland Chinese hotlines, the Chinese ones in `zh_CN` alone (AGENTS.md
   section 4).
 - Never write the service's name into a string: use `{brand}` (the web fills it with `brandReplacements(config)`,

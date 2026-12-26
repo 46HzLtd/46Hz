@@ -72,7 +72,7 @@
 - **Modern CSS**: Entry animations use `.animate-entry` with `@starting-style` and reduced-motion fallback.
 - **Form Validation**: Validated inputs use `.validated-field` with `:user-valid` / `:user-invalid` and ARIA synchronization.
 - **KWCAG 2.2 Minimum Target**: All interactive controls must be at least 44×44px (`min-h-[44px]` in the web app, `MinimumHeightRequest="44"` and `MinimumWidthRequest="44"` in MAUI, the `HzTouchTargetMin` styles and resources of `apps/native/winui/Themes/Styles.xaml` in WinUI).
-- **Tone & Copywriting**: Maintain the warm, dignified, and gentle "해요체" tone in Korean. Synchronize all strings across `shared/locales/ko_KR.json`, `en_US.json` and `zh_CN.json`.
+- **Tone & Copywriting**: Maintain the warm, dignified, and gentle "해요체" tone in Korean on the screens people use. The privacy policy (`privacy.*` on `/privacy`) is written in formal "합니다체" (the representative, 2026-12-26); a test holds it to that. Synchronize all strings across `shared/locales/ko_KR.json`, `en_US.json` and `zh_CN.json`.
 
 ---
 

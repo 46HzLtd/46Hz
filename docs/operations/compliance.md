@@ -137,7 +137,7 @@
   - 문의처가 비어 있을 때는 문제 편지 삭제 안내와 "내 기록"에서도 연결돼요.
   - Android·Windows 앱은 설정, 가입 화면, "내 기록"에서 연결된 서버의 `/privacy`를 브라우저로 열어요.
 - **본문과 숫자**
-  - 본문은 `shared/locales`의 `privacy.*` 키(한국어, 영어, 중국어, 제1조~제24조)에만 있어요.
+  - 본문은 `shared/locales`의 `privacy.*` 키(한국어, 영어, 중국어, 제1조~제24조)에만 있어요. 한국어는 합니다체로 써요.
   - 기간과 숫자는 문구에 적지 않고 `GET /api/v1/config/public`의 `privacy`(`originRetentionMonths`, `troublingRetentionMonths`, `staffAccessLogRetentionMonths`, `draftRetentionDays`, `expiredMailboxLetterDays`, `mailboxRetentionMonths`, `moderationLogRetentionMonths`, `backupRetentionDays`, `preservationHoldDays`, `preservationExtensionDays`)와 `session.cookieMaxAgeDays`에서 채워요.
   - "국외 이전 없음"이나 "제로 PII" 같은 고정 주장은 어느 언어에도 없어요.
 - **담는 내용**

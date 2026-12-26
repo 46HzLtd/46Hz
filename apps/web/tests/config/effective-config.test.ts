@@ -89,7 +89,7 @@ describe("effective config", () => {
     expect(plain.brand.reading).toBe("");
     expect(brandBadge(t("ko_KR"), "ko_KR", plain)).toBe("Brand");
     expect(translate("ko_KR", "home.crisisDesc", brandReplacements(plain))).toContain("Brand에서 주고받는 편지는");
-    expect(translate("ko_KR", "privacy.subtitle", brandReplacements(plain))).toBe("Brand에서 어떤 정보를 왜, 얼마 동안 다루는지 솔직하게 적었어요.");
+    expect(translate("ko_KR", "privacy.subtitle", brandReplacements(plain))).toBe("Brand에서 어떤 정보를 어떤 목적으로, 얼마 동안 처리하는지 안내해 드립니다.");
   });
 
   it("links the source of the running build only when the server states an https address", () => {
