@@ -37,6 +37,8 @@ const PRIVACY = {
   backupRetentionDays: 21,
   preservationHoldDays: 45,
   preservationExtensionDays: 25,
+  staffCodeAlone: true,
+  staffCodeBanDays: 33,
   retentionAppealContact: "appeal@46hz.example",
   operatorName: "46Hz LLC",
   officerName: "The representative",
@@ -60,6 +62,7 @@ const NUMBERS = {
   originMonths: "5",
   troublingMonths: "18",
   staffLogMonths: "30",
+  staffCodeDays: "33",
   draftDays: "9",
   expiredMailboxDays: "222",
   mailboxMonths: "17",
@@ -227,6 +230,8 @@ describe("privacy policy", () => {
         ["privacy.retentionTroubling", { troublingMonths: NUMBERS.troublingMonths }],
         ["privacy.retentionSealedCopy", { troublingMonths: NUMBERS.troublingMonths }],
         ["privacy.retentionStaffLog", { staffLogMonths: NUMBERS.staffLogMonths }],
+        ["privacy.collectAddressStaff", { staffCodeDays: NUMBERS.staffCodeDays }],
+        ["privacy.securityStaffCode", {}],
         ["privacy.retentionReviewLog", { reviewLogMonths: NUMBERS.reviewLogMonths }],
         ["privacy.retentionDraft", { draftDays: NUMBERS.draftDays }],
         ["privacy.retentionExpiredMailbox", { expiredMailboxDays: NUMBERS.expiredMailboxDays }],
@@ -437,6 +442,21 @@ describe("privacy policy", () => {
     }
   });
 
+  it("says how staff sign in on this server, and leaves out what an older one does not keep", async () => {
+    await render({ live: config({ ...PRIVACY, staffCodeAlone: false }) });
+    expect(text()).toContain(en("privacy.securityStaff"));
+    expect(text()).not.toContain(en("privacy.securityStaffCode"));
+    // The browsers staff signed in on are remembered either way.
+    expect(text()).toContain(en("privacy.collectAddressStaff", { staffCodeDays: NUMBERS.staffCodeDays }));
+    unmount();
+
+    const { staffCodeBanDays: _, ...older } = PRIVACY;
+    await render({ live: config(older) });
+    expect(text()).not.toContain(en("privacy.collectAddressStaff").split("{")[0]);
+    expect(text()).not.toMatch(UNFILLED);
+    expect(alerts()).toEqual([]);
+  });
+
   it("leads to My records, connection diagnosis and back home", async () => {
     await render();
     const hrefs = Array.from(container.querySelectorAll("a[href]")).map((a) => a.getAttribute("href"));
@@ -460,6 +480,8 @@ describe("what the policy says about this app", () => {
       for (const key of ["privacy.collectDeviceChoices", "privacy.cookiesPurpose"]) {
         for (const time of lasts[locale]) expect(translate(locale, key), `${locale} ${key}`).toContain(time);
       }
+      // The server writes this one: DEVICE_MAX_AGE_SECONDS in crates/hz-server/src/staff/code_alone.rs.
+      expect(translate(locale, "privacy.cookiesPurpose"), locale).toContain("400");
       // Nothing is kept in the browser's storage (static-export-guard.test.ts): only the note on the old text names it.
       for (const key of ["privacy.collectDevice", "privacy.collectDeviceChoices", "privacy.collectRowDeviceItems", "privacy.cookiesPurpose"]) {
         expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/로컬 저장소|local (browser )?storage|本地存储/i);
@@ -497,6 +519,8 @@ describe("privacy facts", () => {
       originMonths: "5",
       troublingMonths: "18",
       staffLogMonths: "30",
+      staffCodeDays: "33",
+      staffCodeAlone: true,
       draftDays: "9",
       expiredMailboxDays: "222",
       mailboxMonths: "17",

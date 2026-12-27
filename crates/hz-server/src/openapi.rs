@@ -421,6 +421,8 @@ mod tests {
             "aiProcessingCountry",
             "policyEffectiveDate",
             "staffAccessLogRetentionMonths",
+            "staffCodeAlone",
+            "staffCodeBanDays",
         ] {
             assert!(privacy["properties"].get(fact).is_some(), "{fact}");
             assert!(

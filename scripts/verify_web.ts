@@ -789,8 +789,10 @@ async function flow(origin: string, hz: Hz, nextProc: Proc | null): Promise<void
     publicPrivacy.staffAccessLogRetentionMonths === 24 &&
       publicPrivacy.preservationHoldDays === 60 &&
       publicPrivacy.preservationExtensionDays === 30 &&
+      publicPrivacy.staffCodeAlone === true &&
+      publicPrivacy.staffCodeBanDays === 30 &&
       config.json?.session?.cookieMaxAgeDays === 180,
-    "public config states the retention numbers the privacy policy prints"
+    "public config states the retention numbers the privacy policy prints, and how staff sign in"
   );
   check(
     PRIVACY_PUBLIC_FACTS.every((key) => !(key in publicPrivacy)),

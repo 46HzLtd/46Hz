@@ -10037,6 +10037,22 @@
             "description": "Live `staffAccessLogRetentionMonths` (24..=60): how long the staff\naccess log (who viewed which record, from which staff address) is kept.",
             "minimum": 0
           },
+          "staffCodeAlone": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Live `staffCodeAlone`: staff who registered an authenticator app sign in\nwith its code alone. Absent from older servers."
+          },
+          "staffCodeBanDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Live `staffCodeBanDays` (7..=365): how long a wrong code at the staff\nsign-in and the browsers staff signed in on are remembered, as keyed\ndigests. Absent from older servers, which keep neither.",
+            "minimum": 0
+          },
           "troublingRetentionMonths": {
             "type": [
               "integer",

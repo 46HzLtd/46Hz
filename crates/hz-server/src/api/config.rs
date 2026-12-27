@@ -163,6 +163,15 @@ pub struct ConfigPrivacy {
     /// access log (who viewed which record, from which staff address) is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub staff_access_log_retention_months: Option<u32>,
+    /// Live `staffCodeAlone`: staff who registered an authenticator app sign in
+    /// with its code alone. Absent from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staff_code_alone: Option<bool>,
+    /// Live `staffCodeBanDays` (7..=365): how long a wrong code at the staff
+    /// sign-in and the browsers staff signed in on are remembered, as keyed
+    /// digests. Absent from older servers, which keep neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staff_code_ban_days: Option<u32>,
     /// Live `draftRetentionDays` (1..=30): how long a letter written up to the
     /// review screen and never sent is kept. Only its writer can open it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -356,6 +365,8 @@ impl PublicConfig {
                 troubling_retention_months: Some(s.troubling_retention_months),
                 retention_appeal_contact: non_empty_trimmed(&s.retention_appeal_contact),
                 staff_access_log_retention_months: Some(s.staff_access_log_retention_months),
+                staff_code_alone: Some(s.staff_code_alone),
+                staff_code_ban_days: Some(s.staff_code_ban_days),
                 draft_retention_days: Some(s.draft_retention_days),
                 expired_mailbox_letter_days: Some(s.expired_mailbox_letter_days),
                 mailbox_retention_months: Some(s.mailbox_retention_months),
@@ -472,6 +483,8 @@ mod tests {
         assert_eq!(privacy["originRetentionMonths"], 3);
         assert_eq!(privacy["troublingRetentionMonths"], 12);
         assert_eq!(privacy["staffAccessLogRetentionMonths"], 24);
+        assert_eq!(privacy["staffCodeAlone"], true);
+        assert_eq!(privacy["staffCodeBanDays"], 30);
         assert_eq!(privacy["draftRetentionDays"], 7);
         assert_eq!(privacy["expiredMailboxLetterDays"], 180);
         assert_eq!(privacy["mailboxRetentionMonths"], 12);
@@ -492,6 +505,8 @@ mod tests {
         s.privacy_ai_processing_country = " United States ".into();
         s.privacy_policy_effective_date = "2026-12-01".into();
         s.staff_access_log_retention_months = 36;
+        s.staff_code_alone = false;
+        s.staff_code_ban_days = 14;
         let json = serde_json::to_value(PublicConfig::from_settings(&s, Vec::new())).unwrap();
         let privacy = &json["privacy"];
         assert_eq!(privacy["operatorName"], "46Hz LLC");
@@ -502,6 +517,8 @@ mod tests {
         assert_eq!(privacy["aiProcessingCountry"], "United States");
         assert_eq!(privacy["policyEffectiveDate"], "2026-12-01");
         assert_eq!(privacy["staffAccessLogRetentionMonths"], 36);
+        assert_eq!(privacy["staffCodeAlone"], false);
+        assert_eq!(privacy["staffCodeBanDays"], 14);
         // The UDP origin probe is gone: no server states it any more.
         assert!(privacy.get("udpProbeEnabled").is_none());
 

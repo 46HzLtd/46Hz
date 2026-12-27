@@ -27,6 +27,10 @@ export interface PrivacyFacts {
   troublingMonths: string | null;
   /** `privacy.staffAccessLogRetentionMonths`. */
   staffLogMonths: string | null;
+  /** `privacy.staffCodeBanDays`: wrong codes at the staff sign-in, and the browsers staff signed in on. */
+  staffCodeDays: string | null;
+  /** `privacy.staffCodeAlone`: the code of the app signs staff in alone (assumed when the server does not say). */
+  staffCodeAlone: boolean;
   /** `privacy.draftRetentionDays`: a letter never sent is kept this many days. */
   draftDays: string | null;
   /** `privacy.expiredMailboxLetterDays`: a letterbox without any session keeps its letters this many days. */
@@ -83,6 +87,8 @@ export function privacyFacts(config: PublicConfig): PrivacyFacts {
     originMonths: count(privacy.originRetentionMonths),
     troublingMonths: count(privacy.troublingRetentionMonths),
     staffLogMonths: count(privacy.staffAccessLogRetentionMonths),
+    staffCodeDays: count(privacy.staffCodeBanDays),
+    staffCodeAlone: privacy.staffCodeAlone !== false,
     draftDays: count(privacy.draftRetentionDays),
     expiredMailboxDays: count(privacy.expiredMailboxLetterDays),
     mailboxMonths: count(privacy.mailboxRetentionMonths),
@@ -287,6 +293,7 @@ export function PrivacyView() {
   ];
 
   const deviceSentence = live("privacy.collectDevice", { cookieDays: facts?.cookieDays });
+  const staffAddressSentence = live("privacy.collectAddressStaff", { staffCodeDays: facts?.staffCodeDays });
 
   const overseasActive = facts !== null && facts.aiEnabled && facts.aiRegion === "OVERSEAS";
 
@@ -395,6 +402,7 @@ export function PrivacyView() {
           <Bullets items={[t("privacy.collectOriginSealed"), t("privacy.collectOriginClear")]} />
           <p>{t("privacy.collectSelfReported")}</p>
           <p>{t("privacy.collectAddressNote")}</p>
+          {staffAddressSentence ? <p>{staffAddressSentence}</p> : null}
           <p>{t("privacy.collectDiagnosis")}</p>
           <div>
             <Link href="/diagnosis" className={buttonVariants("secondary")}>
@@ -561,7 +569,12 @@ export function PrivacyView() {
       titleKey: "privacy.securityTitle",
       body: (
         <Bullets
-          items={[t("privacy.securitySeal"), t("privacy.securityStaff"), t("privacy.securityTransport"), t("privacy.securityBreach")]}
+          items={[
+            t("privacy.securitySeal"),
+            t(facts?.staffCodeAlone === false ? "privacy.securityStaff" : "privacy.securityStaffCode"),
+            t("privacy.securityTransport"),
+            t("privacy.securityBreach")
+          ]}
         />
       )
     },

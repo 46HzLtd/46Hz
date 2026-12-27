@@ -900,6 +900,18 @@ export interface ConfigPrivacy {
    */
   staffAccessLogRetentionMonths?: number | null;
   /**
+   * Live `staffCodeAlone`: staff who registered an authenticator app sign in
+   * with its code alone. Absent from older servers.
+   */
+  staffCodeAlone?: boolean | null;
+  /**
+   * Live `staffCodeBanDays` (7..=365): how long a wrong code at the staff
+   * sign-in and the browsers staff signed in on are remembered, as keyed
+   * digests. Absent from older servers, which keep neither.
+   * @format int32
+   */
+  staffCodeBanDays?: number | null;
+  /**
    * Live `troublingRetentionMonths` (12..=36): troubling origin records and
    * sealed copies of deleted troubling letters are retained for this many
    * months from escalation.

@@ -1817,6 +1817,23 @@ public sealed record ConfigPrivacy
     public int? StaffAccessLogRetentionMonths { get; init; }
 
     /// <summary>
+    /// Live `staffCodeAlone`: staff who registered an authenticator app sign in
+    /// with its code alone. Absent from older servers.
+    /// </summary>
+    [JsonPropertyName("staffCodeAlone")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? StaffCodeAlone { get; init; }
+
+    /// <summary>
+    /// Live `staffCodeBanDays` (7..=365): how long a wrong code at the staff
+    /// sign-in and the browsers staff signed in on are remembered, as keyed
+    /// digests. Absent from older servers, which keep neither.
+    /// </summary>
+    [JsonPropertyName("staffCodeBanDays")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? StaffCodeBanDays { get; init; }
+
+    /// <summary>
     /// Live `troublingRetentionMonths` (12..=36): troubling origin records and
     /// sealed copies of deleted troubling letters are retained for this many
     /// months from escalation.
