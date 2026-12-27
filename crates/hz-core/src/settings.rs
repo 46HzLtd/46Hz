@@ -1790,6 +1790,51 @@ mod tests {
         assert!(SettingsFile::parse("[staff]\nlock_hours = 2\n").is_err());
     }
 
+    /// The file of the repository names every setting an operator can write
+    /// into theirs, but for what follows the release while nobody changed it.
+    /// The settings page of the web app shows a draft under the same names
+    /// (`apps/web/lib/settings-file.ts`, whose test reads that file).
+    #[test]
+    fn repository_settings_toml_names_every_setting() {
+        fn names(table: &str, value: &serde_json::Value, found: &mut Vec<String>) {
+            match value {
+                serde_json::Value::Object(entries) => {
+                    for (key, value) in entries {
+                        let name = if table.is_empty() {
+                            key.clone()
+                        } else {
+                            format!("{table}.{key}")
+                        };
+                        names(&name, value, found);
+                    }
+                }
+                _ => found.push(table.to_owned()),
+            }
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings.toml");
+        let text = std::fs::read_to_string(path).unwrap();
+        let written: serde_json::Value = toml::from_str(&text).unwrap();
+        let taken = serde_json::to_value(SettingsFile::default()).unwrap();
+        let (mut in_file, mut in_code) = (Vec::new(), Vec::new());
+        names("", &written, &mut in_file);
+        names("", &taken, &mut in_code);
+        in_code.retain(|name| !in_file.contains(name));
+        assert_eq!(
+            in_code,
+            [
+                "ai.base_url",
+                "ai.prompt_anonymization",
+                "ai.prompt_reply_coach",
+                "ai.prompt_resonance_match",
+                "ai.prompt_risk_safety",
+                "ai.prompt_translation",
+                "ai.prompt_writing_sparks",
+                "ai.system_prompt",
+                "brand.version",
+            ]
+        );
+    }
+
     #[test]
     fn repository_settings_toml_is_valid() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings.toml");

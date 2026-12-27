@@ -37,6 +37,7 @@ import type {
 } from "@/lib/api/types.gen";
 import { useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
+import { settingsFile } from "@/lib/settings-file";
 import { cn } from "@/lib/utils";
 
 type StringKey = {
@@ -336,121 +337,10 @@ export const PRIVACY_AI_REGIONS: ReadonlyArray<{ value: string; labelKey: string
 export const POLICY_DATE_PATTERN = "\\d{4}-\\d{2}-\\d{2}";
 
 /** The company facts the public privacy policy (`/privacy`) states, in the order of the `[privacy]` table. */
-const PRIVACY_FACT_KEYS: Array<keyof SystemSettings> = [
-  "privacyOperatorName",
-  "privacyOfficerName",
-  "privacyContact",
-  "privacyAiProcessorName",
-  "privacyAiProcessingRegion",
-  "privacyAiProcessingCountry",
-  "privacyPolicyEffectiveDate"
-];
-
 /** PUT body: the whole draft; the AI key only when it was actually changed (never the redaction mask). */
 export function buildSettingsPayload(draft: SystemSettings): EditableSystemSettings {
   const { aiApiKey, ...rest } = draft;
   return aiApiKey === REDACTED_KEY ? rest : { ...rest, aiApiKey };
-}
-
-const toml = (value: string | number | boolean) => (typeof value === "string" ? JSON.stringify(value) : String(value));
-const snake = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
-
-/**
- * The key a setting has inside its table: `[privacy]`, `[staff]`, `[trust]` and `[reading]` drop their prefix
- * (`privacyOperatorName` → `operator_name`, `staffEnrollmentDays` → `enrollment_days`).
- */
-function tomlKey(section: string, key: string): string {
-  if (
-    (section === "privacy" || section === "staff" || section === "trust" || section === "reading") &&
-    key.startsWith(section) &&
-    key.length > section.length
-  ) {
-    const rest = key.slice(section.length);
-    return snake(rest.charAt(0).toLowerCase() + rest.slice(1));
-  }
-  return snake(key);
-}
-
-/** `settings.toml`-style preview of the draft; the AI key is always masked. */
-export function settingsPreview(draft: SystemSettings): string {
-  const sections: Array<[string, Array<keyof SystemSettings>]> = [
-    ["brand", ["brandName", "brandReading", "brandVersion", "brandTitle", "brandTagline"]],
-    ["resonance", ["defaultMaxReplies", "expandedMaxReplies", "deliveryDelaySeconds"]],
-    ["reading", ["readingDays", "readingStart", "readingEnd"]],
-    ["comments", ["commentMaxPerUser"]],
-    [
-      "claiming",
-      ["leaseDurationMinutes", "claimMaxActivePerResponder", "claimMaxRequests", "claimWindowSeconds", "claimMaxPerClient"]
-    ],
-    ["streaming", ["sseMaxStreamsPerIp"]],
-    ["i18n", ["defaultLocale", "defaultTheme", "cookieMaxAgeDays", "migrationCodePrefix", "enableChinaSupportInfo"]],
-    [
-      "security",
-      [
-        "adminLoginMaxRequests",
-        "adminLoginWindowSeconds",
-        "writeLetterMaxRequests",
-        "writeLetterWindowSeconds",
-        "coachReplyMaxRequests",
-        "coachReplyWindowSeconds"
-      ]
-    ],
-    ["trust", ["trustCautionThreshold", "trustReplyBlockThreshold"]],
-    ["staff", ["staffEnrollmentDays", "staffIdleLockMinutes"]],
-    [
-      "compliance",
-      [
-        "originRetentionMonths",
-        "troublingRetentionMonths",
-        "staffAccessLogRetentionMonths",
-        "draftRetentionDays",
-        "expiredMailboxLetterDays",
-        "mailboxRetentionMonths",
-        "moderationLogRetentionMonths",
-        "backupRetentionDays",
-        "preservationHoldDays",
-        "preservationExtensionDays",
-        "retentionAppealContact",
-        "legalBasis",
-        "dataMinimizationNotice"
-      ]
-    ],
-    ["privacy", PRIVACY_FACT_KEYS],
-    [
-      "ai",
-      [
-        "enableAi",
-        "enableAiRiskSafety",
-        "enableAiAnonymization",
-        "enableAiReplyCoach",
-        "enableAiWritingSparks",
-        "enableAiResonanceMatch",
-        "enableAiTranslation",
-        "aiDefaultProvider",
-        "aiModel",
-        "aiThinkingLevel",
-        "aiStoreInteractions",
-        "aiTemperature",
-        "aiMaxTokens",
-        "aiTimeoutMs",
-        "aiMonthlyBudgetUsd",
-        "aiInputPriceUsd",
-        "aiOutputPriceUsd",
-        "aiMaxPerUserDaily",
-        "aiBaseUrl",
-        "aiApiKey"
-      ]
-    ]
-  ];
-  return sections
-    .map(([name, keys]) => {
-      const lines = keys.map((key) => {
-        const value = key === "aiApiKey" ? (draft.aiApiKey ? REDACTED_KEY : "") : draft[key];
-        return `${tomlKey(name, key)} = ${toml(value)}`;
-      });
-      return `[${name}]\n${lines.join("\n")}`;
-    })
-    .join("\n\n");
 }
 
 const INPUT =
@@ -527,7 +417,7 @@ export function AdminSettingsForm({
   const formRef = useRef<HTMLFormElement>(null);
   const pendingFocusRef = useRef<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
-  const preview = useMemo(() => settingsPreview(draft), [draft]);
+  const preview = useMemo(() => settingsFile(draft, initial.factoryDefaults), [draft, initial.factoryDefaults]);
   const factory = useMemo(() => factoryReplacements(initial.factoryDefaults), [initial.factoryDefaults]);
   const disabled = !canEdit;
 

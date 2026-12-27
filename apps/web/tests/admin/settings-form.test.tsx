@@ -283,24 +283,10 @@ describe("AdminSettingsForm", () => {
   it("never prints the stored AI key in the settings.toml preview", async () => {
     await renderForm(true);
     const preview = container.querySelector("pre")?.textContent ?? "";
-    expect(preview).toContain(`ai_api_key = "${REDACTED_KEY}"`);
-    expect(preview).toContain("claim_window_seconds = 300");
-    expect(preview).toContain("claim_max_per_client = 12");
-    expect(preview).toContain("sse_max_streams_per_ip = 128");
-    expect(preview).toContain("troubling_retention_months = 12");
-    expect(preview).toContain('retention_appeal_contact = ""');
-    expect(preview).toContain("preservation_hold_days = 60");
-    expect(preview).toContain("preservation_extension_days = 30");
-    // The retention numbers sit in [compliance] and the policy facts in [privacy], as in settings.toml.
-    expect(preview).toMatch(/\[compliance\]\norigin_retention_months = 3\n/);
-    expect(preview).toContain('[privacy]\noperator_name = ""\nofficer_name = ""\ncontact = ""\nai_processor_name = ""');
-    expect(preview).toContain('ai_processing_region = ""\nai_processing_country = ""\npolicy_effective_date = ""');
-    expect(preview).not.toContain("privacy_operator_name");
-    // [staff] drops its prefix too ("enrollment_days", not "staff_enrollment_days"); the lockout and passkey keys are gone.
+    expect(preview).toContain("[ai]\nenabled = true\n");
     expect(preview).toContain("[staff]\nenrollment_days = 7\nidle_lock_minutes = 30\n");
-    expect(preview).not.toContain("staff_enrollment_days");
-    expect(preview).not.toContain("passkeys_max");
-    expect(preview).not.toMatch(/^lock_minutes|login_max_failures/m);
+    expect(preview).not.toContain(REDACTED_KEY);
+    expect(preview).not.toContain("api_key");
   });
 
   it("edits the privacy policy facts (P12): optional, bounded, the region from a fixed list, the date as YYYY-MM-DD", async () => {

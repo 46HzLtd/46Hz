@@ -848,7 +848,7 @@
   "admin.settingsCodePreviewBadge": "settings.toml",
   "admin.settingsCodePreviewCopied": "Copied",
   "admin.settingsCodePreviewCopy": "Copy TOML",
-  "admin.settingsCodePreviewDesc": "The current form values in settings.toml style, unsaved edits included. The AI API key is always masked.",
+  "admin.settingsCodePreviewDesc": "The values of this form as they are written in settings.toml, unsaved edits included. The AI API key never stands in that file, so it is not shown.",
   "admin.settingsCodePreviewTitle": "Live Settings Preview",
   "admin.settingsCommentMaxPerUserDesc": "How many passage comments each person, the letter's author and each responder, can leave on one letter. Once they reach it, deleting one of their own makes room for another. Lowering it removes no existing comments. Factory default: {commentMaxPerUser}.",
   "admin.settingsCommentMaxPerUserLabel": "Passage Comments per Person per Letter",

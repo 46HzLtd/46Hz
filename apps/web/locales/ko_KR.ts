@@ -852,7 +852,7 @@ export const koKR: Translations = {
   "admin.settingsCodePreviewBadge": "settings.toml",
   "admin.settingsCodePreviewCopied": "복사했어요",
   "admin.settingsCodePreviewCopy": "TOML 복사",
-  "admin.settingsCodePreviewDesc": "현재 입력된 설정값을 settings.toml 형식으로 보여줘요. 아직 저장하지 않은 변경도 바로 반영되고, AI API 키는 항상 가려져요.",
+  "admin.settingsCodePreviewDesc": "지금 입력한 설정을 settings.toml에 적는 그대로 보여 줘요. 아직 저장하지 않은 변경도 들어 있어요. AI API 키는 이 파일에 적지 않는 값이라 나오지 않아요.",
   "admin.settingsCodePreviewTitle": "실시간 설정 미리보기",
   "admin.settingsCommentMaxPerUserDesc": "편지를 쓴 사람과 답장한 사람이 각자 편지 한 통에 남길 수 있는 구절 댓글 수예요. 다 남기면 자기 댓글을 지운 만큼 다시 남길 수 있어요. 낮춰도 이미 남긴 댓글은 지워지지 않아요. 초기 기본값은 {commentMaxPerUser}개예요.",
   "admin.settingsCommentMaxPerUserLabel": "한 사람이 편지 한 통에 남기는 구절 댓글 한도 (개)",
