@@ -20,9 +20,10 @@
 //    never shows in the writer's "My records"; refused provisions record nothing; the register chains every entry
 //    and the half-year counts match. The privacy policy (P12): `/privacy` prerenders its static text, and the facts
 //    it prints come from `/config/public` (retention numbers always; company facts only once the admin saved them,
-//    trimmed; a region or date the policy cannot state is refused). Personal staff accounts and three-word sign-in
-//    end to end in browser sessions: the admin creates a moderator (`/admin/staff`), its three words sign in directly
-//    (clearing initial expiry), the holder rotates their own words on `/admin/account` (other sessions end, old words
+//    trimmed; a region or date the policy cannot state is refused). Personal staff accounts and sign-in in two
+//    steps end to end in browser sessions: the admin creates a moderator (`/admin/staff`), its three words and the code
+//    of the authenticator app it registers sign in (clearing initial expiry), the console locks and opens with a code,
+//    the holder rotates their own words on `/admin/account` (other sessions end, old words
 //    stop working, fresh cookie issued), the admin resets the account (sessions end, new words work), and disables it;
 //    retired passcode and passkey sign-in bodies are refused. The counselor pool: the development counselor
 //    (`counselor` / `local dev counselor`) signs in, moderates nothing, and answers the letter of someone aged 14 to 17
@@ -44,6 +45,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { AuthenticatorBook } from "./lib/authenticator.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB_ROOT = join(REPO_ROOT, "apps", "web");
@@ -362,9 +364,24 @@ class Browser {
 
 // ───────────────────────────── staff sign-in ─────────────────────────────
 
-/** Three-word staff sign-in the way the sign-in page makes it: `POST /api/v1/admin/login { passphrase }`. */
+/** The authenticator apps of the accounts this run signs in (development accounts have none). */
+const apps = new AuthenticatorBook();
+
+/** A staff sign-in the way the sign-in page makes it when the words are refused or a development account's. */
 async function staffLogin(browser: Browser, passphrase: string, label: string, expected = 200) {
   return await browser.json("POST", "/api/v1/admin/login", expected, label, { passphrase });
+}
+
+/**
+ * The whole sign-in of any other account: the words answer with a ticket and no cookie, then the code of the account's
+ * authenticator app (the one the first answer offers, the first time).
+ */
+async function staffSignIn(browser: Browser, passphrase: string, label: string) {
+  const held = browser.jar.get("46hz_admin");
+  const first = await staffLogin(browser, passphrase, `${label}: the words`, 202);
+  check(browser.jar.get("46hz_admin") === held && typeof first.json?.ticket === "string", `${label}: the words alone sign nobody in`);
+  const code = await apps.forWords(passphrase, first.json?.enrollment?.secret).next();
+  return await browser.json("POST", "/api/v1/admin/login/code", 200, `${label}: the code`, { ticket: first.json?.ticket, code });
 }
 
 /** Field names that would carry a stored digest or retired secret (never in a staff list or account response). */
@@ -1688,7 +1705,7 @@ async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<vo
   });
   check(retired.json?.error?.code === "CLIENT_UPDATE_REQUIRED" && !holder.jar.has("46hz_admin"), "a retired passkey body sets no staff cookie");
 
-  const signedIn = await staffLogin(holder, words, "the holder signs in with the three words");
+  const signedIn = await staffSignIn(holder, words, "the holder signs in");
   check(holder.jar.has("46hz_admin") && !signedIn.json?.staffToken, "sign-in sets the browser cookie only");
   check(signedIn.json?.account?.loginId === loginId && signedIn.json?.role === "MODERATOR", "sign-in answers with the moderator account");
   const afterSignIn = await admin.json("GET", "/api/v1/admin/staff", 200, "staff list after first sign-in");
@@ -1702,6 +1719,16 @@ async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<vo
   const holderSession = await holder.json("GET", "/api/v1/admin/session", 200, "holder /admin/session");
   check(holderSession.json?.role === "MODERATOR" && holderSession.json?.account?.loginId === loginId, "the browser session is the holder's account");
 
+  // The idle lock, by hand: the cookie stays, the console answers nothing until a code opens it.
+  check(holderSession.json?.locked === false && holderSession.json?.lockInSeconds > 0, "an open console says when it locks");
+  await holder.json("POST", "/api/v1/admin/session/lock", 200, "the holder locks the console", {});
+  const refusedLocked = await holder.json("GET", "/api/v1/admin/dashboard", 423, "a locked console reads nothing");
+  check(refusedLocked.json?.error?.code === "STAFF_LOCKED", "the refusal is STAFF_LOCKED");
+  const lockedMe = await holder.json("GET", "/api/v1/session/me", 200, "holder /session/me while locked");
+  check(lockedMe.json?.staffRole === "MODERATOR", "the page still knows whose console it is");
+  await holder.json("POST", "/api/v1/admin/session/unlock", 200, "a code opens the console", { code: await apps.forWords(words).next() });
+  await holder.json("GET", "/api/v1/admin/dashboard", 200, "the console reads again");
+
   const holderLogout = await holder.request("POST", "/api/v1/admin/logout", { body: {} });
   await holderLogout.arrayBuffer();
   check(holderLogout.status === 204 && !holder.jar.has("46hz_admin"), `holder signs out (${holderLogout.status})`);
@@ -1710,9 +1737,9 @@ async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<vo
     "staff logout sends Clear-Site-Data for cookies, storage, and cache",
     `got ${JSON.stringify(holderLogout.headers.get("clear-site-data"))}`
   );
-  await staffLogin(holder, words, "the holder signs in again with the three words");
+  await staffSignIn(holder, words, "the holder signs in again");
   const otherDevice = new Browser(origin);
-  await staffLogin(otherDevice, words, "the holder signs in on another browser");
+  await staffSignIn(otherDevice, words, "the holder signs in on another browser");
 
   // Self-rotation on /admin/account: wrong current words refused; valid words rotate, re-issue cookie and end other sessions.
   const badRotate = await holder.json("POST", "/api/v1/admin/account/passphrase", 401, "self-rotation refuses wrong current words", {
@@ -1725,11 +1752,12 @@ async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<vo
   check((rotatedRes.headers.get("cache-control") ?? "").includes("no-store"), "rotated words answer is not cached");
   const rotatedWords: string = rotatedJson?.passphrase ?? "";
   must(rotatedWords.trim().split(/\s+/).length === 3 && rotatedWords !== words, "self-rotation returns three fresh words");
+  apps.rotated(words, rotatedWords);
   check(holder.jar.has("46hz_admin") && !rotatedJson?.session?.staffToken, "self-rotation keeps the browser signed in via cookie only");
   await holder.json("GET", "/api/v1/admin/account", 200, "the rotating browser stays signed in");
   await otherDevice.json("GET", "/api/v1/admin/account", 401, "self-rotation ends the account's other sessions");
   await staffLogin(new Browser(origin), words, "previous words sign nobody in after self-rotation", 401);
-  await staffLogin(new Browser(origin), rotatedWords, "the newly rotated words sign in immediately");
+  await staffSignIn(new Browser(origin), rotatedWords, "the newly rotated words sign in immediately");
 
   const devModeratorBrowser = new Browser(origin);
   const devLogin = await staffLogin(devModeratorBrowser, hz.moderator.passphrase, "the development moderator signs in with its words");
@@ -1745,7 +1773,7 @@ async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<vo
   check(resetJson?.account?.enrollmentPending === true, "the reset marks the new words as waiting for first sign-in");
   await holder.json("GET", "/api/v1/admin/account", 401, "reset ends existing sessions");
   await staffLogin(holder, rotatedWords, "words from before the reset sign nobody in", 401);
-  await staffLogin(holder, resetWords, "the new reset words sign in");
+  await staffSignIn(holder, resetWords, "the new reset words sign in, with an app registered again");
 
   // An admin cannot reset or disable themselves on account management (self-rotation lives in My account).
   const adminSelf = await admin.json("GET", "/api/v1/admin/session", 200, "the admin's session");

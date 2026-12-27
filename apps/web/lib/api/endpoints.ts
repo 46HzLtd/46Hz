@@ -24,10 +24,10 @@ import type {
   ComplianceIncidentPacket,
   ComplianceOverviewResponse,
   CompliancePacketRequest,
-  CorrectTrustScoreRequest,
-  CorrectTrustScoreResponse,
   ConfirmRequest,
   ConfirmResponse,
+  CorrectTrustScoreRequest,
+  CorrectTrustScoreResponse,
   CounselLetterDetailResponse,
   CounselLetterListResponse,
   CounselReplyRequest,
@@ -40,7 +40,6 @@ import type {
   DashboardResponse,
   DeleteMailboxRequest,
   DeleteUserMailboxRequest,
-  OperationsReportResponse,
   DiagnosisPing,
   DiagnosisResponse,
   DisclosureCaseDto,
@@ -60,6 +59,7 @@ import type {
   MyRecordsResponse,
   OnboardRequest,
   OnboardResponse,
+  OperationsReportResponse,
   PoolResponse,
   PreferencesRequest,
   PreferencesResponse,
@@ -88,10 +88,14 @@ import type {
   SatisfactionResponse,
   SettingsSavedResponse,
   StaffAccountSummary,
+  StaffCodeRequest,
+  StaffCodeStepResponse,
   StaffEventListResponse,
   StaffListResponse,
+  StaffLockState,
   StaffOwnAccountResponse,
   StaffPassphraseResponse,
+  StaffTicketCodeRequest,
   SubmitReplyRequest,
   SubmitReplyResponse,
   SupportResourceAdmin,
@@ -281,12 +285,35 @@ export const translateContent = (body: TranslateContentRequest, o?: RequestOptio
 // Staff
 
 /**
- * `POST /admin/login` `{passphrase}` — three sign-in words; sets the HttpOnly `46hz_admin` cookie. One
- * `401 INVALID_CREDENTIALS` for unknown words, a disabled account or a production-refused development account;
+ * `POST /admin/login` — the first step of a staff sign-in: the account's three generated words (no login id). 202 with a
+ * ticket for `adminLoginCode` (and, for an account without one, the authenticator app to register first); 200 and
+ * signed in at once for a development account, which has no app. `401 INVALID_CREDENTIALS` for wrong words,
  * `401 ENROLLMENT_EXPIRED` when newly issued or reset words were never used in time.
  */
 export const adminLogin = (body: AdminLoginRequest, o?: RequestOptions) =>
-  api<AdminLoginResponse>("/admin/login", { ...o, method: "POST", body });
+  api<AdminLoginResponse | StaffCodeStepResponse>("/admin/login", { ...o, method: "POST", body });
+
+/** Whether the answer of `adminLogin` asks for the second step. */
+export const isCodeStep = (answer: AdminLoginResponse | StaffCodeStepResponse): answer is StaffCodeStepResponse =>
+  "ticket" in answer;
+
+/**
+ * `POST /admin/login/code` — the second step: the ticket and the six digits of the authenticator app; sets the staff
+ * cookie. `401 STAFF_CODE_INVALID` keeps the ticket, `401 STAFF_SIGN_IN_EXPIRED` means starting over with the words.
+ */
+export const adminLoginCode = (body: StaffTicketCodeRequest, o?: RequestOptions) =>
+  api<AdminLoginResponse>("/admin/login/code", { ...o, method: "POST", body });
+
+/** `POST /admin/session/activity` — somebody is using the console: it locks later. `423 STAFF_LOCKED` when too late. */
+export const touchStaffSession = (o?: RequestOptions) =>
+  api<StaffLockState>("/admin/session/activity", { ...o, method: "POST" });
+
+/** `POST /admin/session/lock` — locks the console now. */
+export const lockStaffSession = (o?: RequestOptions) => api<StaffLockState>("/admin/session/lock", { ...o, method: "POST" });
+
+/** `POST /admin/session/unlock` — opens a locked console with a code of the authenticator app. */
+export const unlockStaffSession = (body: StaffCodeRequest, o?: RequestOptions) =>
+  api<StaffLockState>("/admin/session/unlock", { ...o, method: "POST", body });
 
 /** `POST /admin/logout` → 204 */
 export const adminLogout = (o?: RequestOptions) => api<void>("/admin/logout", { ...o, method: "POST" });
@@ -304,6 +331,17 @@ export const getStaffAccount = (o?: RequestOptions) => api<StaffOwnAccountRespon
  */
 export const rotateOwnStaffPassphrase = (body: RotateStaffPassphraseRequest, o?: RequestOptions) =>
   api<RotateStaffPassphraseResponse>("/admin/account/passphrase", { ...o, method: "POST", body });
+
+/**
+ * `POST /admin/account/authenticator` (`Cache-Control: no-store`) — a code of the app the caller has earns a ticket and
+ * another app to register; nothing changes before `confirmStaffAuthenticator`.
+ */
+export const replaceStaffAuthenticator = (body: StaffCodeRequest, o?: RequestOptions) =>
+  api<StaffCodeStepResponse>("/admin/account/authenticator", { ...o, method: "POST", body });
+
+/** `POST /admin/account/authenticator/confirm` — the new app's first code: it replaces the old one; other sessions end. */
+export const confirmStaffAuthenticator = (body: StaffTicketCodeRequest, o?: RequestOptions) =>
+  api<AdminLoginResponse>("/admin/account/authenticator/confirm", { ...o, method: "POST", body });
 
 /** `GET /admin/staff` (ADMIN) — every account by login id, with the form rules. */
 export const listStaffAccounts = (o?: RequestOptions) => api<StaffListResponse>("/admin/staff", o);

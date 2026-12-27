@@ -261,8 +261,10 @@ wire_enum! {
     /// `REPRESENTATIVE_SET` / `REPRESENTATIVE_CLEARED`: the server console
     /// marked the account as the representative's (the only account that may
     /// receive requests from authorities), or took the mark away.
+    /// `TOTP_ENABLED`: the holder registered an authenticator app, at their
+    /// first sign-in or in place of the one before. `TOTP_DISABLED`: a reset
+    /// took the registered app away (the next sign-in registers one again).
     /// Kept only so older rows still read, never written again:
-    /// `TOTP_ENABLED` / `TOTP_DISABLED` (the retired authenticator codes),
     /// `LOCKED` (the retired per-account lockout), and `ENROLLED` /
     /// `PASSKEY_ADDED` / `PASSKEY_REMOVED` / `PASSKEY_RENAMED` (the retired
     /// WebAuthn passkeys).
@@ -290,8 +292,6 @@ wire_enum! {
 impl StaffEventAction {
     /// Values only older rows carry: nothing writes them any more.
     pub const HISTORICAL: &'static [StaffEventAction] = &[
-        StaffEventAction::TotpEnabled,
-        StaffEventAction::TotpDisabled,
         StaffEventAction::Locked,
         StaffEventAction::Enrolled,
         StaffEventAction::PasskeyAdded,
@@ -971,10 +971,11 @@ mod tests {
             "PASSKEY_REMOVED",
             "PASSKEY_RENAMED",
             // Older rows: still parsed, never written again.
+            "LOCKED",
+            // Written again since authenticator apps came back.
             "PASSPHRASE_CHANGED",
             "TOTP_ENABLED",
             "TOTP_DISABLED",
-            "LOCKED",
         ] {
             let action = StaffEventAction::parse(wire).expect(wire);
             assert_eq!(action.as_str(), wire);
@@ -988,8 +989,6 @@ mod tests {
         assert_eq!(
             historical,
             [
-                "TOTP_ENABLED",
-                "TOTP_DISABLED",
                 "LOCKED",
                 "ENROLLED",
                 "PASSKEY_ADDED",
@@ -999,6 +998,8 @@ mod tests {
         );
         assert!(!StaffEventAction::PassphraseChanged.is_historical());
         assert!(!StaffEventAction::Reset.is_historical());
+        assert!(!StaffEventAction::TotpEnabled.is_historical());
+        assert!(!StaffEventAction::TotpDisabled.is_historical());
     }
 
     #[test]

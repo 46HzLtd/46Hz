@@ -163,7 +163,7 @@ pub const ENV_VARS: &[EnvVar] = &[
         "secrets",
         Secret,
         None,
-        "Signs staff sessions and keys the digests of staff three-word passphrases (32 bytes or more). Replacing it signs every staff member out and invalidates every staff account's stored passphrase digest (each account then needs `hz-server staff reset <loginId>`).",
+        "Signs staff sessions, keys the digests of staff three-word passphrases and seals the secrets of their authenticator apps (32 bytes or more). Replacing it signs every staff member out and invalidates every staff account's stored passphrase digest and app (each account then needs `hz-server staff reset <loginId>`).",
     )),
     required(var(
         "HZ_MIGRATION_CODE_PEPPER",

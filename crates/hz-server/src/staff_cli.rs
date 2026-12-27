@@ -15,13 +15,16 @@
 //! once, in that document only.
 //!
 //! This is how the first ADMIN account is made (and how a console whose
-//! admins lost their words is recovered). Staff sign in with three generated
-//! words alone (no login id): `add` and `reset` generate three words and print
+//! admins lost their words or their phone is recovered). Staff sign in with
+//! three generated words (no login id) and the code of their authenticator
+//! app, which the console asks them to register at their first sign-in: `add`
+//! and `reset` generate three words and print
 //! them once, on stdout, with when unused words stop working
 //! (`staffEnrollmentDays`, read from the server's settings). Once the holder
 //! signs in at `/admin` with them, they stay active until the holder rotates
 //! them on `/admin/account` or an administrator resets the account; `reset`
-//! replaces the words and ends every active session. The database keeps only
+//! replaces the words, takes the authenticator app away (the next sign-in
+//! registers one) and ends every active session. The database keeps only
 //! the words' digest, keyed with `HZ_SESSION_SECRET` (so the command needs the
 //! server's secret: without one it refuses instead of printing words the server
 //! could not recognize). Nothing else ever prints words, and nothing is asked
@@ -122,6 +125,10 @@ pub struct StaffAccountJson {
     /// The account can sign in while `has_words` is true and this is either
     /// `null` or in the future; otherwise it needs `staff reset`.
     pub enrollment_expires_at: Option<String>,
+    /// When the holder registered their authenticator app (RFC 3339); `null`
+    /// until their first sign-in, after a reset, and for a development
+    /// account.
+    pub authenticator_since: Option<String>,
     pub created_at: String,
     pub last_login_at: Option<String>,
 }
@@ -142,6 +149,10 @@ impl StaffAccountJson {
                 .then_some(account.enrollment_expires_at)
                 .flatten()
                 .map(rfc3339),
+            authenticator_since: account
+                .authenticator
+                .as_ref()
+                .map(|app| rfc3339(app.enabled_at)),
             created_at: rfc3339(account.created_at),
             last_login_at: account.last_login_at.map(rfc3339),
         }
@@ -350,7 +361,7 @@ fn words_lines(account: &StaffAccount, words: &str) -> String {
         .map(rfc3339)
         .unwrap_or_else(|| "-".to_owned());
     format!(
-        "sign-in words for {} ({}): {words}\nshown only once: hand them to their holder, who opens the staff console (/admin) and types these three words (no login id). Sign in at least once before {until}; once used they stay active until rotated on /admin/account or reset. Only a digest is kept; if they are lost or expire, run `hz-server staff reset {}`",
+        "sign-in words for {} ({}): {words}\nshown only once: hand them to their holder, who opens the staff console (/admin) and types these three words (no login id), then registers an authenticator app (Google Authenticator or any other) on their phone and types the code it shows. Sign in at least once before {until}; once used the words stay active until rotated on /admin/account or reset. Only a digest is kept; if the words or the phone are lost, or the words expire, run `hz-server staff reset {}`",
         account.login_id,
         account.role.as_str(),
         account.login_id
@@ -627,8 +638,8 @@ fn format_staff_list(accounts: &[StaffAccount], now: DateTime<Utc>) -> String {
             .to_owned();
     }
     let mut out = format!(
-        "{:<32}  {:<9}  {:<8}  {:<30}  {:<14}  last login",
-        "login id", "role", "status", "sign-in words", "representative"
+        "{:<32}  {:<9}  {:<8}  {:<30}  {:<10}  {:<14}  last login",
+        "login id", "role", "status", "sign-in words", "app", "representative"
     );
     for a in accounts {
         let words = match (a.has_passphrase(), a.enrollment_expires_at) {
@@ -638,11 +649,16 @@ fn format_staff_list(accounts: &[StaffAccount], now: DateTime<Utc>) -> String {
             (false, _) => "-".to_owned(),
         };
         out.push_str(&format!(
-            "\n{:<32}  {:<9}  {:<8}  {:<30}  {:<14}  {}",
+            "\n{:<32}  {:<9}  {:<8}  {:<30}  {:<10}  {:<14}  {}",
             a.login_id,
             a.role.as_str(),
             a.status.as_str(),
             words,
+            if a.authenticator.is_some() {
+                "registered"
+            } else {
+                "-"
+            },
             if a.is_representative { "yes" } else { "-" },
             a.last_login_at
                 .map(rfc3339)
@@ -871,6 +887,7 @@ mod tests {
             last_login_at: None,
             created_by: None,
             is_representative: false,
+            authenticator: None,
         };
         let lines = words_lines(&account, "abacus river stone");
         assert!(
@@ -938,6 +955,7 @@ mod tests {
             last_login_at: None,
             created_by: None,
             is_representative: true,
+            authenticator: None,
         };
         let waiting = serde_json::to_value(StaffAccountJson::new(&account)).unwrap();
         assert_eq!(waiting["hasWords"], true);
@@ -1000,6 +1018,7 @@ mod tests {
             last_login_at: None,
             created_by: None,
             is_representative: true,
+            authenticator: None,
         };
         let active = StaffAccount {
             id: "acct-2".into(),
@@ -1017,6 +1036,7 @@ mod tests {
             last_login_at: Some(now),
             created_by: None,
             is_representative: false,
+            authenticator: None,
         };
         let table = format_staff_list(&[pending, active], now);
         let lines: Vec<&str> = table.lines().collect();

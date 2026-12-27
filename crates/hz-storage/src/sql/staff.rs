@@ -1,5 +1,6 @@
 //! Personal staff accounts and their event trail (`staff_accounts`,
-//! `staff_account_events`; migrations 0006, 0014 and 0019).
+//! `staff_account_events`; migrations 0006, 0014, 0019 and 0024) and the idle
+//! state of their sessions (`staff_sessions`, 0024).
 //!
 //! Staff sign in with a generated three-word passphrase: only its keyed
 //! PBKDF2 digest is stored (`passphrase_digest`, unique: sign-in looks the
@@ -22,22 +23,35 @@ use chrono::{DateTime, Utc};
 use hz_core::{StaffAccountStatus, StaffActor, StaffEventAction, StaffRole, new_id};
 use sqlx::any::AnyRow;
 
+use super::sessions::required_hash;
 use super::{Conn, Dialect, RowExt, SqlStorage, limit_or, ms};
 use crate::engine::{
-    NewStaffAccount, StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffLoginSuccess,
-    StaffPassphrase,
+    NewStaffAccount, StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffAuthenticator,
+    StaffCodeUse, StaffLoginSuccess, StaffPassphrase, StaffSessionState,
 };
 use crate::error::{StorageError, StorageResult};
 
 const STAFF_COLS: &str = "a.id, a.login_id, a.display_name, a.role, a.status, a.passphrase_digest, \
      a.passphrase_iterations, a.enrollment_expires_at, \
      a.credential_version, a.dev_seeded, a.created_at, a.updated_at, a.last_login_at, a.created_by, \
-     a.is_representative";
+     a.is_representative, a.totp_secret, a.totp_enabled_at, a.totp_last_step";
 
 const DEFAULT_EVENTS: u32 = 100;
 const MAX_EVENTS: u32 = 500;
 
 fn account_from_row(row: &AnyRow) -> StorageResult<StaffAccount> {
+    let authenticator = match (
+        row.opt_text("totp_secret")?,
+        row.opt_ts("totp_enabled_at")?,
+        row.opt_int("totp_last_step")?,
+    ) {
+        (Some(secret), Some(enabled_at), Some(last_step)) => Some(StaffAuthenticator {
+            secret,
+            enabled_at,
+            last_step,
+        }),
+        _ => None,
+    };
     Ok(StaffAccount {
         id: row.text("id")?,
         login_id: row.text("login_id")?,
@@ -54,6 +68,7 @@ fn account_from_row(row: &AnyRow) -> StorageResult<StaffAccount> {
         last_login_at: row.opt_ts("last_login_at")?,
         created_by: row.opt_text("created_by")?,
         is_representative: row.flag("is_representative")?,
+        authenticator,
     })
 }
 
@@ -287,6 +302,149 @@ impl SqlStorage {
         w.finish(result).await
     }
 
+    pub(super) async fn use_staff_code_impl(
+        &self,
+        account_id: &str,
+        credential_version: i64,
+        step: i64,
+    ) -> StorageResult<bool> {
+        let mut w = self.begin_write("use_staff_code").await?;
+        let result = use_code_tx(w.conn(), account_id, credential_version, step).await;
+        w.finish(result).await
+    }
+
+    pub(super) async fn replace_staff_authenticator_impl(
+        &self,
+        account_id: &str,
+        expected_version: i64,
+        secret: &str,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> StorageResult<StaffAccount> {
+        let mut w = self.begin_write("replace_staff_authenticator").await?;
+        let result = replace_authenticator_tx(
+            w.conn(),
+            self.dialect,
+            account_id,
+            expected_version,
+            secret,
+            step,
+            now,
+        )
+        .await;
+        w.finish(result).await
+    }
+
+    pub(super) async fn start_staff_session_impl(
+        &self,
+        token_digest: &str,
+        account_id: &str,
+        expires_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()> {
+        let token_digest = required_hash(token_digest)?;
+        let mut w = self.begin_write("start_staff_session").await?;
+        let result = sqlx::query(
+            "INSERT INTO staff_sessions (token_digest, account_id, created_at, expires_at, last_active_at) \
+             SELECT $1, a.id, $3, $4, $3 FROM staff_accounts a WHERE a.id = $2",
+        )
+        .bind(token_digest)
+        .bind(account_id)
+        .bind(ms(now))
+        .bind(ms(expires_at))
+        .execute(w.conn())
+        .await
+        .map_err(StorageError::from)
+        .and_then(|done| match done.rows_affected() {
+            0 => Err(StorageError::NotFound),
+            _ => Ok(()),
+        });
+        w.finish(result).await
+    }
+
+    pub(super) async fn get_staff_session_impl(
+        &self,
+        token_digest: &str,
+    ) -> StorageResult<Option<StaffSessionState>> {
+        let row = sqlx::query(
+            "SELECT token_digest, account_id, expires_at, last_active_at, locked_at \
+             FROM staff_sessions WHERE token_digest = $1",
+        )
+        .bind(token_digest)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| {
+            Ok(StaffSessionState {
+                token_digest: row.text("token_digest")?,
+                account_id: row.text("account_id")?,
+                expires_at: row.ts("expires_at")?,
+                last_active_at: row.ts("last_active_at")?,
+                locked_at: row.opt_ts("locked_at")?,
+            })
+        })
+        .transpose()
+    }
+
+    pub(super) async fn touch_staff_session_impl(
+        &self,
+        token_digest: &str,
+        idle_since: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        let mut w = self.begin_write("touch_staff_session").await?;
+        let result = sqlx::query(
+            "UPDATE staff_sessions SET last_active_at = $1 \
+             WHERE token_digest = $2 AND locked_at IS NULL AND last_active_at > $3",
+        )
+        .bind(ms(now))
+        .bind(token_digest)
+        .bind(ms(idle_since))
+        .execute(w.conn())
+        .await
+        .map(|done| done.rows_affected() > 0)
+        .map_err(StorageError::from);
+        w.finish(result).await
+    }
+
+    pub(super) async fn lock_staff_session_impl(
+        &self,
+        token_digest: &str,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        let mut w = self.begin_write("lock_staff_session").await?;
+        let result = sqlx::query(
+            "UPDATE staff_sessions SET locked_at = COALESCE(locked_at, $1) WHERE token_digest = $2",
+        )
+        .bind(ms(now))
+        .bind(token_digest)
+        .execute(w.conn())
+        .await
+        .map(|done| done.rows_affected() > 0)
+        .map_err(StorageError::from);
+        w.finish(result).await
+    }
+
+    pub(super) async fn unlock_staff_session_impl(
+        &self,
+        token_digest: &str,
+        account_id: &str,
+        credential_version: i64,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        let mut w = self.begin_write("unlock_staff_session").await?;
+        let result = unlock_tx(
+            w.conn(),
+            token_digest,
+            account_id,
+            credential_version,
+            step,
+            now,
+        )
+        .await;
+        w.finish(result).await
+    }
+
     pub(super) async fn refresh_dev_staff_passphrase_impl(
         &self,
         account_id: &str,
@@ -491,6 +649,7 @@ async fn reset_tx(
     sqlx::query(
         "UPDATE staff_accounts SET passphrase_digest = $1, passphrase_iterations = $2, \
          enrollment_expires_at = $3, dev_seeded = FALSE, credential_version = credential_version + 1, \
+         totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL, \
          updated_at = $4 WHERE id = $5",
     )
     .bind(passphrase.digest.as_str())
@@ -509,6 +668,17 @@ async fn reset_tx(
         now,
     )
     .await?;
+    if account.authenticator.is_some() {
+        insert_staff_event(
+            conn,
+            account_id,
+            StaffEventAction::TotpDisabled,
+            actor.map(|a| a.account_id.as_str()),
+            None,
+            now,
+        )
+        .await?;
+    }
     fetch_account(conn, d, "id", account_id, false)
         .await?
         .ok_or(StorageError::NotFound)
@@ -571,20 +741,48 @@ async fn success_tx(
     success: &StaffLoginSuccess,
     now: DateTime<Utc>,
 ) -> StorageResult<bool> {
-    let done = sqlx::query(
-        "UPDATE staff_accounts SET last_login_at = $1, enrollment_expires_at = NULL \
+    // The second step belongs to the same condition: no app for an account
+    // that was not asked, a later step of the app it has, or a first app.
+    let (set, fits) = match &success.code {
+        StaffCodeUse::NotAsked => ("", "totp_secret IS NULL"),
+        StaffCodeUse::Registered { .. } => (
+            ", totp_last_step = $5",
+            "totp_secret IS NOT NULL AND totp_last_step < $5",
+        ),
+        StaffCodeUse::NewApp { .. } => (
+            ", totp_last_step = $5, totp_secret = $6, totp_enabled_at = $1",
+            "totp_secret IS NULL",
+        ),
+    };
+    let sql = format!(
+        "UPDATE staff_accounts SET last_login_at = $1, enrollment_expires_at = NULL{set} \
          WHERE id = $2 AND status = $3 AND credential_version = $4 \
          AND passphrase_digest IS NOT NULL \
-         AND (enrollment_expires_at IS NULL OR enrollment_expires_at > $1)",
-    )
-    .bind(ms(now))
-    .bind(account_id)
-    .bind(StaffAccountStatus::Active.as_str())
-    .bind(success.credential_version)
-    .execute(&mut *conn)
-    .await?;
-    if done.rows_affected() == 0 {
+         AND (enrollment_expires_at IS NULL OR enrollment_expires_at > $1) AND {fits}"
+    );
+    let query = sqlx::query(&sql)
+        .bind(ms(now))
+        .bind(account_id)
+        .bind(StaffAccountStatus::Active.as_str())
+        .bind(success.credential_version);
+    let query = match &success.code {
+        StaffCodeUse::NotAsked => query,
+        StaffCodeUse::Registered { step } => query.bind(*step),
+        StaffCodeUse::NewApp { secret, step } => query.bind(*step).bind(secret.as_str()),
+    };
+    if query.execute(&mut *conn).await?.rows_affected() == 0 {
         return Ok(false);
+    }
+    if let StaffCodeUse::NewApp { .. } = &success.code {
+        insert_staff_event(
+            conn,
+            account_id,
+            StaffEventAction::TotpEnabled,
+            Some(account_id),
+            None,
+            now,
+        )
+        .await?;
     }
     if let Some(next) = &success.upgraded_passphrase
         && !digest_taken(conn, &next.digest, account_id).await?
@@ -600,6 +798,98 @@ async fn success_tx(
         .await?;
     }
     Ok(true)
+}
+
+/// Uses up the code of `step`: accepted only while the account is ACTIVE at
+/// this version and has not seen that step or a later one.
+async fn use_code_tx(
+    conn: &mut Conn,
+    account_id: &str,
+    credential_version: i64,
+    step: i64,
+) -> StorageResult<bool> {
+    let done = sqlx::query(
+        "UPDATE staff_accounts SET totp_last_step = $1 \
+         WHERE id = $2 AND status = $3 AND credential_version = $4 \
+         AND totp_secret IS NOT NULL AND totp_last_step < $1",
+    )
+    .bind(step)
+    .bind(account_id)
+    .bind(StaffAccountStatus::Active.as_str())
+    .bind(credential_version)
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+async fn unlock_tx(
+    conn: &mut Conn,
+    token_digest: &str,
+    account_id: &str,
+    credential_version: i64,
+    step: i64,
+    now: DateTime<Utc>,
+) -> StorageResult<bool> {
+    let known = sqlx::query(
+        "SELECT token_digest FROM staff_sessions WHERE token_digest = $1 AND account_id = $2",
+    )
+    .bind(token_digest)
+    .bind(account_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if known.is_none() || !use_code_tx(conn, account_id, credential_version, step).await? {
+        return Ok(false);
+    }
+    sqlx::query(
+        "UPDATE staff_sessions SET locked_at = NULL, last_active_at = $1 WHERE token_digest = $2",
+    )
+    .bind(ms(now))
+    .bind(token_digest)
+    .execute(&mut *conn)
+    .await?;
+    Ok(true)
+}
+
+async fn replace_authenticator_tx(
+    conn: &mut Conn,
+    d: Dialect,
+    account_id: &str,
+    expected_version: i64,
+    secret: &str,
+    step: i64,
+    now: DateTime<Utc>,
+) -> StorageResult<StaffAccount> {
+    let account = fetch_account(conn, d, "id", account_id, true)
+        .await?
+        .filter(StaffAccount::is_active)
+        .ok_or(StorageError::NotFound)?;
+    if account.credential_version != expected_version {
+        return Err(StorageError::Conflict(
+            "staff_accounts.credential_version".into(),
+        ));
+    }
+    sqlx::query(
+        "UPDATE staff_accounts SET totp_secret = $1, totp_enabled_at = $2, totp_last_step = $3, \
+         credential_version = credential_version + 1, updated_at = $2 WHERE id = $4",
+    )
+    .bind(secret)
+    .bind(ms(now))
+    .bind(step)
+    .bind(account_id)
+    .execute(&mut *conn)
+    .await?;
+    insert_staff_event(
+        conn,
+        account_id,
+        StaffEventAction::TotpEnabled,
+        Some(account_id),
+        None,
+        now,
+    )
+    .await?;
+    fetch_account(conn, d, "id", account_id, false)
+        .await?
+        .ok_or(StorageError::NotFound)
 }
 
 async fn refresh_dev_tx(
@@ -645,8 +935,8 @@ async fn disable_dev_tx(
     for (id, status) in found {
         sqlx::query(
             "UPDATE staff_accounts SET status = $1, passphrase_digest = NULL, passphrase_iterations = NULL, \
-             enrollment_expires_at = NULL, credential_version = credential_version + 1, updated_at = $2 \
-             WHERE id = $3",
+             enrollment_expires_at = NULL, totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL, \
+             credential_version = credential_version + 1, updated_at = $2 WHERE id = $3",
         )
         .bind(StaffAccountStatus::Disabled.as_str())
         .bind(ms(now))

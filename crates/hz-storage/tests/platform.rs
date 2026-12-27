@@ -755,6 +755,7 @@ async fn privacy_no_plaintext_credentials_at_rest(s: SqlStorage) {
             hz_storage::StaffLoginSuccess {
                 credential_version: staff.credential_version,
                 upgraded_passphrase: None,
+                code: hz_storage::StaffCodeUse::NotAsked,
             },
             mins(4),
         )
@@ -1862,8 +1863,8 @@ async fn data_contract_verifies(s: SqlStorage) {
             hz_storage::Dialect::Postgres => EngineKind::Postgres,
         }
     );
-    assert_eq!(report.schema_version, "23");
-    assert_eq!(s.schema_version().await.unwrap(), 23);
+    assert_eq!(report.schema_version, "24");
+    assert_eq!(s.schema_version().await.unwrap(), 24);
     assert_eq!(report.profile_hash, migrate::profile_hash(s.dialect()));
     assert_eq!(
         report.models,

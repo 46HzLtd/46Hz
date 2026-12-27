@@ -70,7 +70,7 @@ npm run dev
 
 ## 개발용 운영진 계정과 데모 데이터
 
-`HZ_ENV`가 비어 있거나 `development`이면 내장 SQLite(`./data/46hz.db`)로 동작하고, `/admin`용 개발 계정이 자동으로 생겨요. 운영진은 아이디 없이 세 단어로만 로그인해요. `/admin`에서 아래 공개 로그인 단어를 입력하면 바로 들어갈 수 있어요.
+`HZ_ENV`가 비어 있거나 `development`이면 내장 SQLite(`./data/46hz.db`)로 동작하고, `/admin`용 개발 계정이 자동으로 생겨요. `/admin`에서 아래 공개 로그인 단어를 입력하면 바로 들어갈 수 있어요. 개발 계정은 인증 앱 번호를 묻지 않고 스스로 잠기지도 않아요. 그 화면을 보려면 `/admin/staff`에서 새 계정을 만들어 로그인하세요([운영진 계정과 로그인](operations/staff.md)).
 
 - `admin`: `local dev admin`
 - `moderator`: `local dev moderator` (검토와 14~17세 상담 화면 `/admin/counsel` 모두 열려요)

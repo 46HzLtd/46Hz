@@ -285,7 +285,7 @@
     <value>Start the service</value>
   </data>
   <data name="SetupAdminIntro.Text" xml:space="preserve">
-    <value>The first admin of the staff console. Their three sign-in words are shown once, right after the account is made: hand them to the holder, who opens the staff console and types them with no login id. Unused words expire if nobody signs in with them; once signed in, they stay active until rotated on the Account page or reset.</value>
+    <value>The first admin of the staff console. Their three sign-in words are shown once, right after the account is made: hand them to the holder, who opens the staff console, types them with no login id and registers an authenticator app on their phone. Unused words expire if nobody signs in with them; once signed in, they stay active until rotated on the Account page or reset.</value>
   </data>
   <data name="SetupAdminLoginBox.Header" xml:space="preserve">
     <value>Login id</value>
@@ -303,7 +303,7 @@
     <value>Create the admin</value>
   </data>
   <data name="SetupFinishIntro.Text" xml:space="preserve">
-    <value>The server is set up. The admin signs in on the web console with their three words to set the limits, the AI model and the prompts. The Overview page watches the service from now on.</value>
+    <value>The server is set up. The admin signs in on the web console with their three words and authenticator app to set the limits, the AI model and the prompts. The Overview page watches the service from now on.</value>
   </data>
   <data name="SetupOpenConsoleButton.Content" xml:space="preserve">
     <value>Open the web console</value>
@@ -325,7 +325,7 @@
     <value>Refresh</value>
   </data>
   <data name="StaffDescription.Text" xml:space="preserve">
-    <value>The staff console&apos;s accounts. Staff sign in with three generated words alone (no login id). A new account, or one given new words, shows its three words only once: unused words expire if the holder does not sign in before the deadline, and once used they stay active until rotated on the Account page or reset. Nobody, not even this manager, can see them again: when they are lost or expire, issue new words.</value>
+    <value>The staff console&apos;s accounts. Staff sign in with three generated words (no login id) and the code of an authenticator app they register at their first sign-in. A new account, or one given new words, shows its three words only once: unused words expire if the holder does not sign in before the deadline, and once used they stay active until rotated on the Account page or reset. Nobody, not even this manager, can see them again: when the words or the phone are lost, or the words expire, issue new words: the app is registered again at the next sign-in.</value>
   </data>
   <data name="StaffAddHeading.Text" xml:space="preserve">
     <value>New account</value>
@@ -1304,10 +1304,10 @@
     <value>Sign-in words for {0}</value>
   </data>
   <data name="WordsAddedMessage" xml:space="preserve">
-    <value>Hand these three words to the holder now. On the staff console they type them directly, with no login id. Unused words expire if nobody signs in before the deadline; once used they stay active until rotated on the Account page or reset. This is the only time they are shown: the server keeps only a digest.</value>
+    <value>Hand these three words to the holder now. On the staff console they type them directly, with no login id, and register an authenticator app on their phone. Unused words expire if nobody signs in before the deadline; once used they stay active until rotated on the Account page or reset. This is the only time they are shown: the server keeps only a digest.</value>
   </data>
   <data name="WordsResetMessage" xml:space="preserve">
-    <value>The account&apos;s old words no longer work, and its sessions ended. Hand these three new words to the holder now: they sign in directly with them on the staff console before unused words expire. This is the only time they are shown.</value>
+    <value>The account&apos;s old words and authenticator app no longer work, and its sessions ended. Hand these three new words to the holder now: they sign in with them on the staff console before unused words expire, and register their authenticator app again. This is the only time they are shown.</value>
   </data>
   <data name="WordsClose" xml:space="preserve">
     <value>I have written them down</value>

@@ -240,9 +240,10 @@ async fn mcp_staff(state: &AppState, headers: &HeaderMap) -> Option<StaffSession
             .filter(|_| origin_allowed(headers, &state.config))?,
     };
     // The account behind the token must still be ACTIVE with the same role
-    // and credential version; a storage failure grants nothing.
+    // and credential version, and its console open; a storage failure grants
+    // nothing.
     match verify_staff_token(state, &token).await {
-        Ok(staff) => staff,
+        Ok(staff) => staff.filter(|staff| !staff.is_locked()),
         Err(error) => {
             tracing::warn!(%error, "mcp staff account check failed");
             None

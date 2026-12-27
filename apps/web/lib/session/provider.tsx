@@ -2,7 +2,15 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getAdminSession, getMe } from "@/lib/api/endpoints";
-import type { MeResponse, StaffCapabilities, StaffRole, StaffSessionAccount, UserProfile } from "@/lib/api/types.gen";
+import type {
+  AdminSessionResponse,
+  MeResponse,
+  StaffCapabilities,
+  StaffLockState,
+  StaffRole,
+  StaffSessionAccount,
+  UserProfile
+} from "@/lib/api/types.gen";
 import { DEBUG_LOCALE, getAvailableLocaleOptions } from "@/lib/i18n/config";
 import { DEBUG_LOCALE_ATTR } from "@/lib/i18n/boot-script";
 import { LOCALE_COOKIE, browserLanguages, resolveClientLocale } from "@/lib/i18n/resolve";
@@ -12,6 +20,18 @@ import { readCookie } from "@/lib/preferences-client";
 import { forgetUnsentLetter } from "@/lib/unsent-letter";
 
 export type SessionStatus = "loading" | "ready" | "error";
+
+/** The idle lock of the staff console, in this browser's own time (the server says "in so many seconds"). */
+export interface StaffLockView {
+  locked: boolean;
+  /** `Date.now()` at which it locks unless somebody does something; null while locked and when it never locks. */
+  deadline: number | null;
+}
+
+const lockView = (state: StaffLockState): StaffLockView => ({
+  locked: state.locked,
+  deadline: state.lockInSeconds === null ? null : Date.now() + state.lockInSeconds * 1000
+});
 
 export interface SessionContextValue {
   /** `loading` until the first `GET /session/me` settles; `error` when it failed (network/server). */
@@ -30,6 +50,10 @@ export interface SessionContextValue {
    * (the requests screen). UX only: hz-server answers every call with 401/403 itself.
    */
   staffCapabilities: StaffCapabilities | null;
+  /** The console's idle lock (components/staff-lock.tsx); null without a staff session or when that read failed. */
+  staffLock: StaffLockView | null;
+  /** Takes over what the server just said about the lock. */
+  setStaffLock: (state: StaffLockState) => void;
   /** `staffRole === "ADMIN"` (enables the `debug` locale option). */
   isSysAdmin: boolean;
   /** Locale options for the pickers (adds `debug` for ADMIN staff). */
@@ -52,6 +76,8 @@ const SessionContext = createContext<SessionContextValue>({
   staffRole: null,
   staff: null,
   staffCapabilities: null,
+  staffLock: null,
+  setStaffLock: () => undefined,
   isSysAdmin: false,
   localeOptions: getAvailableLocaleOptions(false),
   error: null,
@@ -75,9 +101,16 @@ function syncDebugLocale(staffRole: StaffRole | null): void {
 interface StaffSessionRead {
   account: StaffSessionAccount | null;
   capabilities: StaffCapabilities | null;
+  lock: StaffLockView | null;
 }
 
-const NO_STAFF: StaffSessionRead = { account: null, capabilities: null };
+const NO_STAFF: StaffSessionRead = { account: null, capabilities: null, lock: null };
+
+const staffRead = (session: AdminSessionResponse): StaffSessionRead => ({
+  account: session.account ?? null,
+  capabilities: session.capabilities ?? null,
+  lock: lockView({ locked: session.locked ?? false, lockInSeconds: session.lockInSeconds ?? null })
+});
 
 /**
  * The staff account behind a staff role and what it may do (`GET /admin/session` never 401s). A failed read is not a
@@ -87,8 +120,7 @@ const NO_STAFF: StaffSessionRead = { account: null, capabilities: null };
 async function readStaffAccount(me: MeResponse): Promise<StaffSessionRead> {
   if (!me.staffRole) return NO_STAFF;
   try {
-    const session = await getAdminSession();
-    return { account: session.account ?? null, capabilities: session.capabilities ?? null };
+    return staffRead(await getAdminSession());
   } catch {
     return NO_STAFF;
   }
@@ -105,10 +137,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const request = ++requestRef.current;
     try {
       const next = await getMe();
-      const staffRead = await readStaffAccount(next);
+      const account = await readStaffAccount(next);
       if (request !== requestRef.current) return next;
       setMe(next);
-      setStaff(staffRead);
+      setStaff(account);
       setError(null);
       setStatus("ready");
       return next;
@@ -158,6 +190,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setStatus("ready");
   }, []);
 
+  const setStaffLock = useCallback((state: StaffLockState) => {
+    setStaff((previous) => ({ ...previous, lock: lockView(state) }));
+  }, []);
+
   // What was being written belongs to the letterbox it was written in: it goes when that letterbox closes here.
   const letterbox = me?.user?.id ?? null;
   const letterboxRef = useRef<string | null>(null);
@@ -184,6 +220,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       staffRole,
       staff: current ? staff.account : null,
       staffCapabilities: current ? staff.capabilities : null,
+      staffLock: staffRole ? staff.lock : null,
+      setStaffLock,
       isSysAdmin,
       localeOptions: getAvailableLocaleOptions(isSysAdmin),
       error,
@@ -191,7 +229,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       clear,
       setUser
     };
-  }, [status, me, staff, error, refresh, clear, setUser]);
+  }, [status, me, staff, error, refresh, clear, setUser, setStaffLock]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

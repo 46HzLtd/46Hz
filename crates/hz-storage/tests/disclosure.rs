@@ -2533,7 +2533,7 @@ async fn upgrade_to_v23_takes_a_persons_own_request(s: SqlStorage) {
     .await
     .unwrap();
 
-    assert_eq!(s.run_migrations().await.unwrap(), 23);
+    assert_eq!(s.run_migrations().await.unwrap(), 24);
     assert!(s.verify_data_contract().await.unwrap().ok);
     let cases = s.list_disclosure_cases(0).await.unwrap();
     assert_eq!(cases.len(), 2);
@@ -2658,7 +2658,7 @@ async fn upgrade_to_v11_keeps_staff_events_and_sealed_copies(s: SqlStorage) {
     )
     .await;
     testing::drop_v18_columns(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 23);
+    assert_eq!(s.run_migrations().await.unwrap(), 24);
     assert!(s.verify_data_contract().await.unwrap().ok);
     assert_eq!(s.list_sealed_items(0).await.unwrap().len(), 1);
     assert_eq!(s.purge_sealed_items(far_future()).await.unwrap(), 0);
@@ -2831,7 +2831,7 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
     assert_eq!(s.list_sealed_items(0).await.unwrap().len(), 2);
 
     testing::drop_v18_columns(&s).await;
-    assert_eq!(s.run_migrations().await.unwrap(), 23);
+    assert_eq!(s.run_migrations().await.unwrap(), 24);
     assert!(s.verify_data_contract().await.unwrap().ok);
 
     // Unheld seals are gone; the held ones and the unsealed record stay.

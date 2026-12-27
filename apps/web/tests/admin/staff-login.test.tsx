@@ -12,7 +12,9 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/api/endpoints", () => ({
   adminLogin: vi.fn(),
+  adminLoginCode: vi.fn(),
   adminLogout: vi.fn(),
+  isCodeStep: (answer: object) => "ticket" in answer,
   getAdminDashboard: vi.fn(() => new Promise(() => undefined))
 }));
 const session = {
@@ -30,9 +32,11 @@ const session = {
 };
 vi.mock("@/lib/session/provider", () => ({ useSession: () => session }));
 
-import { AdminView, loginFailure } from "@/components/views/AdminView";
+import { codeDigits, qrPath } from "@/components/staff-code";
+import { loginFailure } from "@/components/staff-sign-in";
+import { AdminView } from "@/components/views/AdminView";
 import { ApiError } from "@/lib/api/client";
-import { adminLogin } from "@/lib/api/endpoints";
+import { adminLogin, adminLoginCode } from "@/lib/api/endpoints";
 import { I18nProvider, translate } from "@/lib/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -91,15 +95,29 @@ async function press(label: string) {
   await settle();
 }
 
+const next = () => press(tr("admin.loginNext"));
 const signIn = () => press(tr("admin.loginSubmit"));
 const WORDS = "velvet harbor lantern";
+const KEY = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+const CODE_STEP = { ticket: "ticket-1", expiresAt: "2026-12-27T01:05:00Z" };
+const ENROLL_STEP = {
+  ticket: "ticket-2",
+  expiresAt: "2026-12-27T01:15:00Z",
+  enrollment: {
+    secret: KEY,
+    otpauthUri: `otpauth://totp/Letters:mina?secret=${KEY}&issuer=Letters`,
+    qrRows: ["1101", "0110", "1011", "0001"],
+    issuer: "Letters",
+    accountName: "mina"
+  }
+};
 
-describe("staff three-word sign-in", () => {
-  it("asks only for the three sign-in words, with no login id, passkey or authenticator field", async () => {
+describe("staff sign-in, first step: the three words", () => {
+  it("asks only for the three sign-in words, with no login id, passkey or code field", async () => {
     await render();
     expect(container.querySelector('input[name="loginId"]')).toBeNull();
     expect(container.querySelector('input[name="passcode"]')).toBeNull();
-    expect(container.querySelector('input[name="otp"]')).toBeNull();
+    expect(container.querySelector('input[name="code"]')).toBeNull();
 
     const words = field("passphrase");
     expect(words.type).toBe("password");
@@ -108,16 +126,16 @@ describe("staff three-word sign-in", () => {
     expect(words.labels?.[0]?.textContent).toBe(tr("admin.loginPassphraseLabel"));
     expect(words.getAttribute("aria-describedby")).toContain("staff-login-passphrase-hint");
     expect(container.textContent).toContain(tr("admin.loginPassphraseHint"));
-    expect(button(tr("admin.loginSubmit"))?.className).toContain("min-h-[44px]");
+    expect(button(tr("admin.loginNext"))?.className).toContain("min-h-[44px]");
     for (const input of container.querySelectorAll("input")) expect(input.className).toContain("min-h-[44px]");
     for (const control of container.querySelectorAll("button")) expect(control.className).toContain("min-h-[44px]");
   });
 
-  it("submits the three words, refreshes the session and never persists the words in storage or the URL", async () => {
+  it("signs a development account in at once and never persists the words in storage or the URL", async () => {
     vi.mocked(adminLogin).mockResolvedValueOnce({} as never);
     await render();
     await type(field("passphrase"), WORDS);
-    await signIn();
+    await next();
 
     expect(adminLogin).toHaveBeenCalledWith({ passphrase: WORDS }, expect.anything());
     expect(session.refresh).toHaveBeenCalledTimes(1);
@@ -136,7 +154,7 @@ describe("staff three-word sign-in", () => {
     await render();
 
     await type(field("passphrase"), "wrong words here");
-    await signIn();
+    await next();
     expect(alerts()).toEqual([tr("error.INVALID_CREDENTIALS")]);
     expect(field("passphrase").value).toBe("");
     expect(field("passphrase").getAttribute("aria-invalid")).toBe("true");
@@ -144,13 +162,13 @@ describe("staff three-word sign-in", () => {
     expect(document.activeElement).toBe(field("passphrase"));
 
     await type(field("passphrase"), WORDS);
-    await signIn();
+    await next();
     expect(alerts()).toEqual([tr("error.ENROLLMENT_EXPIRED")]);
     expect(field("passphrase").value).toBe("");
     expect(document.activeElement).toBe(field("passphrase"));
 
     await type(field("passphrase"), WORDS);
-    await signIn();
+    await next();
     expect(alerts()).toEqual([tr("admin.rateLimited")]);
     expect(field("passphrase").value).toBe(WORDS);
     expect(router.replace).not.toHaveBeenCalled();
@@ -164,7 +182,7 @@ describe("staff three-word sign-in", () => {
     expect(alerts()).toEqual([tr("admin.rateLimited")]);
 
     await type(field("passphrase"), WORDS);
-    await signIn();
+    await next();
     expect(router.replace).toHaveBeenCalledWith("/admin");
   });
 
@@ -188,5 +206,96 @@ describe("staff three-word sign-in", () => {
     expect(container.querySelector('a[href="/admin/account"]')).not.toBeNull();
     // A moderator sees the staff page as admin-only.
     expect(container.querySelector('a[href="/admin/staff"]')?.textContent).toContain(tr("admin.adminOnlyBadge"));
+  });
+});
+
+describe("staff sign-in, second step: the code", () => {
+  async function toCode(step: typeof CODE_STEP | typeof ENROLL_STEP) {
+    vi.mocked(adminLogin).mockResolvedValueOnce(step as never);
+    await render();
+    await type(field("passphrase"), WORDS);
+    await next();
+  }
+
+  it("asks for the six digits of the app and signs in with them", async () => {
+    vi.mocked(adminLoginCode).mockResolvedValueOnce({} as never);
+    await toCode(CODE_STEP);
+    // Nobody is signed in by the words alone, and they are gone from the page.
+    expect(session.refresh).not.toHaveBeenCalled();
+    expect(field("passphrase")).toBeNull();
+    expect(container.querySelector("h1")?.textContent).toBe(tr("admin.loginCodeTitle"));
+    const code = field("code");
+    expect(document.activeElement).toBe(code);
+    expect([code.type, code.inputMode, code.autocomplete, code.required]).toEqual(["text", "numeric", "one-time-code", true]);
+    expect(code.labels?.[0]?.textContent).toBe(tr("admin.codeLabel"));
+    expect(document.getElementById(code.getAttribute("aria-describedby")!)?.textContent).toBe(tr("admin.codeHint"));
+    expect(container.querySelector('svg[role="img"]')).toBeNull();
+    for (const control of container.querySelectorAll("button, input")) expect(control.className).toContain("min-h-[44px]");
+
+    await type(code, "123 456");
+    expect(code.value).toBe("123456");
+    await signIn();
+    expect(adminLoginCode).toHaveBeenCalledWith({ ticket: "ticket-1", code: "123456" }, expect.anything());
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toMatch(/ticket-1|123456/);
+  });
+
+  it("has the app registered first when the account has none", async () => {
+    vi.mocked(adminLoginCode).mockResolvedValueOnce({} as never);
+    await toCode(ENROLL_STEP);
+    expect(container.querySelector("h1")?.textContent).toBe(tr("admin.loginEnrollTitle"));
+    expect(document.activeElement).toBe(container.querySelector("h1"));
+    const qr = container.querySelector('svg[role="img"]')!;
+    expect(qr.getAttribute("aria-label")).toBe(tr("admin.authenticatorQrLabel"));
+    // Four modules and the quiet zone of four on every side.
+    expect(qr.getAttribute("viewBox")).toBe("0 0 12 12");
+    expect(container.querySelector("a[href^='otpauth://totp/']")?.textContent).toContain(tr("admin.authenticatorOpenApp"));
+    const manual = container.querySelector("details")!;
+    expect(manual.textContent).toContain("Letters (mina)");
+    expect(manual.querySelector("[data-authenticator-key]")?.textContent).toBe(KEY.match(/.{4}/g)!.join(" "));
+    await type(field("code"), "654321");
+    await press(tr("admin.loginEnrollSubmit"));
+    expect(adminLoginCode).toHaveBeenCalledWith({ ticket: "ticket-2", code: "654321" }, expect.anything());
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the step after a wrong code and goes back to the words when it is over", async () => {
+    vi.mocked(adminLoginCode)
+      .mockRejectedValueOnce(new ApiError(401, "STAFF_CODE_INVALID"))
+      .mockRejectedValueOnce(new ApiError(429, "RATE_LIMITED"))
+      .mockRejectedValueOnce(new ApiError(401, "STAFF_SIGN_IN_EXPIRED"));
+    await toCode(CODE_STEP);
+    await type(field("code"), "000000");
+    await signIn();
+    expect(alerts()).toEqual([tr("error.STAFF_CODE_INVALID")]);
+    expect(field("code").value).toBe("");
+    expect(field("code").getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(field("code"));
+
+    await type(field("code"), "111111");
+    expect(alerts()).toEqual([]);
+    await signIn();
+    expect(alerts()).toEqual([tr("admin.rateLimited")]);
+    expect(field("code").value).toBe("111111");
+
+    await signIn();
+    expect(field("passphrase").value).toBe("");
+    expect(alerts()).toEqual([tr("error.STAFF_SIGN_IN_EXPIRED")]);
+    expect(session.refresh).not.toHaveBeenCalled();
+  });
+
+  it("lets the person start again with the words", async () => {
+    await toCode(CODE_STEP);
+    await act(async () => button(tr("admin.loginBackToWords"))!.click());
+    expect(field("passphrase")).not.toBeNull();
+    expect(alerts()).toEqual([]);
+  });
+
+  it("reads a code the way people type and paste it, and draws the modules it is given", () => {
+    expect(codeDigits("123 456")).toBe("123456");
+    expect(codeDigits("12-34-56-78")).toBe("123456");
+    expect(codeDigits("\uff11\uff12\uff13")).toBe("123");
+    expect(codeDigits("abc")).toBe("");
+    expect(qrPath(["110", "001"], 1)).toEqual({ size: 4, d: "M1 1h2v1h-2zM3 2h1v1h-1z" });
   });
 });

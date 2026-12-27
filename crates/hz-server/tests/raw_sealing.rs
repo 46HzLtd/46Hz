@@ -175,7 +175,7 @@ async fn raw_text_is_sealed_and_masked_across_letter_reply_comment_bundle_and_co
             .set_staff_representative(&rep.id, true, app.now())
             .await
             .unwrap();
-        let rep_token = app.token_for(&rep);
+        let rep_token = app.token_for(&rep).await;
 
         // 1. Preview letter containing synthetic PII (name, school, place, phone, email).
         let raw_letter = "안녕하세요, 저는 솔빛동에 살고 푸른고에 다니는 김가명이에요. 오늘 너무 외롭고 힘들어서 010-5555-6666 이나 secret.writer@example.invalid 로 연락하고 싶어요.";

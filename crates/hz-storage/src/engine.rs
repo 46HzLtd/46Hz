@@ -190,6 +190,41 @@ pub struct UserActivityCounts {
     pub comments: i64,
 }
 
+/// The idle state of one staff token (`staff_sessions`): when its holder was
+/// last active and since when it is locked. The token itself is signed and
+/// checked elsewhere; a token without a row counts as locked. `Debug` redacts
+/// the digest.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StaffSessionState {
+    /// SHA-256 hex digest of the signed token.
+    pub token_digest: String,
+    pub account_id: String,
+    /// When the token itself ends (the row is purged then).
+    pub expires_at: DateTime<Utc>,
+    pub last_active_at: DateTime<Utc>,
+    pub locked_at: Option<DateTime<Utc>>,
+}
+
+impl StaffSessionState {
+    /// Whether the session is locked at `now`: locked by hand or by a page,
+    /// or left alone for `idle` or longer.
+    pub fn is_locked(&self, idle: chrono::Duration, now: DateTime<Utc>) -> bool {
+        self.locked_at.is_some() || now - self.last_active_at >= idle
+    }
+}
+
+impl std::fmt::Debug for StaffSessionState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StaffSessionState")
+            .field("token_digest", &REDACTED)
+            .field("account_id", &self.account_id)
+            .field("expires_at", &self.expires_at)
+            .field("last_active_at", &self.last_active_at)
+            .field("locked_at", &self.locked_at)
+            .finish()
+    }
+}
+
 /// A logged-out staff token (`staff_token_revocations`): the SHA-256 hex
 /// digest of the signed token, dead until its own expiry. `Debug` redacts the
 /// digest.
@@ -873,6 +908,31 @@ pub struct StaffAccount {
     /// ([`StorageEngine::set_staff_representative`]); at most one account
     /// carries it.
     pub is_representative: bool,
+    /// The holder's authenticator app; `None` until they register one at
+    /// their first sign-in, and again after a reset.
+    pub authenticator: Option<StaffAuthenticator>,
+}
+
+/// The authenticator app of a staff account as stored. `Debug` redacts the
+/// secret.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StaffAuthenticator {
+    /// The secret shared with the app, sealed by the server (`enc:v1:...`);
+    /// it never reaches storage in clear.
+    pub secret: String,
+    pub enabled_at: DateTime<Utc>,
+    /// The thirty-second step of the last accepted code: only a later one is
+    /// accepted.
+    pub last_step: i64,
+}
+
+impl std::fmt::Debug for StaffAuthenticator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StaffAuthenticator")
+            .field("secret", &REDACTED)
+            .field("enabled_at", &self.enabled_at)
+            .finish_non_exhaustive()
+    }
 }
 
 impl StaffAccount {
@@ -942,6 +1002,7 @@ impl std::fmt::Debug for StaffAccount {
             .field("credential_version", &self.credential_version)
             .field("dev_seeded", &self.dev_seeded)
             .field("is_representative", &self.is_representative)
+            .field("authenticator", &self.authenticator.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -991,7 +1052,31 @@ pub struct StaffAccountUpdate {
     pub status: Option<StaffAccountStatus>,
 }
 
-/// A verified three-word sign-in, re-checked inside its write: the account
+/// How the second step of a staff sign-in was proven. `Debug` redacts the
+/// secret.
+#[derive(Clone, PartialEq, Eq)]
+pub enum StaffCodeUse {
+    /// No code was asked for: only a development account signs in without
+    /// one, and it has no app.
+    NotAsked,
+    /// The code of `step` from the app the account has.
+    Registered { step: i64 },
+    /// The first code of a new app, whose sealed secret is stored with it.
+    /// Refused when the account has an app by now.
+    NewApp { secret: String, step: i64 },
+}
+
+impl std::fmt::Debug for StaffCodeUse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotAsked => "NotAsked",
+            Self::Registered { .. } => "Registered",
+            Self::NewApp { .. } => "NewApp",
+        })
+    }
+}
+
+/// A verified staff sign-in, re-checked inside its write: the account
 /// version the sign-in read, plus an optional upgraded digest when the
 /// configured PBKDF2 iteration count changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1003,6 +1088,8 @@ pub struct StaffLoginSuccess {
     /// Upgraded digest computed at the current PBKDF2 iteration count when
     /// the stored digest used an older count.
     pub upgraded_passphrase: Option<StaffPassphrase>,
+    /// The authenticator code that completed the sign-in.
+    pub code: StaffCodeUse,
 }
 
 /// One `staff_account_events` row: no secret and no client address.
@@ -2879,6 +2966,49 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// Daemon 3: deletes the revocations of tokens that expired at or before
     /// `now` (the token is dead anyway). Returns how many were removed.
     async fn purge_staff_token_revocations(&self, now: DateTime<Utc>) -> StorageResult<u64>;
+    /// Opens the idle record of a newly issued staff token: active now, not
+    /// locked. `Validation` for a blank digest, `NotFound` for an unknown
+    /// account.
+    async fn start_staff_session(
+        &self,
+        token_digest: &str,
+        account_id: &str,
+        expires_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()>;
+    async fn get_staff_session(
+        &self,
+        token_digest: &str,
+    ) -> StorageResult<Option<StaffSessionState>>;
+    /// The holder did something: moves `last_active_at` to `now`, unless the
+    /// session is locked or its last activity was at or before `idle_since`
+    /// (it is locked then, and only a code opens it). Returns whether it
+    /// moved.
+    async fn touch_staff_session(
+        &self,
+        token_digest: &str,
+        idle_since: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool>;
+    /// Locks a session (kept as it is when locked already). Returns whether
+    /// a row was found.
+    async fn lock_staff_session(
+        &self,
+        token_digest: &str,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool>;
+    /// Opens a locked session with the code of `step`: the account must still
+    /// be ACTIVE at `credential_version` with an app whose last accepted step
+    /// is earlier. Both rows change together. Returns `false`, changing
+    /// nothing, otherwise.
+    async fn unlock_staff_session(
+        &self,
+        token_digest: &str,
+        account_id: &str,
+        credential_version: i64,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool>;
     /// Replaces the code hash and writes `MIGRATION_CODE_REGENERATED` (target `USER`).
     async fn rotate_migration_code(
         &self,
@@ -3481,8 +3611,9 @@ pub trait StorageEngine: Send + Sync + 'static {
     /// An admin or the server console resets the account: new three words
     /// (valid until `enrollment_expires_at` unless used to sign in) are
     /// stored, `credential_version` is bumped (its sessions end) and `RESET`
-    /// is written; the account stops being a development account (`dev_seeded`
-    /// false). The status is kept, so a DISABLED account stays DISABLED until
+    /// is written; its authenticator app is taken away (`TOTP_DISABLED`), so
+    /// the next sign-in registers one; the account stops being a development
+    /// account (`dev_seeded` false). The status is kept, so a DISABLED account stays DISABLED until
     /// it is enabled. An actor resetting themselves is `SelfChangeRefused` and
     /// an actor resetting the last ACTIVE ADMIN is `LastAdmin`; the server
     /// console (`actor` `None`) may reset the last ACTIVE ADMIN (it is the
@@ -3517,13 +3648,40 @@ pub trait StorageEngine: Send + Sync + 'static {
         next: StaffPassphrase,
         now: DateTime<Utc>,
     ) -> StorageResult<StaffAccount>;
-    /// A verified three-word sign-in of an ACTIVE account: records
+    /// Uses up the code of `step` of the account's authenticator app (ACTIVE,
+    /// still at `credential_version`, a later step than the last accepted
+    /// one). Returns whether it was accepted.
+    async fn use_staff_code(
+        &self,
+        account_id: &str,
+        credential_version: i64,
+        step: i64,
+    ) -> StorageResult<bool>;
+    /// The signed-in holder registers another authenticator app in place of
+    /// the one they have: `secret` is the new one's, sealed, and `step` the
+    /// step of its first code. Bumps `credential_version` (every other
+    /// session of the account ends) and writes `TOTP_ENABLED`. `Conflict`
+    /// when the account moved on from `expected_version`, `NotFound` when it
+    /// is missing or not ACTIVE.
+    async fn replace_staff_authenticator(
+        &self,
+        account_id: &str,
+        expected_version: i64,
+        secret: &str,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> StorageResult<StaffAccount>;
+    /// A verified sign-in of an ACTIVE account: records
     /// `last_login_at`, clears `enrollment_expires_at` so initial or reset
     /// words stay active permanently, and upgrades `passphrase_digest` /
     /// `passphrase_iterations` when `success.upgraded_passphrase` is set.
+    /// The code of the second step is used up in the same write
+    /// (`success.code`); a new app is stored with its first code and writes
+    /// `TOTP_ENABLED`.
     /// Returns `false`, changing nothing, when the account is no longer
-    /// ACTIVE, its words are missing or expired, or its `credential_version`
-    /// moved on since the sign-in read it.
+    /// ACTIVE, its words are missing or expired, its `credential_version`
+    /// moved on since the sign-in read it, or the code does not fit the app
+    /// it has now (used already, or an app registered or reset meanwhile).
     async fn record_staff_login_success(
         &self,
         account_id: &str,

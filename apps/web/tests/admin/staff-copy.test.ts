@@ -12,7 +12,11 @@ describe("staff account copy", () => {
       "admin.accountSessionEnds": ["time"],
       "admin.signedInAs": ["displayName", "loginId"],
       "admin.staffPassphraseTitle": ["loginId"],
-      "admin.staffEnrollmentExpires": ["time"]
+      "admin.staffEnrollmentExpires": ["time"],
+      "admin.staffAuthenticatorSince": ["time"],
+      "admin.accountAuthenticatorSince": ["time"],
+      "admin.lockAccount": ["displayName", "loginId"],
+      "admin.settingsStaffIdleLockMinutesDesc": ["staffIdleLockMinutes"]
     };
     for (const locale of locales) {
       for (const [key, names] of Object.entries(expected)) {
@@ -30,7 +34,12 @@ describe("staff account copy", () => {
         "admin.accountPassphraseDesc",
         "admin.accountPassphraseCurrentHint",
         "admin.accountPassphraseRotatedBody",
-        "admin.accountPassphraseRotatedWarning"
+        "admin.accountPassphraseRotatedWarning",
+        // How long a console may be left alone and how long a ticket lives are the server's to say.
+        "admin.lockBody",
+        "error.STAFF_LOCKED",
+        "error.STAFF_CODE_INVALID",
+        "error.STAFF_SIGN_IN_EXPIRED"
       ]) {
         expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/\d/);
       }
@@ -45,16 +54,17 @@ describe("staff account copy", () => {
       ]) {
         expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/직원|员工|employee/i);
       }
-      // Nothing speaks of passkeys or authenticator codes any more: staff sign in with three words.
+      // Staff sign in with three words and the code of an authenticator app; nothing speaks of passkeys any more.
       for (const key of [
         "admin.loginSubtitle",
         "admin.accountSubtitle",
-        "admin.staffSelfNote",
+        "admin.staffPassphraseBody",
         "admin.staffResetConfirm",
-        "license.libEffWordlistDesc",
+        "admin.settingsStaffIdleLockMinutesDesc",
         "privacy.securityStaff"
       ]) {
-        expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/passkey|authenticator|패스키|인증 앱|通行密钥|验证器/i);
+        expect(translate(locale, key), `${locale} ${key}`).toMatch(/authenticator app|인증 앱|验证器应用/i);
+        expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/passkey|패스키|通行密钥/i);
       }
     }
   });

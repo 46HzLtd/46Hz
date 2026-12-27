@@ -1,10 +1,12 @@
 //! Personal staff accounts on the server side: the three-word passphrases
 //! (issuing them, their keyed digest at the configured cost, authenticating
 //! by words), the development accounts and the production start checks. The
-//! routes live in `routes::admin::{session, account, staff}`, the token and
-//! the per-request account check in [`crate::auth`].
+//! authenticator app of the second step is in [`authenticator`], the routes
+//! in `routes::admin::{session, account, staff}`, the token, the idle lock
+//! and the per-request account check in [`crate::auth`].
 //!
-//! Staff sign in with three generated English words only (no login id): the
+//! Staff sign in with three generated English words (no login id) and the
+//! six digits of their authenticator app: the
 //! account is looked up by the digest of the words. A new or reset account's
 //! words expire after `staffEnrollmentDays` if never used to sign in; once
 //! used to sign in (or rotated by the holder on `/admin/account`), the
@@ -23,11 +25,13 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
 use hz_core::crypto::constant_time_eq;
+use hz_core::settings::SharedSettings;
 use hz_core::staff::{self as rules, normalize_passphrase, stored_iterations};
 use hz_core::{ErrorCode, StaffRole};
 use hz_storage::{
     NewStaffAccount, StaffAccount, StaffPassphrase, StorageEngine, StorageError, StorageResult,
 };
+use ring::aead::{AES_256_GCM, LessSafeKey, UnboundKey};
 use ring::hmac;
 use tokio::sync::Semaphore;
 
@@ -35,9 +39,15 @@ use crate::config::ServerConfig;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
+pub mod authenticator;
+
 /// HMAC context deriving the staff key (the key of every passphrase digest)
 /// from `HZ_SESSION_SECRET`.
 const PASSPHRASE_KEY_CONTEXT: &[u8] = b"46hz-staff-passphrase-key\0";
+/// ... the key that seals authenticator secrets at rest,
+const AUTHENTICATOR_KEY_CONTEXT: &[u8] = b"46hz-staff-authenticator-key\0";
+/// ... and the one that encrypts the ticket between two steps.
+const TICKET_KEY_CONTEXT: &[u8] = b"46hz-staff-ticket-key\0";
 
 /// The development accounts (login id, role, display name, three words).
 /// Their words are public and never expire on a development server, which
@@ -101,8 +111,8 @@ impl std::fmt::Debug for IssuedPassphrase {
     }
 }
 
-/// The staff key (passphrase digests at the configured cost). `Debug`
-/// shows nothing secret.
+/// The staff keys (passphrase digests at the configured cost, authenticator
+/// secrets and tickets). `Debug` shows nothing secret.
 ///
 /// Requests compute digests through [`Self::digest_async`],
 /// [`Self::issue_async`] and [`Self::matches_async`]: the work runs on the
@@ -110,6 +120,10 @@ impl std::fmt::Debug for IssuedPassphrase {
 /// at a time. The synchronous methods are for the start-up and tests.
 pub struct StaffCrypto {
     passphrase_key: [u8; 32],
+    /// Seals the secret of an authenticator app at rest.
+    authenticator_key: LessSafeKey,
+    /// Encrypts the ticket between the two steps of a sign-in.
+    ticket_key: LessSafeKey,
     iterations: NonZeroU32,
     /// Bounds the digests being computed on the blocking pool.
     hashing: Arc<Semaphore>,
@@ -126,14 +140,24 @@ impl std::fmt::Debug for StaffCrypto {
 impl StaffCrypto {
     /// `session_secret` is `HZ_SESSION_SECRET` (or the development
     /// process's ephemeral secret): rotating it makes every stored
-    /// passphrase digest unmatchable, so every staff account then needs a
-    /// reset.
+    /// passphrase digest unmatchable and every authenticator secret
+    /// unreadable, so every staff account then needs a reset.
     pub fn new(session_secret: &[u8], iterations: NonZeroU32) -> Self {
         let secret = hmac::Key::new(hmac::HMAC_SHA256, session_secret);
-        let mut passphrase_key = [0u8; 32];
-        passphrase_key.copy_from_slice(hmac::sign(&secret, PASSPHRASE_KEY_CONTEXT).as_ref());
+        let derive = |context: &[u8]| {
+            let mut key = [0u8; 32];
+            key.copy_from_slice(hmac::sign(&secret, context).as_ref());
+            key
+        };
+        let cipher = |context: &[u8]| {
+            LessSafeKey::new(
+                UnboundKey::new(&AES_256_GCM, &derive(context)).expect("a 32-byte key is valid"),
+            )
+        };
         Self {
-            passphrase_key,
+            passphrase_key: derive(PASSPHRASE_KEY_CONTEXT),
+            authenticator_key: cipher(AUTHENTICATOR_KEY_CONTEXT),
+            ticket_key: cipher(TICKET_KEY_CONTEXT),
             iterations,
             hashing: Arc::new(Semaphore::new(hashing_permits())),
         }
@@ -298,6 +322,23 @@ pub fn may_sign_in(account: &StaffAccount, production: bool) -> bool {
     account.is_active() && !(production && account.dev_seeded)
 }
 
+/// Whether signing in with `account` takes a code after the words: every
+/// account but a development one, whose words are public and which
+/// production refuses anyway.
+pub fn needs_code(account: &StaffAccount) -> bool {
+    !account.dev_seeded
+}
+
+/// How long a staff console may be left alone before it locks
+/// (`staffIdleLockMinutes`), read live.
+pub fn idle_lock(settings: &SharedSettings) -> Duration {
+    let minutes = match settings.read() {
+        Ok(guard) => guard.staff_idle_lock_minutes,
+        Err(poisoned) => poisoned.into_inner().staff_idle_lock_minutes,
+    };
+    Duration::minutes(i64::from(minutes))
+}
+
 /// Start-up account checks over an already-migrated engine.
 ///
 /// - Development: creates the missing [`DEV_ACCOUNTS`] (`dev_seeded`,
@@ -427,8 +468,9 @@ async fn find_by_words(state: &AppState, words: &str) -> ApiResult<Option<StaffA
     Ok(None)
 }
 
-/// Authenticates a staff three-word sign-in after the caller's rate limit
-/// (`POST /admin/login`).
+/// Authenticates the three words of a staff sign-in after the caller's rate
+/// limit (`POST /admin/login`). The code of the authenticator app is the
+/// next step ([`authenticator`]).
 ///
 /// The words are normalized and the account is looked up by their digest
 /// ([`find_by_words`]). Words that find nobody count against nobody: there
@@ -503,6 +545,7 @@ mod tests {
             last_login_at: None,
             created_by: None,
             is_representative: false,
+            authenticator: None,
         }
     }
 

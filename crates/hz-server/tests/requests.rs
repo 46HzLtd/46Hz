@@ -97,7 +97,7 @@ async fn representative(app: &TestApp) -> (StaffAccount, String) {
         .await
         .unwrap();
     assert!(account.is_representative && account.may_receive_requests());
-    let token = app.token_for(&account);
+    let token = app.token_for(&account).await;
     (account, token)
 }
 
@@ -225,7 +225,7 @@ async fn only_the_representative_reaches_the_requests_routes() {
         let refused = [
             ("moderator", app.moderator_token()),
             ("development admin", app.admin_token()),
-            ("another admin", app.token_for(&other_admin)),
+            ("another admin", app.token_for(&other_admin).await),
         ];
         for (method, path, body, expected) in request_routes() {
             // Nobody signed in.
@@ -335,9 +335,13 @@ async fn only_the_representative_reaches_the_requests_routes() {
             .set_staff_representative(&other_admin.id, true, app.now())
             .await
             .unwrap();
-        get(&app, &app.token_for(&other_admin), "/api/v1/admin/requests")
-            .await
-            .assert_status(200);
+        get(
+            &app,
+            &app.token_for(&other_admin).await,
+            "/api/v1/admin/requests",
+        )
+        .await
+        .assert_status(200);
         app.close().await;
     }
 }

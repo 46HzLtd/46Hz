@@ -6,7 +6,8 @@
 //! Schumann harmonic caps and 15-minute reply lease rules, safety routing,
 //! user-agent classification, the origin record vocabulary (the origin itself
 //! is sealed by `hz-seal`), personal staff account rules (three-word sign-in
-//! phrases, generation, normalization and keyed PBKDF2 digests), the embedded
+//! phrases, generation, normalization and keyed PBKDF2 digests, and the codes of
+//! authenticator apps), the embedded
 //! localization catalog, audit
 //! vocabulary, the SSE event bus, and the vocabulary of requests from
 //! authorities: the bundle that leaves the server (`46hz-bundle-v1`), the
@@ -28,6 +29,7 @@ pub mod routing;
 pub mod settings;
 pub mod staff;
 pub mod text;
+pub mod totp;
 
 pub use domain::*;
 pub use error::{DomainError, ErrorCode};

@@ -67,7 +67,8 @@ impl StaffCapabilities {
     }
 }
 
-/// `POST /admin/login`: the account's three-word passphrase (no login id).
+/// `POST /admin/login`: the account's three-word passphrase (no login id),
+/// the first of two steps.
 /// A body of the retired passkey sign-in (`credential`) is answered
 /// `422 CLIENT_UPDATE_REQUIRED`, one of the older passcode sign-in
 /// (`passcode` alone) `401 INVALID_PASSCODE`, so outdated apps and pages can
@@ -84,6 +85,127 @@ impl std::fmt::Debug for AdminLoginRequest {
         f.debug_struct("AdminLoginRequest")
             .field("passphrase", &Redacted)
             .finish()
+    }
+}
+
+/// `POST /admin/login` (202) and `POST /admin/account/authenticator` (both
+/// `Cache-Control: no-store`): the first step was right, and this is what the
+/// second one needs. Nobody is signed in yet.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffCodeStepResponse {
+    /// Opaque: send it back with the six digits.
+    pub ticket: String,
+    /// When the ticket stops working and the first step is due again.
+    #[schema(format = DateTime)]
+    pub expires_at: String,
+    /// The app to register before typing its code. Absent when the account
+    /// has one: its code is asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enrollment: Option<AuthenticatorEnrollment>,
+}
+
+// `Debug` hides the ticket (and the enrollment hides its secret).
+impl std::fmt::Debug for StaffCodeStepResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StaffCodeStepResponse")
+            .field("ticket", &Redacted)
+            .field("expires_at", &self.expires_at)
+            .field("enrollment", &self.enrollment)
+            .finish()
+    }
+}
+
+/// What an authenticator app (Google Authenticator and every other one) needs
+/// to be registered: the QR code to scan, or the key to type. Shown this once.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthenticatorEnrollment {
+    /// The key in base32, for an app that cannot scan (time-based).
+    pub secret: String,
+    /// The `otpauth://` address in the QR code; opening it on a phone hands
+    /// the key to the app there.
+    pub otpauth_uri: String,
+    /// The QR code: one string of `0` (light) and `1` (dark) per row, without
+    /// the quiet zone. Empty when it could not be drawn.
+    pub qr_rows: Vec<String>,
+    /// The entry's names in the app: the service and the account's handle.
+    pub issuer: String,
+    pub account_name: String,
+}
+
+// `Debug` hides the secret in each of its three forms.
+impl std::fmt::Debug for AuthenticatorEnrollment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthenticatorEnrollment")
+            .field("secret", &Redacted)
+            .field("issuer", &self.issuer)
+            .field("account_name", &self.account_name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `POST /admin/login/code` and `POST /admin/account/authenticator/confirm`:
+/// the second step.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffTicketCodeRequest {
+    /// The `ticket` of the first step.
+    pub ticket: String,
+    /// The six digits the app shows now; spaces are ignored.
+    pub code: String,
+}
+
+impl std::fmt::Debug for StaffTicketCodeRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StaffTicketCodeRequest")
+            .field("ticket", &Redacted)
+            .field("code", &Redacted)
+            .finish()
+    }
+}
+
+/// `POST /admin/session/unlock` and `POST /admin/account/authenticator`: a
+/// code of the app the signed-in account has.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffCodeRequest {
+    /// The six digits the app shows now; spaces are ignored.
+    pub code: String,
+}
+
+impl std::fmt::Debug for StaffCodeRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StaffCodeRequest")
+            .field("code", &Redacted)
+            .finish()
+    }
+}
+
+/// `POST /admin/session/{activity,lock,unlock}`: the idle lock of the
+/// caller's console as it is now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffLockState {
+    pub locked: bool,
+    /// In how many seconds it locks unless its holder does something before
+    /// (a span, not a time of day: the clocks of the page and the server may
+    /// differ); `null` while locked, and for a development account, which
+    /// never locks.
+    #[schema(required = true)]
+    pub lock_in_seconds: Option<i64>,
+}
+
+impl StaffLockState {
+    pub fn new(lock: crate::auth::StaffLock, now: chrono::DateTime<chrono::Utc>) -> Self {
+        use crate::auth::StaffLock;
+        Self {
+            locked: lock == StaffLock::Locked,
+            lock_in_seconds: match lock {
+                StaffLock::OpenUntil(at) => Some((at - now).num_seconds().max(0)),
+                StaffLock::Never | StaffLock::Locked => None,
+            },
+        }
     }
 }
 
@@ -119,9 +241,10 @@ impl StaffSessionAccount {
     }
 }
 
-/// `POST /admin/login` and calls that re-issue the caller's token (rotating
-/// their own three-word passphrase): also sets the `46hz_admin` cookie
-/// (HttpOnly, SameSite=Strict).
+/// `POST /admin/login/code` (`POST /admin/login` for a development account)
+/// and calls that re-issue the caller's token (rotating their own three-word
+/// passphrase, registering another authenticator app): also sets the
+/// `46hz_admin` cookie (HttpOnly, SameSite=Strict).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminLoginResponse {
@@ -166,6 +289,15 @@ pub struct AdminSessionResponse {
     /// before personal accounts).
     #[serde(default)]
     pub account: Option<StaffSessionAccount>,
+    /// The console was left alone too long, or its holder locked it: every
+    /// other staff call answers `423 STAFF_LOCKED` until
+    /// `POST /admin/session/unlock`.
+    #[serde(default)]
+    pub locked: bool,
+    /// In how many seconds it locks unless its holder does something before;
+    /// `null` when signed out, while locked, and for a development account.
+    #[serde(default)]
+    pub lock_in_seconds: Option<i64>,
 }
 
 /// `GET /admin/account`: the caller's own account.
@@ -178,6 +310,10 @@ pub struct StaffOwnAccountResponse {
     pub last_login_at: Option<String>,
     #[schema(format = DateTime)]
     pub created_at: String,
+    /// When the authenticator app was registered; `null` for a development
+    /// account, which has none.
+    #[schema(required = true, format = DateTime)]
+    pub authenticator_since: Option<String>,
     /// When the caller's current staff session ends.
     #[schema(format = DateTime)]
     pub session_expires_at: String,
@@ -245,6 +381,10 @@ pub struct StaffAccountSummary {
     /// sign-in, emptied by a production start, or awaiting a reset). It cannot
     /// be enabled until a reset issues new words.
     pub needs_reset: bool,
+    /// When the holder registered their authenticator app; `null` until their
+    /// first sign-in, after a reset, and for a development account.
+    #[schema(required = true, format = DateTime)]
+    pub authenticator_since: Option<String>,
     #[schema(required = true, format = DateTime)]
     pub last_login_at: Option<String>,
     #[schema(format = DateTime)]
@@ -269,6 +409,7 @@ impl StaffAccountSummary {
                 .flatten()
                 .map(rfc3339),
             needs_reset: !account.has_credential(now),
+            authenticator_since: rfc3339_opt(account.authenticator.as_ref().map(|a| a.enabled_at)),
             last_login_at: rfc3339_opt(account.last_login_at),
             created_at: rfc3339(account.created_at),
         }
@@ -1914,6 +2055,7 @@ mod tests {
                 status: StaffAccountStatus::Active,
                 enrollment_pending: true,
                 enrollment_expires_at: Some("2026-11-10T12:00:00.000Z".into()),
+                authenticator_since: None,
                 needs_reset: false,
                 last_login_at: None,
                 created_at: "2026-11-03T12:00:00.000Z".into(),

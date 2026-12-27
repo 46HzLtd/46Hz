@@ -40,6 +40,8 @@ chrono-tz = "0.10"
 futures.workspace = true
 http-body-util.workspace = true
 mime_guess.workspace = true
+# The QR code a staff member scans to register their authenticator app.
+qrcodegen.workspace = true
 ring.workspace = true
 serde.workspace = true
 serde_json.workspace = true

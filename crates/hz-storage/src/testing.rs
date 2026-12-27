@@ -393,6 +393,19 @@ pub async fn add_v16_columns(storage: &SqlStorage) {
     .expect("add the schema-16 columns for setup writes");
 }
 
+/// Forgets the last accepted code of an account's authenticator app, so the
+/// code of now works again: a test signs in more often than thirty seconds
+/// allow.
+pub async fn forget_staff_code_step(storage: &SqlStorage, account_id: &str) {
+    sqlx::query(
+        "UPDATE staff_accounts SET totp_last_step = 0 WHERE id = $1 AND totp_secret IS NOT NULL",
+    )
+    .bind(account_id)
+    .execute(storage.pool())
+    .await
+    .expect("forget the last accepted step");
+}
+
 /// Undoes [`add_v16_columns`].
 pub async fn drop_v16_columns(storage: &SqlStorage) {
     sqlx::raw_sql("ALTER TABLE letters DROP COLUMN pool; ALTER TABLE users DROP COLUMN kind")

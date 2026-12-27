@@ -1417,6 +1417,22 @@ input[type="range"].hz-rating {
   }
 }
 
+/* A locked staff console (components/staff-lock.tsx): the page stays mounted with its unsent text, but none of it is
+   painted, found, selected or printed until the code is typed. The dialog stands on the plain page color, so a locked
+   screen looks like a page of its own. */
+html[data-staff-locked] body :not(.staff-lock-dialog, .staff-lock-dialog *) {
+  visibility: hidden !important;
+}
+
+.staff-lock-dialog {
+  visibility: visible;
+}
+
+.staff-lock-dialog::backdrop {
+  background: Canvas;
+  background: hsl(var(--background));
+}
+
 /* Keep the surrounding staff console out of printed summaries. */
 @media print {
   body:has(details[open] .ops-sheet) *:has(.ops-sheet) > :not(.ops-sheet):not(:has(.ops-sheet)),

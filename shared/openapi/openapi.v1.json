@@ -250,6 +250,168 @@
         ]
       }
     },
+    "/api/v1/admin/account/authenticator": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "replaceStaffAuthenticator",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Another authenticator app to register, shown this once (`Cache-Control: no-store`). Nothing changes until its first code reaches `/admin/account/authenticator/confirm` with `ticket`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffCodeStepResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED, STAFF_CODE_INVALID (not the code of now of the app the account has, or one that was used already), STAFF_SIGN_IN_EXPIRED (the account has no app: it registers one at its next sign-in)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`code`: `type` when missing or not a string)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "STAFF_LOCKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED (staff_code of the account; wrong codes count for a day)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/account/authenticator/confirm": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "confirmStaffAuthenticator",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffTicketCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new app is registered and the old one's codes stop working. The account's other sessions end, and the caller gets a fresh token (cookie; `staffToken` for non-web clients) with the expiry of the one it replaces",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED (also a session the account moved on from), STAFF_CODE_INVALID (not the new app's code of now; the ticket keeps working), STAFF_SIGN_IN_EXPIRED (the ticket expired: start again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`ticket`, `code`: `type` when missing or not a string)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "STAFF_LOCKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED (staff_code of the account; wrong codes count for a day)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/account/passphrase": {
       "post": {
         "tags": [
@@ -1254,11 +1416,21 @@
         },
         "responses": {
           "200": {
-            "description": "Signed 12-hour staff token for the account the three words belong to; sets the 46hz_admin cookie (`staffToken` in the body for non-web clients only). A staff token presented with the request is revoked: the new one replaces it. First sign-in clears the unused-word expiry",
+            "description": "A development account (never in production), which has no authenticator app: signed in at once, as `POST /admin/login/code` answers",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminLoginResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The words are right; nobody is signed in yet. Send `ticket` with the six digits to `POST /admin/login/code` before `expiresAt`. With `enrollment`, the account has no authenticator app: register that one first and send its code (`Cache-Control: no-store`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffCodeStepResponse"
                 }
               }
             }
@@ -1285,6 +1457,66 @@
           },
           "429": {
             "description": "RATE_LIMITED (admin_login, checked before anything else; every sign-in counts)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/login/code": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "adminLoginCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffTicketCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed 12-hour staff token for the account; sets the 46hz_admin cookie (`staffToken` in the body for non-web clients only). A staff token presented with the request is revoked: the new one replaces it. A newly registered app is stored with this code; the first sign-in clears the unused-word expiry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "STAFF_CODE_INVALID (not the code of now, or one that was used already; the ticket keeps working), STAFF_SIGN_IN_EXPIRED (the ticket expired, or the account changed since: start again with the words)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`ticket`, `code`: `type` when missing or not a string)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED (staff_code of the account; wrong codes count for a day)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2776,7 +3008,7 @@
         "operationId": "getAdminSession",
         "responses": {
           "200": {
-            "description": "The staff role (or null), its capabilities and the signed-in account (or null)",
+            "description": "The staff role (or null), its capabilities, the signed-in account (or null) and whether the console is locked. Reading it is no activity",
             "content": {
               "application/json": {
                 "schema": {
@@ -2788,6 +3020,169 @@
         },
         "security": [
           {},
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/session/activity": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "touchAdminSession",
+        "responses": {
+          "200": {
+            "description": "The holder did something in the console: it locks `staffIdleLockMinutes` from now. Pages send it at most once a minute, and only for a person's own pointer, key or scroll",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffLockState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "STAFF_LOCKED (too late: a code opens it)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/session/lock": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "lockAdminSession",
+        "responses": {
+          "200": {
+            "description": "The console is locked now; alerts go on (a development account's never locks: `locked` stays false)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffLockState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/session/unlock": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "unlockAdminSession",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The console is open again, with the token and the expiry it had. An open one stays open whatever the code (another tab was faster)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffLockState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED, STAFF_CODE_INVALID (not the code of now, or one that was used already), STAFF_SIGN_IN_EXPIRED (nothing a code could open: sign in again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`code`: `type` when missing or not a string)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED (staff_code of the account; wrong codes count for a day)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
           {
             "staffCookie": []
           },
@@ -7547,7 +7942,7 @@
       },
       "AdminLoginRequest": {
         "type": "object",
-        "description": "`POST /admin/login`: the account's three-word passphrase (no login id).\nA body of the retired passkey sign-in (`credential`) is answered\n`422 CLIENT_UPDATE_REQUIRED`, one of the older passcode sign-in\n(`passcode` alone) `401 INVALID_PASSCODE`, so outdated apps and pages can\nsay they are out of date.",
+        "description": "`POST /admin/login`: the account's three-word passphrase (no login id),\nthe first of two steps.\nA body of the retired passkey sign-in (`credential`) is answered\n`422 CLIENT_UPDATE_REQUIRED`, one of the older passcode sign-in\n(`passcode` alone) `401 INVALID_PASSCODE`, so outdated apps and pages can\nsay they are out of date.",
         "required": [
           "passphrase"
         ],
@@ -7560,7 +7955,7 @@
       },
       "AdminLoginResponse": {
         "type": "object",
-        "description": "`POST /admin/login` and calls that re-issue the caller's token (rotating\ntheir own three-word passphrase): also sets the `46hz_admin` cookie\n(HttpOnly, SameSite=Strict).",
+        "description": "`POST /admin/login/code` (`POST /admin/login` for a development account)\nand calls that re-issue the caller's token (rotating their own three-word\npassphrase, registering another authenticator app): also sets the\n`46hz_admin` cookie (HttpOnly, SameSite=Strict).",
         "required": [
           "role",
           "expiresAt",
@@ -7855,6 +8250,18 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "lockInSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "In how many seconds it locks unless its holder does something before;\n`null` when signed out, while locked, and for a development account."
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "The console was left alone too long, or its holder locked it: every\nother staff call answers `423 STAFF_LOCKED` until\n`POST /admin/session/unlock`."
           },
           "role": {
             "oneOf": [
@@ -8445,6 +8852,41 @@
           },
           "today": {
             "type": "boolean"
+          }
+        }
+      },
+      "AuthenticatorEnrollment": {
+        "type": "object",
+        "description": "What an authenticator app (Google Authenticator and every other one) needs\nto be registered: the QR code to scan, or the key to type. Shown this once.",
+        "required": [
+          "secret",
+          "otpauthUri",
+          "qrRows",
+          "issuer",
+          "accountName"
+        ],
+        "properties": {
+          "accountName": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The entry's names in the app: the service and the account's handle."
+          },
+          "otpauthUri": {
+            "type": "string",
+            "description": "The `otpauth://` address in the QR code; opening it on a phone hands\nthe key to the app there."
+          },
+          "qrRows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The QR code: one string of `0` (light) and `1` (dark) per row, without\nthe quiet zone. Empty when it could not be drawn."
+          },
+          "secret": {
+            "type": "string",
+            "description": "The key in base32, for an app that cannot scan (time-based)."
           }
         }
       },
@@ -11042,6 +11484,13 @@
             "default": 7,
             "minimum": 0
           },
+          "staffIdleLockMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes a signed-in staff member may leave the console alone before it\nlocks. A locked session shows and does nothing until the holder types\nthe code of their authenticator app; the 12 hours of the sign-in keep\nrunning meanwhile. A development account never locks.",
+            "default": 30,
+            "minimum": 0
+          },
           "troublingRetentionMonths": {
             "type": "integer",
             "format": "int32",
@@ -11151,6 +11600,9 @@
           "INVALID_PASSCODE",
           "INVALID_CREDENTIALS",
           "ENROLLMENT_EXPIRED",
+          "STAFF_CODE_INVALID",
+          "STAFF_SIGN_IN_EXPIRED",
+          "STAFF_LOCKED",
           "LOGIN_ID_TAKEN",
           "LAST_ADMIN",
           "SELF_CHANGE_REFUSED",
@@ -15049,10 +15501,19 @@
           "enrollmentPending",
           "enrollmentExpiresAt",
           "needsReset",
+          "authenticatorSince",
           "lastLoginAt",
           "createdAt"
         ],
         "properties": {
+          "authenticatorSince": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the holder registered their authenticator app; `null` until their\nfirst sign-in, after a reset, and for a development account."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -15135,9 +15596,52 @@
           }
         }
       },
+      "StaffCodeRequest": {
+        "type": "object",
+        "description": "`POST /admin/session/unlock` and `POST /admin/account/authenticator`: a\ncode of the app the signed-in account has.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The six digits the app shows now; spaces are ignored."
+          }
+        }
+      },
+      "StaffCodeStepResponse": {
+        "type": "object",
+        "description": "`POST /admin/login` (202) and `POST /admin/account/authenticator` (both\n`Cache-Control: no-store`): the first step was right, and this is what the\nsecond one needs. Nobody is signed in yet.",
+        "required": [
+          "ticket",
+          "expiresAt"
+        ],
+        "properties": {
+          "enrollment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AuthenticatorEnrollment",
+                "description": "The app to register before typing its code. Absent when the account\nhas one: its code is asked for."
+              }
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the ticket stops working and the first step is due again."
+          },
+          "ticket": {
+            "type": "string",
+            "description": "Opaque: send it back with the six digits."
+          }
+        }
+      },
       "StaffEventAction": {
         "type": "string",
-        "description": "What happened to a staff account (`staff_account_events.action`).\n`PASSPHRASE_CHANGED`: the signed-in holder rotated their own three\nsign-in words.\n`RESET`: an admin or the server console issued new sign-in words and\nended the account's sessions.\n`REPRESENTATIVE_SET` / `REPRESENTATIVE_CLEARED`: the server console\nmarked the account as the representative's (the only account that may\nreceive requests from authorities), or took the mark away.\nKept only so older rows still read, never written again:\n`TOTP_ENABLED` / `TOTP_DISABLED` (the retired authenticator codes),\n`LOCKED` (the retired per-account lockout), and `ENROLLED` /\n`PASSKEY_ADDED` / `PASSKEY_REMOVED` / `PASSKEY_RENAMED` (the retired\nWebAuthn passkeys).",
+        "description": "What happened to a staff account (`staff_account_events.action`).\n`PASSPHRASE_CHANGED`: the signed-in holder rotated their own three\nsign-in words.\n`RESET`: an admin or the server console issued new sign-in words and\nended the account's sessions.\n`REPRESENTATIVE_SET` / `REPRESENTATIVE_CLEARED`: the server console\nmarked the account as the representative's (the only account that may\nreceive requests from authorities), or took the mark away.\n`TOTP_ENABLED`: the holder registered an authenticator app, at their\nfirst sign-in or in place of the one before. `TOTP_DISABLED`: a reset\ntook the registered app away (the next sign-in registers one again).\nKept only so older rows still read, never written again:\n`LOCKED` (the retired per-account lockout), and `ENROLLED` /\n`PASSKEY_ADDED` / `PASSKEY_REMOVED` / `PASSKEY_RENAMED` (the retired\nWebAuthn passkeys).",
         "enum": [
           "CREATED",
           "PASSPHRASE_CHANGED",
@@ -15192,6 +15696,27 @@
           }
         }
       },
+      "StaffLockState": {
+        "type": "object",
+        "description": "`POST /admin/session/{activity,lock,unlock}`: the idle lock of the\ncaller's console as it is now.",
+        "required": [
+          "locked",
+          "lockInSeconds"
+        ],
+        "properties": {
+          "lockInSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "In how many seconds it locks unless its holder does something before\n(a span, not a time of day: the clocks of the page and the server may\ndiffer); `null` while locked, and for a development account, which\nnever locks."
+          },
+          "locked": {
+            "type": "boolean"
+          }
+        }
+      },
       "StaffOwnAccountResponse": {
         "type": "object",
         "description": "`GET /admin/account`: the caller's own account.",
@@ -15200,11 +15725,20 @@
           "status",
           "lastLoginAt",
           "createdAt",
+          "authenticatorSince",
           "sessionExpiresAt"
         ],
         "properties": {
           "account": {
             "$ref": "#/components/schemas/StaffSessionAccount"
+          },
+          "authenticatorSince": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the authenticator app was registered; `null` for a development\naccount, which has none."
           },
           "createdAt": {
             "type": "string",
@@ -15274,6 +15808,24 @@
           },
           "role": {
             "$ref": "#/components/schemas/StaffRole"
+          }
+        }
+      },
+      "StaffTicketCodeRequest": {
+        "type": "object",
+        "description": "`POST /admin/login/code` and `POST /admin/account/authenticator/confirm`:\nthe second step.",
+        "required": [
+          "ticket",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The six digits the app shows now; spaces are ignored."
+          },
+          "ticket": {
+            "type": "string",
+            "description": "The `ticket` of the first step."
           }
         }
       },
@@ -15707,6 +16259,7 @@
           "sseMaxStreamsPerIp",
           "staffAccessLogRetentionMonths",
           "staffEnrollmentDays",
+          "staffIdleLockMinutes",
           "troublingRetentionMonths",
           "trustCautionThreshold",
           "trustReplyBlockThreshold",
@@ -16060,6 +16613,13 @@
             "format": "int32",
             "description": "Days newly issued unused sign-in words of a created or reset staff\naccount stay valid before they expire (once used to sign in, the words\nkeep working until rotated or reset). Expired unused words sign nobody\nin: an admin or the server console resets the account for new ones.\nApplies to words issued from then on.",
             "default": 7,
+            "minimum": 0
+          },
+          "staffIdleLockMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes a signed-in staff member may leave the console alone before it\nlocks. A locked session shows and does nothing until the holder types\nthe code of their authenticator app; the 12 hours of the sign-in keep\nrunning meanwhile. A development account never locks.",
+            "default": 30,
             "minimum": 0
           },
           "troublingRetentionMonths": {

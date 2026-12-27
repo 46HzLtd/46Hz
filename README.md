@@ -86,7 +86,7 @@ npm run dev
 | [개발 환경과 검증](docs/development.md) | 플랫폼별 준비(x86_64 · Arm64), 개발 서버, 개발용 계정, 검증 게이트, CI |
 | [구조](docs/architecture.md) | 크레이트와 앱이 맡은 일 |
 | [설정과 환경 변수](docs/operations/configuration.md) | 설정이 오는 곳, 운영에 필요한 환경 변수, 서비스 이름, 소스 코드 링크 |
-| [운영진 계정과 세 단어 로그인](docs/operations/staff.md) | 첫 관리자, 세 단어 로그인과 자체 교체, 역할 |
+| [운영진 계정과 로그인](docs/operations/staff.md) | 첫 관리자, 세 단어와 인증 앱 로그인, 자동 잠금, 역할 |
 | [출처 봉인과 열쇠 PC](docs/operations/origin-seal.md) | 봉인 열쇠, 원문·출처 봉인, 보관 등급, 열쇠 PC 앱과 키트 |
 | [안전 검토](docs/operations/safety.md) | 로컬 개인정보 가림, 답장 자동 검사, 위기 알림, 14~17세의 편지 |
 | [기록과 개인정보](docs/operations/compliance.md) | 운영진 접속 기록, 수사기관 요청, 가입 동의와 내 기록, 개인정보 처리방침 |

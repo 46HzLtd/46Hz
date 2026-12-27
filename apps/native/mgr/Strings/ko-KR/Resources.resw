@@ -285,7 +285,7 @@
     <value>서비스 시작</value>
   </data>
   <data name="SetupAdminIntro.Text" xml:space="preserve">
-    <value>웹 콘솔의 첫 관리자입니다. 계정 생성 직후 한 번만 표시되는 로그인 단어 세 개를 담당자에게 전달하세요. 담당자는 로그인 ID 없이 단어만 입력합니다. 기한 내에 사용하지 않으면 만료되며 한 번 로그인하면 계정 화면에서 교체하거나 재발급할 때까지 유효합니다.</value>
+    <value>웹 콘솔의 첫 관리자입니다. 계정 생성 직후 한 번만 표시되는 로그인 단어 세 개를 담당자에게 전달하세요. 담당자는 로그인 ID 없이 단어를 입력하고 휴대폰의 인증 앱을 등록합니다. 기한 내에 사용하지 않으면 만료되며 한 번 로그인하면 계정 화면에서 교체하거나 재발급할 때까지 유효합니다.</value>
   </data>
   <data name="SetupAdminLoginBox.Header" xml:space="preserve">
     <value>로그인 ID</value>
@@ -303,7 +303,7 @@
     <value>관리자 생성</value>
   </data>
   <data name="SetupFinishIntro.Text" xml:space="preserve">
-    <value>서버 설정을 마쳤습니다. 관리자는 웹 콘솔에서 단어 세 개로 로그인해 운영 한도와 AI 모델, 프롬프트를 설정하세요. 서비스 상태는 개요에서 확인할 수 있습니다.</value>
+    <value>서버 설정을 마쳤습니다. 관리자는 웹 콘솔에서 단어 세 개와 인증 앱으로 로그인해 운영 한도와 AI 모델, 프롬프트를 설정하세요. 서비스 상태는 개요에서 확인할 수 있습니다.</value>
   </data>
   <data name="SetupOpenConsoleButton.Content" xml:space="preserve">
     <value>웹 콘솔 열기</value>
@@ -325,7 +325,7 @@
     <value>새로 고침</value>
   </data>
   <data name="StaffDescription.Text" xml:space="preserve">
-    <value>운영진은 ID 없이 발급된 단어 세 개로 로그인합니다. 계정 생성 또는 재발급 시 단어는 한 번만 표시됩니다. 기한 내에 로그인하지 않으면 만료되고, 한 번 사용하면 계정 화면에서 교체하거나 재발급할 때까지 유효합니다. 관리 도구에서도 다시 볼 수 없으므로 분실하거나 만료되면 재발급하세요.</value>
+    <value>운영진은 ID 없이 발급된 단어 세 개와, 처음 로그인할 때 등록한 인증 앱의 번호로 로그인합니다. 계정 생성 또는 재발급 시 단어는 한 번만 표시됩니다. 기한 내에 로그인하지 않으면 만료되고, 한 번 사용하면 계정 화면에서 교체하거나 재발급할 때까지 유효합니다. 관리 도구에서도 다시 볼 수 없으므로 단어나 휴대폰을 분실하거나 단어가 만료되면 재발급하세요. 인증 앱은 다음 로그인 때 다시 등록합니다.</value>
   </data>
   <data name="StaffAddHeading.Text" xml:space="preserve">
     <value>새 계정</value>
@@ -1304,10 +1304,10 @@
     <value>{0} 로그인 단어</value>
   </data>
   <data name="WordsAddedMessage" xml:space="preserve">
-    <value>지금 단어 세 개를 담당자에게 전달하세요. 로그인 ID 없이 웹 콘솔에 그대로 입력합니다. 기한 내에 사용하지 않으면 만료되고, 사용한 뒤에는 계정 화면에서 교체하거나 재발급할 때까지 유효합니다. 서버에는 검증용 해시만 저장하므로 단어는 지금 한 번만 표시됩니다.</value>
+    <value>지금 단어 세 개를 담당자에게 전달하세요. 로그인 ID 없이 웹 콘솔에 그대로 입력하고 휴대폰의 인증 앱을 등록합니다. 기한 내에 사용하지 않으면 만료되고, 사용한 뒤에는 계정 화면에서 교체하거나 재발급할 때까지 유효합니다. 서버에는 검증용 해시만 저장하므로 단어는 지금 한 번만 표시됩니다.</value>
   </data>
   <data name="WordsResetMessage" xml:space="preserve">
-    <value>기존 단어가 무효가 되고 계정의 모든 세션이 종료되었습니다. 지금 새 단어 세 개를 담당자에게 전달하세요. 기한 내에 웹 콘솔에서 단어만으로 로그인해야 합니다. 단어는 한 번만 표시됩니다.</value>
+    <value>기존 단어와 등록된 인증 앱이 무효가 되고 계정의 모든 세션이 종료되었습니다. 지금 새 단어 세 개를 담당자에게 전달하세요. 기한 내에 웹 콘솔에서 로그인하고 인증 앱을 다시 등록해야 합니다. 단어는 한 번만 표시됩니다.</value>
   </data>
   <data name="WordsClose" xml:space="preserve">
     <value>기록했습니다</value>

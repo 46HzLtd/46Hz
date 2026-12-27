@@ -68,6 +68,16 @@ error_codes! {
     // Newly issued unused words were right but older than
     // `staffEnrollmentDays`: an admin or the server console issues new ones.
     EnrollmentExpired => "ENROLLMENT_EXPIRED", 401;
+    // The six digits of the authenticator app were wrong, too old or already
+    // used (staff sign-in, unlocking the console, replacing the app).
+    StaffCodeInvalid => "STAFF_CODE_INVALID", 401;
+    // The second step of a staff sign-in came too late (five minutes after
+    // the words), or the account changed in between: start with the words
+    // again.
+    StaffSignInExpired => "STAFF_SIGN_IN_EXPIRED", 401;
+    // The console was left alone for `staffIdleLockMinutes`: the session is
+    // still there and opens again with the code of the authenticator app.
+    StaffLocked => "STAFF_LOCKED", 423;
     LoginIdTaken => "LOGIN_ID_TAKEN", 409;
     // The change would leave no ACTIVE ADMIN account.
     LastAdmin => "LAST_ADMIN", 409;
@@ -157,7 +167,8 @@ mod tests {
             ErrorCode::Unauthenticated.locale_key(),
             "error.UNAUTHENTICATED"
         );
-        // Three-word sign-in: authenticator and passkey codes are gone.
+        // The codes of the retired passkeys and of the first, optional
+        // authenticator step are gone (the present one answers 202).
         for gone in [
             "OTP_REQUIRED",
             "PASSKEY_REFUSED",
@@ -169,6 +180,9 @@ mod tests {
         for (code, wire, status) in [
             (ErrorCode::InvalidCredentials, "INVALID_CREDENTIALS", 401),
             (ErrorCode::EnrollmentExpired, "ENROLLMENT_EXPIRED", 401),
+            (ErrorCode::StaffCodeInvalid, "STAFF_CODE_INVALID", 401),
+            (ErrorCode::StaffSignInExpired, "STAFF_SIGN_IN_EXPIRED", 401),
+            (ErrorCode::StaffLocked, "STAFF_LOCKED", 423),
             (ErrorCode::MinorPeerReply, "MINOR_PEER_REPLY", 403),
             (ErrorCode::SpamDetected, "SPAM_DETECTED", 422),
             (ErrorCode::TrustRestricted, "TRUST_RESTRICTED", 403),

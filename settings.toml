@@ -92,6 +92,9 @@ reply_block_threshold = 15
 # until rotated or reset. The retired keys passkeys_max, login_max_failures and
 # lock_minutes are ignored (the server says to delete them).
 enrollment_days = 7
+# Minutes the staff console may be left alone before it locks (5..120). The code
+# of the holder's authenticator app opens it again where they left it.
+idle_lock_minutes = 30
 
 [compliance]
 # Months an ordinary origin record (one per letter, reply and comment; the network origin inside

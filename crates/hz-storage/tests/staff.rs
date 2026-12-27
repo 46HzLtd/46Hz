@@ -1,4 +1,4 @@
-//! Personal staff accounts (migrations 0006, 0014 and 0019): creation with
+//! Personal staff accounts (migrations 0006, 0014, 0019 and 0024): creation with
 //! three-word passphrases (only their keyed PBKDF2 digest is stored, unique,
 //! and sign-in looks the account up by it), initial/reset expiry cleared on
 //! first sign-in, automatic PBKDF2 iteration upgrade on sign-in, own-account
@@ -6,7 +6,9 @@
 //! writing `PASSPHRASE_CHANGED`), last-admin and self-change guards inside the
 //! write transaction (the console may reset the last admin), enabling only an
 //! account that holds working words, production disabling of development
-//! accounts, development refresh, and schema upgrades from v5, v13 and v17.
+//! accounts, development refresh, authenticator apps (registered with the
+//! first code, each code once, taken away by a reset, replaced by the holder),
+//! the idle lock of a session, and schema upgrades from v5, v13, v17 and v23.
 
 #[macro_use]
 mod common;
@@ -19,7 +21,7 @@ use hz_core::staff::passphrase_digest;
 use hz_core::{ActorRole, ModerationTargetType, StaffAccountStatus, StaffEventAction, StaffRole};
 use hz_storage::{
     ModerationLogQuery, NewStaffAccount, SqlStorage, StaffAccount, StaffAccountUpdate,
-    StaffLoginSuccess, StaffPassphrase, StorageEngine, StorageError,
+    StaffCodeUse, StaffLoginSuccess, StaffPassphrase, StorageEngine, StorageError,
 };
 
 dual!(
@@ -31,6 +33,10 @@ dual!(
     only_an_account_that_can_sign_in_is_enabled,
     development_accounts_are_disabled_for_production,
     development_words_are_refreshed_only_on_development_accounts,
+    an_authenticator_is_registered_with_its_first_code_and_every_code_works_once,
+    a_reset_takes_the_authenticator_away,
+    holders_replace_their_authenticator_and_end_their_other_sessions,
+    an_idle_session_locks_and_opens_again_with_a_code,
 );
 
 const KEY: [u8; 32] = [46; 32];
@@ -82,6 +88,7 @@ async fn signed_in(s: &SqlStorage, login_id: &str, role: StaffRole) -> StaffAcco
             StaffLoginSuccess {
                 credential_version: account.credential_version,
                 upgraded_passphrase: None,
+                code: StaffCodeUse::NotAsked,
             },
             mins(1),
         )
@@ -256,6 +263,7 @@ async fn first_sign_in_clears_expiry_and_upgrades_iterations(s: SqlStorage) {
             StaffLoginSuccess {
                 credential_version: staff.credential_version,
                 upgraded_passphrase: None,
+                code: StaffCodeUse::NotAsked,
             },
             week_after(t0()),
         )
@@ -271,6 +279,7 @@ async fn first_sign_in_clears_expiry_and_upgrades_iterations(s: SqlStorage) {
             StaffLoginSuccess {
                 credential_version: staff.credential_version + 1,
                 upgraded_passphrase: None,
+                code: StaffCodeUse::NotAsked,
             },
             mins(1),
         )
@@ -287,6 +296,7 @@ async fn first_sign_in_clears_expiry_and_upgrades_iterations(s: SqlStorage) {
             StaffLoginSuccess {
                 credential_version: staff.credential_version,
                 upgraded_passphrase: Some(upgraded.clone()),
+                code: StaffCodeUse::NotAsked,
             },
             mins(2),
         )
@@ -321,6 +331,7 @@ async fn first_sign_in_clears_expiry_and_upgrades_iterations(s: SqlStorage) {
             StaffLoginSuccess {
                 credential_version: disabled.credential_version,
                 upgraded_passphrase: None,
+                code: StaffCodeUse::NotAsked,
             },
             mins(4),
         )
@@ -962,7 +973,7 @@ async fn upgrade_to_v6_keeps_moderation_events(s: SqlStorage) {
     .execute(s.pool())
     .await
     .unwrap();
-    assert_eq!(s.run_migrations().await.unwrap(), 23);
+    assert_eq!(s.run_migrations().await.unwrap(), 24);
     let events = s
         .list_moderation_events(ModerationLogQuery {
             target_type: Some(ModerationTargetType::User),
@@ -1060,15 +1071,13 @@ async fn upgrade_to_v14_drops_totp_and_keeps_history(s: SqlStorage) {
     }
 
     let before = Utc::now();
-    assert_eq!(s.run_migrations().await.unwrap(), 23);
+    assert_eq!(s.run_migrations().await.unwrap(), 24);
     let after = Utc::now();
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 
     for column in [
-        "totp_secret",
         "totp_pending",
-        "totp_last_step",
         "failed_logins",
         "locked_until",
         "webauthn_user_handle",
@@ -1082,6 +1091,15 @@ async fn upgrade_to_v14_drops_totp_and_keeps_history(s: SqlStorage) {
         );
     }
     let rep = reload(&s, "rep").await;
+    // 0024 brought the columns back, not the secrets of that time.
+    assert_eq!(rep.authenticator, None);
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM staff_accounts WHERE totp_secret IS NOT NULL OR totp_last_step IS NOT NULL",
+    )
+    .fetch_one(s.pool())
+    .await
+    .unwrap();
+    assert_eq!(kept, 0);
     // Bumped once by 0014 and once by 0019.
     assert_eq!(rep.credential_version, 5);
     assert!(rep.is_representative && rep.is_active());
@@ -1201,7 +1219,7 @@ async fn upgrade_to_v19_drops_passkeys_and_invalidates_sessions(s: SqlStorage) {
         .unwrap();
     }
 
-    assert_eq!(s.run_migrations().await.unwrap(), 23);
+    assert_eq!(s.run_migrations().await.unwrap(), 24);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 
@@ -1287,5 +1305,279 @@ mod upgrade_to_v19_drops_passkeys_and_invalidates_sessions {
                 "skipped upgrade_to_v19_drops_passkeys_and_invalidates_sessions::postgres: HZ_TEST_DATABASE_URL is not set"
             ),
         }
+    }
+}
+
+/// A sign-in of `account` completed by `code`, as the server records it.
+async fn sign_in_with(
+    s: &SqlStorage,
+    account: &StaffAccount,
+    code: StaffCodeUse,
+    at: DateTime<Utc>,
+) -> bool {
+    s.record_staff_login_success(
+        &account.id,
+        StaffLoginSuccess {
+            credential_version: account.credential_version,
+            upgraded_passphrase: None,
+            code,
+        },
+        at,
+    )
+    .await
+    .unwrap()
+}
+
+fn new_app(secret: &str, step: i64) -> StaffCodeUse {
+    StaffCodeUse::NewApp {
+        secret: secret.into(),
+        step,
+    }
+}
+
+async fn an_authenticator_is_registered_with_its_first_code_and_every_code_works_once(
+    s: SqlStorage,
+) {
+    let staff = active(&s, "app.first", StaffRole::Moderator).await;
+    assert_eq!(staff.authenticator, None);
+    // Without an app there is no code of one to accept.
+    assert!(!sign_in_with(&s, &staff, StaffCodeUse::Registered { step: 100 }, mins(1)).await);
+    assert!(sign_in_with(&s, &staff, new_app("enc:v1:first", 100), mins(1)).await);
+    let after = reload(&s, &staff.id).await;
+    let app = after.authenticator.clone().unwrap();
+    assert_eq!((app.secret.as_str(), app.last_step), ("enc:v1:first", 100));
+    assert_eq!(app.enabled_at, mins(1));
+    // The sign-in itself was recorded with it, and its version stays.
+    assert_eq!(after.last_login_at, Some(mins(1)));
+    assert_eq!(after.enrollment_expires_at, None);
+    assert_eq!(after.credential_version, staff.credential_version);
+    assert!(!format!("{after:?}").contains("enc:v1"));
+    assert_eq!(
+        actions(&s, &staff.id).await,
+        [
+            (StaffEventAction::Created, None),
+            (StaffEventAction::TotpEnabled, Some(staff.id.clone())),
+        ]
+    );
+
+    // A second app cannot slip in, an account with an app is always asked,
+    // and a step works once: only a later one is accepted.
+    assert!(!sign_in_with(&s, &after, new_app("enc:v1:other", 101), mins(2)).await);
+    assert!(!sign_in_with(&s, &after, StaffCodeUse::NotAsked, mins(2)).await);
+    assert!(!sign_in_with(&s, &after, StaffCodeUse::Registered { step: 100 }, mins(2)).await);
+    assert_eq!(reload(&s, &staff.id).await, after);
+    assert!(sign_in_with(&s, &after, StaffCodeUse::Registered { step: 101 }, mins(2)).await);
+    assert_eq!(
+        reload(&s, &staff.id).await.authenticator.unwrap().last_step,
+        101
+    );
+
+    let version = after.credential_version;
+    assert!(!s.use_staff_code(&staff.id, version, 101).await.unwrap());
+    assert!(!s.use_staff_code(&staff.id, version + 1, 102).await.unwrap());
+    assert!(s.use_staff_code(&staff.id, version, 102).await.unwrap());
+    assert!(!s.use_staff_code("nobody", version, 103).await.unwrap());
+}
+
+async fn a_reset_takes_the_authenticator_away(s: SqlStorage) {
+    let admin = signed_in(&s, "app.admin", StaffRole::Admin).await;
+    let staff = active(&s, "app.lost", StaffRole::Moderator).await;
+    assert!(sign_in_with(&s, &staff, new_app("enc:v1:lost", 7), mins(1)).await);
+    let reset = s
+        .reset_staff_account(
+            &staff.id,
+            stored("fresh words here"),
+            week_after(mins(2)),
+            Some(&admin.actor()),
+            mins(2),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reset.authenticator, None);
+    let trail = actions(&s, &staff.id).await;
+    assert_eq!(
+        trail[2..],
+        [
+            (StaffEventAction::Reset, Some(admin.id.clone())),
+            (StaffEventAction::TotpDisabled, Some(admin.id.clone())),
+        ]
+    );
+    // The next sign-in registers an app again; an account that had none is
+    // reset without a word about it.
+    assert!(sign_in_with(&s, &reset, new_app("enc:v1:next", 9), mins(3)).await);
+    let plain = active(&s, "app.none", StaffRole::Moderator).await;
+    s.reset_staff_account(
+        &plain.id,
+        stored("other fresh words"),
+        week_after(mins(4)),
+        None,
+        mins(4),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        actions(&s, &plain.id).await,
+        [
+            (StaffEventAction::Created, None),
+            (StaffEventAction::Reset, None)
+        ]
+    );
+}
+
+async fn holders_replace_their_authenticator_and_end_their_other_sessions(s: SqlStorage) {
+    let staff = active(&s, "app.new.phone", StaffRole::Admin).await;
+    assert!(sign_in_with(&s, &staff, new_app("enc:v1:old", 20), mins(1)).await);
+    let version = staff.credential_version;
+    let stale = s
+        .replace_staff_authenticator(&staff.id, version + 1, "enc:v1:new", 3, mins(2))
+        .await;
+    assert!(matches!(stale, Err(StorageError::Conflict(_))), "{stale:?}");
+    // Another app has steps of its own: an earlier one is fine.
+    let changed = s
+        .replace_staff_authenticator(&staff.id, version, "enc:v1:new", 3, mins(2))
+        .await
+        .unwrap();
+    let app = changed.authenticator.clone().unwrap();
+    assert_eq!((app.secret.as_str(), app.last_step), ("enc:v1:new", 3));
+    assert_eq!(app.enabled_at, mins(2));
+    assert_eq!(changed.credential_version, version + 1);
+    assert_eq!(
+        actions(&s, &staff.id).await[1..],
+        [
+            (StaffEventAction::TotpEnabled, Some(staff.id.clone())),
+            (StaffEventAction::TotpEnabled, Some(staff.id.clone())),
+        ]
+    );
+    let nobody = s
+        .replace_staff_authenticator("nobody", 1, "enc:v1:new", 3, mins(2))
+        .await;
+    assert!(matches!(nobody, Err(StorageError::NotFound)), "{nobody:?}");
+}
+
+async fn an_idle_session_locks_and_opens_again_with_a_code(s: SqlStorage) {
+    let staff = active(&s, "app.idle", StaffRole::Moderator).await;
+    assert!(sign_in_with(&s, &staff, new_app("enc:v1:idle", 50), mins(0)).await);
+    let version = staff.credential_version;
+    let (token, idle) = ("a".repeat(64), Duration::minutes(30));
+    assert_eq!(s.get_staff_session(&token).await.unwrap(), None);
+    let unknown = s
+        .start_staff_session(&token, "nobody", mins(720), mins(0))
+        .await;
+    assert!(
+        matches!(unknown, Err(StorageError::NotFound)),
+        "{unknown:?}"
+    );
+    s.start_staff_session(&token, &staff.id, mins(720), mins(0))
+        .await
+        .unwrap();
+    let state = |at: DateTime<Utc>| {
+        let (s, token) = (&s, &token);
+        async move {
+            s.get_staff_session(token)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_locked(idle, at)
+        }
+    };
+    assert!(!state(mins(29)).await);
+    assert!(state(mins(30)).await);
+    // Activity moves the line while the session is open, never once it is
+    // over: nobody types their way back in without a code.
+    assert!(
+        s.touch_staff_session(&token, mins(29) - idle, mins(29))
+            .await
+            .unwrap()
+    );
+    assert!(!state(mins(58)).await);
+    assert!(
+        !s.touch_staff_session(&token, mins(59) - idle, mins(59))
+            .await
+            .unwrap()
+    );
+    assert!(state(mins(59)).await);
+
+    // A code opens it, once; a wrong account or an old step does not.
+    let open = |account: String, step: i64, at: DateTime<Utc>| {
+        let (s, token) = (&s, &token);
+        async move {
+            s.unlock_staff_session(token, &account, version, step, at)
+                .await
+                .unwrap()
+        }
+    };
+    assert!(!open(staff.id.clone(), 50, mins(60)).await);
+    assert!(!open("nobody".into(), 51, mins(60)).await);
+    assert!(open(staff.id.clone(), 51, mins(60)).await);
+    assert!(!state(mins(61)).await);
+    assert!(!open(staff.id.clone(), 51, mins(61)).await);
+
+    // Locked by hand it stays locked, whatever happens on the page.
+    assert!(s.lock_staff_session(&token, mins(62)).await.unwrap());
+    assert!(s.lock_staff_session(&token, mins(63)).await.unwrap());
+    let locked = s.get_staff_session(&token).await.unwrap().unwrap();
+    assert_eq!(locked.locked_at, Some(mins(62)));
+    assert!(
+        !s.touch_staff_session(&token, mins(63) - idle, mins(63))
+            .await
+            .unwrap()
+    );
+    assert!(state(mins(63)).await);
+    assert!(open(staff.id.clone(), 60, mins(64)).await);
+    assert!(
+        !s.lock_staff_session(&"b".repeat(64), mins(64))
+            .await
+            .unwrap()
+    );
+
+    // The row goes with the token.
+    s.purge_staff_token_revocations(mins(719)).await.unwrap();
+    assert!(s.get_staff_session(&token).await.unwrap().is_some());
+    s.purge_staff_token_revocations(mins(720)).await.unwrap();
+    assert_eq!(s.get_staff_session(&token).await.unwrap(), None);
+}
+
+/// Migration 0024 keeps the accounts and their words; nobody has an app yet,
+/// so the next sign-in registers one.
+async fn upgrade_to_v24_asks_everybody_for_an_app(s: SqlStorage) {
+    assert_eq!(s.schema_version().await.unwrap(), 23);
+    let at = t0().timestamp_millis();
+    sqlx::query(
+        "INSERT INTO staff_accounts (id, login_id, display_name, role, status, passphrase_digest, \
+         passphrase_iterations, credential_version, dev_seeded, created_at, updated_at) \
+         VALUES ('staff-1', 'owner', 'Owner', 'ADMIN', 'ACTIVE', $1, 1000, 4, FALSE, $2, $2)",
+    )
+    .bind(stored("words kept here").digest)
+    .bind(at)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    assert_eq!(s.run_migrations().await.unwrap(), 24);
+    let owner = s
+        .find_staff_account_by_passphrase(&stored("words kept here").digest)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (owner.id.as_str(), owner.credential_version),
+        ("staff-1", 4)
+    );
+    assert_eq!(owner.authenticator, None);
+    assert!(sign_in_with(&s, &owner, new_app("enc:v1:owner", 1), mins(1)).await);
+    s.start_staff_session(&"c".repeat(64), &owner.id, mins(720), mins(1))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn upgrade_to_v24_asks_everybody_for_an_app_sqlite() {
+    let (s, _dir) = hz_storage::testing::temp_storage_at(23).await;
+    upgrade_to_v24_asks_everybody_for_an_app(s).await;
+}
+
+#[tokio::test]
+async fn upgrade_to_v24_asks_everybody_for_an_app_postgres() {
+    if let Some(s) = hz_storage::testing::postgres_storage_at(23).await {
+        upgrade_to_v24_asks_everybody_for_an_app(s).await;
     }
 }
