@@ -4,6 +4,7 @@
 //! |---|---|---|
 //! | three-word sign-in (login) / logout / session | [`session`] | public / optional staff |
 //! | my account (account details, rotate own three words) | [`account`] | any staff |
+//! | alerts outside the console for one's own browsers | [`push`] | any staff |
 //! | staff accounts (create, rename, role, enable/disable, reset, events) | [`staff`] | ADMIN |
 //! | dashboard (metrics, Emotion Climate Radar, calendar) | [`dashboard`] | ADMIN, MODERATOR |
 //! | letter & reply queues and details | [`content`] | ADMIN, MODERATOR |
@@ -35,6 +36,7 @@ pub mod content;
 pub mod counsel;
 pub mod dashboard;
 pub mod moderation;
+pub mod push;
 pub mod requests;
 pub mod resources;
 pub mod session;
@@ -58,6 +60,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .merge(session::routes())
         .merge(account::routes())
+        .merge(push::routes())
         .merge(staff::routes())
         .merge(dashboard::routes())
         .merge(content::routes())
@@ -77,6 +80,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     let mut doc = session::AdminSessionApi::openapi();
     for part in [
         account::AccountApi::openapi(),
+        push::PushApi::openapi(),
         staff::StaffApi::openapi(),
         dashboard::DashboardApi::openapi(),
         content::ContentApi::openapi(),

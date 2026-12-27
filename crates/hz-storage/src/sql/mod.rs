@@ -38,6 +38,7 @@ mod replies;
 mod sessions;
 mod settings;
 mod staff;
+mod staff_push;
 mod support;
 mod translations;
 mod users;
@@ -859,6 +860,51 @@ impl StorageEngine for SqlStorage {
 
     async fn user_activity_counts(&self, user_id: &str) -> StorageResult<UserActivityCounts> {
         self.user_activity_counts_impl(user_id).await
+    }
+
+    async fn staff_push_key(&self) -> StorageResult<Option<String>> {
+        self.staff_push_key_impl().await
+    }
+
+    async fn put_staff_push_key(
+        &self,
+        sealed: &str,
+        replaces: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<String> {
+        self.put_staff_push_key_impl(sealed, replaces, trunc(now))
+            .await
+    }
+
+    async fn put_staff_push_subscription(
+        &self,
+        new: NewStaffPushSubscription,
+        keep: u32,
+        now: DateTime<Utc>,
+    ) -> StorageResult<i64> {
+        self.put_staff_push_subscription_impl(&new, keep, trunc(now))
+            .await
+    }
+
+    async fn count_staff_push_subscriptions(&self, account_id: &str) -> StorageResult<i64> {
+        self.count_staff_push_subscriptions_impl(account_id).await
+    }
+
+    async fn list_staff_push_recipients(&self) -> StorageResult<Vec<StaffPushRecipient>> {
+        self.list_staff_push_recipients_impl().await
+    }
+
+    async fn delete_staff_push_subscription(&self, id: &str) -> StorageResult<()> {
+        self.delete_staff_push_subscription_impl(id).await
+    }
+
+    async fn delete_staff_push_subscriptions_of(&self, account_id: &str) -> StorageResult<()> {
+        self.delete_staff_push_subscriptions_of_impl(account_id)
+            .await
+    }
+
+    async fn mark_staff_push_sent(&self, id: &str, now: DateTime<Utc>) -> StorageResult<()> {
+        self.mark_staff_push_sent_impl(id, trunc(now)).await
     }
 
     async fn add_ai_usage(

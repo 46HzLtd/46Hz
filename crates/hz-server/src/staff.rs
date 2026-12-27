@@ -39,6 +39,7 @@ use crate::config::ServerConfig;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
+pub mod alerts;
 pub mod authenticator;
 
 /// HMAC context deriving the staff key (the key of every passphrase digest)
@@ -46,8 +47,10 @@ pub mod authenticator;
 const PASSPHRASE_KEY_CONTEXT: &[u8] = b"46hz-staff-passphrase-key\0";
 /// ... the key that seals authenticator secrets at rest,
 const AUTHENTICATOR_KEY_CONTEXT: &[u8] = b"46hz-staff-authenticator-key\0";
-/// ... and the one that encrypts the ticket between two steps.
+/// ... the one that encrypts the ticket between two steps,
 const TICKET_KEY_CONTEXT: &[u8] = b"46hz-staff-ticket-key\0";
+/// ... and the one that seals what the alerts outside the console need.
+const PUSH_KEY_CONTEXT: &[u8] = b"46hz-staff-push-key\0";
 
 /// The development accounts (login id, role, display name, three words).
 /// Their words are public and never expire on a development server, which
@@ -124,6 +127,8 @@ pub struct StaffCrypto {
     authenticator_key: LessSafeKey,
     /// Encrypts the ticket between the two steps of a sign-in.
     ticket_key: LessSafeKey,
+    /// Seals the browsers that take alerts and the key pair they belong to.
+    push_key: LessSafeKey,
     iterations: NonZeroU32,
     /// Bounds the digests being computed on the blocking pool.
     hashing: Arc<Semaphore>,
@@ -158,6 +163,7 @@ impl StaffCrypto {
             passphrase_key: derive(PASSPHRASE_KEY_CONTEXT),
             authenticator_key: cipher(AUTHENTICATOR_KEY_CONTEXT),
             ticket_key: cipher(TICKET_KEY_CONTEXT),
+            push_key: cipher(PUSH_KEY_CONTEXT),
             iterations,
             hashing: Arc::new(Semaphore::new(hashing_permits())),
         }

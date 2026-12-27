@@ -53,6 +53,8 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 utoipa.workspace = true
 zeroize.workspace = true
+# Messages to the push services of the browsers (staff alerts).
+reqwest.workspace = true
 rust-embed = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 
@@ -69,8 +71,6 @@ pkcs8.workspace = true
 getrandom.workspace = true
 rand_core.workspace = true
 hex.workspace = true
-# The real AI middleware against a local mock provider (key-binding tests).
-reqwest.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 wiremock.workspace = true

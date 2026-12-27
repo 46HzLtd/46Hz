@@ -95,6 +95,10 @@ import type {
   StaffListResponse,
   StaffLockState,
   StaffOwnAccountResponse,
+  StaffPushRemoveRequest,
+  StaffPushRequest,
+  StaffPushResponse,
+  StaffPushTestResponse,
   StaffPassphraseResponse,
   StaffTicketCodeRequest,
   SubmitReplyRequest,
@@ -584,6 +588,20 @@ export const testAiConnection = (body: AiTestConnectionRequest, o?: RequestOptio
     // An AI that does not answer is an answer too: 400 with `ok: false` and the reason.
     isAnswer: (json) => typeof (json as { ok?: unknown } | null)?.ok === "boolean"
   });
+
+/** `GET /admin/account/push`: what a browser subscribes with, and how many of the caller's browsers take alerts. */
+export const getStaffPush = (o?: RequestOptions) => api<StaffPushResponse>("/admin/account/push", o);
+
+/** `POST /admin/account/push`: this browser takes alerts for the caller's account. */
+export const subscribeStaffPush = (body: StaffPushRequest, o?: RequestOptions) =>
+  api<StaffPushResponse>("/admin/account/push", { ...o, method: "POST", body });
+
+/** `POST /admin/account/push/remove`: the browser with that address takes no more alerts. */
+export const unsubscribeStaffPush = (body: StaffPushRemoveRequest, o?: RequestOptions) =>
+  api<StaffPushResponse>("/admin/account/push/remove", { ...o, method: "POST", body });
+
+/** `POST /admin/account/push/test`: a message that says the alerts work, to every browser of the caller. */
+export const testStaffPush = (o?: RequestOptions) => api<StaffPushTestResponse>("/admin/account/push/test", { ...o, method: "POST" });
 
 /** `GET /admin/ai/usage` (ADMIN): what the external AI cost this month and before, against the limit. */
 export const getAiUsage = (o?: RequestOptions) => api<AiUsageResponse>("/admin/ai/usage", o);

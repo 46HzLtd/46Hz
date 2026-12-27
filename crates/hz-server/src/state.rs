@@ -27,6 +27,7 @@ use crate::settings_store::SettingsStore;
 use crate::spam_guard::SpamGuard;
 use crate::sse::{Revocations, StreamSlots};
 use crate::staff::StaffCrypto;
+use crate::staff::alerts::StaffPush;
 use crate::web::AssetSource;
 
 #[derive(Clone)]
@@ -45,6 +46,8 @@ pub struct AppState {
     /// The staff key (passphrase digests at the configured cost,
     /// derived from `HZ_SESSION_SECRET`).
     pub staff_crypto: Arc<StaffCrypto>,
+    /// Alerts to staff whose console is closed.
+    pub staff_push: Arc<StaffPush>,
     /// Peppered migration-code digests (`HZ_MIGRATION_CODE_PEPPER`).
     pub code_hasher: MigrationCodeHasher,
     pub config: Arc<ServerConfig>,

@@ -38,8 +38,10 @@ use crate::settings_store::{SettingsPaths, SettingsStore, SettingsStoreError};
 use crate::spam_guard::SpamGuard;
 use crate::sse::{Revocations, StreamSlots};
 use crate::staff::StaffCrypto;
+use crate::staff::alerts::StaffPush;
 use crate::state::AppState;
 use crate::web::{AssetSource, embedded_assets};
+use crate::web_push::PushSender;
 
 /// Grace period for in-flight requests and daemons on shutdown.
 pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -81,6 +83,8 @@ pub enum ServeError {
     Seal(#[from] hz_seal::SealError),
     #[error("local PII client: {0}")]
     LocalPii(String),
+    #[error("push client: {0}")]
+    Push(#[from] reqwest::Error),
 }
 
 /// Builds the AI middleware from the live settings handle.
@@ -201,6 +205,8 @@ pub struct StateOptions {
     pub local_pii: Option<Arc<LocalPiiClient>>,
     /// Pending-text cipher override (tests).
     pub pending_cipher: Option<Arc<PendingTextCipher>>,
+    /// Client of the push services override (tests).
+    pub push: Option<PushSender>,
 }
 
 impl Default for StateOptions {
@@ -211,6 +217,7 @@ impl Default for StateOptions {
             seal: None,
             local_pii: None,
             pending_cipher: None,
+            push: None,
         }
     }
 }
@@ -399,6 +406,11 @@ pub async fn build_state(
     let ai_budget =
         Arc::new(AiBudget::load(storage.clone(), options.clock.clone(), settings.clone()).await?);
     let ai = ai.build(&settings, store.operator_ai_base_url(), ai_budget.clone());
+    let push = match options.push {
+        Some(sender) => sender,
+        None => PushSender::new(!config.env.is_production())?,
+    };
+    let staff_push = Arc::new(StaffPush::new(push));
     Ok(AppState {
         storage,
         ai,
@@ -409,6 +421,7 @@ pub async fn build_state(
         rate_limiter: Arc::new(RateLimiter::new()),
         staff_tokens,
         staff_crypto,
+        staff_push,
         code_hasher,
         config: Arc::new(config),
         clock: options.clock,
@@ -632,6 +645,11 @@ async fn run_inner(
             stop_rx.clone(),
         ));
     }
+    tokio::spawn(crate::staff::alerts::watch_alerts(
+        state.clone(),
+        state.bus.subscribe(),
+        stop_rx.clone(),
+    ));
     tracing::info!(
         bind = %local,
         engine = storage.kind().as_str(),

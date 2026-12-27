@@ -44,6 +44,7 @@ use hz_storage::{
     UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords,
     UserSession,
 };
+use hz_storage::{NewStaffPushSubscription, StaffPushRecipient};
 use tokio::sync::broadcast;
 
 /// Lease window used when claiming (minutes).
@@ -546,6 +547,46 @@ impl StorageEngine for TestStorage {
         self.inner()
             .revoke_staff_token(token_digest, expires_at)
             .await
+    }
+    async fn staff_push_key(&self) -> StorageResult<Option<String>> {
+        self.inner().staff_push_key().await
+    }
+    async fn put_staff_push_key(
+        &self,
+        sealed: &str,
+        replaces: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<String> {
+        self.inner().put_staff_push_key(sealed, replaces, now).await
+    }
+    async fn put_staff_push_subscription(
+        &self,
+        new: NewStaffPushSubscription,
+        keep: u32,
+        now: DateTime<Utc>,
+    ) -> StorageResult<i64> {
+        self.inner()
+            .put_staff_push_subscription(new, keep, now)
+            .await
+    }
+    async fn count_staff_push_subscriptions(&self, account_id: &str) -> StorageResult<i64> {
+        self.inner()
+            .count_staff_push_subscriptions(account_id)
+            .await
+    }
+    async fn list_staff_push_recipients(&self) -> StorageResult<Vec<StaffPushRecipient>> {
+        self.inner().list_staff_push_recipients().await
+    }
+    async fn delete_staff_push_subscription(&self, id: &str) -> StorageResult<()> {
+        self.inner().delete_staff_push_subscription(id).await
+    }
+    async fn delete_staff_push_subscriptions_of(&self, account_id: &str) -> StorageResult<()> {
+        self.inner()
+            .delete_staff_push_subscriptions_of(account_id)
+            .await
+    }
+    async fn mark_staff_push_sent(&self, id: &str, now: DateTime<Utc>) -> StorageResult<()> {
+        self.inner().mark_staff_push_sent(id, now).await
     }
     async fn add_ai_usage(
         &self,

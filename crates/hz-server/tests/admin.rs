@@ -172,6 +172,20 @@ fn admin_routes() -> Vec<Route> {
         // My account (any role). The bodies are refused (401, 422) or
         // harmless, so the development accounts keep their credentials.
         route(Method::GET, "/api/v1/admin/account", None, Staff),
+        route(Method::GET, "/api/v1/admin/account/push", None, Staff),
+        route(
+            Method::POST,
+            "/api/v1/admin/account/push",
+            Some(json!({})),
+            Staff,
+        ),
+        route(
+            Method::POST,
+            "/api/v1/admin/account/push/remove",
+            Some(json!({})),
+            Staff,
+        ),
+        route(Method::POST, "/api/v1/admin/account/push/test", None, Staff),
         route(
             Method::POST,
             "/api/v1/admin/account/passphrase",
