@@ -282,7 +282,9 @@ pub async fn preview(
         language: locale.clone(),
         preferred_reply_type: ctx.user.preferred_reply_type,
     };
-    let mut result = if masked.external_ai_allowed {
+    let ask_ai =
+        masked.external_ai_allowed && state.take_ai_allowance(&keys::ai_day(ctx.user_id()));
+    let mut result = if ask_ai {
         let mut res = state.ai.process_letter(ai_input).await;
         res.processed_text = pii::scrub_ai_output(&res.processed_text, &locale, MaskKind::Letter);
         res
@@ -375,7 +377,7 @@ pub async fn preview(
         // can review and confirm while readable DB columns remain empty.
         draft_dto.raw_text = preview_raw;
         draft_dto.processed_text = preview_processed;
-    } else if masked.external_ai_allowed {
+    } else if ask_ai {
         // Non-Korean drafts get a best-effort Korean translation right after
         // Stage 1+2 masking, cached in DB so /write/review and staff screens
         // show the Korean translation with a dropdown for the original text.
@@ -388,6 +390,7 @@ pub async fn preview(
             "ko_KR",
             MaskKind::Letter,
             SourceMasking::InThisRequest,
+            Some(ctx.user_id()),
         )
         .await;
     }
@@ -603,32 +606,35 @@ pub async fn confirm(
         }
 
         let still_pending = masked_proc.pending_masking || raw_pending;
-        let (final_text, ai_risk) =
-            if !still_pending && masked_proc.external_ai_allowed && reprocessed {
-                let (anonymized, risk) = tokio::join!(
-                    state.ai.anonymize(AnonymizationInput {
-                        text: masked_proc.text.clone(),
-                        language: draft.language.clone(),
-                    }),
-                    state.ai.classify_risk(RiskClassificationInput {
-                        text: masked_proc.text.clone(),
-                        language: draft.language.clone(),
-                    }),
-                );
-                (
-                    pii::scrub_ai_output(anonymized.text.trim(), &draft.language, MaskKind::Letter),
-                    risk.level,
-                )
-            } else {
-                (
-                    masked_proc.text.trim().to_owned(),
-                    if reprocessed || still_pending {
-                        RiskLevel::Sensitive
-                    } else {
-                        draft.risk_level
-                    },
-                )
-            };
+        let (final_text, ai_risk) = if !still_pending
+            && masked_proc.external_ai_allowed
+            && reprocessed
+            && state.take_ai_allowance(&keys::ai_day(ctx.user_id()))
+        {
+            let (anonymized, risk) = tokio::join!(
+                state.ai.anonymize(AnonymizationInput {
+                    text: masked_proc.text.clone(),
+                    language: draft.language.clone(),
+                }),
+                state.ai.classify_risk(RiskClassificationInput {
+                    text: masked_proc.text.clone(),
+                    language: draft.language.clone(),
+                }),
+            );
+            (
+                pii::scrub_ai_output(anonymized.text.trim(), &draft.language, MaskKind::Letter),
+                risk.level,
+            )
+        } else {
+            (
+                masked_proc.text.trim().to_owned(),
+                if reprocessed || still_pending {
+                    RiskLevel::Sensitive
+                } else {
+                    draft.risk_level
+                },
+            )
+        };
         let mut risk_level = draft
             .risk_level
             .combine_for_letter(masked_proc.risk_hint.minimum_risk_level())
@@ -734,6 +740,7 @@ pub async fn confirm(
             "ko_KR",
             MaskKind::Letter,
             SourceMasking::InThisRequest,
+            Some(ctx.user_id()),
         )
         .await;
     }

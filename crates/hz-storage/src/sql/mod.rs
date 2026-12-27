@@ -20,6 +20,7 @@
 
 mod access_log;
 mod admin;
+mod ai_usage;
 mod contract;
 mod counsel;
 mod disclosure;
@@ -858,6 +859,18 @@ impl StorageEngine for SqlStorage {
 
     async fn user_activity_counts(&self, user_id: &str) -> StorageResult<UserActivityCounts> {
         self.user_activity_counts_impl(user_id).await
+    }
+
+    async fn add_ai_usage(
+        &self,
+        used: AiUsageMonth,
+        now: DateTime<Utc>,
+    ) -> StorageResult<AiUsageMonth> {
+        self.add_ai_usage_impl(&used, trunc(now)).await
+    }
+
+    async fn list_ai_usage(&self, months: u32) -> StorageResult<Vec<AiUsageMonth>> {
+        self.list_ai_usage_impl(months).await
     }
 
     async fn revoke_staff_token(

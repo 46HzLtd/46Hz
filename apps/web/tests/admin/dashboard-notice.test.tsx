@@ -284,4 +284,23 @@ describe("AdminView dashboard notices", () => {
     const warning = container.querySelector('[data-testid="pending-masking-warning"]');
     expect(warning?.querySelector("strong")?.textContent).toBe(translate("ko_KR", "admin.pendingMaskingCrisis", { count: "2" }));
   });
+
+  it("says until when the AI rests once the month's limit is used up, and shows an ADMIN where it is set", async () => {
+    vi.mocked(getAdminDashboard).mockResolvedValue({ ...BASE_DASHBOARD, aiPausedUntil: "2027-01-01T00:00:00.000Z" });
+    const notice = () => container.querySelector('[data-testid="ai-paused-notice"]');
+    await renderAdmin("en_US");
+    expect(notice()?.textContent).toMatch(/rests until (Jan 1, 2027|Dec 31, 2026)/);
+    expect(notice()?.querySelector("a")?.getAttribute("href")).toBe("/admin/settings?tab=ai");
+
+    act(() => root?.unmount());
+    container.remove();
+    session.staffRole = "MODERATOR";
+    try {
+      await renderAdmin("en_US");
+      expect(notice()?.textContent).toMatch(/rests until/);
+      expect(notice()?.querySelector("a")).toBeNull();
+    } finally {
+      session.staffRole = "ADMIN";
+    }
+  });
 });

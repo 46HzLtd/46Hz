@@ -191,7 +191,12 @@ pub async fn reply_pool(
         .await?;
 
     let mut ranked = None;
-    if !pool.is_empty() && settings.enable_ai && settings.enable_ai_resonance_match {
+    let ai = state.ai_settings();
+    if !pool.is_empty()
+        && ai.enable_ai
+        && ai.enable_ai_resonance_match
+        && state.take_ai_allowance(&keys::ai_match_day(ctx.user_id()))
+    {
         let locale = resolve_request_locale(
             language.as_deref(),
             &headers,

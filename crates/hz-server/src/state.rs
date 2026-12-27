@@ -15,6 +15,7 @@ use hz_scheduler::Clock;
 use hz_storage::DynStorage;
 use tokio::sync::watch;
 
+use crate::ai_budget::AiBudget;
 use crate::asn::AsnTable;
 use crate::auth::StaffTokens;
 use crate::config::ServerConfig;
@@ -32,6 +33,8 @@ use crate::web::AssetSource;
 pub struct AppState {
     pub storage: DynStorage,
     pub ai: Arc<dyn AiMiddleware>,
+    /// What the external AI cost this month, and its limit.
+    pub ai_budget: Arc<AiBudget>,
     /// The live settings handle (same one the scheduler and AI read).
     pub settings: SharedSettings,
     pub settings_store: Arc<SettingsStore>,

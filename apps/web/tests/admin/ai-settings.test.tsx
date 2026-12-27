@@ -9,14 +9,21 @@ vi.mock("@/lib/api/endpoints", () => ({
   listAdminAiModels: vi.fn(),
   updateAdminSettings: vi.fn(),
   resetAdminSettings: vi.fn(),
+  getAiUsage: vi.fn(),
   testAiConnection: vi.fn()
 }));
 
 import { REDACTED_KEY, buildTestConnectionPayload, silenceReason } from "@/components/admin-ai-settings";
 import { AdminSettingsForm, type SettingsTab } from "@/components/admin-settings-form";
 import { ApiError } from "@/lib/api/client";
-import { listAdminAiModels, testAiConnection, updateAdminSettings } from "@/lib/api/endpoints";
-import { type AdminSettingsResponse, type AiConnectionTestResult, AiRefusalValues, type SystemSettings } from "@/lib/api/types.gen";
+import { getAiUsage, listAdminAiModels, testAiConnection, updateAdminSettings } from "@/lib/api/endpoints";
+import {
+  type AdminSettingsResponse,
+  type AiConnectionTestResult,
+  AiRefusalValues,
+  type AiUsageResponse,
+  type SystemSettings
+} from "@/lib/api/types.gen";
 import { I18nProvider, translate } from "@/lib/i18n";
 import { BOUNDS, RESPONSE, SETTINGS } from "./settings-fixtures";
 
@@ -30,6 +37,15 @@ const probe = (over: Partial<AiConnectionTestResult> = {}): AiConnectionTestResu
   storeInteractions: false,
   latencyMs: 812,
   message: "OK",
+  ...over
+});
+const NO_CALL = { calls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
+const usage = (over: Partial<AiUsageResponse> = {}, month: Partial<AiUsageResponse["thisMonth"]> = {}): AiUsageResponse => ({
+  thisMonth: { month: "2026-12", ...NO_CALL, ...month },
+  budgetUsd: 0,
+  spent: false,
+  resetsAt: "2027-01-01T00:00:00.000Z",
+  earlier: [],
   ...over
 });
 const silent = (message: string, over: Partial<AiConnectionTestResult> = {}) => probe({ ok: false, message, latencyMs: 0, ...over });
@@ -96,6 +112,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   vi.mocked(testAiConnection).mockResolvedValue(probe());
+  vi.mocked(getAiUsage).mockResolvedValue(usage());
   let served = SETTINGS;
   vi.mocked(updateAdminSettings).mockImplementation(async (patch) => {
     const next = { ...served, ...patch } as SystemSettings;
@@ -575,5 +592,85 @@ describe("the stored key", () => {
     expect(text()).toContain(en("admin.ai.keyUntilRestart"));
     await open({}, { encryptsAtRest: true });
     expect(text()).not.toContain(en("admin.ai.keyUntilRestart"));
+  });
+});
+
+describe("what the AI may cost in a month", () => {
+  const says = () => panel().querySelector('[data-testid="ai-usage"]')?.textContent ?? "";
+  const errorOf = (name: string) => panel().querySelector(`#${name}-error`)?.textContent;
+
+  it("states the month's calls and cost, against the limit when there is one", async () => {
+    await open();
+    expect(says()).toBe(en("admin.ai.usedWithoutPrice", { calls: "0" }));
+
+    vi.mocked(getAiUsage).mockResolvedValue(usage({}, { calls: 1234, costUsd: 5.678 }));
+    await open({ aiInputPriceUsd: 3.3, aiOutputPriceUsd: 16.5 });
+    expect(says()).toBe(`${en("admin.ai.usedWithoutLimit", { calls: "1,234", cost: "$5.68" })} ${en("admin.ai.usedHow")}`);
+
+    // A handful of calls is less than a cent, and says so.
+    vi.mocked(getAiUsage).mockResolvedValue(
+      usage(
+        { budgetUsd: 70, earlier: [{ month: "2026-11", ...NO_CALL, calls: 41, costUsd: 1.5 }] },
+        { calls: 1, costUsd: 0.0049 }
+      )
+    );
+    await open({ aiMonthlyBudgetUsd: 70, aiInputPriceUsd: 3.3, aiOutputPriceUsd: 16.5 });
+    expect(says()).toContain(en("admin.ai.usedWithLimit", { calls: "1", cost: "$0.0049", limit: "$70.00" }));
+    expect(panel().querySelector("table")?.textContent).toContain("November 202641$1.50");
+  });
+
+  it("asks nobody once the limit is used up, says until when, and comes back with a higher limit", async () => {
+    vi.mocked(getAiUsage).mockResolvedValue(usage({ budgetUsd: 1, spent: true }, { calls: 90, costUsd: 1.002 }));
+    await open({ aiMonthlyBudgetUsd: 1, aiInputPriceUsd: 3.3, aiOutputPriceUsd: 16.5 });
+    expect(testAiConnection).not.toHaveBeenCalled();
+    expect(state()).toBe(en("admin.ai.statePaused"));
+    expect(text()).toMatch(/starts again on Jan 1, 2027|starts again on Dec 31, 2026/);
+    expect(text()).toContain(en("admin.ai.offMeans", { level: en("admin.riskSensitive") }));
+    expect(button("admin.ai.askAgain")).toBeUndefined();
+    expect(panel().querySelector(".wave-line")?.getAttribute("data-state")).toBe("flat");
+
+    vi.mocked(getAiUsage).mockResolvedValue(usage({ budgetUsd: 20 }, { calls: 90, costUsd: 1.002 }));
+    await type("aiMonthlyBudgetUsd", "20");
+    await save();
+    expect(sent().aiMonthlyBudgetUsd).toBe(20);
+    expect(testAiConnection).toHaveBeenCalledTimes(1);
+    expect(state()).toBe(en("admin.ai.stateAnswers"));
+  });
+
+  it("saves a limit only with the prices it is counted with", async () => {
+    await open();
+    await type("aiMonthlyBudgetUsd", "70");
+    await save();
+    expect(updateAdminSettings).not.toHaveBeenCalled();
+    for (const name of ["aiInputPriceUsd", "aiOutputPriceUsd"]) {
+      expect(field(name)?.getAttribute("aria-invalid"), name).toBe("true");
+      expect(errorOf(name), name).toBe(en("admin.ai.priceNeeded"));
+    }
+    expect(document.activeElement).toBe(field("aiInputPriceUsd"));
+    await type("aiInputPriceUsd", "3.3");
+    await type("aiOutputPriceUsd", "16.5");
+    await save();
+    expect(sent()).toMatchObject({ aiMonthlyBudgetUsd: 70, aiInputPriceUsd: 3.3, aiOutputPriceUsd: 16.5 });
+    // Without a limit nothing has to be priced.
+    await type("aiMonthlyBudgetUsd", "0");
+    await type("aiInputPriceUsd", "0");
+    await save();
+    expect(sent()).toMatchObject({ aiMonthlyBudgetUsd: 0, aiInputPriceUsd: 0 });
+  });
+
+  it("asks the AI all the same when the account cannot be read", async () => {
+    vi.mocked(getAiUsage).mockRejectedValue(new ApiError(0, "INTERNAL"));
+    await open();
+    expect(says()).toBe("");
+    expect(state()).toBe(en("admin.ai.stateAnswers"));
+  });
+
+  it("speaks every language without a leftover placeholder", () => {
+    const values = { calls: "9", cost: "US$1", limit: "US$2", when: "1월 1일" };
+    for (const locale of ["ko_KR", "en_US", "zh_CN"] as const) {
+      for (const key of ["usedWithLimit", "usedWithoutLimit", "usedWithoutPrice", "usedHow", "budgetResets", "pausedMeans", "personHint"]) {
+        expect(translate(locale, `admin.ai.${key}`, values), `${locale} ${key}`).not.toMatch(/\{\w+\}|^admin\./);
+      }
+    }
   });
 });

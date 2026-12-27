@@ -190,6 +190,20 @@ pub struct UserActivityCounts {
     pub comments: i64,
 }
 
+/// What the calls to the external AI provider used in one calendar month
+/// (`ai_usage_months`): numbers only, never who caused a call.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AiUsageMonth {
+    /// `YYYY-MM` (UTC, the month providers bill).
+    pub month: String,
+    pub calls: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    /// Millionths of a US dollar, at the prices of the settings when each
+    /// call was made.
+    pub cost_micro_usd: i64,
+}
+
 /// The idle state of one staff token (`staff_sessions`): when its holder was
 /// last active and since when it is locked. The token itself is signed and
 /// checked elsewhere; a token without a row counts as locked. `Debug` redacts
@@ -2958,6 +2972,15 @@ pub trait StorageEngine: Send + Sync + 'static {
         token_digest: &str,
         expires_at: DateTime<Utc>,
     ) -> StorageResult<()>;
+    /// Adds `used` to the row of its month and returns the month's new
+    /// totals, those of other server instances included.
+    async fn add_ai_usage(
+        &self,
+        used: AiUsageMonth,
+        now: DateTime<Utc>,
+    ) -> StorageResult<AiUsageMonth>;
+    /// The newest `months` rows, newest first.
+    async fn list_ai_usage(&self, months: u32) -> StorageResult<Vec<AiUsageMonth>>;
     /// The revocations that have not expired as of `now` (loaded at boot).
     async fn list_staff_token_revocations(
         &self,

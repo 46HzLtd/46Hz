@@ -617,6 +617,57 @@
         ]
       }
     },
+    "/api/v1/admin/ai/usage": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "getAiUsage",
+        "responses": {
+          "200": {
+            "description": "Calls, tokens and cost of the external AI this month (UTC) and up to eleven months before, with the live limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUsageResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (MODERATOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/compliance": {
       "get": {
         "tags": [
@@ -8597,6 +8648,41 @@
           }
         }
       },
+      "AiMonthUsage": {
+        "type": "object",
+        "description": "What the calls to the external AI used in one month (UTC, as providers\nbill). Numbers only: nothing says who caused a call.",
+        "required": [
+          "month",
+          "calls",
+          "inputTokens",
+          "outputTokens",
+          "costUsd"
+        ],
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "costUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "US dollars, at the prices of the settings when each call was made."
+          },
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM`."
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "With what the model thought, which providers bill as output."
+          }
+        }
+      },
       "AiProcessingRegion": {
         "type": "string",
         "description": "Where the AI provider processes letter text (`privacyAiProcessingRegion`).\nClients read a value they do not know as not published.",
@@ -8681,6 +8767,43 @@
               "null"
             ],
             "format": "double"
+          }
+        }
+      },
+      "AiUsageResponse": {
+        "type": "object",
+        "description": "`GET /admin/ai/usage`: what the external AI cost, against the limit\n(`aiMonthlyBudgetUsd`).",
+        "required": [
+          "thisMonth",
+          "budgetUsd",
+          "spent",
+          "resetsAt",
+          "earlier"
+        ],
+        "properties": {
+          "budgetUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "The live `aiMonthlyBudgetUsd`; `0` sets no limit."
+          },
+          "earlier": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiMonthUsage"
+            },
+            "description": "The months before, newest first, at most eleven."
+          },
+          "resetsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The first moment of the next month (UTC)."
+          },
+          "spent": {
+            "type": "boolean",
+            "description": "The budget is used up: the AI is off until `resetsAt`."
+          },
+          "thisMonth": {
+            "$ref": "#/components/schemas/AiMonthUsage"
           }
         }
       },
@@ -10421,6 +10544,14 @@
             "format": "int64",
             "description": "ACTIVE staff accounts able to answer the counselor queue (ADMIN and\nMODERATOR): 0 means nobody answers the counselor queue. Absent from\nolder servers."
           },
+          "aiPausedUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The month's AI budget is used up: the AI is off until this moment, and\nstaff read and judge everything themselves. Absent otherwise."
+          },
           "calendar": {
             "$ref": "#/components/schemas/CalendarMonth",
             "description": "Letters per local day of `month` (default: the current month)."
@@ -11160,6 +11291,19 @@
             "type": "string",
             "default": "gemini"
           },
+          "aiInputPriceUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "What the provider charges for a million input tokens of `aiModel`, in\nUS dollars, as its price list states it.",
+            "default": 0.0
+          },
+          "aiMaxPerUserDaily": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How often in 24 hours one person may have the external AI asked: the\ncheck of a letter or a reply, a suggestion and a translation count one\neach. Beyond it what they write is handled as if the AI were off, so\nnobody can use up the month for everyone.",
+            "default": 60,
+            "minimum": 0
+          },
           "aiMaxTokens": {
             "type": "integer",
             "format": "int32",
@@ -11169,6 +11313,18 @@
           "aiModel": {
             "type": "string",
             "default": "gemini-3.8-flash"
+          },
+          "aiMonthlyBudgetUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "What the external AI may cost in one month (UTC, the month providers\nbill), in US dollars; `0` sets no limit. Once the calls of the month\nhave cost that much, the AI is off until the next one, as if\n`enableAi` were: letters and replies are held for staff, who read them\nanyway. Needs both prices.",
+            "default": 0.0
+          },
+          "aiOutputPriceUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "The same for a million output tokens (a model's thinking is output).",
+            "default": 0.0
           },
           "aiPromptAnonymization": {
             "type": "string",
@@ -16197,8 +16353,12 @@
           "aiApiKey",
           "aiBaseUrl",
           "aiDefaultProvider",
+          "aiInputPriceUsd",
+          "aiMaxPerUserDaily",
           "aiMaxTokens",
           "aiModel",
+          "aiMonthlyBudgetUsd",
+          "aiOutputPriceUsd",
           "aiPromptAnonymization",
           "aiPromptReplyCoach",
           "aiPromptResonanceMatch",
@@ -16291,6 +16451,19 @@
             "type": "string",
             "default": "gemini"
           },
+          "aiInputPriceUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "What the provider charges for a million input tokens of `aiModel`, in\nUS dollars, as its price list states it.",
+            "default": 0.0
+          },
+          "aiMaxPerUserDaily": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How often in 24 hours one person may have the external AI asked: the\ncheck of a letter or a reply, a suggestion and a translation count one\neach. Beyond it what they write is handled as if the AI were off, so\nnobody can use up the month for everyone.",
+            "default": 60,
+            "minimum": 0
+          },
           "aiMaxTokens": {
             "type": "integer",
             "format": "int32",
@@ -16300,6 +16473,18 @@
           "aiModel": {
             "type": "string",
             "default": "gemini-3.8-flash"
+          },
+          "aiMonthlyBudgetUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "What the external AI may cost in one month (UTC, the month providers\nbill), in US dollars; `0` sets no limit. Once the calls of the month\nhave cost that much, the AI is off until the next one, as if\n`enableAi` were: letters and replies are held for staff, who read them\nanyway. Needs both prices.",
+            "default": 0.0
+          },
+          "aiOutputPriceUsd": {
+            "type": "number",
+            "format": "double",
+            "description": "The same for a million output tokens (a model's thinking is output).",
+            "default": 0.0
           },
           "aiPromptAnonymization": {
             "type": "string",

@@ -6,11 +6,12 @@
 //! capability name and a stable error code.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
 use hz_core::ai::{
-    AiConnectionOverrides, AiConnectionTestResult, AiEnvironment, AiMiddleware, AiMode,
+    AiConnectionOverrides, AiConnectionTestResult, AiEnvironment, AiMeter, AiMiddleware, AiMode,
     AiModelOption, AiModelsListResult, AnonymizationInput, AnonymizationResult, CoachReplyInput,
     CoachedReplyResult, ProcessLetterInput, ProcessedLetterResult, ReframingTone, ReplyReframing,
     ResonanceMatchInput, ResonanceMatchResult, RiskClassificationInput, RiskClassificationResult,
@@ -20,6 +21,7 @@ use hz_core::ai::{
 use hz_core::domain::{ReplyType, RiskLevel};
 use hz_core::settings::{EditableSystemSettings, SharedSettings, snapshot};
 use serde_json::{Map, Value};
+use tracing::Instrument;
 
 use crate::config::{AiEnv, ResolvedConfig, curated_models_for};
 use crate::offline::{
@@ -43,6 +45,8 @@ pub struct LlmMiddleware {
     http: reqwest::Client,
     settings: SharedSettings,
     env: AiEnv,
+    /// The month's account of what the provider's calls cost.
+    meter: Option<Arc<dyn AiMeter>>,
 }
 
 impl std::fmt::Debug for LlmMiddleware {
@@ -83,7 +87,16 @@ impl LlmMiddleware {
             http,
             settings,
             env,
+            meter: None,
         }
+    }
+
+    /// Counts every call into `meter`, and stops calling while its month is
+    /// spent.
+    #[must_use]
+    pub fn with_meter(mut self, meter: Arc<dyn AiMeter>) -> Self {
+        self.meter = Some(meter);
+        self
     }
 
     /// The configuration a call made now would use.
@@ -96,8 +109,13 @@ impl LlmMiddleware {
         self.resolved_config().is_configured()
     }
 
+    /// The settings of a call made now; with the month's budget spent, the AI
+    /// is off in them. The admin's own model call test does not ask here.
     fn live(&self) -> (EditableSystemSettings, ResolvedConfig) {
-        let settings = snapshot(&self.settings);
+        let mut settings = snapshot(&self.settings);
+        if self.meter.as_ref().is_some_and(|m| m.is_spent(&settings)) {
+            settings.enable_ai = false;
+        }
         let cfg = ResolvedConfig::resolve(&settings, &self.env, None);
         (settings, cfg)
     }
@@ -112,15 +130,31 @@ impl LlmMiddleware {
         prompt: &Prompt,
         mode: JsonMode,
     ) -> Result<Object, AiError> {
-        let raw = transport::call(
-            &self.http,
-            cfg,
-            &prompt.system_instruction,
-            &prompt.user_input,
-            &prompt.schema,
-        )
-        .await?;
-        match transport::extract_json_with(&raw, mode)? {
+        let (http, meter) = (self.http.clone(), self.meter.clone());
+        let (cfg, prompt) = (cfg.clone(), prompt.clone());
+        // In a task of its own: whoever asked may be gone before the answer
+        // comes (a closed page, a ranking that took too long), and the
+        // provider bills the call all the same.
+        let call = async move {
+            let (system, input) = (&prompt.system_instruction, &prompt.user_input);
+            let answer = transport::call(&http, &cfg, system, input, &prompt.schema).await;
+            let usage = match &answer {
+                Ok(answer) => Some(answer.usage),
+                Err(AiError::Timeout) => {
+                    Some(transport::worst_case(&cfg, system, input, &prompt.schema))
+                }
+                // Refused or never reached: nothing to pay for.
+                Err(_) => None,
+            };
+            if let (Some(meter), Some(usage)) = (meter, usage) {
+                meter.record(usage).await;
+            }
+            answer
+        };
+        let answer = tokio::spawn(call.in_current_span())
+            .await
+            .map_err(|_| AiError::Network("the call was cut off".into()))??;
+        match transport::extract_json_with(&answer.text?, mode)? {
             Value::Object(map) => Ok(map),
             _ => Err(AiError::InvalidResponse(
                 "model output is not a JSON object".into(),

@@ -116,7 +116,7 @@ pub async fn writing_sparks(
     } else {
         None
     };
-    if !external_allowed {
+    if !external_allowed || !state.take_ai_allowance(&keys::ai_day(ctx.user_id())) {
         return Ok(Json(WritingSparksResponse {
             sparks: Vec::new(),
             suggested_emotion_tags: Vec::new(),

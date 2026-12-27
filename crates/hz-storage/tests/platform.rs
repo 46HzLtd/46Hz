@@ -21,10 +21,10 @@ use hz_storage::migrate;
 use hz_storage::seed::{seed_demo_data, seed_support_resources_if_empty};
 use hz_storage::testing::{self, draft_input, new_user_input};
 use hz_storage::{
-    AdminLetterQuery, AdminListOrder, AdminReplyQuery, ConfirmDraft, EngineKind, LetterAttention,
-    ModerateLetter, ModerationLogQuery, NewUser, OriginSummary, OverrideLetterRisk,
-    PreferencesPatch, RestoreBlockedLetter, SessionClient, SettingsAudit, SqlStorage,
-    StorageEngine, StorageError, SupportResourceInput, SupportResourceOrder,
+    AdminLetterQuery, AdminListOrder, AdminReplyQuery, AiUsageMonth, ConfirmDraft, EngineKind,
+    LetterAttention, ModerateLetter, ModerationLogQuery, NewUser, OriginSummary,
+    OverrideLetterRisk, PreferencesPatch, RestoreBlockedLetter, SessionClient, SettingsAudit,
+    SqlStorage, StorageEngine, StorageError, SupportResourceInput, SupportResourceOrder,
 };
 
 dual!(
@@ -52,6 +52,7 @@ dual!(
     origin_purge_waits_for_an_outside_writer,
     concurrent_resource_seeds_insert_once,
     admin_tag_filter_folds_unicode_case,
+    ai_usage_adds_up_month_by_month,
 );
 
 async fn sessions_and_credentials(s: SqlStorage) {
@@ -1851,6 +1852,40 @@ async fn support_resources_seed_and_boundary(s: SqlStorage) {
     );
 }
 
+fn ai_month(month: &str, n: i64) -> AiUsageMonth {
+    AiUsageMonth {
+        month: month.into(),
+        calls: n,
+        input_tokens: 1_000 * n,
+        output_tokens: 100 * n,
+        cost_micro_usd: 4_950 * n,
+    }
+}
+
+async fn ai_usage_adds_up_month_by_month(s: SqlStorage) {
+    assert_eq!(s.list_ai_usage(12).await.unwrap(), []);
+    for (used, total) in [(1, 1), (1, 2), (3, 5)] {
+        assert_eq!(
+            s.add_ai_usage(ai_month("2026-12", used), t0())
+                .await
+                .unwrap(),
+            ai_month("2026-12", total),
+            "the new totals come back"
+        );
+    }
+    s.add_ai_usage(ai_month("2027-01", 2), t0()).await.unwrap();
+    s.add_ai_usage(ai_month("2026-11", 9), t0()).await.unwrap();
+    assert_eq!(
+        s.list_ai_usage(2).await.unwrap(),
+        [ai_month("2027-01", 2), ai_month("2026-12", 5)],
+        "newest first"
+    );
+    // Calls that end together lose nothing.
+    let calls = (0..20).map(|_| s.add_ai_usage(ai_month("2027-02", 1), t0()));
+    futures::future::try_join_all(calls).await.unwrap();
+    assert_eq!(s.list_ai_usage(1).await.unwrap(), [ai_month("2027-02", 20)]);
+}
+
 async fn data_contract_verifies(s: SqlStorage) {
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
@@ -1863,8 +1898,8 @@ async fn data_contract_verifies(s: SqlStorage) {
             hz_storage::Dialect::Postgres => EngineKind::Postgres,
         }
     );
-    assert_eq!(report.schema_version, "24");
-    assert_eq!(s.schema_version().await.unwrap(), 24);
+    assert_eq!(report.schema_version, "25");
+    assert_eq!(s.schema_version().await.unwrap(), 25);
     assert_eq!(report.profile_hash, migrate::profile_hash(s.dialect()));
     assert_eq!(
         report.models,

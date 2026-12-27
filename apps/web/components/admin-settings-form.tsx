@@ -17,13 +17,15 @@ import {
   ShieldCheck,
   Waves
 } from "lucide-react";
-import { AdminAiSettings, REDACTED_KEY, type SettingsFields } from "@/components/admin-ai-settings";
+import { AdminAiSettings, REDACTED_KEY } from "@/components/admin-ai-settings";
+import type { NumberSetting, SettingsFieldElement, SettingsFields } from "@/components/admin-settings-fields";
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import type { TactileIconName } from "@/components/ui/icon";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SubTabPanel, SubTabs, type SubTab } from "@/components/ui/sub-tabs";
 import { buttonVariants, smallTextLinkClassName } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { NumberInput } from "@/components/ui/number-input";
 import { ApiError, errorKey } from "@/lib/api/client";
 import { resetAdminSettings, updateAdminSettings } from "@/lib/api/endpoints";
 import type {
@@ -36,17 +38,13 @@ import { useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { cn } from "@/lib/utils";
 
-type NumberKey = {
-  [K in keyof SystemSettings]: SystemSettings[K] extends number ? K : never;
-}[keyof SystemSettings];
-
 type StringKey = {
   [K in keyof SystemSettings]: SystemSettings[K] extends string ? K : never;
 }[keyof SystemSettings];
 
 /** A numeric setting; its `min`/`max` come from `GET /admin/settings` `bounds` (what `PUT` validates). */
 interface NumberField {
-  name: NumberKey;
+  name: NumberSetting;
   labelKey: string;
   step?: number;
   descKey?: string;
@@ -214,6 +212,10 @@ const FIELD_TABS: Record<keyof SystemSettings, SettingsTab> = {
   aiTemperature: "ai",
   aiMaxTokens: "ai",
   aiTimeoutMs: "ai",
+  aiMonthlyBudgetUsd: "ai",
+  aiInputPriceUsd: "ai",
+  aiOutputPriceUsd: "ai",
+  aiMaxPerUserDaily: "ai",
   aiApiKey: "ai",
   aiBaseUrl: "ai",
   aiSystemPrompt: "ai",
@@ -426,6 +428,10 @@ export function settingsPreview(draft: SystemSettings): string {
         "aiTemperature",
         "aiMaxTokens",
         "aiTimeoutMs",
+        "aiMonthlyBudgetUsd",
+        "aiInputPriceUsd",
+        "aiOutputPriceUsd",
+        "aiMaxPerUserDaily",
         "aiBaseUrl",
         "aiApiKey"
       ]
@@ -448,8 +454,6 @@ const INPUT =
 const SELECT = "hz-select validated-field";
 
 const LEGEND = "text-xs font-bold tracking-wide text-muted-foreground";
-
-type FieldElement = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
 function SectionHeader({
   icon: Icon,
@@ -637,7 +641,7 @@ export function AdminSettingsForm({
     const form = event.currentTarget;
     setSubmitError(null);
     const blocked: string[] = [];
-    for (const element of Array.from(form.elements) as FieldElement[]) {
+    for (const element of Array.from(form.elements) as SettingsFieldElement[]) {
       if ("validity" in element && element.name && blocksSave(element.validity)) blocked.push(element.name);
     }
     if (blocked.length > 0) {
@@ -721,17 +725,17 @@ export function AdminSettingsForm({
         <label htmlFor={field.name} className="block text-xs font-semibold leading-snug text-foreground">
           {t(field.labelKey, boundReplacements(range, field.step))} <span className="text-danger" aria-hidden="true">*</span>
         </label>
-        <input
+        <NumberInput
           id={field.name}
           name={field.name}
-          type="number"
           required
           min={range?.min}
           max={range?.max}
           step={field.step ?? 1}
           disabled={disabled}
           value={draft[field.name]}
-          onChange={(event) => set(field.name, Number(event.target.value) || (range?.min ?? 0))}
+          emptyValue={range?.min}
+          onValueChange={(value) => set(field.name, value)}
           aria-describedby={describedBy(field.name, Boolean(field.descKey), true)}
           {...fieldEvents(field.name)}
         />

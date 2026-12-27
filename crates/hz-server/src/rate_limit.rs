@@ -24,6 +24,8 @@
 //! | `ai_anonymize:<userId>` | [`RateRule::WriteLetter`] | `POST /ai/anonymize` |
 //! | `coach_reply:<userId>` | [`RateRule::CoachReply`] | `POST /replies/coach` |
 //! | `submit_reply:<userId>` | [`RateRule::WriteLetter`] | `POST /replies` |
+//! | `ai_day:<userId>` | `aiMaxPerUserDaily` in 24 hours; beyond it the request goes on without the external AI | [`AppState::take_ai_allowance`](crate::state::AppState::take_ai_allowance): letters, replies, coach, sparks, translations |
+//! | `ai_match_day:<userId>` | the same, counted apart | the ranking of `GET /reply-pool` |
 //! | `claim:<userId>` | [`RateRule::Claim`] | `POST /letters/{id}/claim` |
 //! | `claim_client:<ip>` | [`RateRule::ClaimClient`] | `POST /letters/{id}/claim` (after `claim:<userId>`) |
 //!
@@ -156,6 +158,16 @@ pub mod keys {
     }
     pub fn translate(user_id: &str) -> String {
         format!("translate:{user_id}")
+    }
+    /// What one person's writing and reading may ask of the external AI in a
+    /// day.
+    pub fn ai_day(user_id: &str) -> String {
+        format!("ai_day:{user_id}")
+    }
+    /// The same for the ranking of the reply pool, which asks by itself
+    /// whenever the pool is read: it must not use up what a person needs.
+    pub fn ai_match_day(user_id: &str) -> String {
+        format!("ai_match_day:{user_id}")
     }
     pub fn claim(user_id: &str) -> String {
         format!("claim:{user_id}")

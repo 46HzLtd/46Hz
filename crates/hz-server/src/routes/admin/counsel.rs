@@ -271,6 +271,7 @@ pub async fn reply(
             &target_locale,
             MaskKind::Reply,
             SourceMasking::Unknown,
+            None,
         )
         .await;
     }

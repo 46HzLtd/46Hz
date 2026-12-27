@@ -122,7 +122,8 @@ pub async fn coach(
         MaskKind::Reply,
     )
     .await;
-    let result = if masked.external_ai_allowed {
+    let ai_day = keys::ai_day(ctx.user_id());
+    let result = if masked.external_ai_allowed && state.take_ai_allowance(&ai_day) {
         let mut coached = state
             .ai
             .coach_reply(CoachReplyInput {
@@ -258,7 +259,10 @@ pub async fn submit(
     .reduce(RiskLevel::max);
 
     // 6. External AI classification only on masked coached text (0 calls when gated).
-    let classified_level = if masked_raw.external_ai_allowed && masked_coached.external_ai_allowed {
+    let classified_level = if masked_raw.external_ai_allowed
+        && masked_coached.external_ai_allowed
+        && state.take_ai_allowance(&keys::ai_day(ctx.user_id()))
+    {
         state
             .ai
             .classify_reply_risk(RiskClassificationInput {

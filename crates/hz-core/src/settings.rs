@@ -148,6 +148,10 @@ pub const NUMBER_BOUNDS: &[(&str, Bounds)] = &[
     ("aiTimeoutMs", Bounds::new(1000, 120_000)),
     ("aiMaxTokens", Bounds::new(50, 65_536)),
     ("aiTemperature", Bounds::new(0, 2)),
+    ("aiMonthlyBudgetUsd", Bounds::new(0, 100_000)),
+    ("aiInputPriceUsd", Bounds::new(0, 1000)),
+    ("aiOutputPriceUsd", Bounds::new(0, 1000)),
+    ("aiMaxPerUserDaily", Bounds::new(5, 1000)),
 ];
 
 /// Process-wide live settings handle. Readers clone a snapshot and never hold
@@ -308,6 +312,22 @@ pub struct EditableSystemSettings {
     pub ai_timeout_ms: u32,
     pub ai_temperature: f64,
     pub ai_max_tokens: u32,
+    /// What the external AI may cost in one month (UTC, the month providers
+    /// bill), in US dollars; `0` sets no limit. Once the calls of the month
+    /// have cost that much, the AI is off until the next one, as if
+    /// `enableAi` were: letters and replies are held for staff, who read them
+    /// anyway. Needs both prices.
+    pub ai_monthly_budget_usd: f64,
+    /// What the provider charges for a million input tokens of `aiModel`, in
+    /// US dollars, as its price list states it.
+    pub ai_input_price_usd: f64,
+    /// The same for a million output tokens (a model's thinking is output).
+    pub ai_output_price_usd: f64,
+    /// How often in 24 hours one person may have the external AI asked: the
+    /// check of a letter or a reply, a suggestion and a translation count one
+    /// each. Beyond it what they write is handled as if the AI were off, so
+    /// nobody can use up the month for everyone.
+    pub ai_max_per_user_daily: u32,
     pub ai_thinking_level: String,
     pub ai_store_interactions: bool,
     pub ai_model: String,
@@ -411,6 +431,10 @@ impl EditableSystemSettings {
             ai_timeout_ms: 20_000,
             ai_temperature: 0.4,
             ai_max_tokens: 4096,
+            ai_monthly_budget_usd: 0.0,
+            ai_input_price_usd: 0.0,
+            ai_output_price_usd: 0.0,
+            ai_max_per_user_daily: 60,
             ai_thinking_level: "low".into(),
             ai_store_interactions: false,
             ai_model: "gemini-3.8-flash".into(),
@@ -581,6 +605,18 @@ impl EditableSystemSettings {
                     field,
                     &format!("range_{}_{}", bounds.min, bounds.max),
                 ));
+            }
+        }
+        // Without a price nothing would ever be spent, and the limit would
+        // only look like one.
+        if self.ai_monthly_budget_usd > 0.0 {
+            for (field, price) in [
+                ("aiInputPriceUsd", self.ai_input_price_usd),
+                ("aiOutputPriceUsd", self.ai_output_price_usd),
+            ] {
+                if price == 0.0 {
+                    errors.push(FieldError::new(field, "needed_for_budget"));
+                }
             }
         }
         if self.expanded_max_replies < self.default_max_replies {
@@ -862,6 +898,10 @@ pub struct AiSection {
     pub timeout_ms: Option<u32>,
     pub temperature: Option<f64>,
     pub max_tokens: Option<u32>,
+    pub monthly_budget_usd: Option<f64>,
+    pub input_price_usd: Option<f64>,
+    pub output_price_usd: Option<f64>,
+    pub max_per_user_daily: Option<u32>,
     pub thinking_level: Option<String>,
     pub store_interactions: Option<bool>,
     pub model: Option<String>,
@@ -1054,6 +1094,10 @@ impl SettingsFile {
         set!(s.ai_timeout_ms, self.ai.timeout_ms);
         set!(s.ai_temperature, self.ai.temperature);
         set!(s.ai_max_tokens, self.ai.max_tokens);
+        set!(s.ai_monthly_budget_usd, self.ai.monthly_budget_usd);
+        set!(s.ai_input_price_usd, self.ai.input_price_usd);
+        set!(s.ai_output_price_usd, self.ai.output_price_usd);
+        set!(s.ai_max_per_user_daily, self.ai.max_per_user_daily);
         set!(s.ai_thinking_level, self.ai.thinking_level);
         set!(s.ai_store_interactions, self.ai.store_interactions);
         set!(s.ai_model, self.ai.model);
@@ -1197,6 +1241,46 @@ mod tests {
         assert!(
             worst < 16 * 1024 * 1024,
             "worst-case letter detail {worst} bytes"
+        );
+    }
+
+    #[test]
+    fn a_monthly_ai_budget_needs_the_prices_it_is_counted_with() {
+        let s = EditableSystemSettings::factory();
+        assert_eq!(
+            (s.ai_monthly_budget_usd, s.ai_max_per_user_daily),
+            (0.0, 60)
+        );
+        let budget = s
+            .merged_with(&serde_json::json!({"aiMonthlyBudgetUsd": 70}))
+            .unwrap();
+        let Err(SettingsError::Invalid(errors)) = budget.validate() else {
+            panic!("expected errors")
+        };
+        assert_eq!(
+            errors,
+            [
+                FieldError::new("aiInputPriceUsd", "needed_for_budget"),
+                FieldError::new("aiOutputPriceUsd", "needed_for_budget"),
+            ]
+        );
+        let priced = budget
+            .merged_with(&serde_json::json!({"aiInputPriceUsd": 3.3, "aiOutputPriceUsd": 16.5}))
+            .unwrap();
+        assert!(priced.validate().is_ok());
+        let file = SettingsFile::parse(
+            "[ai]\nmonthly_budget_usd = 12.5\ninput_price_usd = 0.3\noutput_price_usd = 2.5\nmax_per_user_daily = 20\n",
+        )
+        .unwrap()
+        .apply_to(&s);
+        assert_eq!(
+            (
+                file.ai_monthly_budget_usd,
+                file.ai_input_price_usd,
+                file.ai_output_price_usd,
+                file.ai_max_per_user_daily
+            ),
+            (12.5, 0.3, 2.5, 20)
         );
     }
 

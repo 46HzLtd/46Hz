@@ -22,7 +22,7 @@ use hz_scheduler::{Clock, ManualClock, Scheduler};
 use hz_storage::testing;
 use hz_storage::{
     AdminLetterDetail, AdminLetterPage, AdminLetterQuery, AdminReplyDetail, AdminReplyPage,
-    AdminReplyQuery, AdminUserRow, ApplySealedRawComment, ApplySealedRawLetter,
+    AdminReplyQuery, AdminUserRow, AiUsageMonth, ApplySealedRawComment, ApplySealedRawLetter,
     ApplySealedRawReply, BuildBundleFn, CompletePendingComment, CompletePendingLetter,
     CompletePendingReply, ComplianceCandidate, ConfirmDraft, CounselLetterDetail, CounselLetterRow,
     CounselQuery, DashboardMetrics, DataContractReport, DeleteLetterOutcome, DeletedMailbox,
@@ -546,6 +546,16 @@ impl StorageEngine for TestStorage {
         self.inner()
             .revoke_staff_token(token_digest, expires_at)
             .await
+    }
+    async fn add_ai_usage(
+        &self,
+        used: AiUsageMonth,
+        now: DateTime<Utc>,
+    ) -> StorageResult<AiUsageMonth> {
+        self.inner().add_ai_usage(used, now).await
+    }
+    async fn list_ai_usage(&self, months: u32) -> StorageResult<Vec<AiUsageMonth>> {
+        self.inner().list_ai_usage(months).await
     }
     async fn list_staff_token_revocations(
         &self,

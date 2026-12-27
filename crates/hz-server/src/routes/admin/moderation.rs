@@ -306,6 +306,7 @@ async fn reply_response(
             &target_locale,
             MaskKind::Reply,
             SourceMasking::Unknown,
+            None,
         )
         .await;
     }

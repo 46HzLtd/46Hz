@@ -21,8 +21,9 @@ pub fn routes() -> Router<AppState> {
     responses((status = 200, description = "Live public configuration", body = PublicConfig))
 )]
 pub async fn public_config(State(state): State<AppState>) -> Json<PublicConfig> {
+    // With the month's AI budget used up no helper is offered.
     Json(PublicConfig::from_settings(
-        &state.settings(),
+        &state.ai_settings(),
         locale_options(false),
     ))
 }

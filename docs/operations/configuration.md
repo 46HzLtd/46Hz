@@ -65,6 +65,19 @@
 - `AI_PROVIDER`는 설정 화면의 선택보다 먼저예요. 화면에서 고르려면 정하지 마세요(고르기 전에는 `gemini`예요).
 - 고른 외부 AI 공급자에 함께 쓰는 이름: `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`
 
+#### 한 달 한도
+
+외부 AI에 쓰는 돈의 한도예요. `/admin/settings`의 AI 탭이나 `settings.toml`의 `[ai]`에서 정해요.
+
+- `monthly_budget_usd`: 한 달 한도(달러). `0`(기본)이면 한도가 없어요.
+- `input_price_usd`, `output_price_usd`: 입력과 출력 100만 토큰의 값(달러). 공급자의 가격표에서 쓰는 모델과 리전의 값을 찾아 적어요. 한도를 정하려면 둘 다 있어야 해요. 모델이나 리전을 바꾸면 이 값도 바꿔요.
+- `max_per_user_daily`: 한 사람이 24시간 동안 AI에 맡길 수 있는 횟수(기본 60). 넘으면 그 사람의 글은 AI 없이 처리해요. 거절하지는 않아요.
+- 서버는 부를 때마다 공급자가 알려 준 토큰 수를 세어 달마다 더해요. 누가 불렀는지는 남기지 않아요.
+- 달은 공급자의 청구서처럼 UTC로 세요. 한국 시간으로는 1일 오전 9시에 새로 시작해요.
+- 한도를 다 쓰면 다음 달까지 AI를 끈 것과 같아요. 편지와 답장은 그대로 오가고, 운영진이 직접 읽고 등급을 정해요([안전 검토](safety.md)). 운영 대시보드가 언제까지인지 알려 주고, 한도를 올려 저장하면 바로 풀려요.
+- 한도에 닿을 때 이미 보낸 호출은 끝까지 가요. 그래서 한두 번 부른 값만큼 넘을 수 있어요.
+- 금액은 적어 둔 값으로 셈해요. 세금은 들어 있지 않고 청구서와 조금 다를 수 있으니, 공급자의 콘솔에도 예산 알림을 걸어 두세요.
+
 ### 웹과 Compose 보조
 
 `HZ_SERVER_URL`, `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_BUILD_MODE`, `HZ_PUBLISH_ADDR`, `HZ_PORT`, `PORT`, `HZ_INDEXER_PORT`, `HZ_INDEXER_CONFIG_DIR`, `HZ_SEAL_KEYS_DIR`

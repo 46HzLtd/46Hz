@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use utoipa::ToSchema;
 
 use crate::domain::{ReplyType, RiskLevel, redacted_presence};
+use crate::settings::EditableSystemSettings;
 
 /// How a result was produced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -377,6 +378,38 @@ pub struct AiModelsListResult {
 
 // ───────────────────────────── trait ─────────────────────────────
 
+/// What one call to an external provider used, as the provider counts it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AiUsage {
+    pub input_tokens: u64,
+    /// With what the model thought: providers bill it as output.
+    pub output_tokens: u64,
+}
+
+impl AiUsage {
+    /// What it cost at the prices of `settings`, in millionths of a US
+    /// dollar, rounded up. A price per million tokens is a price in
+    /// millionths per token.
+    pub fn cost_micro_usd(self, settings: &EditableSystemSettings) -> u64 {
+        #[allow(clippy::cast_precision_loss)] // far below 2^53 tokens
+        let cost = self.input_tokens as f64 * settings.ai_input_price_usd
+            + self.output_tokens as f64 * settings.ai_output_price_usd;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped, not negative
+        let micro = cost.ceil().clamp(0.0, 1e15) as u64;
+        micro
+    }
+}
+
+/// The account of a month's calls to the external provider
+/// (`aiMonthlyBudgetUsd`). `hz-ai` asks it before a call and tells it what
+/// every call used; `hz-server` keeps it.
+#[async_trait]
+pub trait AiMeter: Send + Sync + 'static {
+    /// The budget of this month is used up: no further call until the next.
+    fn is_spent(&self, settings: &EditableSystemSettings) -> bool;
+    async fn record(&self, usage: AiUsage);
+}
+
 /// The AI middleware. Implementations must:
 /// - read live settings at the start of every call;
 /// - never return `RiskLevel::Normal` unless a real LLM classification
@@ -437,6 +470,25 @@ pub trait AiMiddleware: Send + Sync + 'static {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_call_costs_what_the_price_list_says_rounded_up() {
+        let mut settings = EditableSystemSettings::factory();
+        let usage = AiUsage {
+            input_tokens: 1_500,
+            output_tokens: 801,
+        };
+        assert_eq!(usage.cost_micro_usd(&settings), 0, "no price, no cost");
+        settings.ai_input_price_usd = 3.3;
+        settings.ai_output_price_usd = 16.5;
+        // 1,500 x 3.3 + 801 x 16.5 = 18,166.5 millionths of a dollar.
+        assert_eq!(usage.cost_micro_usd(&settings), 18_167);
+        let huge = AiUsage {
+            input_tokens: u64::MAX,
+            output_tokens: u64::MAX,
+        };
+        assert_eq!(huge.cost_micro_usd(&settings), 1_000_000_000_000_000);
+    }
 
     #[test]
     fn metrics_serialize_integers_without_fraction() {
