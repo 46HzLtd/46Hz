@@ -791,6 +791,20 @@ pub async fn drop_staff_access_log_table(storage: &SqlStorage) -> StorageResult<
     Ok(())
 }
 
+/// Takes the table of the AI's cost away, so that writing to it fails as on a
+/// database in trouble, or brings it back with its rows.
+pub async fn hide_ai_usage_table(storage: &SqlStorage, hidden: bool) -> StorageResult<()> {
+    let (from, to) = if hidden {
+        ("ai_usage_months", "ai_usage_months_hidden")
+    } else {
+        ("ai_usage_months_hidden", "ai_usage_months")
+    };
+    sqlx::raw_sql(&format!("ALTER TABLE {from} RENAME TO {to}"))
+        .execute(storage.pool())
+        .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::TimeDelta;

@@ -12,6 +12,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/api/endpoints", () => ({
   getAdminSettings: vi.fn(),
+  getAiUsage: vi.fn(() => new Promise(() => {})),
   getPublicConfig: vi.fn(),
   resetAdminSettings: vi.fn(),
   // The AI settings ask when they are on screen; here the answer never comes.

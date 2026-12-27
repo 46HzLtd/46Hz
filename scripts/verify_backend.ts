@@ -1553,7 +1553,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(health.status, "ok", "health status is ok");
     equal(health.service, "46hz-server", "service identifies a 46Hz server (the indexer relies on it)");
     check(typeof health.version === "string" && health.version.length > 0, "version reported", health);
-    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 24, "schema version >= 24 (authenticator apps for staff)", health);
+    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 25, "schema version >= 25 (the month's AI usage)", health);
     check(Number.isInteger(health.uptimeSeconds), "uptimeSeconds is an integer", health);
     if (ctx.spawned) {
       equal(health.dbEngine, ctx.spawned.engine, `database engine is ${ctx.spawned.engine}`);
@@ -2802,6 +2802,26 @@ async function verify(ctx: Context): Promise<void> {
       422,
       "VALIDATION_FAILED",
       "invalid settings are refused"
+    );
+    // The month's account of the external AI: for ADMIN alone, and numbers only.
+    expectError(await get("/api/v1/admin/ai/usage", mod), 403, "FORBIDDEN", "MODERATOR: AI usage");
+    const usage = expectStatus(await get("/api/v1/admin/ai/usage", { staff: ctx.admin }), 200, "ADMIN AI usage");
+    equal(Object.keys(usage.thisMonth).sort().join(), "calls,costUsd,inputTokens,month,outputTokens", "AI usage says how much, never who");
+    check(
+      /^\d{4}-\d{2}$/.test(usage.thisMonth.month) && usage.resetsAt.endsWith("-01T00:00:00.000Z") && Array.isArray(usage.earlier),
+      "AI usage counts by UTC month",
+      usage
+    );
+    if (ctx.offlineAi) equal([usage.thisMonth.calls, usage.spent].join(), "0,false", "without an AI key nothing is called or spent");
+    const unpriced = await http("PUT", "/api/v1/admin/settings", {
+      staff: ctx.admin,
+      body: { aiMonthlyBudgetUsd: 50, aiInputPriceUsd: 0, aiOutputPriceUsd: 0 }
+    });
+    expectError(unpriced, 422, "VALIDATION_FAILED", "a monthly AI limit without token prices is refused");
+    check(
+      ["aiInputPriceUsd/needed_for_budget", "aiOutputPriceUsd/needed_for_budget"].every((code) => fieldCodes(unpriced).includes(code)),
+      "the refusal names both prices",
+      fieldCodes(unpriced)
     );
     for (const badMonths of [23, 61]) {
       const badRetention = await http("PUT", "/api/v1/admin/settings", {

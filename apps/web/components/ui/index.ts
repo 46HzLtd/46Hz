@@ -31,6 +31,7 @@ export { EmptyState } from "@/components/ui/empty-state";
 export { ClosedEnvelope, OpenedEnvelope } from "@/components/ui/envelope";
 export { LetterSheet } from "@/components/ui/letter-sheet";
 export { WaveLine } from "@/components/ui/wave-line";
+export { NumberInput, type NumberInputProps } from "@/components/ui/number-input";
 export { CopyButton } from "@/components/ui/copy-button";
 export { ConfirmDialog, type ConfirmDialogProps } from "@/components/ui/confirm-dialog";
 export { PageSkeleton } from "@/components/ui/page-skeleton";

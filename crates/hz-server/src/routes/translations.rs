@@ -29,7 +29,7 @@ use crate::rate_limit::{RateRule, keys};
 use crate::routes::letters::ID_MAX;
 use crate::routes::pool::{is_minor, is_trust_restricted};
 use crate::state::AppState;
-use crate::translations::{SourceMasking, translate_cached_or_live};
+use crate::translations::{SourceMasking, take_translation, translate_cached_or_live};
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/v1/translations", post(translate_content))
@@ -162,14 +162,12 @@ pub async fn translate_content(
         mask_kind,
         SourceMasking::Unknown,
         || {
-            state
-                .rate_limiter
-                .enforce(
-                    &keys::translate(ctx.user_id()),
-                    RateRule::CoachReply,
-                    &settings,
-                )
-                .map(|_| ())
+            state.rate_limiter.enforce(
+                &keys::translate(ctx.user_id()),
+                RateRule::CoachReply,
+                &settings,
+            )?;
+            take_translation(&state, ctx.user_id())
         },
     )
     .await?;

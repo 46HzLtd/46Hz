@@ -27,6 +27,7 @@ import { useHzEvent } from "@/lib/events/provider";
 import { brandReplacements, useConfig } from "@/lib/config/provider";
 import { useI18n } from "@/lib/i18n/context";
 import { useHeadingFocus, usePageTitle } from "@/lib/use-page-title";
+import { formatDateWithYear } from "@/lib/utils";
 import { useSession } from "@/lib/session/provider";
 import { staffCanCounsel, staffCanModerate, staffRoleKey } from "@/lib/staff-roles";
 
@@ -87,7 +88,7 @@ function CounselorHome({ role }: { role: StaffRole }) {
 }
 
 function Dashboard({ role }: { role: StaffRole }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { config } = useConfig();
   const { staffCapabilities } = useSession();
   const dashboard = useApiQuery(
@@ -251,6 +252,17 @@ function Dashboard({ role }: { role: StaffRole }) {
             <strong className="mt-1 block">
               {t("admin.pendingMaskingCrisis", { count: String(data.pendingMaskingCrisis ?? 0) })}
             </strong>
+          ) : null}
+        </p>
+      ) : null}
+
+      {data.aiPausedUntil ? (
+        <p role="note" data-testid="ai-paused-notice" className={`mb-4 ${NOTE}`}>
+          {t("admin.aiPausedNotice", { when: formatDateWithYear(data.aiPausedUntil, locale) })}{" "}
+          {role === "ADMIN" ? (
+            <Link href="/admin/settings?tab=ai" className="inline-flex min-h-[44px] items-center font-semibold underline underline-offset-4">
+              {t("admin.aiPausedOpen")}
+            </Link>
           ) : null}
         </p>
       ) : null}

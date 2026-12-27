@@ -17,6 +17,7 @@ import type {
   AiModelsListRequest,
   AiModelsListResult,
   AiTestConnectionRequest,
+  AiUsageResponse,
   ClaimResponse,
   CoachRequest,
   CoachResponse,
@@ -583,6 +584,9 @@ export const testAiConnection = (body: AiTestConnectionRequest, o?: RequestOptio
     // An AI that does not answer is an answer too: 400 with `ok: false` and the reason.
     isAnswer: (json) => typeof (json as { ok?: unknown } | null)?.ok === "boolean"
   });
+
+/** `GET /admin/ai/usage` (ADMIN): what the external AI cost this month and before, against the limit. */
+export const getAiUsage = (o?: RequestOptions) => api<AiUsageResponse>("/admin/ai/usage", o);
 
 /** `POST /admin/ai/models` (ADMIN) */
 export const listAdminAiModels = (body: AiModelsListRequest, o?: RequestOptions) =>

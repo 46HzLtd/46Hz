@@ -9,7 +9,7 @@ use std::fmt;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use hz_core::ai::{AiModelOption, AiRefusal};
+use hz_core::ai::{AiModelOption, AiRefusal, AiUsage};
 use hz_core::domain::RedactedText;
 use regex::Regex;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
@@ -308,14 +308,64 @@ fn secret_header(value: String) -> Result<HeaderValue, AiError> {
     Ok(header)
 }
 
-/// Sends one structured-output request and returns the model's raw text.
+/// What a provider answered to one request.
+pub(crate) struct Answer {
+    /// What the call used, for the month's account.
+    pub usage: AiUsage,
+    /// The model's raw text, or why there is none to use: an answer that was
+    /// cut short, say, costs as much as a whole one.
+    pub text: Result<String, AiError>,
+}
+
+/// What a call may have used when nobody says: one token for every two bytes,
+/// more than any tokenizer makes of Korean or English text.
+fn tokens_of(bytes: usize) -> u64 {
+    u64::try_from(bytes.div_ceil(2)).unwrap_or(u64::MAX)
+}
+
+/// The most a request that timed out can have cost: the provider may have gone
+/// on, and billed, after nobody listened any more.
+pub(crate) fn worst_case(
+    cfg: &ResolvedConfig,
+    system: &str,
+    input: &str,
+    schema: &Schema,
+) -> AiUsage {
+    AiUsage {
+        input_tokens: tokens_of(system.len() + input.len() + schema.compact.len()),
+        output_tokens: u64::from(cfg.max_tokens),
+    }
+}
+
+/// The token counts of an answer: `usage` in each provider's own words. `None`
+/// when the server behind a custom endpoint leaves it out.
+fn read_usage(provider: Provider, data: &Value) -> Option<AiUsage> {
+    let usage = data.get("usage")?;
+    let count = |name: &str| usage.get(name).and_then(Value::as_u64);
+    let (input, output) = match provider {
+        // Gemini counts what the model thought beside its output.
+        Provider::Gemini => (
+            count("total_input_tokens")?,
+            count("total_output_tokens")?
+                .saturating_add(count("total_thought_tokens").unwrap_or(0)),
+        ),
+        Provider::OpenAi => (count("prompt_tokens")?, count("completion_tokens")?),
+        Provider::Bedrock => (count("inputTokens")?, count("outputTokens")?),
+    };
+    Some(AiUsage {
+        input_tokens: input,
+        output_tokens: output,
+    })
+}
+
+/// Sends one structured-output request. `Err` means that no answer came.
 pub(crate) async fn call(
     http: &reqwest::Client,
     cfg: &ResolvedConfig,
     system_instruction: &str,
     user_input: &str,
     schema: &Schema,
-) -> Result<String, AiError> {
+) -> Result<Answer, AiError> {
     if !cfg.is_configured() {
         return Err(AiError::Unconfigured(cfg.provider));
     }
@@ -426,13 +476,24 @@ pub(crate) async fn call(
         });
     }
     let bytes = read_capped(&mut response, MAX_RESPONSE_BYTES, false).await?;
-    let data: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| AiError::InvalidResponse("response body is not JSON".into()))?;
-    match provider {
-        Provider::Gemini => extract_interaction_output_text(&data),
-        Provider::OpenAi => extract_chat_output_text(&data),
-        Provider::Bedrock => extract_converse_output_text(&data),
-    }
+    let data = serde_json::from_slice::<Value>(&bytes);
+    let usage = data
+        .as_ref()
+        .ok()
+        .and_then(|data| read_usage(provider, data))
+        .unwrap_or_else(|| AiUsage {
+            output_tokens: tokens_of(bytes.len()),
+            ..worst_case(cfg, system_instruction, user_input, schema)
+        });
+    let text = match &data {
+        Err(_) => Err(AiError::InvalidResponse("response body is not JSON".into())),
+        Ok(data) => match provider {
+            Provider::Gemini => extract_interaction_output_text(data),
+            Provider::OpenAi => extract_chat_output_text(data),
+            Provider::Bedrock => extract_converse_output_text(data),
+        },
+    };
+    Ok(Answer { usage, text })
 }
 
 /// Fetches the live text-generation model list from the configured provider.

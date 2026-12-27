@@ -167,6 +167,15 @@ timeout_ms = 20000
 temperature = 0.4
 # Safe within both Gemini and Amazon Bedrock Nova (5,120 output cap); gemini-4-argon raises its own floor.
 max_tokens = 4096
+# What the external AI may cost in one month (UTC, as providers bill), in US dollars; 0 sets no limit. At the limit the
+# AI is off until the next month and staff read everything themselves, as they do anyway. Both prices are needed then:
+# what the provider's price list states for a million tokens of the model above.
+monthly_budget_usd = 0
+input_price_usd = 0
+output_price_usd = 0
+# How often in 24 hours one person may have the AI asked (the check of a letter or a reply, a suggestion, a translation).
+# Beyond it what they write is handled as if the AI were off.
+max_per_user_daily = 60
 thinking_level = "low"        # minimal | low | medium | high (Gemini only)
 store_interactions = false    # Gemini only; off by default to minimize external retention
 

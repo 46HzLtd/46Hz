@@ -17,7 +17,7 @@ use crate::api::admin::{
     OperationsReportResponse, OperationsSatisfactionSummary,
 };
 use crate::api::common::ErrorBody;
-use crate::api::rfc3339;
+use crate::api::{rfc3339, rfc3339_opt};
 use crate::auth::Moderator;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::query_pairs;
@@ -128,6 +128,7 @@ pub async fn dashboard(
         active_counselors: Some(metrics.active_counselors),
         pending_masking_count: Some(metrics.pending_masking_count),
         pending_masking_crisis: Some(metrics.pending_masking_crisis),
+        ai_paused_until: rfc3339_opt(state.ai_paused_until()),
         emotion_radar: retired_emotion_radar(),
         calendar,
         generated_at: rfc3339(now),

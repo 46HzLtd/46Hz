@@ -5,6 +5,7 @@
 //! | `GET /api/v1/admin/settings` | live settings redacted (`aiApiKey` `********` when set), factory defaults, form options, the bounds `PUT` validates |
 //! | `PUT /api/v1/admin/settings` | sparse camelCase patch (256 KiB body limit); `unknown_field` / `type` / bounds as field codes; `********` keeps the stored key; DB row + audit in one transaction, then the override file, then the live swap |
 //! | `POST /api/v1/admin/settings/reset` | back to factory ← `settings.toml`; audit `SYSTEM_SETTINGS_RESET` |
+//! | `GET /api/v1/admin/ai/usage` | what the external AI cost this month and before, against `aiMonthlyBudgetUsd` ([`crate::ai_budget`]) |
 //! | `POST /api/v1/admin/ai/test-connection` | probe unsaved values; `200` when ok else `400`, body = the probe result |
 //!
 //! Secrets never leave the server: responses, logs and audit reasons carry
@@ -16,7 +17,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use hz_core::EditableSystemSettings;
 use hz_core::ai::{
-    AiConnectionOverrides, AiConnectionTestResult, AiEnvironment, AiModelOption,
+    AiConnectionOverrides, AiConnectionTestResult, AiEnvironment, AiMeter, AiModelOption,
     AiModelsListResult, AiRefusal,
 };
 use hz_core::domain::{SUPPORTED_LOCALES, SUPPORTED_THEMES};
@@ -28,10 +29,11 @@ use serde_json::Value;
 use utoipa::OpenApi;
 
 use crate::api::admin::{
-    AdminSettingsResponse, AiModelsListRequest, AiTestConnectionRequest, SettingsOptions,
-    SettingsSavedResponse,
+    AdminSettingsResponse, AiModelsListRequest, AiMonthUsage, AiTestConnectionRequest,
+    AiUsageResponse, SettingsOptions, SettingsSavedResponse,
 };
 use crate::api::common::ErrorBody;
+use crate::api::rfc3339;
 use crate::auth::Admin;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{JsonBody, JsonObject, SETTINGS_BODY_LIMIT};
@@ -48,6 +50,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/admin/settings/reset", post(reset_settings))
         .route("/api/v1/admin/ai/test-connection", post(test_connection))
         .route("/api/v1/admin/ai/models", post(list_ai_models))
+        .route("/api/v1/admin/ai/usage", get(ai_usage))
 }
 
 fn strings(list: &[&str]) -> Vec<String> {
@@ -274,6 +277,38 @@ pub async fn list_ai_models(
     Json(state.ai.list_models(overrides).await)
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/ai/usage",
+    tag = "admin",
+    operation_id = "getAiUsage",
+    security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "Calls, tokens and cost of the external AI this month (UTC) and up to eleven months before, with the live limit", body = AiUsageResponse),
+        (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
+        (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody)
+    )
+)]
+pub async fn ai_usage(
+    Admin(_admin): Admin,
+    State(state): State<AppState>,
+) -> ApiResult<Json<AiUsageResponse>> {
+    let (settings, this_month) = (state.settings(), state.ai_budget.this_month());
+    let earlier = state.storage.list_ai_usage(12).await?;
+    Ok(Json(AiUsageResponse {
+        this_month: AiMonthUsage::from(&this_month),
+        budget_usd: settings.ai_monthly_budget_usd,
+        spent: state.ai_budget.is_spent(&settings),
+        resets_at: rfc3339(crate::ai_budget::next_month(state.now())),
+        earlier: earlier
+            .iter()
+            .filter(|m| m.month != this_month.month)
+            .take(11)
+            .map(AiMonthUsage::from)
+            .collect(),
+    }))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -281,7 +316,8 @@ pub async fn list_ai_models(
         put_settings,
         reset_settings,
         test_connection,
-        list_ai_models
+        list_ai_models,
+        ai_usage
     ),
     components(schemas(
         AdminSettingsResponse,
@@ -294,6 +330,8 @@ pub async fn list_ai_models(
         AiModelsListRequest,
         AiModelOption,
         AiModelsListResult,
+        AiMonthUsage,
+        AiUsageResponse,
         EditableSystemSettings,
         Bounds
     ))

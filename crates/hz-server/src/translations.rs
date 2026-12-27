@@ -27,6 +27,7 @@ use hz_storage::NewContentTranslation;
 use crate::api::translations::{ContentTranslationView, TranslateContentResponse};
 use crate::error::{ApiError, ApiResult};
 use crate::pii;
+use crate::rate_limit::keys;
 use crate::state::AppState;
 
 /// Where a text that is about to be translated was masked.
@@ -149,7 +150,7 @@ where
     // 3. Enforce caller rate limit only on a genuine AI cache miss.
     on_cache_miss()?;
 
-    let settings = state.settings();
+    let settings = state.ai_settings();
     if external_ai_blocked(state) || !settings.enable_ai || !settings.enable_ai_translation {
         return Err(ApiError::new(ErrorCode::AiUnavailable));
     }
@@ -218,12 +219,24 @@ where
     })
 }
 
+/// Takes a live translation from the daily AI allowance of a person; beyond it
+/// there is none, as with the AI off.
+pub fn take_translation(state: &AppState, user_id: &str) -> ApiResult<()> {
+    if state.take_ai_allowance(&keys::ai_day(user_id)) {
+        Ok(())
+    } else {
+        Err(ApiError::new(ErrorCode::AiUnavailable))
+    }
+}
+
 /// Fail-safe auto-translation for:
 /// 1. Non-Korean letters on preview/confirm (to `ko_KR`), and
 /// 2. Approved/counselor replies to a letter (to the letter author's language).
 ///
 /// Never fails the caller's request: returns `None` if already in the target
-/// language, if AI translation is disabled/unconfigured/gated, or on error.
+/// language, if AI translation is disabled/unconfigured/gated, or on error. A
+/// live call for what a person just wrote comes out of their daily AI
+/// allowance (`person`, a user id); `None` when staff caused it.
 #[allow(clippy::too_many_arguments)]
 pub async fn auto_translate_best_effort(
     state: &AppState,
@@ -234,11 +247,12 @@ pub async fn auto_translate_best_effort(
     target_locale: &str,
     mask_kind: MaskKind,
     masking: SourceMasking,
+    person: Option<&str>,
 ) -> Option<ContentTranslationView> {
     if external_ai_blocked(state) || !needs_translation(source_text, target_locale) {
         return None;
     }
-    let settings = state.settings();
+    let settings = state.ai_settings();
     if !settings.enable_ai || !settings.enable_ai_translation {
         return None;
     }
@@ -251,7 +265,10 @@ pub async fn auto_translate_best_effort(
         target_locale,
         mask_kind,
         masking,
-        || Ok(()),
+        || match person {
+            Some(id) => take_translation(state, id),
+            None => Ok(()),
+        },
     )
     .await
     {

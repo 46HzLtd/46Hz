@@ -162,6 +162,7 @@ fn admin_routes() -> Vec<Route> {
             Some(json!({})),
             Admin,
         ),
+        route(Method::GET, "/api/v1/admin/ai/usage", None, Admin),
         route(
             Method::POST,
             "/api/v1/admin/compliance-packet",

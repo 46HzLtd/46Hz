@@ -661,6 +661,11 @@ pub struct DashboardResponse {
     /// servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_masking_crisis: Option<i64>,
+    /// The month's AI budget is used up: the AI is off until this moment, and
+    /// staff read and judge everything themselves. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(format = DateTime)]
+    pub ai_paused_until: Option<String>,
     pub emotion_radar: EmotionRadar,
     /// Letters per local day of `month` (default: the current month).
     pub calendar: CalendarMonth,
@@ -1561,6 +1566,50 @@ pub struct SettingsOptions {
     pub gemini_models: Vec<String>,
     pub locales: Vec<String>,
     pub themes: Vec<String>,
+}
+
+/// What the calls to the external AI used in one month (UTC, as providers
+/// bill). Numbers only: nothing says who caused a call.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AiMonthUsage {
+    /// `YYYY-MM`.
+    pub month: String,
+    pub calls: i64,
+    pub input_tokens: i64,
+    /// With what the model thought, which providers bill as output.
+    pub output_tokens: i64,
+    /// US dollars, at the prices of the settings when each call was made.
+    pub cost_usd: f64,
+}
+
+impl From<&hz_storage::AiUsageMonth> for AiMonthUsage {
+    fn from(month: &hz_storage::AiUsageMonth) -> Self {
+        Self {
+            month: month.month.clone(),
+            calls: month.calls,
+            input_tokens: month.input_tokens,
+            output_tokens: month.output_tokens,
+            cost_usd: crate::ai_budget::usd(month.cost_micro_usd),
+        }
+    }
+}
+
+/// `GET /admin/ai/usage`: what the external AI cost, against the limit
+/// (`aiMonthlyBudgetUsd`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AiUsageResponse {
+    pub this_month: AiMonthUsage,
+    /// The live `aiMonthlyBudgetUsd`; `0` sets no limit.
+    pub budget_usd: f64,
+    /// The budget is used up: the AI is off until `resetsAt`.
+    pub spent: bool,
+    /// The first moment of the next month (UTC).
+    #[schema(format = DateTime)]
+    pub resets_at: String,
+    /// The months before, newest first, at most eleven.
+    pub earlier: Vec<AiMonthUsage>,
 }
 
 /// `GET /admin/settings` (`aiApiKey` is `********` when set, else `""`).

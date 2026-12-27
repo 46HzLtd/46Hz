@@ -23,6 +23,7 @@ use hz_storage::{DynStorage, SqlStorage, StorageError};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
+use crate::ai_budget::AiBudget;
 use crate::api::health::{HealthResponse, HealthStatus, SERVICE_NAME};
 use crate::asn::AsnTable;
 use crate::auth::StaffTokens;
@@ -118,23 +119,33 @@ impl AiSource {
         Self::Llm(Box::new(env))
     }
 
-    fn build(self, settings: &SharedSettings, operator_base_url: &str) -> Arc<dyn AiMiddleware> {
+    fn build(
+        self,
+        settings: &SharedSettings,
+        operator_base_url: &str,
+        budget: Arc<AiBudget>,
+    ) -> Arc<dyn AiMiddleware> {
         match self {
             Self::Ready(ai) => ai,
             Self::FromSettings(factory) => factory(settings.clone()),
             Self::Llm(env) => llm_engine(
                 settings.clone(),
                 (*env).with_operator_base_url(operator_base_url),
+                budget,
             ),
         }
     }
 }
 
-/// [`LlmMiddleware`] over `settings`, with the boot log of its state (no key
-/// values, URLs or other secrets).
-fn llm_engine(settings: SharedSettings, env: AiEnv) -> Arc<dyn AiMiddleware> {
+/// [`LlmMiddleware`] over `settings`, counting its calls into `budget`, with
+/// the boot log of its state (no key values, URLs or other secrets).
+fn llm_engine(
+    settings: SharedSettings,
+    env: AiEnv,
+    budget: Arc<AiBudget>,
+) -> Arc<dyn AiMiddleware> {
     let saved = hz_core::settings::snapshot(&settings);
-    let engine = LlmMiddleware::new(settings, env.clone());
+    let engine = LlmMiddleware::new(settings, env.clone()).with_meter(budget);
     let resolved = engine.resolved_config();
     if !saved.ai_api_key.is_empty() && saved.ai_default_provider != resolved.provider.as_str() {
         tracing::warn!(
@@ -385,10 +396,13 @@ pub async fn build_state(
         Arc::new(AsnTable::load(&config.asn_data_path))
     };
     let settings = store.shared();
-    let ai = ai.build(&settings, store.operator_ai_base_url());
+    let ai_budget =
+        Arc::new(AiBudget::load(storage.clone(), options.clock.clone(), settings.clone()).await?);
+    let ai = ai.build(&settings, store.operator_ai_base_url(), ai_budget.clone());
     Ok(AppState {
         storage,
         ai,
+        ai_budget,
         settings,
         settings_store: Arc::new(store),
         bus: EventBus::default(),

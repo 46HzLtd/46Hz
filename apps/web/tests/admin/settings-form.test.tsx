@@ -8,6 +8,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   updateAdminSettings: vi.fn(),
   resetAdminSettings: vi.fn(),
   // The AI settings ask when they are on screen; here the answer never comes.
+  getAiUsage: vi.fn(() => new Promise(() => {})),
   testAiConnection: vi.fn(() => new Promise(() => {}))
 }));
 
@@ -244,7 +245,8 @@ describe("AdminSettingsForm", () => {
     const offStep = { ...SETTINGS, aiTimeoutMs: 1250 };
     await renderForm(true, {}, { ...RESPONSE, settings: offStep });
     const timeout = container.querySelector('input[name="aiTimeoutMs"]') as HTMLInputElement;
-    expect(timeout.validity.stepMismatch).toBe(true);
+    // Nor does the browser call it wrong, which would paint the field red.
+    expect(timeout.validity.valid).toBe(true);
     await submitForm();
     expect(updateAdminSettings).toHaveBeenCalledTimes(1);
     expect(vi.mocked(updateAdminSettings).mock.calls[0][0].aiTimeoutMs).toBe(1250);

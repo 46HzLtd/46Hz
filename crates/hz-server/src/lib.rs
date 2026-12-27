@@ -43,6 +43,7 @@
 //! hold-everything fail-safe.
 
 pub mod access_log;
+pub mod ai_budget;
 pub mod ai_fallback;
 pub mod api;
 pub mod asn;
