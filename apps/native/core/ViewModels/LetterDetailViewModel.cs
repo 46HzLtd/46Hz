@@ -187,7 +187,7 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     public partial bool IsOffline { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsDeleteLetterButton), nameof(CanCopyLetter))]
+    [NotifyPropertyChangedFor(nameof(ShowsDeleteLetterButton), nameof(CanCopyLetter), nameof(ReadingHoursText), nameof(HasReadingHours))]
     public partial bool IsAuthor { get; private set; }
 
     // ---- troubling retention (P8) ----
@@ -366,6 +366,11 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
 
     public bool ShowsNoRepliesYet => !HasReplies && !ArePeerRepliesClosed && !IsCounselorPool;
 
+    /// <summary>When staff read what its writer waits for, once the server says so; nothing for anyone else.</summary>
+    public string? ReadingHoursText => IsAuthor ? LetterPresentation.ReadingHours(I18n, _config) : null;
+
+    public bool HasReadingHours => ReadingHoursText is not null;
+
     public ObservableCollection<CommentItemViewModel> Comments { get; } = [];
 
     [ObservableProperty]
@@ -444,6 +449,8 @@ public sealed partial class LetterDetailViewModel : ViewModelBase, IRecipient<Hz
     {
         await _config.GetAsync();
         OnPropertyChanged(nameof(OriginNoticeText));
+        OnPropertyChanged(nameof(ReadingHoursText));
+        OnPropertyChanged(nameof(HasReadingHours));
         OnPropertyChanged(nameof(RetainedAppealText));
         OnPropertyChanged(nameof(DeleteConfirmMessage));
     }

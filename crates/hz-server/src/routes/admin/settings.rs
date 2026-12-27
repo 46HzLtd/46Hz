@@ -94,6 +94,7 @@ pub async fn get_settings(
             gemini_models: strings(SUPPORTED_GEMINI_MODELS),
             locales: strings(SUPPORTED_LOCALES),
             themes: strings(SUPPORTED_THEMES),
+            time_zone: super::calendar::default_time_zone().name().to_owned(),
         },
         ai_environment: state.ai.environment(),
         bounds: EditableSystemSettings::bounds(),

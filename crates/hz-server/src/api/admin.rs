@@ -1566,6 +1566,9 @@ pub struct SettingsOptions {
     pub gemini_models: Vec<String>,
     pub locales: Vec<String>,
     pub themes: Vec<String>,
+    /// The time zone `readingStart` and `readingEnd` are in (`HZ_TIMEZONE`, else
+    /// `Asia/Seoul`).
+    pub time_zone: String,
 }
 
 /// What the calls to the external AI used in one month (UTC, as providers

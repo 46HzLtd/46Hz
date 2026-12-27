@@ -549,4 +549,42 @@ describe("AdminSettingsForm", () => {
     expect(writeText.mock.calls[0][0]).toContain("[brand]");
     expect(copyBtn.textContent).toContain(translate("en_US", "admin.settingsCodePreviewCopied"));
   });
+
+  it("takes the days and times letters are read, and shows the sentence a writer gets", async () => {
+    vi.mocked(updateAdminSettings).mockImplementation(async (patch) => ({
+      aiApiKeyConfigured: true,
+      encryptsAtRest: false,
+      settings: { ...SETTINGS, ...patch } as SystemSettings
+    }));
+    await renderForm(true, {}, RESPONSE, "ko_KR", "letters");
+    const shown = () => container.querySelector('[data-testid="reading-preview"]')?.textContent;
+    const boxes = () => [...container.querySelectorAll<HTMLInputElement>('[role="group"] input[type="checkbox"]')].filter((box) => box.closest("fieldset"));
+    const time = async (name: string, value: string) => {
+      const input = container.querySelector(`input[name="${name}"]`) as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      return input;
+    };
+    expect(shown()).toBe(translate("ko_KR", "admin.settingsReadingUnset"));
+    expect(boxes().map((box) => box.closest("label")?.textContent)).toEqual(["월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"]);
+    // Whatever the order they are chosen in.
+    for (const index of [4, 0, 2]) await act(async () => boxes()[index].click());
+    await time("readingStart", "09:30");
+    expect(shown()).toContain("운영진은 월요일, 수요일, 금요일 오전 9:30부터 오후 6:00까지");
+
+    // Ending before it begins is refused here already.
+    const end = await time("readingEnd", "08:00");
+    expect(shown()).toBe("");
+    await submitForm();
+    expect(updateAdminSettings).not.toHaveBeenCalled();
+    expect(end.getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector("#readingEnd-error")?.textContent).toBe(translate("ko_KR", "admin.settingsReadingEndError"));
+
+    await time("readingEnd", "17:00");
+    await submitForm();
+    expect(vi.mocked(updateAdminSettings).mock.calls[0][0]).toMatchObject({ readingDays: "MON,WED,FRI", readingStart: "09:30", readingEnd: "17:00" });
+    expect(container.querySelector("pre")?.textContent).toContain('[reading]\ndays = "MON,WED,FRI"\nstart = "09:30"\nend = "17:00"');
+  });
 });

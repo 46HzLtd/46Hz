@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 
 use super::limits;
 use super::session::LocaleOption;
+use crate::routes::admin::calendar::default_time_zone;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -112,6 +113,25 @@ pub struct ConfigClaiming {
 #[serde(rename_all = "camelCase")]
 pub struct ConfigDelivery {
     pub delivery_delay_seconds: u32,
+    /// When staff read letters and replies (live `readingDays`,
+    /// `readingStart`, `readingEnd`): the screens of a writer say so. Absent
+    /// while no day is named, and from older servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading_hours: Option<ConfigReadingHours>,
+}
+
+/// Public holidays are not known here: never promise a moment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigReadingHours {
+    /// ISO 8601 weekday numbers in order: `1` is Monday, `7` Sunday.
+    pub days: Vec<u8>,
+    /// `HH:MM` in `timeZone`.
+    pub start: String,
+    /// `HH:MM`, later the same day.
+    pub end: String,
+    /// IANA name (`HZ_TIMEZONE`, else `Asia/Seoul`).
+    pub time_zone: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -320,6 +340,12 @@ impl PublicConfig {
             },
             delivery: ConfigDelivery {
                 delivery_delay_seconds: s.delivery_delay_seconds,
+                reading_hours: s.reading_hours().map(|hours| ConfigReadingHours {
+                    days: hours.days,
+                    start: hours.start,
+                    end: hours.end,
+                    time_zone: default_time_zone().name().to_owned(),
+                }),
             },
             session: ConfigSession {
                 migration_code_prefix: s.migration_code_prefix.clone(),
@@ -393,6 +419,21 @@ mod tests {
         // This build names its own repository.
         let stated = source_url().expect("the workspace states its repository");
         assert!(stated.starts_with(env!("CARGO_PKG_REPOSITORY")), "{stated}");
+    }
+
+    #[test]
+    fn reading_hours_are_absent_until_days_are_named() {
+        let mut s = EditableSystemSettings::factory();
+        let delivery = |s: &EditableSystemSettings| {
+            serde_json::to_value(PublicConfig::from_settings(s, Vec::new())).unwrap()["delivery"]
+                .clone()
+        };
+        assert!(delivery(&s).get("readingHours").is_none());
+        s.reading_days = "MON,TUE,WED,THU,FRI".into();
+        assert_eq!(
+            delivery(&s)["readingHours"],
+            serde_json::json!({"days": [1, 2, 3, 4, 5], "start": "09:00", "end": "18:00", "timeZone": default_time_zone().name()})
+        );
     }
 
     #[test]

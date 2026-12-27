@@ -9467,6 +9467,17 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "readingHours": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConfigReadingHours",
+                "description": "When staff read letters and replies (live `readingDays`,\n`readingStart`, `readingEnd`): the screens of a writer say so. Absent\nwhile no day is named, and from older servers."
+              }
+            ]
           }
         }
       },
@@ -9649,6 +9660,39 @@
             "format": "int32",
             "description": "Live `troublingRetentionMonths` (12..=36): troubling origin records and\nsealed copies of deleted troubling letters are retained for this many\nmonths from escalation.",
             "minimum": 0
+          }
+        }
+      },
+      "ConfigReadingHours": {
+        "type": "object",
+        "description": "Public holidays are not known here: never promise a moment.",
+        "required": [
+          "days",
+          "start",
+          "end",
+          "timeZone"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "ISO 8601 weekday numbers in order: `1` is Monday, `7` Sunday."
+          },
+          "end": {
+            "type": "string",
+            "description": "`HH:MM`, later the same day."
+          },
+          "start": {
+            "type": "string",
+            "description": "`HH:MM` in `timeZone`."
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "IANA name (`HZ_TIMEZONE`, else `Asia/Seoul`)."
           }
         }
       },
@@ -11613,6 +11657,21 @@
             "type": "string",
             "description": "The policy's effective date as `YYYY-MM-DD`, or empty.",
             "default": ""
+          },
+          "readingDays": {
+            "type": "string",
+            "description": "The weekdays on which staff read letters and replies: names of\n[`WEEKDAYS`] with commas between them. Blank (the default): nothing is\nsaid about when. The clients tell the writer, and outside these hours\npoint to the helplines as well. Nothing waits for them: an alert goes\nout at any hour.",
+            "default": ""
+          },
+          "readingEnd": {
+            "type": "string",
+            "description": "When it ends, later the same day.",
+            "default": "18:00"
+          },
+          "readingStart": {
+            "type": "string",
+            "description": "When reading begins on those days, `HH:MM` in the server's time zone\n(`HZ_TIMEZONE`).",
+            "default": "09:00"
           },
           "retentionAppealContact": {
             "type": "string",
@@ -15514,7 +15573,8 @@
           "thinkingLevels",
           "geminiModels",
           "locales",
-          "themes"
+          "themes",
+          "timeZone"
         ],
         "properties": {
           "aiProviders": {
@@ -15546,6 +15606,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "The time zone `readingStart` and `readingEnd` are in (`HZ_TIMEZONE`, else\n`Asia/Seoul`)."
           }
         }
       },
@@ -16415,6 +16479,9 @@
           "privacyOfficerName",
           "privacyOperatorName",
           "privacyPolicyEffectiveDate",
+          "readingDays",
+          "readingEnd",
+          "readingStart",
           "retentionAppealContact",
           "sseMaxStreamsPerIp",
           "staffAccessLogRetentionMonths",
@@ -16773,6 +16840,21 @@
             "type": "string",
             "description": "The policy's effective date as `YYYY-MM-DD`, or empty.",
             "default": ""
+          },
+          "readingDays": {
+            "type": "string",
+            "description": "The weekdays on which staff read letters and replies: names of\n[`WEEKDAYS`] with commas between them. Blank (the default): nothing is\nsaid about when. The clients tell the writer, and outside these hours\npoint to the helplines as well. Nothing waits for them: an alert goes\nout at any hour.",
+            "default": ""
+          },
+          "readingEnd": {
+            "type": "string",
+            "description": "When it ends, later the same day.",
+            "default": "18:00"
+          },
+          "readingStart": {
+            "type": "string",
+            "description": "When reading begins on those days, `HH:MM` in the server's time zone\n(`HZ_TIMEZONE`).",
+            "default": "09:00"
           },
           "retentionAppealContact": {
             "type": "string",

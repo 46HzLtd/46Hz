@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { ArrowRight, CheckCircle2, History, Inbox, Loader2, Send } from "lucide-react";
 import { DeleteReplyButton } from "@/components/delete-reply-button";
 import { LetterCard } from "@/components/letter-card";
+import { ReadingHours } from "@/components/reading-hours";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorPanel } from "@/components/ui/error-panel";
@@ -117,10 +118,13 @@ export function InboxView() {
           key={param}
           role="status"
           aria-live="polite"
-          className="animate-entry mb-6 flex items-center gap-2.5 rounded-xl border border-border/80 bg-surface p-4 text-xs font-medium text-foreground shadow-xs"
+          className="animate-entry mb-6 flex items-start gap-2.5 rounded-xl border border-border/80 bg-surface p-4 text-xs font-medium text-foreground shadow-xs"
         >
           <CheckCircle2 className="h-4 w-4 text-accent shrink-0" aria-hidden="true" />
-          <span>{t(bannerKey(param, params))}</span>
+          <div className="min-w-0">
+            <p>{t(bannerKey(param, params))}</p>
+            {param === "submitted" || param === "replySubmitted" ? <ReadingHours className="mt-1 text-muted-foreground" /> : null}
+          </div>
         </div>
       ))}
       <div role="status" aria-live="polite" className="sr-only">

@@ -99,6 +99,9 @@ pub const TEXT_BOUNDS: &[(&str, Bounds)] = &[
     ("privacyAiProcessorName", Bounds::new(0, 200)),
     ("privacyAiProcessingCountry", Bounds::new(0, 80)),
     ("privacyPolicyEffectiveDate", Bounds::new(0, 10)),
+    ("readingDays", Bounds::new(0, 27)),
+    ("readingStart", Bounds::new(5, 5)),
+    ("readingEnd", Bounds::new(5, 5)),
     ("aiModel", Bounds::new(1, 200)),
     ("aiApiKey", Bounds::new(0, 2048)),
     ("aiBaseUrl", Bounds::new(0, 500)),
@@ -219,6 +222,17 @@ pub struct EditableSystemSettings {
     pub sse_max_streams_per_ip: u32,
     /// Schumann Resonance buffer between approval and peer-visible delivery.
     pub delivery_delay_seconds: u32,
+    /// The weekdays on which staff read letters and replies: names of
+    /// [`WEEKDAYS`] with commas between them. Blank (the default): nothing is
+    /// said about when. The clients tell the writer, and outside these hours
+    /// point to the helplines as well. Nothing waits for them: an alert goes
+    /// out at any hour.
+    pub reading_days: String,
+    /// When reading begins on those days, `HH:MM` in the server's time zone
+    /// (`HZ_TIMEZONE`).
+    pub reading_start: String,
+    /// When it ends, later the same day.
+    pub reading_end: String,
     pub admin_login_max_requests: u32,
     pub admin_login_window_seconds: u32,
     /// Days newly issued unused sign-in words of a created or reset staff
@@ -390,6 +404,9 @@ impl EditableSystemSettings {
             claim_max_per_client: 12,
             sse_max_streams_per_ip: 128,
             delivery_delay_seconds: 2760,
+            reading_days: String::new(),
+            reading_start: DEFAULT_READING_START.into(),
+            reading_end: DEFAULT_READING_END.into(),
             admin_login_max_requests: 5,
             admin_login_window_seconds: 300,
             staff_enrollment_days: 7,
@@ -473,6 +490,9 @@ impl EditableSystemSettings {
             &mut self.privacy_ai_processing_region,
             &mut self.privacy_ai_processing_country,
             &mut self.privacy_policy_effective_date,
+            &mut self.reading_days,
+            &mut self.reading_start,
+            &mut self.reading_end,
         ] {
             let trimmed = value.trim();
             if trimmed.len() != value.len() {
@@ -487,6 +507,8 @@ impl EditableSystemSettings {
                 *value = fallback.to_owned();
             }
         };
+        restore(&mut self.reading_start, DEFAULT_READING_START);
+        restore(&mut self.reading_end, DEFAULT_READING_END);
         restore(&mut self.ai_system_prompt, DEFAULT_AI_SYSTEM_PROMPT);
         restore(
             &mut self.ai_prompt_risk_safety,
@@ -597,6 +619,18 @@ impl EditableSystemSettings {
         if !is_policy_date(self.privacy_policy_effective_date.trim()) {
             errors.push(FieldError::new("privacyPolicyEffectiveDate", "pattern"));
         }
+        if weekdays(&self.reading_days).is_none() {
+            errors.push(FieldError::new("readingDays", "weekdays"));
+        }
+        let (start, end) = (self.reading_start.trim(), self.reading_end.trim());
+        for (field, time) in [("readingStart", start), ("readingEnd", end)] {
+            if !is_clock_time(time) {
+                errors.push(FieldError::new(field, "time"));
+            }
+        }
+        if is_clock_time(start) && is_clock_time(end) && end <= start {
+            errors.push(FieldError::new("readingEnd", "not_after_start"));
+        }
 
         for (field, bounds) in NUMBER_BOUNDS {
             let value = wire.get(*field).and_then(serde_json::Value::as_f64);
@@ -652,6 +686,17 @@ impl EditableSystemSettings {
         i64::from(self.cookie_max_age_days) * 86_400
     }
 
+    /// When staff read what came in, once `readingDays` says so.
+    pub fn reading_hours(&self) -> Option<ReadingHours> {
+        let days = weekdays(&self.reading_days).filter(|days| !days.is_empty())?;
+        let (start, end) = (self.reading_start.trim(), self.reading_end.trim());
+        (is_clock_time(start) && is_clock_time(end) && start < end).then(|| ReadingHours {
+            days,
+            start: start.to_owned(),
+            end: end.to_owned(),
+        })
+    }
+
     /// The facts the public privacy policy states, in a fixed order (an audit
     /// note says when one of them changed, never what it became).
     pub fn privacy_policy_facts(&self) -> [&str; 7] {
@@ -665,6 +710,47 @@ impl EditableSystemSettings {
             self.privacy_policy_effective_date.trim(),
         ]
     }
+}
+
+/// The names `readingDays` takes, Monday first.
+pub const WEEKDAYS: [&str; 7] = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+const DEFAULT_READING_START: &str = "09:00";
+const DEFAULT_READING_END: &str = "18:00";
+
+/// When staff read what came in (`readingDays`, `readingStart`,
+/// `readingEnd`), in the server's time zone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadingHours {
+    /// ISO 8601 weekday numbers in order: `1` is Monday, `7` Sunday.
+    pub days: Vec<u8>,
+    /// `HH:MM`.
+    pub start: String,
+    /// `HH:MM`, later the same day.
+    pub end: String,
+}
+
+/// The ISO weekday numbers of a `readingDays` value, in order and each once.
+/// `None` when it names something that is no weekday.
+fn weekdays(value: &str) -> Option<Vec<u8>> {
+    if value.trim().is_empty() {
+        return Some(Vec::new());
+    }
+    let mut days = value
+        .split(',')
+        .map(|name| {
+            let name = name.trim().to_ascii_uppercase();
+            let position = WEEKDAYS.iter().position(|day| *day == name)?;
+            u8::try_from(position + 1).ok()
+        })
+        .collect::<Option<Vec<u8>>>()?;
+    days.sort_unstable();
+    days.dedup();
+    Some(days)
+}
+
+/// A time of day written `HH:MM`, `00:00` to `23:59`.
+fn is_clock_time(value: &str) -> bool {
+    value.len() == 5 && chrono::NaiveTime::parse_from_str(value, "%H:%M").is_ok()
 }
 
 /// Empty, or a calendar date written `YYYY-MM-DD` (`privacyPolicyEffectiveDate`).
@@ -723,6 +809,7 @@ pub struct SettingsFile {
     pub claiming: ClaimingSection,
     pub streaming: StreamingSection,
     pub delivery: DeliverySection,
+    pub reading: ReadingSection,
     pub security: SecuritySection,
     pub trust: TrustSection,
     pub staff: StaffSection,
@@ -789,6 +876,15 @@ pub struct StreamingSection {
 #[serde(default, deny_unknown_fields)]
 pub struct DeliverySection {
     pub delivery_delay_seconds: Option<u32>,
+}
+
+/// `[reading]`: when staff read letters and replies.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ReadingSection {
+    pub days: Option<String>,
+    pub start: Option<String>,
+    pub end: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -990,6 +1086,9 @@ impl SettingsFile {
             s.delivery_delay_seconds,
             self.delivery.delivery_delay_seconds
         );
+        set!(s.reading_days, self.reading.days);
+        set!(s.reading_start, self.reading.start);
+        set!(s.reading_end, self.reading.end);
         set!(
             s.admin_login_max_requests,
             self.security.admin_login.max_requests
@@ -1241,6 +1340,56 @@ mod tests {
         assert!(
             worst < 16 * 1024 * 1024,
             "worst-case letter detail {worst} bytes"
+        );
+    }
+
+    #[test]
+    fn reading_hours_are_said_once_days_are_named() {
+        let s = EditableSystemSettings::factory();
+        assert_eq!(s.reading_hours(), None, "nothing is said by default");
+        let file = SettingsFile::parse(
+            "[reading]\ndays = \"fri, MON,tue,WED,THU,mon\"\nstart = \"09:30\"\nend = \"18:00\"\n",
+        )
+        .unwrap()
+        .apply_to(&s);
+        assert!(file.validate().is_ok());
+        let weekdays = ReadingHours {
+            days: vec![1, 2, 3, 4, 5],
+            start: "09:30".into(),
+            end: "18:00".into(),
+        };
+        assert_eq!(file.reading_hours(), Some(weekdays));
+
+        for (days, start, end, expected) in [
+            ("MON,FUNDAY", "09:00", "18:00", ("readingDays", "weekdays")),
+            ("MON,,TUE", "09:00", "18:00", ("readingDays", "weekdays")),
+            ("MON", "24:00", "18:00", ("readingStart", "time")),
+            ("MON", "09:00", "6 PM.", ("readingEnd", "time")),
+            ("MON", "09:00", "09:00", ("readingEnd", "not_after_start")),
+            ("", "18:00", "09:00", ("readingEnd", "not_after_start")),
+        ] {
+            let bad = s
+                .merged_with(&serde_json::json!({"readingDays": days, "readingStart": start, "readingEnd": end}))
+                .unwrap();
+            let (field, code) = expected;
+            assert_eq!(
+                error_codes(&bad),
+                [(field.to_owned(), code.to_owned())],
+                "{days} {start} {end}"
+            );
+            assert_eq!(bad.reading_hours(), None, "{days} {start} {end}");
+        }
+        // Emptied times come back, so that naming days is enough.
+        let blank = s
+            .merged_with(
+                &serde_json::json!({"readingDays": " SUN ", "readingStart": "", "readingEnd": " "}),
+            )
+            .unwrap()
+            .normalized();
+        let sunday = blank.reading_hours().unwrap();
+        assert_eq!(
+            (sunday.days, sunday.start.as_str(), sunday.end.as_str()),
+            (vec![7], "09:00", "18:00")
         );
     }
 

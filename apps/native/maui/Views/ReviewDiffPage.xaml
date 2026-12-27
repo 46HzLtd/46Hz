@@ -60,6 +60,7 @@
                 </FlexLayout>
 
                 <Label Text="{Binding DeliveryNoteText}" Style="{StaticResource Muted}" />
+                <Label Text="{Binding ReadingHoursText}" IsVisible="{Binding HasReadingHours}" Style="{StaticResource Muted}" />
                 <!-- What is kept about this submission: plain text read before the button, never an alert. -->
                 <VerticalStackLayout Spacing="6" IsVisible="{Binding HasPreviewTranslationKo}">
                     <Label Text="{i18n:Translate Key=translation.koreanPreviewTitle}" />

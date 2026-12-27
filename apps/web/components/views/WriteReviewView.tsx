@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { OperatorTrustCard } from "@/components/operator-trust-card";
 import { OriginNotice } from "@/components/origin-notice";
+import { ReadingHours } from "@/components/reading-hours";
 import { ReviewEditor } from "@/components/review-editor";
 import { TranslatedContentBox } from "@/components/translated-content-box";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -229,10 +230,12 @@ export function WriteReviewView() {
                 {t("letter.counselorPoolNote")}
               </p>
             ) : null}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-muted-foreground">
-                {safetyRouted ? t("review.supportConnected") : t("review.moderationNotice")}
-              </span>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+              <div className="min-w-0 flex-1 basis-72 text-xs leading-relaxed text-muted-foreground">
+                <p>{safetyRouted ? t("review.supportConnected") : t("review.moderationNotice")}</p>
+                {/* A letter in danger leads to the helplines at once: nothing there about waiting. */}
+                {safetyRouted ? null : <ReadingHours className="mt-1" />}
+              </div>
               <SubmitButton pending={submitting} aria-describedby="letter-origin-notice">
                 {t("review.submit")}
               </SubmitButton>

@@ -104,6 +104,11 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
         ? F(LocaleKeys.ReviewDeliveryDelayNote, ("minutes", Math.Max(1, (int)Math.Ceiling(seconds / 60.0))))
         : T(LocaleKeys.ReviewModerationNotice);
 
+    /// <summary>When staff read it, once the server says so. Not beside a letter that leads to the helplines at once.</summary>
+    public string? ReadingHoursText => IsSafetyRouted ? null : LetterPresentation.ReadingHours(I18n, _config);
+
+    public bool HasReadingHours => ReadingHoursText is not null;
+
     /// <summary>What happens to the connection record of this letter (sealed, kept for the server's live
     /// <c>originRetentionMonths</c>), said once before the confirm button.</summary>
     public string OriginNoticeText => F(LocaleKeys.PrivacyOriginNotice, ("months", _config.OriginRetentionMonths));
@@ -143,6 +148,8 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
         OnPropertyChanged(nameof(CanConfirm));
         ConfirmCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(DeliveryNoteText));
+        OnPropertyChanged(nameof(ReadingHoursText));
+        OnPropertyChanged(nameof(HasReadingHours));
         OnPropertyChanged(nameof(OriginNoticeText));
         OnPropertyChanged(nameof(UnsentNoteText));
         OnPropertyChanged(nameof(HasUnsentNote));
@@ -174,6 +181,8 @@ public sealed partial class ReviewDiffViewModel : ViewModelBase, IRecipient<Lett
         OnPropertyChanged(nameof(FlaggedTerms));
         OnPropertyChanged(nameof(HasFlaggedTerms));
         OnPropertyChanged(nameof(IsSafetyRouted));
+        OnPropertyChanged(nameof(ReadingHoursText));
+        OnPropertyChanged(nameof(HasReadingHours));
         OnPropertyChanged(nameof(TagTexts));
         OnPropertyChanged(nameof(CanConfirm));
         ConfirmCommand.NotifyCanExecuteChanged();
