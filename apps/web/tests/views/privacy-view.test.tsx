@@ -334,6 +334,11 @@ describe("privacy policy", () => {
     for (const key of ["Cookies", "Ai", "Refuse", "Automatic", "Trust", "Report", "Minors", "SealedCopy", "Queue"]) {
       expect(changes(), key).toContain(en(`privacy.changes${key}`));
     }
+    // What came with the staff's authenticator app stands before the corrections of December.
+    for (const key of ["Title", "Lead", "SignIn", "WrongCode", "Cookie"]) {
+      expect(changes(), key).toContain(en(`privacy.changesStaff${key}`));
+    }
+    expect(changes().indexOf(en("privacy.changesStaffTitle"))).toBeLessThan(changes().indexOf(en("privacy.changesListTitle")));
     expect(changes()).not.toContain(en("privacy.changesOlder"));
     // The country is the operator's own fact: it counts as checked again only with the date they then state.
     for (const [policyEffectiveDate, aiProcessingRegion, told] of [

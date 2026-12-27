@@ -736,6 +736,9 @@ export function PrivacyView() {
         <>
           <p>{t("privacy.changesBody")}</p>
           {effectiveDate}
+          <SubHeading>{t("privacy.changesStaffTitle")}</SubHeading>
+          <p>{t("privacy.changesStaffLead")}</p>
+          <Bullets items={[t("privacy.changesStaffSignIn"), t("privacy.changesStaffWrongCode"), t("privacy.changesStaffCookie")]} />
           <SubHeading>{t("privacy.changesListTitle")}</SubHeading>
           <p>{t("privacy.changesListLead")}</p>
           <Bullets

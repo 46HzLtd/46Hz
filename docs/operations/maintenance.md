@@ -44,6 +44,7 @@
 새 판의 첫 시작이 데이터베이스를 올려요(마이그레이션). 한 번 올린 데이터베이스는 옛 판으로 열 수 없어요.
 
 - **먼저 백업해요**: 위의 `hz-server backup`(PostgreSQL은 `pg_dump`) 사본이 되돌아갈 유일한 길이에요. 되돌리면 백업 뒤에 들어온 글은 잃고, 백업 뒤에 이용자가 지운 편지함과 글은 되살아나요.
+  - 운영진 계정도 백업할 때로 돌아가요. 그 뒤에 비활성화한 계정과 바꾸기 전의 세 단어가 되살아나니, 되돌린 다음 비활성화와 초기화를 바로 다시 해요.
 - **미리 보기**: `hz-server migrate --dry-run [--env-file <경로>] [--json]`은 데이터베이스를 읽기만 해요.
   - 지금 스키마 버전과 적용할 마이그레이션을 보여 줘요.
   - `migrate`가 끝까지 가지 못할 때는 이유를 알리고 종료 코드 1로 끝나요.
@@ -54,10 +55,10 @@
 - **번역 캐시 (스키마 21)**: `content_translations`에 가린 편지와 답장의 번역문을 저장해요. 번역을 켜기 전에 AI 공급자와 처리방침을 확인하세요.
 - **익명 만족도 집계 (스키마 22)**: `anonymous_satisfaction_buckets`(UTC 일자·점수별 합산)와 `satisfaction_receipts`(중복 제출 방지)를 추가해요. 편지 본문이나 계정과 연결하지 않아요.
 - **본인 기록 요청 (스키마 23)**: 제공 근거에 본인의 요청(`SUBJECT_REQUEST`)을, `origin_records`에 `hold_only` 열을 더해요. 저장된 줄은 바뀌지 않아요. 새 판은 시작하자마자 `moderationLogRetentionMonths`가 지난 검토 이력과 `mailboxRetentionMonths` 넘게 닫혀 있던 빈 편지함을 지우니, 더 오래 두려면 옛 판을 멈춘 뒤, 처음 시작하기 전에 `settings.toml`에 적으세요. 옛 판은 이 두 설정이 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
-- **인증 앱과 자동 잠금 (스키마 24)**: `staff_accounts`에 인증 앱 열 세 개를, `staff_sessions` 표를 더해요. 올리고 나면 모든 운영진이 한 번 로그아웃되고, 다음 로그인에서 세 단어를 입력한 뒤 인증 앱을 등록해요. 미리 휴대폰에 앱을 설치하고 서버 시각이 맞는지 확인하세요([운영진 계정과 로그인](staff.md)). 옛 판은 `settings.toml`에 `idle_lock_minutes`가 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
+- **인증 앱과 자동 잠금 (스키마 24)**: `staff_accounts`에 인증 앱 열 세 개를, `staff_sessions` 표를 더해요. 올리고 나면 모든 운영진이 한 번 로그아웃되고, 다음 로그인에서 세 단어를 입력한 뒤 인증 앱을 등록해요. 미리 휴대폰에 앱을 설치하고 서버 시각이 맞는지 확인하세요([운영진 계정과 로그인](staff.md), Windows는 [점검표](../../deploy/windows/CHECKLIST.md) 5절). 아무도 로그인하지 않은 동안에는 위기 알림도 오지 않으니, 새 판이 시작하면 적어도 한 사람은 바로 로그인해요. 옛 판은 `settings.toml`에 `idle_lock_minutes`가 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
 - **AI 사용량 (스키마 25)**: 외부 AI를 부른 횟수, 토큰 수, 비용을 달마다 더하는 `ai_usage_months` 표를 더해요. 한도는 정해져 있지 않으니(`0`) 필요하면 `/admin/settings`의 AI 탭에서 토큰의 값과 함께 정하세요([설정](configuration.md#한-달-한도)). 옛 판은 `settings.toml`에 `[reading]`이나 `[ai]`의 새 값(`monthly_budget_usd`, `input_price_usd`, `output_price_usd`, `max_per_user_daily`)이 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
 - **콘솔 밖 알림 (스키마 26)**: 알림을 받는 운영진 브라우저(`staff_push_subscriptions`)와 서버의 알림 열쇠 쌍(`staff_push_key`)의 표를 더해요. 열쇠 쌍은 서버가 처음 쓸 때 스스로 만들어요. 알림 스위치를 이미 켜 둔 브라우저는 콘솔을 한 번 열면 이어지고, 아니면 `/admin/account`에서 켜요([운영진 계정과 로그인](staff.md#콘솔을-닫아도-오는-알림)).
-- **번호만으로 로그인 (스키마 27)**: 틀린 번호(`staff_wrong_codes`)와 운영진이 로그인한 브라우저(`staff_known_browsers`)의 표를 더해요. 인증 앱을 등록한 운영진은 앱의 번호만으로 로그인해요. 언제나 세 단어도 묻게 하려면 새 판을 시작하기 전에 `settings.toml`에 `[staff] code_alone = false`를 적거나, 시작한 뒤 `/admin/settings`의 보안 탭에서 꺼요([운영진 계정과 로그인](staff.md#틀린-번호를-막는-방법)). 올린 직후에는 기억한 브라우저가 없어서, 한 번 로그인할 때까지는 운영진의 브라우저도 처음 보는 브라우저로 세어요. 옛 판은 `settings.toml`에 `code_alone`이나 `code_ban_*`가 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
+- **번호만으로 로그인 (스키마 27)**: 틀린 번호(`staff_wrong_codes`)와 운영진이 로그인한 브라우저(`staff_known_browsers`)의 표를 더해요. 인증 앱을 등록한 운영진은 앱의 번호만으로 로그인해요. 언제나 세 단어도 묻게 하려면 새 판을 시작하기 전에 `settings.toml`에 이미 있는 `[staff]` 아래에 `code_alone = false` 한 줄을 더하거나(`[staff]`를 한 번 더 적으면 서버가 시작하지 않아요. 새 `hz-server config check`로 확인해요), 시작한 뒤 `/admin/settings`의 보안 탭에서 꺼요([운영진 계정과 로그인](staff.md#틀린-번호를-막는-방법)). 올린 직후에는 기억한 브라우저가 없어서, 한 번 로그인할 때까지는 운영진의 브라우저도 처음 보는 브라우저로 세어요. 옛 판은 `settings.toml`에 `code_alone`이나 `code_ban_*`가 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
 - **Windows Server에서의 순서**: [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 2절의 "업그레이드"를 따라요.
 
 ### 공개 전 판의 데이터베이스 (스키마 16 이하)
@@ -91,7 +92,7 @@
 ```
 
 - **하는 일**
-  - 원본 SQLite 파일을 읽기 트랜잭션 하나(같은 스냅숏)로 읽어 26개 테이블의 모든 줄을 PostgreSQL의 트랜잭션 하나에 넣어요.
+  - 원본 SQLite 파일을 읽기 트랜잭션 하나(같은 스냅숏)로 읽어 32개 테이블의 모든 줄을 PostgreSQL의 트랜잭션 하나에 넣어요.
   - 커밋하기 전에 테이블마다 줄 수와 내용 다이제스트, `INSERT ... RETURNING`으로 확인한 이벤트 테이블의 순서, 제공 대장 사슬의 끝(줄 번호와 해시)이 원본과 같은지, 그동안 원본이 바뀌지 않았는지 확인하고, 하나라도 어긋나면 전부 되돌려요.
   - 그때 대상에는 줄이 하나도 남지 않고(만든 스키마는 남을 수 있어요) 고친 뒤 다시 실행하면 돼요.
   - 원본은 읽기만 해요: `hz-server backup` 사본을 `--from`으로 줘도 `.sha256`이 그대로 맞아요.
@@ -106,7 +107,7 @@
   3. `HZ_DB_ENGINE`은 `embedded`인 채로 `DATABASE_URL`만 `config set --stdin`(또는 서버 관리 앱 Settings의 쓰기 전용 칸)으로 넣어요. 내장 엔진은 이 값을 쓰지 않아서 도는 서버는 달라지지 않아요.
   4. `transfer --dry-run`으로 미리 봐요. 원본(스키마 버전, 무결성, 외래 키, 제공 대장)과 대상(인코딩, 스키마, 비어 있는지)을 검사하고, 원본을 한 번 다 읽어 테이블별 줄 수와 PostgreSQL이 받지 않을 값(U+0000이 든 글 등)이 있는지 알려 줘요.
   5. 서비스를 멈추고 `transfer`를 실행해요. 서버가 응답하는 동안에는 거절해요(복사한 뒤에 쓰인 줄을 잃으니까요).
-     - 첫 줄 `transferred <줄 수> rows in 26 tables to PostgreSQL: verified and committed`, `target:`의 `DATABASE_URL` 출처(`environment file` 또는 `process environment`), `register:` 줄(`head: entry <번호> <해시>`, 비어 있으면 `register: empty (0 entries)`)을 확인해요.
+     - 첫 줄 `transferred <줄 수> rows in 32 tables to PostgreSQL: verified and committed`, `target:`의 `DATABASE_URL` 출처(`environment file` 또는 `process environment`), `register:` 줄(`head: entry <번호> <해시>`, 비어 있으면 `register: empty (0 entries)`)을 확인해요.
   6. `config set --stdin`으로 `HZ_DB_ENGINE=postgres`만 바꿔요(이때 `config set`이 데이터는 옮겨지지 않는다는 경고를 내요). **다른 값은 그대로 둬요.** `HZ_MIGRATION_CODE_PEPPER`, `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 편지함 열쇠, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
   7. 서비스를 시작하고 확인해요: `/api/v1/health`의 `dbEngine`이 `postgres`이고 `schemaVersion`이 그대로인지, `hz-server verify-register`가 5단계의 보고서와 같은 사슬의 끝을 출력하는지(대장이 비어 있으면 보고서는 `register: empty (0 entries)`이고 `verify-register`는 비어 있다고 알려요), `origin stats`의 건수가 같은지, 운영진이 세 단어로 로그인되는지.
 - **옮긴 뒤**
