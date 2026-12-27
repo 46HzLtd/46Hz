@@ -257,11 +257,14 @@ const PUBLIC_PRIVACY_KEYS: readonly string[] = [
   "preservationHoldDays",
   "retentionAppealContact",
   "staffAccessLogRetentionMonths",
+  "staffCodeAlone",
+  "staffCodeBanDays",
   "troublingRetentionMonths"
 ];
 /** The periods the public config states besides the origin months, with their settings bounds. */
 const PUBLIC_PRIVACY_PERIODS = [
   ["staffAccessLogRetentionMonths", 24, 60, 24],
+  ["staffCodeBanDays", 7, 365, 30],
   ["draftRetentionDays", 1, 30, 7],
   ["expiredMailboxLetterDays", 30, 730, 180],
   ["mailboxRetentionMonths", 6, 36, 12],
@@ -276,6 +279,7 @@ const PRIVACY_PLACEHOLDERS: readonly (readonly [string, readonly string[]])[] = 
   ["privacy.retentionTroubling", ["troublingMonths"]],
   ["privacy.retentionSealedCopy", ["troublingMonths"]],
   ["privacy.retentionStaffLog", ["staffLogMonths"]],
+  ["privacy.collectAddressStaff", ["staffCodeDays"]],
   ["privacy.retentionReviewLog", ["reviewLogMonths"]],
   ["privacy.retentionDraft", ["draftDays"]],
   ["privacy.retentionExpiredMailbox", ["expiredMailboxDays"]],
@@ -1603,6 +1607,7 @@ async function verify(ctx: Context): Promise<void> {
         `public privacy states ${key} in ${min}..${max} (${privacy[key]})`
       );
     }
+    check(typeof privacy.staffCodeAlone === "boolean", "public privacy says whether staff sign in with the code alone", privacy);
     check(!("udpProbeEnabled" in privacy), "public privacy no longer mentions the removed UDP origin probe");
     const factFields = [...PRIVACY_FACTS.map((fact) => fact.field), "aiProcessingRegion"];
     if (ctx.spawned) {
