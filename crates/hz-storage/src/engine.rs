@@ -230,6 +230,75 @@ impl std::fmt::Debug for StaffPushRecipient {
     }
 }
 
+/// The connection behind a sign-in with the code alone. Both are keyed digests
+/// the server makes: storage never sees the browser's id or the address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StaffCodeTry {
+    pub device_id: String,
+    pub address_id: String,
+}
+
+/// A try that was let through ([`StorageEngine::begin_staff_code_try`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StaffCodeTryBegun {
+    /// Takes it back when its code was right.
+    pub id: String,
+    /// Who signed in on this browser lately, whoever did last first.
+    pub accounts: Vec<String>,
+}
+
+/// How many wrong codes of a connection are too many (`staffCodeBan…`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StaffCodeLimits {
+    /// In a row on one browser.
+    pub device: u32,
+    /// From one address, on browsers nobody signed in on lately.
+    pub address: u32,
+    /// Of all of those together, whatever the address; and on the browsers of
+    /// one account.
+    pub total: u32,
+    /// Wrong codes and sign-ins at or before this time no longer count.
+    pub since: DateTime<Utc>,
+}
+
+/// Why a connection has to give the three words before it may sign in with
+/// the code alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaffCodeBan {
+    /// Too many wrong codes in a row on this browser.
+    Device,
+    /// Too many from this address.
+    Address,
+    /// Too many from everywhere: nobody unknown gets another guess.
+    Total,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaffCodeBanKind {
+    Address,
+    Device,
+    /// The browsers of a staff member, who signed in and mistyped too often:
+    /// they count as unknown.
+    Account,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StaffCodeBanEntry {
+    pub kind: StaffCodeBanKind,
+    /// The digest of the address or browser, or the account's id.
+    pub id: String,
+    pub wrong: i64,
+    pub last_at: DateTime<Utc>,
+}
+
+/// What is banned now (`staff_wrong_codes`), newest first within each kind.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StaffCodeBans {
+    /// Wrong codes nobody is known to be behind, from everywhere.
+    pub wrong: i64,
+    pub entries: Vec<StaffCodeBanEntry>,
+}
+
 /// What the calls to the external AI provider used in one calendar month
 /// (`ai_usage_months`): numbers only, never who caused a call.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -3037,6 +3106,52 @@ pub trait StorageEngine: Send + Sync + 'static {
     async fn delete_staff_push_subscription(&self, id: &str) -> StorageResult<()>;
     async fn delete_staff_push_subscriptions_of(&self, account_id: &str) -> StorageResult<()>;
     async fn mark_staff_push_sent(&self, id: &str, now: DateTime<Utc>) -> StorageResult<()>;
+    /// What keeps a connection from signing in with the code alone now, if
+    /// anything.
+    async fn staff_code_ban(
+        &self,
+        who: &StaffCodeTry,
+        limits: StaffCodeLimits,
+    ) -> StorageResult<Option<StaffCodeBan>>;
+    /// Counts a wrong code for the connection before its code is looked at,
+    /// one try after the other, unless it is banned.
+    async fn begin_staff_code_try(
+        &self,
+        who: &StaffCodeTry,
+        limits: StaffCodeLimits,
+        now: DateTime<Utc>,
+    ) -> StorageResult<Result<StaffCodeTryBegun, StaffCodeBan>>;
+    /// The code was right, or never judged.
+    async fn take_back_staff_code_try(&self, id: &str) -> StorageResult<()>;
+    /// `account_id` signed in on the browser, whichever way: it is known from
+    /// now on, its count starts again, and what was mistyped on it before is
+    /// the account's (as far as `limits.total` allows), no longer the
+    /// address's. From now on it is known as `next_device_id`: a copy of what
+    /// it kept until now is a stranger's.
+    async fn staff_signed_in_on(
+        &self,
+        device_id: &str,
+        next_device_id: &str,
+        account_id: &str,
+        limits: StaffCodeLimits,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()>;
+    /// Whether somebody who still may signed in on the browser after `since`.
+    async fn is_staff_browser_known(
+        &self,
+        device_id: &str,
+        since: DateTime<Utc>,
+    ) -> StorageResult<bool>;
+    async fn list_staff_code_bans(&self, limits: StaffCodeLimits) -> StorageResult<StaffCodeBans>;
+    /// Lifts one ban: its wrong codes still count in total, so nobody gets
+    /// more guesses by it. `None` forgets all of them. Returns how many.
+    async fn lift_staff_code_ban(
+        &self,
+        ban: Option<(StaffCodeBanKind, &str)>,
+    ) -> StorageResult<u64>;
+    /// Daemon 3: deletes the wrong codes and known browsers of `before`
+    /// and earlier. Returns how many were removed.
+    async fn purge_staff_wrong_codes(&self, before: DateTime<Utc>) -> StorageResult<u64>;
     /// Adds `used` to the row of its month and returns the month's new
     /// totals, those of other server instances included.
     async fn add_ai_usage(

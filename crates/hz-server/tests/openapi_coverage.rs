@@ -179,7 +179,8 @@ fn spec_route_list() -> Vec<Operation> {
         op("GET", "/support-resources"),
         op("GET", "/events/stream"),
         op("GET", "/events/letters/{id}"),
-        // Staff sign in with three generated words alone (no login id).
+        // Staff sign in with three generated words and the code of their
+        // authenticator app, or with the code alone (no login id).
         op("POST", "/admin/login"),
         op("POST", "/admin/login/code"),
         op("POST", "/admin/logout"),
@@ -201,6 +202,8 @@ fn spec_route_list() -> Vec<Operation> {
         op("PATCH", "/admin/staff/{id}"),
         op("POST", "/admin/staff/{id}/reset"),
         op("GET", "/admin/staff/{id}/events"),
+        op("GET", "/admin/code-bans"),
+        op("POST", "/admin/code-bans/lift"),
         op("GET", "/admin/dashboard"),
         op("GET", "/admin/operations-report"),
         op("GET", "/admin/letters"),
@@ -349,11 +352,13 @@ fn admin_request_body(method: &str, path: &str) -> Option<Value> {
 
 /// Routes a MODERATOR reaches: moderation, the counselor console, its own
 /// account, and the public sign-in routes (any caller). ADMIN-only and
-/// representative-only routes (`users`, `staff`, `settings`, `resources`,
-/// `access-log`, `requests`, `compliance-packet`) stay `403 FORBIDDEN`.
+/// representative-only routes (`users`, `staff`, `code-bans`, `settings`,
+/// `resources`, `access-log`, `requests`, `compliance-packet`) stay
+/// `403 FORBIDDEN`.
 fn moderator_may(path: &str) -> bool {
     !(path.starts_with("/api/v1/admin/users")
         || path.starts_with("/api/v1/admin/staff")
+        || path.starts_with("/api/v1/admin/code-bans")
         || path.starts_with("/api/v1/admin/settings")
         || path.starts_with("/api/v1/admin/ai/")
         || path.starts_with("/api/v1/admin/support-resources")

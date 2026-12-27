@@ -2,10 +2,11 @@
 //!
 //! | area | module | guard |
 //! |---|---|---|
-//! | three-word sign-in (login) / logout / session | [`session`] | public / optional staff |
+//! | sign-in (three words, the code of an authenticator app) / logout / session | [`session`] | public / optional staff |
 //! | my account (account details, rotate own three words) | [`account`] | any staff |
 //! | alerts outside the console for one's own browsers | [`push`] | any staff |
 //! | staff accounts (create, rename, role, enable/disable, reset, events) | [`staff`] | ADMIN |
+//! | connections banned from signing in with the code alone | [`code_bans`] | ADMIN |
 //! | dashboard (metrics, Emotion Climate Radar, calendar) | [`dashboard`] | ADMIN, MODERATOR |
 //! | letter & reply queues and details | [`content`] | ADMIN, MODERATOR |
 //! | moderation (`/moderate`, `/letters/{id}/risk`) | [`moderation`] | ADMIN, MODERATOR |
@@ -31,6 +32,7 @@
 pub mod access_log;
 pub mod account;
 pub mod calendar;
+pub mod code_bans;
 pub mod compliance;
 pub mod content;
 pub mod counsel;
@@ -62,6 +64,7 @@ pub fn routes() -> Router<AppState> {
         .merge(account::routes())
         .merge(push::routes())
         .merge(staff::routes())
+        .merge(code_bans::routes())
         .merge(dashboard::routes())
         .merge(content::routes())
         .merge(moderation::routes())
@@ -82,6 +85,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
         account::AccountApi::openapi(),
         push::PushApi::openapi(),
         staff::StaffApi::openapi(),
+        code_bans::CodeBansApi::openapi(),
         dashboard::DashboardApi::openapi(),
         content::ContentApi::openapi(),
         moderation::ModerationApi::openapi(),

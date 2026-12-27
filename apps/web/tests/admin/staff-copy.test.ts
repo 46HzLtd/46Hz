@@ -16,7 +16,11 @@ describe("staff account copy", () => {
       "admin.staffAuthenticatorSince": ["time"],
       "admin.accountAuthenticatorSince": ["time"],
       "admin.lockAccount": ["displayName", "loginId"],
-      "admin.settingsStaffIdleLockMinutesDesc": ["staffIdleLockMinutes"]
+      "admin.settingsStaffIdleLockMinutesDesc": ["staffIdleLockMinutes"],
+      "admin.settingsStaffCodeBanDeviceDesc": ["staffCodeBanDevice"],
+      "admin.settingsStaffCodeBanAddressDesc": ["staffCodeBanAddress"],
+      "admin.settingsStaffCodeBanTotalDesc": ["staffCodeBanTotal"],
+      "admin.settingsStaffCodeBanDaysDesc": ["staffCodeBanDays"]
     };
     for (const locale of locales) {
       for (const [key, names] of Object.entries(expected)) {

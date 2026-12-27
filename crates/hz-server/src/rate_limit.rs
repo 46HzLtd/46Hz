@@ -8,8 +8,9 @@
 //!
 //! | key | rule (live settings) | where |
 //! |---|---|---|
-//! | `admin_login:<ip>` | [`RateRule::AdminLogin`] | three-word sign-in `POST /admin/login` and passphrase self-rotation `POST /admin/account/passphrase` (both verify the account's three words) |
+//! | `admin_login:<ip>`, `admin_login:<browser>` on one staff signed in on lately | [`RateRule::AdminLogin`] | three-word sign-in `POST /admin/login` (right words do not count) and passphrase self-rotation `POST /admin/account/passphrase` (both verify the account's three words) |
 //! | `staff_code:<account>:<version>` | [`RateRule::AdminLogin`] | every try at an authenticator code (`POST /admin/login/code`, `/admin/session/unlock`, `/admin/account/authenticator` and its `/confirm`) |
+//! | `staff_code_alone:<ip>`, `staff_code_alone:<browser>` on one staff signed in on lately | 60 in a minute | `POST /admin/login/code` with the code alone: a flood ends here, guessing far earlier ([`crate::staff::code_alone`]) |
 //! | `staff_code_wrong:<account>:<version>` | four times [`RateRule::AdminLogin`]'s budget in 24 hours | the wrong ones among them (`staff::authenticator`) |
 //! | `restore_session:<ip>` | [`RateRule::AdminLogin`] | `POST /session/recover` |
 //! | `onboard:<ip>` | [`RateRule::AdminLogin`] | `POST /session/onboard` |
@@ -51,7 +52,9 @@
 //! order) that are not blocked are dropped until there is room. A short-window
 //! check can therefore never wipe a key that is still blocked under a longer
 //! window, and a flood of fresh keys can never release a blocked one: when
-//! every stored key is blocked the new key is refused (`429`) instead.
+//! every stored key is blocked the new key is refused (`429`) instead. The day
+//! of wrong codes of a staff account (`staff_code_wrong`) is kept like a
+//! blocked one.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
@@ -107,8 +110,16 @@ impl RateRule {
 /// Key builders (the prefix vocabulary is part of the contract, see the
 /// module docs).
 pub mod keys {
-    pub fn admin_login(ip: &str) -> String {
-        format!("admin_login:{ip}")
+    /// What the keys of [`staff_code_wrong`] begin with.
+    pub const STAFF_CODE_WRONG: &str = "staff_code_wrong:";
+
+    /// `source`: the address, or the browser on one staff use.
+    pub fn admin_login(source: &str) -> String {
+        format!("admin_login:{source}")
+    }
+    /// Requests to sign in with the code alone, whatever became of them.
+    pub fn staff_code_alone(source: &str) -> String {
+        format!("staff_code_alone:{source}")
     }
     /// One staff account's authenticator codes; a reset (a new credential
     /// version) starts afresh.
@@ -116,7 +127,7 @@ pub mod keys {
         format!("staff_code:{account_id}:{credential_version}")
     }
     pub fn staff_code_wrong(account_id: &str, credential_version: i64) -> String {
-        format!("staff_code_wrong:{account_id}:{credential_version}")
+        format!("{STAFF_CODE_WRONG}{account_id}:{credential_version}")
     }
     pub fn restore_session(ip: &str) -> String {
         format!("restore_session:{ip}")
@@ -372,6 +383,29 @@ impl RateLimiter {
         Ok(decision)
     }
 
+    /// Takes back the newest hit of `key`: the request turned out not to be
+    /// what its rule is there to limit.
+    pub fn give_back(&self, key: &str) {
+        let mut inner = self.lock();
+        let Some(entry) = inner.entries.get(key) else {
+            return;
+        };
+        let mut hits = entry.hits.clone();
+        let window = hits
+            .last()
+            .map_or(0, |newest| entry.expires_at.saturating_sub(*newest));
+        hits.pop();
+        inner.store(key, hits, window, false);
+    }
+
+    /// The same for both keys of [`RateLimiter::enforce_client`].
+    pub fn give_back_client(&self, key: fn(&str) -> String, client: &ClientIp) {
+        self.give_back(&key(&client.key()));
+        if let Some(prefix) = client.aggregate_key() {
+            self.give_back(&key(&prefix));
+        }
+    }
+
     /// Forgets one key (test harness only).
     #[cfg(any(test, feature = "testing"))]
     pub fn forget(&self, key: &str) {
@@ -402,6 +436,9 @@ impl Inner {
     /// Re-setting an existing key keeps its insertion position (JS `Map`) and
     /// moves its expiry to `newest hit + window`.
     fn store(&mut self, key: &str, hits: Vec<i64>, window: i64, blocked: bool) {
+        // A day of wrong codes must not be washed out by a flood of other keys.
+        // There are only as many of these as staff accounts.
+        let blocked = blocked || key.starts_with(keys::STAFF_CODE_WRONG);
         let expires_at = hits
             .last()
             .map_or(i64::MIN, |newest| newest.saturating_add(window));

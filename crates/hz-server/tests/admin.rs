@@ -218,6 +218,14 @@ fn admin_routes() -> Vec<Route> {
             None,
             Admin,
         ),
+        // Connections banned from signing in with the code alone (ADMIN).
+        route(Method::GET, "/api/v1/admin/code-bans", None, Admin),
+        route(
+            Method::POST,
+            "/api/v1/admin/code-bans/lift",
+            Some(json!({})),
+            Admin,
+        ),
         route(Method::GET, "/api/v1/admin/access-log", None, Admin),
         route(
             Method::POST,
@@ -412,17 +420,23 @@ async fn staff_login_rate_limit_session_and_logout() {
         let limited = login(&app, "203.0.113.12", words_body(DEV_ADMIN_WORDS)).await;
         limited.assert_error(429, "RATE_LIMITED");
         assert!(limited.header("retry-after").is_some());
-        // Other clients are unaffected; a success never resets the counter:
-        // 4 wrong + 1 right, then the 6th attempt is limited.
+        // Other clients are unaffected. Right words do not count, and never
+        // take the wrong ones away: the sixth try after five wrong ones is
+        // limited, whatever came in between.
         let ip = "203.0.113.13";
         for _ in 0..4 {
             login(&app, ip, words_body(NOBODY_WORDS))
                 .await
                 .assert_status(401);
         }
-        login(&app, ip, words_body(DEV_ADMIN_WORDS))
+        for _ in 0..3 {
+            login(&app, ip, words_body(DEV_ADMIN_WORDS))
+                .await
+                .assert_status(200);
+        }
+        login(&app, ip, words_body(NOBODY_WORDS))
             .await
-            .assert_status(200);
+            .assert_status(401);
         login(&app, ip, words_body(NOBODY_WORDS))
             .await
             .assert_error(429, "RATE_LIMITED");
@@ -470,7 +484,8 @@ async fn staff_login_rate_limit_session_and_logout() {
         out.assert_status(204);
         assert_eq!(
             out.header("clear-site-data"),
-            Some("\"cookies\", \"storage\", \"cache\"")
+            Some("\"storage\", \"cache\""),
+            "the letterbox of the same browser stays open"
         );
         assert!(
             out.set_cookie("46hz_admin")

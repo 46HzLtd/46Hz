@@ -31,12 +31,13 @@
 // that no exact device model, OS or address reaches a staff response or the server log (and that
 // GET /api/v1/diagnosis echoes only to its requester with Cache-Control: no-store without writing any
 // origin record, staff_access_log row or server log entry).
-// Staff sign in with three generated words alone (no login id).
+// Staff sign in with three generated words and the code of an authenticator app, then with the code alone (no login id).
 // The development accounts the server creates at start carry public words ("local dev admin",
 // "local dev moderator" and "local dev counselor", active in development and disabled in production); the run
 // creates throwaway accounts through the API and the console (`hz-server staff add`) and proves one-time
 // word display and unused-word expiry (`staffEnrollmentDays`), the second step of a sign-in (an authenticator app
-// registered with its first code, each code once), the idle lock of a console, clearing expiry on first sign-in, self-rotation
+// registered with its first code, each code once), signing in with the code alone and the bans that hold off guessing,
+// the idle lock of a console, clearing expiry on first sign-in, self-rotation
 // on `/admin/account` (ending other sessions and re-issuing the caller's token without extending expiry),
 // admin resets and role/status changes, the sessions each change ends, and the acting account in the audit
 // trail. Words, codes, keys and tokens are never printed.
@@ -340,6 +341,7 @@ const ASSERTED_CODES = [
   "STAFF_CODE_INVALID",
   "STAFF_LOCKED",
   "STAFF_SIGN_IN_EXPIRED",
+  "STAFF_WORDS_REQUIRED",
   "SUSPENDED",
   "UNAUTHENTICATED",
   "UNDER_14",
@@ -1554,7 +1556,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(health.status, "ok", "health status is ok");
     equal(health.service, "46hz-server", "service identifies a 46Hz server (the indexer relies on it)");
     check(typeof health.version === "string" && health.version.length > 0, "version reported", health);
-    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 26, "schema version >= 26 (alerts to a closed console)", health);
+    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 27, "schema version >= 27 (the staff sign-in with the code alone)", health);
     check(Number.isInteger(health.uptimeSeconds), "uptimeSeconds is an integer", health);
     if (ctx.spawned) {
       equal(health.dbEngine, ctx.spawned.engine, `database engine is ${ctx.spawned.engine}`);
@@ -5373,6 +5375,51 @@ async function staffJson(server: Spawned, loginId: string, label: string): Promi
 }
 
 /**
+ * Signing in with the code of the authenticator app alone (`staffCodeAlone`): it says whose it is, wrong ones ban the
+ * address they come from until somebody gives the three words, an admin sees and lifts that, and the switch turns it
+ * off. `account` has an app and signed in once.
+ */
+async function verifyCodeAlone(ctx: Context, words: string, account: StaffAccountRef): Promise<void> {
+  const app = apps.forWords(words);
+  const asAdmin = { staff: ctx.admin };
+  const alone = async (code: string, ip: string): Promise<Res> => await post("/api/v1/admin/login/code", { body: { code }, ip, headers: NATIVE });
+  const offered = async (ip: string): Promise<Json> => needStatus(await get("/api/v1/admin/session", { ip }), 200, "what a connection signs in with").codeAlone;
+  const newcomer = nextIp();
+  equal(await offered(newcomer), "OPEN", "a connection never seen before may sign in with the code alone");
+  const signed = signedIn("a code alone, without words or a login id", await alone(await app.next(), newcomer), account.role as StaffRoleName, account.loginId);
+  equal(signed.account.id, account.id, "the code says whose it is");
+  await post("/api/v1/admin/logout", { staff: signed.token });
+
+  const guesser = nextIp();
+  for (const expected of ["STAFF_CODE_INVALID", "STAFF_CODE_INVALID", "STAFF_WORDS_REQUIRED"]) {
+    expectError(await alone(app.wrong(), guesser), 401, expected, "a wrong code alone");
+  }
+  equal(await offered(guesser), "WORDS_FIRST", "three wrong codes: that address has to give the words first");
+  equal(await offered(nextIp()), "OPEN", "another address does not");
+  const bansRes = await get("/api/v1/admin/code-bans", asAdmin);
+  const bans = expectStatus(bansRes, 200, "ADMIN lists the bans");
+  check(
+    bans.enabled === true && bans.items.some((ban: Json) => ban.kind === "ADDRESS" && ban.wrong === 3) && bans.yearlyChance > 0,
+    "the list has the address, its three wrong codes and the risk that is left",
+    bans
+  );
+  check(!bansRes.text.includes(guesser), "and does not show the address");
+  const lifted = expectStatus(await post("/api/v1/admin/code-bans/lift", { ...asAdmin, body: {} }), 200, "ADMIN lifts them all");
+  equal([lifted.wrong, lifted.items], [0, []], "nothing is counted any more");
+  equal(await offered(guesser), "OPEN", "the address may try again");
+
+  let restored = false;
+  try {
+    expectStatus(await http("PUT", "/api/v1/admin/settings", { ...asAdmin, body: { staffCodeAlone: false } }), 200, "ADMIN turns the code alone off");
+    equal(await offered(nextIp()), "OFF", "every connection is asked for the words");
+    expectError(await alone(app.wrong(), nextIp()), 401, "STAFF_WORDS_REQUIRED", "a code alone while it is off");
+  } finally {
+    restored = (await http("PUT", "/api/v1/admin/settings", { ...asAdmin, body: { staffCodeAlone: true } }).catch(() => null))?.status === 200;
+  }
+  check(restored, "the code alone is on again");
+}
+
+/**
  * The first-admin bootstrap from the server console and the last-ACTIVE-ADMIN guard (spawned server only: it may
  * disable the configured admin for a moment, and it runs `hz-server staff` against the server's database).
  */
@@ -5419,6 +5466,7 @@ async function verifyConsoleAndLastAdmin(ctx: Context, server: Spawned, tag: str
     waiting.account?.authenticatorSince === null && near(signedInC.account?.authenticatorSince, Date.now()),
     "staff list --json: the authenticator app is registered at the first sign-in"
   );
+  await verifyCodeAlone(ctx, wordsC, loginC.account);
   const eventsC = expectStatus(await get(`/api/v1/admin/staff/${idC}/events`, { staff: ctx.admin }), 200, "the console account's event trail");
   const createdEvent = eventsC.items.find((e: Json) => e.action === "CREATED");
   check(createdEvent && createdEvent.actorId === null, "the console's CREATED event names no acting account", createdEvent);

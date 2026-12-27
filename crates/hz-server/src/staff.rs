@@ -41,6 +41,7 @@ use crate::state::AppState;
 
 pub mod alerts;
 pub mod authenticator;
+pub mod code_alone;
 
 /// HMAC context deriving the staff key (the key of every passphrase digest)
 /// from `HZ_SESSION_SECRET`.
@@ -51,6 +52,9 @@ const AUTHENTICATOR_KEY_CONTEXT: &[u8] = b"46hz-staff-authenticator-key\0";
 const TICKET_KEY_CONTEXT: &[u8] = b"46hz-staff-ticket-key\0";
 /// ... and the one that seals what the alerts outside the console need.
 const PUSH_KEY_CONTEXT: &[u8] = b"46hz-staff-push-key\0";
+/// ... and the one that digests the connections of the sign-in with the code
+/// alone.
+const CONNECTION_KEY_CONTEXT: &[u8] = b"46hz-staff-connection-key\0";
 
 /// The development accounts (login id, role, display name, three words).
 /// Their words are public and never expire on a development server, which
@@ -129,6 +133,8 @@ pub struct StaffCrypto {
     ticket_key: LessSafeKey,
     /// Seals the browsers that take alerts and the key pair they belong to.
     push_key: LessSafeKey,
+    /// Digests of the browsers and addresses sign-ins come from.
+    connection_key: hmac::Key,
     iterations: NonZeroU32,
     /// Bounds the digests being computed on the blocking pool.
     hashing: Arc<Semaphore>,
@@ -164,6 +170,7 @@ impl StaffCrypto {
             authenticator_key: cipher(AUTHENTICATOR_KEY_CONTEXT),
             ticket_key: cipher(TICKET_KEY_CONTEXT),
             push_key: cipher(PUSH_KEY_CONTEXT),
+            connection_key: hmac::Key::new(hmac::HMAC_SHA256, &derive(CONNECTION_KEY_CONTEXT)),
             iterations,
             hashing: Arc::new(Semaphore::new(hashing_permits())),
         }

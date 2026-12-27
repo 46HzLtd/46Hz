@@ -44,7 +44,10 @@ use hz_storage::{
     UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords,
     UserSession,
 };
-use hz_storage::{NewStaffPushSubscription, StaffPushRecipient};
+use hz_storage::{
+    NewStaffPushSubscription, StaffCodeBan, StaffCodeBanKind, StaffCodeBans, StaffCodeLimits,
+    StaffCodeTry, StaffCodeTryBegun, StaffPushRecipient,
+};
 use tokio::sync::broadcast;
 
 /// Lease window used when claiming (minutes).
@@ -587,6 +590,55 @@ impl StorageEngine for TestStorage {
     }
     async fn mark_staff_push_sent(&self, id: &str, now: DateTime<Utc>) -> StorageResult<()> {
         self.inner().mark_staff_push_sent(id, now).await
+    }
+    async fn staff_code_ban(
+        &self,
+        who: &StaffCodeTry,
+        limits: StaffCodeLimits,
+    ) -> StorageResult<Option<StaffCodeBan>> {
+        self.inner().staff_code_ban(who, limits).await
+    }
+    async fn begin_staff_code_try(
+        &self,
+        who: &StaffCodeTry,
+        limits: StaffCodeLimits,
+        now: DateTime<Utc>,
+    ) -> StorageResult<Result<StaffCodeTryBegun, StaffCodeBan>> {
+        self.inner().begin_staff_code_try(who, limits, now).await
+    }
+    async fn take_back_staff_code_try(&self, id: &str) -> StorageResult<()> {
+        self.inner().take_back_staff_code_try(id).await
+    }
+    async fn staff_signed_in_on(
+        &self,
+        device_id: &str,
+        next_device_id: &str,
+        account_id: &str,
+        limits: StaffCodeLimits,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()> {
+        self.inner()
+            .staff_signed_in_on(device_id, next_device_id, account_id, limits, now)
+            .await
+    }
+    async fn is_staff_browser_known(
+        &self,
+        device_id: &str,
+        since: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        self.inner().is_staff_browser_known(device_id, since).await
+    }
+    async fn list_staff_code_bans(&self, limits: StaffCodeLimits) -> StorageResult<StaffCodeBans> {
+        self.inner().list_staff_code_bans(limits).await
+    }
+    async fn lift_staff_code_ban(
+        &self,
+        ban: Option<(StaffCodeBanKind, &str)>,
+    ) -> StorageResult<u64> {
+        self.inner().lift_staff_code_ban(ban).await
+    }
+    async fn purge_staff_wrong_codes(&self, before: DateTime<Utc>) -> StorageResult<u64> {
+        self.inner().purge_staff_wrong_codes(before).await
     }
     async fn add_ai_usage(
         &self,

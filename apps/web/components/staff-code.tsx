@@ -19,7 +19,7 @@ export interface CodeFailure {
   key: string;
   /** The code field is wrong: it is cleared, marked and focused. */
   invalid: boolean;
-  /** The step is over (the ticket expired, or the account changed): go back to the first one. */
+  /** The step is over (the ticket expired, the account changed, or the words are due first): go back to the first one. */
   startOver: boolean;
 }
 
@@ -28,7 +28,9 @@ export function codeFailure(error: unknown): CodeFailure | null {
   if (error instanceof DOMException && error.name === "AbortError") return null;
   if (error instanceof ApiError) {
     if (error.code === "STAFF_CODE_INVALID") return { key: "error.STAFF_CODE_INVALID", invalid: true, startOver: false };
-    if (error.code === "STAFF_SIGN_IN_EXPIRED") return { key: "error.STAFF_SIGN_IN_EXPIRED", invalid: false, startOver: true };
+    if (error.code === "STAFF_SIGN_IN_EXPIRED" || error.code === "STAFF_WORDS_REQUIRED") {
+      return { key: `error.${error.code}`, invalid: false, startOver: true };
+    }
     if (error.code === "RATE_LIMITED") return { key: "admin.rateLimited", invalid: false, startOver: false };
   }
   return { key: errorKey(error), invalid: false, startOver: false };

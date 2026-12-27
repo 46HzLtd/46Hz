@@ -545,6 +545,21 @@ pub const TABLES: &[TableSpec] = &[
         "staff_push_key",
         &[int("id"), text("sealed"), int("created_at")],
     ),
+    table(
+        "staff_wrong_codes",
+        &[
+            text("id"),
+            text("device_id"),
+            text("address_id"),
+            text("account_id"),
+            int("at"),
+        ],
+    ),
+    keyed(
+        "staff_known_browsers",
+        &["device_id", "account_id"],
+        &[text("device_id"), text("account_id"), int("last_at")],
+    ),
     table("scheduler_clock", &[int("id"), int("kept_at")]),
     keyed(
         "ai_usage_months",
@@ -2477,7 +2492,7 @@ mod tests {
 
     #[test]
     fn the_table_list_is_well_formed() {
-        assert_eq!(TABLES.len(), 30);
+        assert_eq!(TABLES.len(), 32);
         let names: BTreeSet<&str> = TABLES.iter().map(|spec| spec.name).collect();
         assert_eq!(names.len(), TABLES.len(), "a table is listed twice");
         assert!(!names.contains(LEDGER_TABLE), "the ledger is never copied");

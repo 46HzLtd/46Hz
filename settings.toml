@@ -102,6 +102,17 @@ enrollment_days = 7
 # Minutes the staff console may be left alone before it locks (5..120). The code
 # of the holder's authenticator app opens it again where they left it.
 idle_lock_minutes = 30
+# Staff sign in with the six digits of their authenticator app alone, from any browser. false: the three words are
+# asked for as well, every time.
+code_alone = true
+# A connection that sent too many wrong codes has to give the three words first. How many are too many: in a row on
+# one browser (1..10), from one IP address (1..20), and from everywhere together (1..50; these two count browsers
+# nobody signed in on lately). More staff accounts make a guess likelier to hit: docs/operations/staff.md.
+code_ban_device = 3
+code_ban_address = 3
+code_ban_total = 10
+# Days a wrong code counts, and a sign-in makes its browser known (7..365).
+code_ban_days = 30
 
 [compliance]
 # Months an ordinary origin record (one per letter, reply and comment; the network origin inside

@@ -6,6 +6,7 @@
 // switch is turned off or the person signs out here.
 import { useSyncExternalStore } from "react";
 import { getStaffPush, subscribeStaffPush, unsubscribeStaffPush } from "@/lib/api/endpoints";
+import { setAlertsEnabled } from "@/lib/crisis-alerts";
 
 const WORKER = "/admin/push-worker.js";
 const SCOPE = "/admin/";
@@ -138,7 +139,11 @@ export function disconnectStaffPush(): Promise<void> {
   });
 }
 
-/** Before a sign-out on purpose: ends the alerts of this browser, without letting a slow push service hold it up. */
+/**
+ * Before a sign-out on purpose: ends the alerts of this browser and turns their switch off (whoever signs in next may be
+ * somebody else), without letting a slow push service hold it up.
+ */
 export function leaveStaffPush(): Promise<void> {
+  setAlertsEnabled(false);
   return Promise.race([disconnectStaffPush(), new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
 }

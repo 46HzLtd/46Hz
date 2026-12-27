@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Calendar, History, KeyRound, ShieldCheck, UserCog } from "lucide-react";
 import { AdminRequiredPanel } from "@/components/admin-list";
 import { AdminNav } from "@/components/admin-nav";
+import { StaffCodeBans } from "@/components/staff-code-bans";
 import {
   FieldMessage,
   PassphraseReveal,
@@ -698,6 +699,7 @@ export function AdminStaffView() {
               />
             ))}
           </div>
+          <StaffCodeBans />
         </>
       )}
     </section>

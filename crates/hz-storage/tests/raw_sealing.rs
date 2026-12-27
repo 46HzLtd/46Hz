@@ -545,7 +545,7 @@ async fn upgrade_to_v18_keeps_existing_rows_and_adds_raw_sealing(s: SqlStorage) 
         .unwrap();
     testing::drop_v18_columns(&s).await;
 
-    assert_eq!(s.run_migrations().await.unwrap(), 26);
+    assert_eq!(s.run_migrations().await.unwrap(), 27);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 

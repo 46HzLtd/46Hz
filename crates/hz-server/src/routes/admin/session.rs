@@ -4,8 +4,8 @@
 //!
 //! | route | auth |
 //! |---|---|
-//! | `POST /api/v1/admin/login` | public, `admin_login:<ip>` (adminLogin limits plus the IPv6 /48 aggregate, checked first; successes count too) |
-//! | `POST /api/v1/admin/login/code` | the ticket of the first step, `staff_code:<account>`; a staff token presented with it is revoked, it is replaced by the new one |
+//! | `POST /api/v1/admin/login` | public, `admin_login:<ip>`, or `admin_login:<browser>` on one staff signed in on lately (adminLogin limits plus the IPv6 /48 aggregate, checked first; right words do not count) |
+//! | `POST /api/v1/admin/login/code` | the ticket of the first step, `staff_code:<account>`; without one the code alone, within the limits of [`crate::staff::code_alone`]. A staff token presented with it is revoked, it is replaced by the new one |
 //! | `POST /api/v1/admin/logout` | optional staff, locked too; revokes the presented token server-side and clears the staff cookie (`__Host-46hz_admin`, and `46hz_admin`) |
 //! | `GET /api/v1/admin/session` | optional staff, locked too; never 401 |
 //! | `POST /api/v1/admin/session/activity` | staff |
@@ -26,8 +26,10 @@
 //! **Code.** Right words answer `202` with a ticket
 //! ([`crate::staff::authenticator`]); an account without an authenticator app
 //! gets one to register along with it, stored with its first right code. Only
-//! then is a token issued. Development accounts have no app and are signed in
-//! by the words alone.
+//! then is a token issued. Whoever has an app signs in with its code alone
+//! ([`crate::staff::code_alone`], `staffCodeAlone`), unless too many wrong
+//! codes came from their connection: `401 STAFF_WORDS_REQUIRED`.
+//! Development accounts have no app and are signed in by the words alone.
 //!
 //! **Idle lock.** See [`crate::auth`]. Locking keeps the page, its token and
 //! its alerts: one code opens it again.
@@ -49,9 +51,9 @@ use utoipa::OpenApi;
 
 use crate::access_log::TrackedAccess;
 use crate::api::admin::{
-    AdminLoginRequest, AdminLoginResponse, AdminSessionResponse, AuthenticatorEnrollment,
-    StaffCapabilities, StaffCodeRequest, StaffCodeStepResponse, StaffLockState,
-    StaffSessionAccount, StaffTicketCodeRequest,
+    AdminLoginCodeRequest, AdminLoginRequest, AdminLoginResponse, AdminSessionResponse,
+    AuthenticatorEnrollment, StaffCapabilities, StaffCodeAlone, StaffCodeRequest,
+    StaffCodeStepResponse, StaffLockState, StaffSessionAccount, StaffTicketCodeRequest,
 };
 use crate::api::common::ErrorBody;
 use crate::api::rfc3339;
@@ -66,6 +68,7 @@ use crate::locale::resolve_request_locale;
 use crate::rate_limit::{RateRule, keys};
 use crate::sse::Revocation;
 use crate::staff::authenticator::{TicketPurpose, check_code, code_step, registered_app};
+use crate::staff::code_alone::{self, Caller};
 use crate::staff::{authenticate_passphrase, idle_lock, may_sign_in, needs_code};
 use crate::state::AppState;
 
@@ -80,7 +83,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/admin/session/unlock", post(unlock))
 }
 
-fn secure(state: &AppState, headers: &HeaderMap, uri: &Uri) -> bool {
+pub(super) fn secure(state: &AppState, headers: &HeaderMap, uri: &Uri) -> bool {
     state.config.cookie_secure || is_https(headers, uri)
 }
 
@@ -157,10 +160,12 @@ pub(crate) async fn sign_in(
 /// presented (the cookie it overwrites included) is replaced: it can no
 /// longer be used or logged out. `refused` is the answer when the account
 /// changed since it was read (disabled, rotated, reset, expired, another role
-/// or app) or the code was used meanwhile.
+/// or app) or the code was used meanwhile. The browser is known from then on
+/// ([`code_alone::remember`]).
 #[allow(clippy::too_many_arguments)]
 async fn complete_sign_in(
     state: &AppState,
+    caller: &Caller,
     account: &StaffAccount,
     success: StaffLoginSuccess,
     refused: ErrorCode,
@@ -180,7 +185,12 @@ async fn complete_sign_in(
         revoke(state, &previous).await;
     }
     tracing::info!(account = %account.id, role = account.role.as_str(), "staff signed in");
-    sign_in(state, account, None, headers, uri, cookies).await
+    let signed_in = sign_in(state, account, None, headers, uri, cookies).await?;
+    let known_as = code_alone::remember(state, caller, account).await;
+    if let Some(cookie) = known_as.filter(|_| !tokens_in_body(headers)) {
+        cookies.push(cookie);
+    }
+    Ok(signed_in)
 }
 
 #[utoipa::path(
@@ -194,7 +204,7 @@ async fn complete_sign_in(
         (status = 202, description = "The words are right; nobody is signed in yet. Send `ticket` with the six digits to `POST /admin/login/code` before `expiresAt`. With `enrollment`, the account has no authenticator app: register that one first and send its code (`Cache-Control: no-store`)", body = StaffCodeStepResponse),
         (status = 401, description = "INVALID_CREDENTIALS (unknown or malformed words, a disabled account, a development account in production; one answer for all), ENROLLMENT_EXPIRED (newly issued or reset words expired without a first sign-in), INVALID_PASSCODE (a retired `{passcode}` body from a very old app or page)", body = ErrorBody),
         (status = 422, description = "CLIENT_UPDATE_REQUIRED (a body of the retired passkey sign-in, `credential`, from an outdated app or page; `message` carries the localized text), VALIDATION_FAILED (`passphrase`: `type` when missing or not a string)", body = ErrorBody),
-        (status = 429, description = "RATE_LIMITED (admin_login, checked before anything else; every sign-in counts)", body = ErrorBody)
+        (status = 429, description = "RATE_LIMITED (admin_login, checked before anything else; right words do not count)", body = ErrorBody)
     )
 )]
 #[allow(clippy::too_many_arguments)] // axum extractors
@@ -209,14 +219,21 @@ pub async fn login(
     body: Result<JsonBody, ApiError>,
 ) -> ApiResult<Response> {
     let settings = state.settings();
-    // The limiter runs before anything else: even valid words are refused
-    // while limited (v0.2.2 parity), and a success never resets it.
-    state.rate_limiter.enforce_client(
-        keys::admin_login,
-        &client,
-        RateRule::AdminLogin,
-        &settings,
-    )?;
+    // The limiter runs before anything else: even right words are refused
+    // while limited. A browser staff use has a limit of its own, so nobody on
+    // its network can use it up.
+    let caller = Caller::of(&state, &headers, &client, secure(&state, &headers, &uri));
+    let own_limit = caller
+        .is_known(&state)
+        .await?
+        .then(|| keys::admin_login(&caller.limited_as()));
+    let limiter = &state.rate_limiter;
+    match &own_limit {
+        Some(key) => limiter.enforce(key, RateRule::AdminLogin, &settings)?,
+        None => {
+            limiter.enforce_client(keys::admin_login, &client, RateRule::AdminLogin, &settings)?
+        }
+    };
     let JsonBody(body) = body?;
     if !body.contains_key("passphrase") {
         if body.contains_key("credential") {
@@ -241,6 +258,13 @@ pub async fn login(
         return Err(ApiError::bad_request());
     };
     let (account, upgraded_passphrase) = authenticate_passphrase(&state, &passphrase).await?;
+    // Only wrong words count, or a centre whose staff sign in one after the
+    // other in the morning would stop itself. (Never a reset: the wrong ones
+    // stay.)
+    match &own_limit {
+        Some(key) => limiter.give_back(key),
+        None => limiter.give_back_client(keys::admin_login, &client),
+    }
     if needs_code(&account) {
         // Whoever this is knows the words: that is worth an entry whether or
         // not the code follows.
@@ -268,6 +292,7 @@ pub async fn login(
     };
     let signed_in = complete_sign_in(
         &state,
+        &caller,
         &account,
         success,
         ErrorCode::InvalidCredentials,
@@ -287,12 +312,12 @@ pub async fn login(
     path = "/api/v1/admin/login/code",
     tag = "admin",
     operation_id = "adminLoginCode",
-    request_body = StaffTicketCodeRequest,
+    request_body = AdminLoginCodeRequest,
     responses(
-        (status = 200, description = "Signed 12-hour staff token for the account; sets the 46hz_admin cookie (`staffToken` in the body for non-web clients only). A staff token presented with the request is revoked: the new one replaces it. A newly registered app is stored with this code; the first sign-in clears the unused-word expiry", body = AdminLoginResponse),
-        (status = 401, description = "STAFF_CODE_INVALID (not the code of now, or one that was used already; the ticket keeps working), STAFF_SIGN_IN_EXPIRED (the ticket expired, or the account changed since: start again with the words)", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`ticket`, `code`: `type` when missing or not a string)", body = ErrorBody),
-        (status = 429, description = "RATE_LIMITED (staff_code of the account; wrong codes count for a day)", body = ErrorBody)
+        (status = 200, description = "Signed 12-hour staff token for the account; sets the 46hz_admin cookie (`staffToken` in the body for non-web clients only). A staff token presented with the request is revoked: the new one replaces it. With `ticket`, a newly registered app is stored with this code, and the first sign-in clears the unused-word expiry. Without it the account is the one whose app shows the code", body = AdminLoginResponse),
+        (status = 401, description = "STAFF_CODE_INVALID (not the code of now, or one that was used already; the ticket keeps working), STAFF_SIGN_IN_EXPIRED (the ticket expired, or the account changed since: start again with the words), STAFF_WORDS_REQUIRED (without `ticket`: the code alone signs nobody in here now, because the operator asks for both or because too many wrong codes came from this connection; it was not looked at: start with the words)", body = ErrorBody),
+        (status = 422, description = "VALIDATION_FAILED (`code`: `type` when missing or not a string; `ticket`: `type` when not a string)", body = ErrorBody),
+        (status = 429, description = "RATE_LIMITED (staff_code of the account; wrong codes count for a day; without `ticket`, staff_code_alone of the address)", body = ErrorBody)
     )
 )]
 #[allow(clippy::too_many_arguments)] // axum extractors
@@ -300,16 +325,88 @@ pub async fn login_code(
     State(state): State<AppState>,
     AnyStaff(previous): AnyStaff,
     tracked: TrackedAccess,
+    client: ClientIp,
     headers: HeaderMap,
     uri: Uri,
     cookies: PendingCookies,
     body: Result<JsonBody, ApiError>,
 ) -> ApiResult<Json<AdminLoginResponse>> {
-    let (sealed, code) = ticket_and_code(body)?;
+    let JsonBody(body) = body?;
+    let mut f = Fields::new(&body);
+    let ticket = f.opt_verbatim_string("ticket");
+    let code = f.verbatim_string("code");
+    f.finish()?;
+    let code = code.ok_or_else(ApiError::bad_request)?;
+    let caller = Caller::of(&state, &headers, &client, secure(&state, &headers, &uri));
+    let proven = match ticket {
+        Some(ticket) => after_words(&state, &tracked, &ticket, &code).await?,
+        None => match by_code_alone(&state, &tracked, &caller, &client, &code).await {
+            Ok(proven) => proven,
+            Err(refused) => {
+                // Recognised again from its first try on.
+                if !tokens_in_body(&headers) {
+                    cookies.push(caller.cookie());
+                }
+                return Err(refused);
+            }
+        },
+    };
+    complete_sign_in(
+        &state,
+        &caller,
+        &proven.account,
+        proven.success,
+        proven.refused,
+        previous,
+        &headers,
+        &uri,
+        &cookies,
+    )
+    .await
+    .map(Json)
+}
+
+/// Who signs in, what storage records of it, and the answer when that is
+/// refused because something changed since.
+struct Proven {
+    account: StaffAccount,
+    success: StaffLoginSuccess,
+    refused: ErrorCode,
+}
+
+/// The six digits alone: they say whose they are.
+async fn by_code_alone(
+    state: &AppState,
+    tracked: &TrackedAccess,
+    caller: &Caller,
+    client: &ClientIp,
+    code: &str,
+) -> ApiResult<Proven> {
+    let (account, step) = code_alone::account_of_code(state, caller, client, code).await?;
+    tracked.set_actor(&account.id, &account.login_id);
+    tracked.set_target("STAFF_ACCOUNT", Some(&account.id), None);
+    Ok(Proven {
+        success: StaffLoginSuccess {
+            credential_version: account.credential_version,
+            upgraded_passphrase: None,
+            code: StaffCodeUse::Registered { step },
+        },
+        account,
+        refused: ErrorCode::StaffCodeInvalid,
+    })
+}
+
+/// The six digits after the three words, whose ticket names the account.
+async fn after_words(
+    state: &AppState,
+    tracked: &TrackedAccess,
+    sealed: &str,
+    code: &str,
+) -> ApiResult<Proven> {
     let expired = || ApiError::new(ErrorCode::StaffSignInExpired);
     let ticket = state
         .staff_crypto
-        .open_ticket(&sealed, TicketPurpose::SignIn, state.now())
+        .open_ticket(sealed, TicketPurpose::SignIn, state.now())
         .ok_or_else(expired)?;
     let production = state.config.env.is_production();
     let account = state
@@ -322,34 +419,26 @@ pub async fn login_code(
     // entry of that account's, not a stranger's.
     tracked.set_actor(&account.id, &account.login_id);
     tracked.set_target("STAFF_ACCOUNT", Some(&account.id), None);
-    let code = match (registered_app(&state, &account)?, ticket.new_app) {
+    let code = match (registered_app(state, &account)?, ticket.new_app) {
         (Some((secret, last_step)), None) => StaffCodeUse::Registered {
-            step: check_code(&state, &account, &secret, &code, Some(last_step))?,
+            step: check_code(state, &account, &secret, code, Some(last_step))?,
         },
         (None, Some(secret)) => StaffCodeUse::NewApp {
-            step: check_code(&state, &account, &secret, &code, None)?,
+            step: check_code(state, &account, &secret, code, None)?,
             secret: state.staff_crypto.seal_authenticator(&account.id, &secret),
         },
         // An app was registered or taken away since the first step.
         _ => return Err(expired()),
     };
-    let success = StaffLoginSuccess {
-        credential_version: ticket.credential_version,
-        upgraded_passphrase: ticket.upgraded_passphrase,
-        code,
-    };
-    complete_sign_in(
-        &state,
-        &account,
-        success,
-        ErrorCode::StaffSignInExpired,
-        previous,
-        &headers,
-        &uri,
-        &cookies,
-    )
-    .await
-    .map(Json)
+    Ok(Proven {
+        account,
+        success: StaffLoginSuccess {
+            credential_version: ticket.credential_version,
+            upgraded_passphrase: ticket.upgraded_passphrase,
+            code,
+        },
+        refused: ErrorCode::StaffSignInExpired,
+    })
 }
 
 /// The two fields of a second step.
@@ -393,7 +482,7 @@ pub async fn logout(
     for cleared in clear_credential(Credential::Staff, secure(&state, &headers, &uri)) {
         cookies.push(cleared);
     }
-    crate::security::logout_response()
+    crate::security::staff_logout_response()
 }
 
 #[utoipa::path(
@@ -402,12 +491,24 @@ pub async fn logout(
     tag = "admin",
     operation_id = "getAdminSession",
     security((), ("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
-    responses((status = 200, description = "The staff role (or null), its capabilities, the signed-in account (or null) and whether the console is locked. Reading it is no activity", body = AdminSessionResponse))
+    responses((status = 200, description = "The staff role (or null), its capabilities, the signed-in account (or null), whether the console is locked, and for somebody signed out what this connection signs in with (`codeAlone`). Reading it is no activity", body = AdminSessionResponse))
 )]
 pub async fn session(
     AnyStaff(staff): AnyStaff,
     State(state): State<AppState>,
+    client: ClientIp,
+    headers: HeaderMap,
+    uri: Uri,
 ) -> Json<AdminSessionResponse> {
+    let code_alone = match &staff {
+        Some(_) => None,
+        None => {
+            let caller = Caller::of(&state, &headers, &client, secure(&state, &headers, &uri));
+            // The words always work: never an error for this.
+            let offered = code_alone::offer(&state, &caller).await;
+            Some(offered.unwrap_or(StaffCodeAlone::Off))
+        }
+    };
     let role = staff.as_ref().map(|s| s.role);
     let lock = staff.as_ref().map_or(StaffLock::Never, |s| s.lock);
     let lock = StaffLockState::new(lock, state.now());
@@ -421,6 +522,7 @@ pub async fn session(
         account: staff.as_ref().map(StaffSessionAccount::from_session),
         locked: lock.locked,
         lock_in_seconds: lock.lock_in_seconds,
+        code_alone,
     })
 }
 
@@ -543,11 +645,13 @@ pub async fn unlock(
 #[openapi(
     paths(login, login_code, logout, session, activity, lock, unlock),
     components(schemas(
+        AdminLoginCodeRequest,
         AdminLoginRequest,
         AdminLoginResponse,
         AdminSessionResponse,
         AuthenticatorEnrollment,
         StaffCapabilities,
+        StaffCodeAlone,
         StaffCodeRequest,
         StaffCodeStepResponse,
         StaffLockState,

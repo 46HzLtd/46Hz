@@ -1,18 +1,21 @@
 "use client";
 
-// Staff sign-in in two steps: the three generated words (no login id), then the six digits of the authenticator app.
-// `POST /admin/login` answers a ticket and, the first time, an app to register; `POST /admin/login/code` sets the
-// HttpOnly `46hz_admin` cookie. No token is handled in JS, and words, codes and the key live only in component state.
+// Staff sign-in: the six digits of the authenticator app alone, whose account says who it is, or the three generated
+// words (no login id) and then the code. `GET /admin/session` says which of the two this connection starts with:
+// whoever signs in for the first time, or sent too many wrong codes, needs the words. `POST /admin/login` answers a
+// ticket and, the first time, an app to register; `POST /admin/login/code` sets the HttpOnly `46hz_admin` cookie. No
+// token is handled in JS, and words, codes and the key live only in component state.
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { KeyRound } from "lucide-react";
 import { CodeInput, EnrollmentSteps, codeFailure } from "@/components/staff-code";
 import { PasswordInput, fieldErrorCode } from "@/components/staff-form-fields";
 import { smallTextLinkClassName } from "@/components/ui/button";
+import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ApiError, errorKey } from "@/lib/api/client";
-import { adminLogin, adminLoginCode, isCodeStep } from "@/lib/api/endpoints";
-import type { StaffCodeStepResponse } from "@/lib/api/types.gen";
+import { adminLogin, adminLoginCode, getAdminSession, isCodeStep } from "@/lib/api/endpoints";
+import type { StaffCodeAlone, StaffCodeStepResponse } from "@/lib/api/types.gen";
 import { useI18n } from "@/lib/i18n/context";
 import { useSession } from "@/lib/session/provider";
 import { useHeadingFocus } from "@/lib/use-page-title";
@@ -57,16 +60,33 @@ export function loginFailure(error: unknown): LoginFailure | null {
 const FORM = "mt-6 space-y-4 rounded-2xl border border-border/80 bg-surface p-6 shadow-soft";
 const TITLE = "text-3xl font-bold tracking-tight text-foreground";
 
+/** What staff know before they sign in: everything they do here is recorded. */
+function AccessNotice() {
+  const { t } = useI18n();
+  return (
+    <p
+      role="note"
+      className="mt-5 rounded-xl border border-border/60 bg-muted/35 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"
+    >
+      {t("admin.staffAccessNotice")}
+    </p>
+  );
+}
+
 function WordsStep({
+  offered,
   failure,
   onFailure,
   onSignedIn,
-  onNext
+  onNext,
+  onCodeAlone
 }: {
+  offered: StaffCodeAlone;
   failure: LoginFailure | null;
   onFailure: (failure: LoginFailure | null) => void;
   onSignedIn: () => Promise<void>;
   onNext: (step: StaffCodeStepResponse) => void;
+  onCodeAlone: () => void;
 }) {
   const { t } = useI18n();
   const [words, setWords] = useState("");
@@ -107,7 +127,9 @@ function WordsStep({
       <h1 ref={headingRef} tabIndex={-1} className={TITLE}>
         {t("admin.staffAccessTitle")}
       </h1>
-      <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{t("admin.loginSubtitle")}</p>
+      <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
+        {t(offered === "WORDS_FIRST" ? "admin.codeAloneWordsFirst" : "admin.loginSubtitle")}
+      </p>
       <form onSubmit={handleSubmit} aria-describedby={failure ? errorId : undefined} className={FORM}>
         <div>
           <PasswordInput
@@ -139,28 +161,29 @@ function WordsStep({
           {t("admin.loginNext")}
         </SubmitButton>
       </form>
-      <p
-        role="note"
-        className="mt-5 rounded-xl border border-border/60 bg-muted/35 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"
-      >
-        {t("admin.staffAccessNotice")}
-      </p>
+      {offered === "OPEN" ? (
+        <button type="button" onClick={onCodeAlone} className={`${smallTextLinkClassName} mt-4`}>
+          {t("admin.codeAloneBack")}
+        </button>
+      ) : null}
+      <AccessNotice />
     </section>
   );
 }
 
+/** The six digits: after the words (`step`, with an app to register the first time), or alone (null). */
 function CodeStep({
   step,
   onSignedIn,
   onStartOver
 }: {
-  step: StaffCodeStepResponse;
+  step: StaffCodeStepResponse | null;
   onSignedIn: () => Promise<void>;
   /** Back to the words, with the message that says why (null: the person asked for it). */
   onStartOver: (messageKey: string | null) => void;
 }) {
   const { t } = useI18n();
-  const enrollment = step.enrollment ?? null;
+  const enrollment = step?.enrollment ?? null;
   const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<{ key: string; invalid: boolean } | null>(null);
@@ -183,7 +206,7 @@ function CodeStep({
     setFailure(null);
     setPending(true);
     try {
-      await adminLoginCode({ ticket: step.ticket, code }, { signal: controller.signal });
+      await adminLoginCode(step ? { ticket: step.ticket, code } : { code }, { signal: controller.signal });
       setCode("");
       await onSignedIn();
     } catch (error) {
@@ -203,10 +226,10 @@ function CodeStep({
   return (
     <section className="mx-auto max-w-md py-6">
       <h1 ref={headingRef} tabIndex={-1} className={TITLE}>
-        {t(enrollment ? "admin.loginEnrollTitle" : "admin.loginCodeTitle")}
+        {t(enrollment ? "admin.loginEnrollTitle" : step ? "admin.loginCodeTitle" : "admin.staffAccessTitle")}
       </h1>
       <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
-        {t(enrollment ? "admin.loginEnrollBody" : "admin.loginCodeBody")}
+        {t(enrollment ? "admin.loginEnrollBody" : step ? "admin.loginCodeBody" : "admin.codeAloneBody")}
       </p>
       <form onSubmit={handleSubmit} className={FORM}>
         {enrollment ? <EnrollmentSteps enrollment={enrollment} /> : null}
@@ -228,9 +251,19 @@ function CodeStep({
           {t(enrollment ? "admin.loginEnrollSubmit" : "admin.loginSubmit")}
         </SubmitButton>
       </form>
-      <button type="button" onClick={() => onStartOver(null)} className={`${smallTextLinkClassName} mt-4`}>
-        {t("admin.loginBackToWords")}
-      </button>
+      {step ? (
+        <button type="button" onClick={() => onStartOver(null)} className={`${smallTextLinkClassName} mt-4`}>
+          {t("admin.loginBackToWords")}
+        </button>
+      ) : (
+        <>
+          <p className="mt-5 text-xs leading-relaxed text-muted-foreground">{t("admin.codeAloneToWordsHint")}</p>
+          <button type="button" onClick={() => onStartOver(null)} className={smallTextLinkClassName}>
+            {t("admin.codeAloneToWords")}
+          </button>
+          <AccessNotice />
+        </>
+      )}
     </section>
   );
 }
@@ -240,6 +273,10 @@ export function StaffSignIn() {
   const router = useRouter();
   const errorParam = useSearchParams().get("error");
   const [step, setStep] = useState<StaffCodeStepResponse | null>(null);
+  /** What this connection signs in with; null until the server has said. */
+  const [offered, setOffered] = useState<StaffCodeAlone | null>(null);
+  /** The person asked for the words, or the server did. */
+  const [words, setWords] = useState(false);
   const [failure, setFailure] = useState<LoginFailure | null>(() =>
     // v0.2.2 links: `?error=rate_limited` | `?error=1`.
     errorParam === "rate_limited"
@@ -248,6 +285,19 @@ export function StaffSignIn() {
         ? { key: "error.INVALID_CREDENTIALS", field: null, clearSecrets: false }
         : null
   );
+
+  useEffect(() => {
+    if (offered !== null) return;
+    const controller = new AbortController();
+    // The words always work: also when this cannot be read, and with a server that knows nothing else.
+    void getAdminSession({ signal: controller.signal }).then(
+      (session) => setOffered(session.codeAlone ?? "OFF"),
+      () => {
+        if (!controller.signal.aborted) setOffered("OFF");
+      }
+    );
+    return () => controller.abort();
+  }, [offered]);
 
   async function signedIn() {
     if (errorParam) router.replace("/admin");
@@ -267,5 +317,32 @@ export function StaffSignIn() {
       />
     );
   }
-  return <WordsStep failure={failure} onFailure={setFailure} onSignedIn={signedIn} onNext={setStep} />;
+  if (offered === null) return <PageSkeleton />;
+  if (offered === "OPEN" && !words && !failure) {
+    return (
+      <CodeStep
+        key="alone"
+        step={null}
+        onSignedIn={signedIn}
+        onStartOver={(key) => {
+          setWords(true);
+          // The server wants the words first now: it knows why.
+          if (key) setOffered(null);
+        }}
+      />
+    );
+  }
+  return (
+    <WordsStep
+      offered={offered}
+      failure={failure}
+      onFailure={setFailure}
+      onSignedIn={signedIn}
+      onNext={setStep}
+      onCodeAlone={() => {
+        setFailure(null);
+        setWords(false);
+      }}
+    />
+  );
 }

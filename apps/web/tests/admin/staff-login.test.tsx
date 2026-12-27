@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 
 const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() };
 let search = new URLSearchParams();
+/** What this connection signs in with (`GET /admin/session`). */
+let offered: StaffCodeAlone | null | undefined = "OFF";
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useSearchParams: () => search,
@@ -14,6 +16,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   adminLogin: vi.fn(),
   adminLoginCode: vi.fn(),
   adminLogout: vi.fn(),
+  getAdminSession: vi.fn(async () => ({ codeAlone: offered })),
   isCodeStep: (answer: object) => "ticket" in answer,
   getAdminDashboard: vi.fn(() => new Promise(() => undefined))
 }));
@@ -36,7 +39,8 @@ import { codeDigits, qrPath } from "@/components/staff-code";
 import { loginFailure } from "@/components/staff-sign-in";
 import { AdminView } from "@/components/views/AdminView";
 import { ApiError } from "@/lib/api/client";
-import { adminLogin, adminLoginCode } from "@/lib/api/endpoints";
+import { adminLogin, adminLoginCode, getAdminSession } from "@/lib/api/endpoints";
+import type { StaffCodeAlone } from "@/lib/api/types.gen";
 import { I18nProvider, translate } from "@/lib/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,6 +74,7 @@ afterEach(() => {
   container?.remove();
   vi.clearAllMocks();
   search = new URLSearchParams();
+  offered = "OFF";
   session.staffRole = null;
   session.staff = null;
 });
@@ -206,6 +211,88 @@ describe("staff sign-in, first step: the three words", () => {
     expect(container.querySelector('a[href="/admin/account"]')).not.toBeNull();
     // A moderator sees the staff page as admin-only.
     expect(container.querySelector('a[href="/admin/staff"]')?.textContent).toContain(tr("admin.adminOnlyBadge"));
+  });
+});
+
+describe("staff sign-in with the code alone", () => {
+  it("starts with the code, ready to type, and sends nothing else", async () => {
+    offered = "OPEN";
+    vi.mocked(adminLoginCode).mockResolvedValueOnce({} as never);
+    await render();
+    expect(container.querySelector("h1")?.textContent).toBe(tr("admin.staffAccessTitle"));
+    expect(container.textContent).toContain(tr("admin.codeAloneBody"));
+    expect(container.querySelector('[role="note"]')?.textContent).toBe(tr("admin.staffAccessNotice"));
+    expect(field("passphrase")).toBeNull();
+    expect(document.activeElement).toBe(field("code"));
+    for (const control of container.querySelectorAll("button, input")) expect(control.className).toContain("min-h-[44px]");
+    await type(field("code"), "123456");
+    await signIn();
+    expect(adminLoginCode).toHaveBeenCalledWith({ code: "123456" }, expect.anything());
+    expect(adminLogin).not.toHaveBeenCalled();
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps asking for the code after a wrong one, and for the words once the server wants them first", async () => {
+    offered = "OPEN";
+    vi.mocked(adminLoginCode)
+      .mockRejectedValueOnce(new ApiError(401, "STAFF_CODE_INVALID"))
+      .mockRejectedValueOnce(new ApiError(401, "STAFF_WORDS_REQUIRED"));
+    await render();
+    await type(field("code"), "000000");
+    await signIn();
+    expect(alerts()).toEqual([tr("error.STAFF_CODE_INVALID")]);
+    expect(field("code").value).toBe("");
+    expect(document.activeElement).toBe(field("code"));
+
+    offered = "WORDS_FIRST";
+    await type(field("code"), "111111");
+    await signIn();
+    expect(field("code")).toBeNull();
+    expect(field("passphrase")).not.toBeNull();
+    expect(container.textContent).toContain(tr("admin.codeAloneWordsFirst"));
+    expect(button(tr("admin.codeAloneBack"))).toBeUndefined();
+    expect(session.refresh).not.toHaveBeenCalled();
+
+    // The words and then a code still sign in.
+    vi.mocked(adminLogin).mockResolvedValueOnce(CODE_STEP as never);
+    vi.mocked(adminLoginCode).mockResolvedValueOnce({} as never);
+    await type(field("passphrase"), WORDS);
+    await next();
+    await type(field("code"), "222222");
+    await signIn();
+    expect(adminLoginCode).toHaveBeenLastCalledWith({ ticket: "ticket-1", code: "222222" }, expect.anything());
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a person choose the words, for a first sign-in, and come back", async () => {
+    offered = "OPEN";
+    await render();
+    expect(container.textContent).toContain(tr("admin.codeAloneToWordsHint"));
+    await act(async () => button(tr("admin.codeAloneToWords"))!.click());
+    expect(field("passphrase")).not.toBeNull();
+    expect(container.textContent).toContain(tr("admin.loginSubtitle"));
+
+    vi.mocked(adminLogin).mockRejectedValueOnce(new ApiError(401, "INVALID_CREDENTIALS"));
+    await type(field("passphrase"), "wrong words here");
+    await next();
+    expect(alerts()).toEqual([tr("error.INVALID_CREDENTIALS")]);
+    await act(async () => button(tr("admin.codeAloneBack"))!.click());
+    expect(field("code")).not.toBeNull();
+    expect(alerts()).toEqual([]);
+  });
+
+  it("asks for the words when it cannot be read what this connection signs in with, or the server knows nothing of it", async () => {
+    vi.mocked(getAdminSession).mockRejectedValueOnce(new ApiError(0, "INTERNAL"));
+    await render();
+    expect(field("passphrase")).not.toBeNull();
+    expect(alerts()).toEqual([]);
+    expect(button(tr("admin.codeAloneBack"))).toBeUndefined();
+    act(() => root.unmount());
+    container.remove();
+
+    offered = undefined;
+    await render();
+    expect(field("passphrase")).not.toBeNull();
   });
 });
 

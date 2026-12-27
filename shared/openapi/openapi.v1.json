@@ -890,6 +890,128 @@
         ]
       }
     },
+    "/api/v1/admin/code-bans": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "listStaffCodeBans",
+        "responses": {
+          "200": {
+            "description": "The connections that sent too many wrong codes at the staff sign-in, newest first within each kind, and how close the wrong codes from everywhere are to closing it for everybody unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffCodeBansResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (MODERATOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/code-bans/lift": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "liftStaffCodeBan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftStaffCodeBanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "That ban is lifted; its wrong codes still count for everybody together (without `id`: all of them are forgotten), and what is left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffCodeBansResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN (MODERATOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`kind`: `enum`, `required` with `id`; `id`: `type`, `required` with `kind`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/compliance": {
       "get": {
         "tags": [
@@ -1729,7 +1851,7 @@
             }
           },
           "429": {
-            "description": "RATE_LIMITED (admin_login, checked before anything else; every sign-in counts)",
+            "description": "RATE_LIMITED (admin_login, checked before anything else; right words do not count)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1751,7 +1873,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StaffTicketCodeRequest"
+                "$ref": "#/components/schemas/AdminLoginCodeRequest"
               }
             }
           },
@@ -1759,7 +1881,7 @@
         },
         "responses": {
           "200": {
-            "description": "Signed 12-hour staff token for the account; sets the 46hz_admin cookie (`staffToken` in the body for non-web clients only). A staff token presented with the request is revoked: the new one replaces it. A newly registered app is stored with this code; the first sign-in clears the unused-word expiry",
+            "description": "Signed 12-hour staff token for the account; sets the 46hz_admin cookie (`staffToken` in the body for non-web clients only). A staff token presented with the request is revoked: the new one replaces it. With `ticket`, a newly registered app is stored with this code, and the first sign-in clears the unused-word expiry. Without it the account is the one whose app shows the code",
             "content": {
               "application/json": {
                 "schema": {
@@ -1769,7 +1891,7 @@
             }
           },
           "401": {
-            "description": "STAFF_CODE_INVALID (not the code of now, or one that was used already; the ticket keeps working), STAFF_SIGN_IN_EXPIRED (the ticket expired, or the account changed since: start again with the words)",
+            "description": "STAFF_CODE_INVALID (not the code of now, or one that was used already; the ticket keeps working), STAFF_SIGN_IN_EXPIRED (the ticket expired, or the account changed since: start again with the words), STAFF_WORDS_REQUIRED (without `ticket`: the code alone signs nobody in here now, because the operator asks for both or because too many wrong codes came from this connection; it was not looked at: start with the words)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1779,7 +1901,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED (`ticket`, `code`: `type` when missing or not a string)",
+            "description": "VALIDATION_FAILED (`code`: `type` when missing or not a string; `ticket`: `type` when not a string)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1789,7 +1911,7 @@
             }
           },
           "429": {
-            "description": "RATE_LIMITED (staff_code of the account; wrong codes count for a day)",
+            "description": "RATE_LIMITED (staff_code of the account; wrong codes count for a day; without `ticket`, staff_code_alone of the address)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3281,7 +3403,7 @@
         "operationId": "getAdminSession",
         "responses": {
           "200": {
-            "description": "The staff role (or null), its capabilities, the signed-in account (or null) and whether the console is locked. Reading it is no activity",
+            "description": "The staff role (or null), its capabilities, the signed-in account (or null), whether the console is locked, and for somebody signed out what this connection signs in with (`codeAlone`). Reading it is no activity",
             "content": {
               "application/json": {
                 "schema": {
@@ -8213,6 +8335,26 @@
           }
         }
       },
+      "AdminLoginCodeRequest": {
+        "type": "object",
+        "description": "`POST /admin/login/code`: the six digits, after the three words\n(`ticket`) or alone.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The six digits the app shows now; spaces are ignored."
+          },
+          "ticket": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `ticket` of the first step. Without it the code signs in alone:\nthe account is the one whose app shows it now (`staffCodeAlone`)."
+          }
+        }
+      },
       "AdminLoginRequest": {
         "type": "object",
         "description": "`POST /admin/login`: the account's three-word passphrase (no login id),\nthe first of two steps.\nA body of the retired passkey sign-in (`credential`) is answered\n`422 CLIENT_UPDATE_REQUIRED`, one of the older passcode sign-in\n(`passcode` alone) `401 INVALID_PASSCODE`, so outdated apps and pages can\nsay they are out of date.",
@@ -8516,6 +8658,17 @@
           },
           "capabilities": {
             "$ref": "#/components/schemas/StaffCapabilities"
+          },
+          "codeAlone": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StaffCodeAlone",
+                "description": "What this connection signs in with; `null` when signed in."
+              }
+            ]
           },
           "expiresAt": {
             "type": [
@@ -11914,6 +12067,39 @@
             "default": 24,
             "minimum": 0
           },
+          "staffCodeAlone": {
+            "type": "boolean",
+            "description": "Staff sign in with the code of their authenticator app alone, from any\nbrowser. Off: the three words are asked for as well, every time.",
+            "default": true
+          },
+          "staffCodeBanAddress": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The same for a network address: wrong codes typed there on browsers\nnobody signed in on lately.",
+            "default": 3,
+            "minimum": 0
+          },
+          "staffCodeBanDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days a wrong code counts, and a sign-in makes a browser and an address\nknown.",
+            "default": 30,
+            "minimum": 0
+          },
+          "staffCodeBanDevice": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Wrong codes in a row after which a browser has to give the three words\nbefore it may sign in with the code alone again.",
+            "default": 3,
+            "minimum": 0
+          },
+          "staffCodeBanTotal": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The same for everybody unknown: wrong codes from everywhere together.\nAlso the most the addresses staff signed in from together, or the\nbrowsers of one staff member, may collect.",
+            "default": 10,
+            "minimum": 0
+          },
           "staffEnrollmentDays": {
             "type": "integer",
             "format": "int32",
@@ -12039,6 +12225,7 @@
           "ENROLLMENT_EXPIRED",
           "STAFF_CODE_INVALID",
           "STAFF_SIGN_IN_EXPIRED",
+          "STAFF_WORDS_REQUIRED",
           "STAFF_LOCKED",
           "LOGIN_ID_TAKEN",
           "LAST_ADMIN",
@@ -13024,6 +13211,28 @@
           "ROUTED_TO_SUPPORT": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "LiftStaffCodeBanRequest": {
+        "type": "object",
+        "description": "`POST /admin/code-bans/lift`: one ban, or all of them (`{}`).",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StaffCodeBanTarget"
+              }
+            ]
           }
         }
       },
@@ -16038,6 +16247,130 @@
           }
         }
       },
+      "StaffCodeAlone": {
+        "type": "string",
+        "description": "What the sign-in page asks this connection for first.",
+        "enum": [
+          "OPEN",
+          "WORDS_FIRST",
+          "OFF"
+        ]
+      },
+      "StaffCodeBanItem": {
+        "type": "object",
+        "description": "A connection that has to give the three words first.",
+        "required": [
+          "kind",
+          "id",
+          "wrong",
+          "lastAt",
+          "until",
+          "mine"
+        ],
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StaffSessionAccount",
+                "description": "Whose browsers (`ACCOUNT`)."
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "What to lift it by. Says nothing about the address or browser."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StaffCodeBanTarget"
+          },
+          "lastAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "The caller's own address or browser."
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it has ended by itself at the latest, if no other wrong code\ncomes."
+          },
+          "wrong": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Wrong codes counted now."
+          }
+        }
+      },
+      "StaffCodeBanTarget": {
+        "type": "string",
+        "description": "What a ban is about.",
+        "enum": [
+          "ADDRESS",
+          "DEVICE",
+          "ACCOUNT"
+        ]
+      },
+      "StaffCodeBansResponse": {
+        "type": "object",
+        "description": "`GET /admin/code-bans`.",
+        "required": [
+          "enabled",
+          "wrong",
+          "limit",
+          "closed",
+          "days",
+          "accounts",
+          "yearlyChance",
+          "items"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Staff accounts with an authenticator app: the more, the likelier a\nguess hits."
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "They have: only browsers staff signed in on lately get on with the code\nalone."
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Staff sign in with the code alone (`staffCodeAlone`)."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffCodeBanItem"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "So many of them close it for everybody unknown (`staffCodeBanTotal`).",
+            "minimum": 0
+          },
+          "wrong": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Wrong codes nobody is known to be behind, from everywhere, in the last\n`days`."
+          },
+          "yearlyChance": {
+            "type": "number",
+            "format": "double",
+            "description": "How likely a stranger who guesses all year long hits a code, with\nthese limits (0 to 1)."
+          }
+        }
+      },
       "StaffCodeRequest": {
         "type": "object",
         "description": "`POST /admin/session/unlock` and `POST /admin/account/authenticator`: a\ncode of the app the signed-in account has.",
@@ -16337,7 +16670,7 @@
       },
       "StaffTicketCodeRequest": {
         "type": "object",
-        "description": "`POST /admin/login/code` and `POST /admin/account/authenticator/confirm`:\nthe second step.",
+        "description": "`POST /admin/account/authenticator/confirm`: the second step.",
         "required": [
           "ticket",
           "code"
@@ -16789,6 +17122,11 @@
           "retentionAppealContact",
           "sseMaxStreamsPerIp",
           "staffAccessLogRetentionMonths",
+          "staffCodeAlone",
+          "staffCodeBanAddress",
+          "staffCodeBanDays",
+          "staffCodeBanDevice",
+          "staffCodeBanTotal",
           "staffEnrollmentDays",
           "staffIdleLockMinutes",
           "troublingRetentionMonths",
@@ -17177,6 +17515,39 @@
             "format": "int32",
             "description": "Months staff access log entries are kept before the scheduler deletes them.",
             "default": 24,
+            "minimum": 0
+          },
+          "staffCodeAlone": {
+            "type": "boolean",
+            "description": "Staff sign in with the code of their authenticator app alone, from any\nbrowser. Off: the three words are asked for as well, every time.",
+            "default": true
+          },
+          "staffCodeBanAddress": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The same for a network address: wrong codes typed there on browsers\nnobody signed in on lately.",
+            "default": 3,
+            "minimum": 0
+          },
+          "staffCodeBanDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days a wrong code counts, and a sign-in makes a browser and an address\nknown.",
+            "default": 30,
+            "minimum": 0
+          },
+          "staffCodeBanDevice": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Wrong codes in a row after which a browser has to give the three words\nbefore it may sign in with the code alone again.",
+            "default": 3,
+            "minimum": 0
+          },
+          "staffCodeBanTotal": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The same for everybody unknown: wrong codes from everywhere together.\nAlso the most the addresses staff signed in from together, or the\nbrowsers of one staff member, may collect.",
+            "default": 10,
             "minimum": 0
           },
           "staffEnrollmentDays": {

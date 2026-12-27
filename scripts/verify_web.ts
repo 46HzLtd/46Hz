@@ -22,7 +22,8 @@
 //    it prints come from `/config/public` (retention numbers always; company facts only once the admin saved them,
 //    trimmed; a region or date the policy cannot state is refused). Personal staff accounts and sign-in in two
 //    steps end to end in browser sessions: the admin creates a moderator (`/admin/staff`), its three words and the code
-//    of the authenticator app it registers sign in (clearing initial expiry), the console locks and opens with a code,
+//    of the authenticator app it registers sign in (clearing initial expiry), later the code alone does (wrong ones ban
+//    the browser and the address, and the admin lifts that), the console locks and opens with a code,
 //    the holder rotates their own words on `/admin/account` (other sessions end, old words
 //    stop working, fresh cookie issued), the admin resets the account (sessions end, new words work), and disables it;
 //    retired passcode and passkey sign-in bodies are refused. The counselor pool: the development counselor
@@ -1745,8 +1746,8 @@ async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<vo
   await holderLogout.arrayBuffer();
   check(holderLogout.status === 204 && !holder.jar.has("46hz_admin"), `holder signs out (${holderLogout.status})`);
   check(
-    holderLogout.headers.get("clear-site-data") === '"cookies", "storage", "cache"',
-    "staff logout sends Clear-Site-Data for cookies, storage, and cache",
+    holderLogout.headers.get("clear-site-data") === '"storage", "cache"',
+    "staff logout sends Clear-Site-Data for storage and cache, and leaves the other cookies of the site alone",
     `got ${JSON.stringify(holderLogout.headers.get("clear-site-data"))}`
   );
   await staffSignIn(holder, words, "the holder signs in again");
@@ -1786,6 +1787,42 @@ async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<vo
   await holder.json("GET", "/api/v1/admin/account", 401, "reset ends existing sessions");
   await staffLogin(holder, rotatedWords, "words from before the reset sign nobody in", 401);
   await staffSignIn(holder, resetWords, "the new reset words sign in, with an app registered again");
+
+  // From then on the code alone is enough, also in a browser nobody has seen. Wrong ones send the browser and its
+  // address back to the words, but not a browser staff signed in on, although it is on the same network.
+  const app = apps.forWords(resetWords);
+  const offeredTo = async (browser: Browser, label: string) =>
+    (await browser.json("GET", "/api/v1/admin/session", 200, `what the sign-in page asks ${label} for`)).json?.codeAlone;
+  const known = holder.jar.get("46hz_staff_device");
+  const signedOut = await holder.request("POST", "/api/v1/admin/logout", { body: {} });
+  await signedOut.arrayBuffer();
+  check(known !== undefined && holder.jar.get("46hz_staff_device") === known, "signing out leaves the browser known");
+  const elsewhere = new Browser(origin);
+  check((await offeredTo(elsewhere, "a new browser")) === "OPEN", "it asks for the code alone");
+  const alone = await elsewhere.json("POST", "/api/v1/admin/login/code", 200, "the code alone signs in, in a browser never seen before", {
+    code: await app.next()
+  });
+  check(
+    alone.json?.account?.loginId === loginId && elsewhere.jar.has("46hz_admin") && elsewhere.jar.has("46hz_staff_device"),
+    "the code says whose it is, and that browser is known from now on"
+  );
+  const guesser = new Browser(origin);
+  for (const expected of ["STAFF_CODE_INVALID", "STAFF_CODE_INVALID", "STAFF_WORDS_REQUIRED"]) {
+    const refused = await guesser.json("POST", "/api/v1/admin/login/code", 401, "a wrong code alone is refused", { code: app.wrong() });
+    check(refused.json?.error?.code === expected, `the refusal is ${expected}`);
+  }
+  check((await offeredTo(guesser, "the guessing browser")) === "WORDS_FIRST", "three wrong codes: that browser has to give the words first");
+  check((await offeredTo(new Browser(origin), "a new browser at that address")) === "WORDS_FIRST", "so does its address");
+  check((await offeredTo(holder, "the holder's browser")) === "OPEN", "a browser staff signed in on does not notice");
+  await holder.json("GET", "/api/v1/admin/code-bans", 401, "nobody signed out reads the bans");
+  const bans = await admin.json("GET", "/api/v1/admin/code-bans", 200, "admin lists the bans");
+  check(
+    (bans.json?.items ?? []).map((ban: { kind?: string }) => ban.kind).sort().join() === "ADDRESS,DEVICE",
+    "the address and the browser are listed",
+    JSON.stringify(bans.json?.items)
+  );
+  await admin.json("POST", "/api/v1/admin/code-bans/lift", 200, "admin lifts them", {});
+  check((await offeredTo(guesser, "the guessing browser")) === "OPEN", "the code alone is enough again");
 
   // An admin cannot reset or disable themselves on account management (self-rotation lives in My account).
   const adminSelf = await admin.json("GET", "/api/v1/admin/session", 200, "the admin's session");

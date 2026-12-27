@@ -75,6 +75,10 @@ error_codes! {
     // the words), or the account changed in between: start with the words
     // again.
     StaffSignInExpired => "STAFF_SIGN_IN_EXPIRED", 401;
+    // The six digits alone sign nobody in here now: the operator asks for the
+    // three words as well (`staffCodeAlone`), or too many wrong codes came
+    // from this connection. The code was not looked at.
+    StaffWordsRequired => "STAFF_WORDS_REQUIRED", 401;
     // The console was left alone for `staffIdleLockMinutes`: the session is
     // still there and opens again with the code of the authenticator app.
     StaffLocked => "STAFF_LOCKED", 423;
@@ -182,6 +186,7 @@ mod tests {
             (ErrorCode::EnrollmentExpired, "ENROLLMENT_EXPIRED", 401),
             (ErrorCode::StaffCodeInvalid, "STAFF_CODE_INVALID", 401),
             (ErrorCode::StaffSignInExpired, "STAFF_SIGN_IN_EXPIRED", 401),
+            (ErrorCode::StaffWordsRequired, "STAFF_WORDS_REQUIRED", 401),
             (ErrorCode::StaffLocked, "STAFF_LOCKED", 423),
             (ErrorCode::MinorPeerReply, "MINOR_PEER_REPLY", 403),
             (ErrorCode::SpamDetected, "SPAM_DETECTED", 422),

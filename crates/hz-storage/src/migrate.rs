@@ -154,6 +154,11 @@ const SQLITE_MIGRATIONS: &[Migration] = &[
         name: "staff_push",
         sql: include_str!("../migrations/sqlite/0026_staff_push.sql"),
     },
+    Migration {
+        version: 27,
+        name: "staff_wrong_codes",
+        sql: include_str!("../migrations/sqlite/0027_staff_wrong_codes.sql"),
+    },
 ];
 
 const POSTGRES_MIGRATIONS: &[Migration] = &[
@@ -286,6 +291,11 @@ const POSTGRES_MIGRATIONS: &[Migration] = &[
         version: 26,
         name: "staff_push",
         sql: include_str!("../migrations/postgres/0026_staff_push.sql"),
+    },
+    Migration {
+        version: 27,
+        name: "staff_wrong_codes",
+        sql: include_str!("../migrations/postgres/0027_staff_wrong_codes.sql"),
     },
 ];
 
@@ -710,6 +720,10 @@ mod tests {
             26,
             "ee2015f3b3507234a0b40f121feca4aded502ede5f7b4db4dbd1fb78942baa04",
         ),
+        (
+            27,
+            "761e0b5fa2f1942b1236b5174d82a139963b49b1b87a08c62151dd25d4d5f62f",
+        ),
     ];
     const FROZEN_POSTGRES: &[(i64, &str)] = &[
         (
@@ -815,6 +829,10 @@ mod tests {
         (
             26,
             "3f9c7cfd4cb735cefaceb9b47395c690a3e941d3da8599fb4d8b0cad9918eb6a",
+        ),
+        (
+            27,
+            "631ceda8a5c0baff3885bb8b394a008810d22ce8d12c09c87f16090713ce14da",
         ),
     ];
 

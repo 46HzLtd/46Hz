@@ -44,7 +44,7 @@ pub fn decode_key32(raw: &str) -> Option<Vec<u8>> {
     decode_any_base64(raw.strip_prefix("base64:").unwrap_or(raw)).filter(|k| k.len() == 32)
 }
 
-fn random_bytes<const N: usize>() -> [u8; N] {
+pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
     let mut buf = [0u8; N];
     SystemRandom::new()
         .fill(&mut buf)

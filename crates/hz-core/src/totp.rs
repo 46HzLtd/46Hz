@@ -10,7 +10,7 @@
 //! after ([`SKEW_STEPS`]: phones and servers drift), and only once: the
 //! caller keeps the step of the last accepted code and passes it as `after`.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use ring::hmac;
 
 use crate::crypto::{constant_time_eq, random_bytes};
@@ -23,6 +23,9 @@ pub const CODE_DIGITS: usize = 6;
 pub const STEP_SECONDS: i64 = 30;
 /// Steps before and after the current one whose code is accepted too.
 pub const SKEW_STEPS: i64 = 1;
+/// How early the next code counts where only the current one and the one before
+/// it do ([`matching_step_alone`]).
+pub const HURRY_SECONDS: i64 = 5;
 
 const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -123,10 +126,30 @@ pub fn matching_step(
     now: DateTime<Utc>,
     after: Option<i64>,
 ) -> Option<i64> {
+    matching_within(secret, typed, now, after, SKEW_STEPS)
+}
+
+/// The same for a code nothing else vouches for: the one of now and the one
+/// right before (typing takes a moment), and the next one only for the last
+/// [`HURRY_SECONDS`] before its time, for a phone or a server that is a little
+/// off. About two codes count instead of three, so a guess is that much less
+/// likely to hit. Used or not: the caller compares with the last one used.
+pub fn matching_step_alone(secret: &TotpSecret, typed: &str, now: DateTime<Utc>) -> Option<i64> {
+    let ahead = step_at(now + TimeDelta::seconds(HURRY_SECONDS)) - step_at(now);
+    matching_within(secret, typed, now, None, ahead)
+}
+
+fn matching_within(
+    secret: &TotpSecret,
+    typed: &str,
+    now: DateTime<Utc>,
+    after: Option<i64>,
+    ahead: i64,
+) -> Option<i64> {
     let typed = normalize_code(typed)?;
     let current = step_at(now);
     let mut found = None;
-    for step in current - SKEW_STEPS..=current + SKEW_STEPS {
+    for step in current - SKEW_STEPS..=current + ahead {
         let same = constant_time_eq(code_at(secret, step).as_bytes(), typed.as_bytes());
         if same && after.is_none_or(|used| step > used) && found.is_none() {
             found = Some(step);

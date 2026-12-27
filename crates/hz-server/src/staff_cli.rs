@@ -17,8 +17,9 @@
 //! This is how the first ADMIN account is made (and how a console whose
 //! admins lost their words or their phone is recovered). Staff sign in with
 //! three generated words (no login id) and the code of their authenticator
-//! app, which the console asks them to register at their first sign-in: `add`
-//! and `reset` generate three words and print
+//! app, which the console asks them to register at their first sign-in, and
+//! with the code alone from then on: `add` and `reset` generate three words
+//! and print
 //! them once, on stdout, with when unused words stop working
 //! (`staffEnrollmentDays`, read from the server's settings). Once the holder
 //! signs in at `/admin` with them, they stay active until the holder rotates
