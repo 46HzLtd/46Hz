@@ -841,7 +841,7 @@
   "admin.settingsCodePreviewBadge": "settings.toml",
   "admin.settingsCodePreviewCopied": "已复制",
   "admin.settingsCodePreviewCopy": "复制 TOML",
-  "admin.settingsCodePreviewDesc": "以 settings.toml 格式展示表单中的当前值，包括尚未保存的修改。AI API 密钥始终以掩码显示。",
+  "admin.settingsCodePreviewDesc": "按 settings.toml 的写法展示表单中的当前值，包括尚未保存的修改。AI API 密钥不写入该文件，因此不显示。",
   "admin.settingsCodePreviewTitle": "实时配置预览",
   "admin.settingsCommentMaxPerUserDesc": "信件作者与每位回信者各自可在一封信上留下的段落批注数量。达到上限后，删除自己的批注才能再添加。调低上限不会删除已有批注。出厂默认值为 {commentMaxPerUser} 条。",
   "admin.settingsCommentMaxPerUserLabel": "每人每封信的段落批注上限 (条)",

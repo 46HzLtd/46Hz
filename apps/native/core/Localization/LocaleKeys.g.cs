@@ -2542,7 +2542,7 @@ public static class LocaleKeys
     /// <summary>TOML 복사</summary>
     public const string AdminSettingsCodePreviewCopy = "admin.settingsCodePreviewCopy";
 
-    /// <summary>현재 입력된 설정값을 settings.toml 형식으로 보여줘요. 아직 저장하지 않은 변경도 바로 반영되고, AI API 키는 항상 가려져요.</summary>
+    /// <summary>지금 입력한 설정을 settings.toml에 적는 그대로 보여 줘요. 아직 저장하지 않은 변경도 들어 있어요. AI API 키는 이 파일에 적지 않는 값이라 나오지 않아요.</summary>
     public const string AdminSettingsCodePreviewDesc = "admin.settingsCodePreviewDesc";
 
     /// <summary>실시간 설정 미리보기</summary>
