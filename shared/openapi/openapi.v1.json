@@ -483,6 +483,228 @@
         ]
       }
     },
+    "/api/v1/admin/account/push": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "getStaffPush",
+        "responses": {
+          "200": {
+            "description": "What a browser subscribes with, and how many of the caller's browsers take alerts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPushResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "subscribeStaffPush",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffPushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The browser takes alerts for the caller's account (again: the same browser counts once)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPushResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`endpoint` push_service, `p256dh` | `auth` key, `locale` enum)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/account/push/remove": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "unsubscribeStaffPush",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffPushRemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The browser with that address, or every browser of the caller, takes no more alerts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPushResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (`endpoint` length_1_2048)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/account/push/test": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "testStaffPush",
+        "responses": {
+          "200": {
+            "description": "A message that says the alerts work went to every browser of the caller: how many push services took it, and why the others did not (`HTTP_403`, `NETWORK`, `TIMEOUT`, `GONE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPushTestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "staffCookie": []
+          },
+          {
+            "staffToken": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/ai/models": {
       "post": {
         "tags": [
@@ -15995,6 +16217,88 @@
           "passphrase": {
             "type": "string",
             "description": "Three lowercase words joined by single spaces. The server keeps only\na digest: they cannot be shown again."
+          }
+        }
+      },
+      "StaffPushRemoveRequest": {
+        "type": "object",
+        "description": "`POST /admin/account/push/remove`.",
+        "properties": {
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address of the browser that takes no more alerts; absent: every\nbrowser of the caller."
+          }
+        }
+      },
+      "StaffPushRequest": {
+        "type": "object",
+        "description": "`POST /admin/account/push`: what the browser's `PushSubscription` says.\n`Debug` shows nothing of it.",
+        "required": [
+          "endpoint",
+          "p256dh",
+          "auth",
+          "locale"
+        ],
+        "properties": {
+          "auth": {
+            "type": "string",
+            "description": "The secret it shares with this server (base64url)."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "The secret address at the browser's push service. Only the services\nbrowsers use are taken."
+          },
+          "locale": {
+            "type": "string",
+            "description": "The language of the alerts."
+          },
+          "p256dh": {
+            "type": "string",
+            "description": "The browser's public key (base64url)."
+          }
+        }
+      },
+      "StaffPushResponse": {
+        "type": "object",
+        "description": "`GET /admin/account/push`: alerts outside the console.",
+        "required": [
+          "publicKey",
+          "browsers"
+        ],
+        "properties": {
+          "browsers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many browsers take alerts for the caller's account."
+          },
+          "publicKey": {
+            "type": "string",
+            "description": "`applicationServerKey` of `PushManager.subscribe` (base64url). A\nsubscription made with another key gets nothing: subscribe again."
+          }
+        }
+      },
+      "StaffPushTestResponse": {
+        "type": "object",
+        "description": "`POST /admin/account/push/test`.",
+        "required": [
+          "sent",
+          "failures"
+        ],
+        "properties": {
+          "failures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why the others did not: `HTTP_<status>`, `NETWORK`, `TIMEOUT` or\n`GONE` (the browser no longer takes messages and was forgotten)."
+          },
+          "sent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Push services that took the message."
           }
         }
       },

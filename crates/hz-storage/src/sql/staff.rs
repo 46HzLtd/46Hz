@@ -24,6 +24,7 @@ use hz_core::{StaffAccountStatus, StaffActor, StaffEventAction, StaffRole, new_i
 use sqlx::any::AnyRow;
 
 use super::sessions::required_hash;
+use super::staff_push::forget_account;
 use super::{Conn, Dialect, RowExt, SqlStorage, limit_or, ms};
 use crate::engine::{
     NewStaffAccount, StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffAuthenticator,
@@ -612,6 +613,9 @@ async fn update_tx(
             StaffAccountStatus::Active => StaffEventAction::Enabled,
         };
         insert_staff_event(conn, account_id, action, actor_id, None, now).await?;
+        if status == StaffAccountStatus::Disabled {
+            forget_account(conn, account_id).await?;
+        }
     }
     fetch_account(conn, d, "id", account_id, false)
         .await?
@@ -659,6 +663,7 @@ async fn reset_tx(
     .bind(account_id)
     .execute(&mut *conn)
     .await?;
+    forget_account(conn, account_id).await?;
     insert_staff_event(
         conn,
         account_id,

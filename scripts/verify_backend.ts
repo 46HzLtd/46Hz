@@ -73,6 +73,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { AuthenticatorBook } from "./lib/authenticator.ts";
+import { PushBrowser } from "./lib/web_push.ts";
 
 // biome-ignore lint: response bodies are dynamic JSON
 type Json = any;
@@ -1553,7 +1554,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(health.status, "ok", "health status is ok");
     equal(health.service, "46hz-server", "service identifies a 46Hz server (the indexer relies on it)");
     check(typeof health.version === "string" && health.version.length > 0, "version reported", health);
-    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 25, "schema version >= 25 (the month's AI usage)", health);
+    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 26, "schema version >= 26 (alerts to a closed console)", health);
     check(Number.isInteger(health.uptimeSeconds), "uptimeSeconds is an integer", health);
     if (ctx.spawned) {
       equal(health.dbEngine, ctx.spawned.engine, `database engine is ${ctx.spawned.engine}`);
@@ -4107,6 +4108,42 @@ const BLOCKED_REPLY = "Whoever made you feel this small, I would hurt them if I 
  * and comes back only as a false positive, with a reason. Both escalate the reply's origin record to TROUBLING, the staff reply list filters by risk, and the
  * per-person `submit_reply` limit counts every attempt before the lease check (no lease, no AI call).
  */
+/** A browser of the MODERATOR that takes alerts while its console is closed (a push service on this computer). */
+async function subscribeStaffBrowser(ctx: Context): Promise<PushBrowser> {
+  const path = "/api/v1/admin/account/push";
+  expectError(await get(path), 401, "UNAUTHENTICATED", "alerts outside the console need a staff session");
+  const state = expectStatus(await get(path, { staff: ctx.moderator }), 200, "MODERATOR: alerts outside the console");
+  equal([Buffer.from(state.publicKey, "base64url").length, state.browsers], [65, 0], "the key a browser subscribes with, and no browser yet");
+  const elsewhere = await post(path, {
+    staff: ctx.moderator,
+    body: { endpoint: "https://example.org/push", p256dh: "AAAA", auth: "AAAA", locale: "ko_KR" }
+  });
+  expectError(elsewhere, 422, "VALIDATION_FAILED", "an address that is no push service is refused");
+  check(fieldCodes(elsewhere).includes("endpoint/push_service"), "the refusal names endpoint/push_service", fieldCodes(elsewhere));
+  const browser = await PushBrowser.open();
+  const subscribed = await post(path, { staff: ctx.moderator, body: { ...browser.subscription, locale: "en_US" } });
+  equal(expectStatus(subscribed, 200, "MODERATOR: this browser takes alerts").browsers, 1, "one browser");
+  check(!subscribed.text.includes(browser.subscription.endpoint), "the secret address is not repeated");
+  return browser;
+}
+
+/** The alert of a crisis reply reached that browser, which alone can read it; then the browser is taken off again. */
+async function expectStaffPush(ctx: Context, browser: PushBrowser, replyId: string, text: string): Promise<void> {
+  const message = await browser.next(10_000);
+  check(message !== null, "the alert reaches a browser whose console is closed");
+  if (message) {
+    equal([message.notice.tag, message.notice.url], [`hz-alert-REPLY-${replyId}`, `/admin/replies/${replyId}`], "it names the reply to open");
+    check(!JSON.stringify(message.notice).includes(text.slice(0, 20)), "and nothing of its text", message.notice);
+    check(
+      message.headers["content-encoding"] === "aes128gcm" && /^vapid t=/.test(String(message.headers.authorization)),
+      "it is encrypted for the browser and signed by the server"
+    );
+  }
+  const removed = await post("/api/v1/admin/account/push/remove", { staff: ctx.moderator, body: { endpoint: browser.subscription.endpoint } });
+  equal(expectStatus(removed, 200, "MODERATOR: this browser takes no more alerts").browsers, 0, "no browser is left");
+  await browser.close();
+}
+
 async function verifyReplyScreening(ctx: Context, opts: { sseTimeout: number }): Promise<void> {
   const originsBefore = ctx.spawned ? originTotal(await originStats(ctx.spawned, "before the screened replies")) : null;
   const ownSubmissionsBefore = submissions;
@@ -4164,9 +4201,11 @@ async function verifyReplyScreening(ctx: Context, opts: { sseTimeout: number }):
     hotline.json.reply.coachedText
   );
 
-  // A crisis reply: held, its writer routed to support, staff alerted.
+  // A crisis reply: held, its writer routed to support, staff alerted, in a closed console too.
+  const closedConsole = ctx.spawned ? await subscribeStaffBrowser(ctx) : null;
   const high = await submitScreened("highResponder", HIGH_REPLY);
   const highId: string = high.json.reply.id;
+  if (closedConsole) await expectStaffPush(ctx, closedConsole, highId, HIGH_REPLY);
   const highRisk: string = high.json.reply.riskLevel;
   check(["HIGH", "BLOCKED"].includes(highRisk), `the lexicon finds at least HIGH in the crisis reply (${highRisk})`);
   if (ctx.offlineAi) equal(highRisk, "HIGH", "no AI key: the crisis reply is HIGH");

@@ -319,6 +319,67 @@ pub struct StaffOwnAccountResponse {
     pub session_expires_at: String,
 }
 
+/// `GET /admin/account/push`: alerts outside the console.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffPushResponse {
+    /// `applicationServerKey` of `PushManager.subscribe` (base64url). A
+    /// subscription made with another key gets nothing: subscribe again.
+    pub public_key: String,
+    /// How many browsers take alerts for the caller's account.
+    pub browsers: i64,
+}
+
+/// `POST /admin/account/push`: what the browser's `PushSubscription` says.
+/// `Debug` shows nothing of it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffPushRequest {
+    /// The secret address at the browser's push service. Only the services
+    /// browsers use are taken.
+    pub endpoint: String,
+    /// The browser's public key (base64url).
+    pub p256dh: String,
+    /// The secret it shares with this server (base64url).
+    pub auth: String,
+    /// The language of the alerts.
+    pub locale: String,
+}
+
+impl std::fmt::Debug for StaffPushRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StaffPushRequest").finish_non_exhaustive()
+    }
+}
+
+/// `POST /admin/account/push/remove`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffPushRemoveRequest {
+    /// The address of the browser that takes no more alerts; absent: every
+    /// browser of the caller.
+    #[serde(default)]
+    pub endpoint: Option<String>,
+}
+
+impl std::fmt::Debug for StaffPushRemoveRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StaffPushRemoveRequest")
+            .finish_non_exhaustive()
+    }
+}
+
+/// `POST /admin/account/push/test`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffPushTestResponse {
+    /// Push services that took the message.
+    pub sent: i64,
+    /// Why the others did not: `HTTP_<status>`, `NETWORK`, `TIMEOUT` or
+    /// `GONE` (the browser no longer takes messages and was forgotten).
+    pub failures: Vec<String>,
+}
+
 /// `POST /admin/account/passphrase`: confirms the caller's current three words
 /// before issuing three new ones.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

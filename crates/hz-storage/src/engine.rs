@@ -190,6 +190,46 @@ pub struct UserActivityCounts {
     pub comments: i64,
 }
 
+/// A browser that takes alerts for a staff account
+/// (`staff_push_subscriptions`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct NewStaffPushSubscription {
+    /// SHA-256 digest of the push address.
+    pub id: String,
+    pub account_id: String,
+    /// The address and the browser's keys, sealed by the server.
+    pub sealed: String,
+    pub locale: String,
+}
+
+impl std::fmt::Debug for NewStaffPushSubscription {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewStaffPushSubscription")
+            .field("account_id", &self.account_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A browser to alert, with what decides whether its account may be told.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StaffPushRecipient {
+    pub id: String,
+    pub account_id: String,
+    pub sealed: String,
+    pub locale: String,
+    pub role: StaffRole,
+    pub dev_seeded: bool,
+}
+
+impl std::fmt::Debug for StaffPushRecipient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StaffPushRecipient")
+            .field("account_id", &self.account_id)
+            .field("role", &self.role)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What the calls to the external AI provider used in one calendar month
 /// (`ai_usage_months`): numbers only, never who caused a call.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -2972,6 +3012,31 @@ pub trait StorageEngine: Send + Sync + 'static {
         token_digest: &str,
         expires_at: DateTime<Utc>,
     ) -> StorageResult<()>;
+    /// The sealed key pair the server names itself with to the push services.
+    async fn staff_push_key(&self) -> StorageResult<Option<String>>;
+    /// Stores the key pair unless one stands, and returns the one that stands.
+    /// `replaces`: that one goes first (it cannot be opened any more), with
+    /// every subscription, which all belong to it.
+    async fn put_staff_push_key(
+        &self,
+        sealed: &str,
+        replaces: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<String>;
+    /// Stores the subscription of a browser (again) and returns how many the
+    /// account has. Beyond `keep` the ones added longest ago go.
+    async fn put_staff_push_subscription(
+        &self,
+        new: NewStaffPushSubscription,
+        keep: u32,
+        now: DateTime<Utc>,
+    ) -> StorageResult<i64>;
+    async fn count_staff_push_subscriptions(&self, account_id: &str) -> StorageResult<i64>;
+    /// The browsers of every ACTIVE account.
+    async fn list_staff_push_recipients(&self) -> StorageResult<Vec<StaffPushRecipient>>;
+    async fn delete_staff_push_subscription(&self, id: &str) -> StorageResult<()>;
+    async fn delete_staff_push_subscriptions_of(&self, account_id: &str) -> StorageResult<()>;
+    async fn mark_staff_push_sent(&self, id: &str, now: DateTime<Utc>) -> StorageResult<()>;
     /// Adds `used` to the row of its month and returns the month's new
     /// totals, those of other server instances included.
     async fn add_ai_usage(

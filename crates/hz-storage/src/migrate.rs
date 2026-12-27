@@ -149,6 +149,11 @@ const SQLITE_MIGRATIONS: &[Migration] = &[
         name: "ai_usage",
         sql: include_str!("../migrations/sqlite/0025_ai_usage.sql"),
     },
+    Migration {
+        version: 26,
+        name: "staff_push",
+        sql: include_str!("../migrations/sqlite/0026_staff_push.sql"),
+    },
 ];
 
 const POSTGRES_MIGRATIONS: &[Migration] = &[
@@ -276,6 +281,11 @@ const POSTGRES_MIGRATIONS: &[Migration] = &[
         version: 25,
         name: "ai_usage",
         sql: include_str!("../migrations/postgres/0025_ai_usage.sql"),
+    },
+    Migration {
+        version: 26,
+        name: "staff_push",
+        sql: include_str!("../migrations/postgres/0026_staff_push.sql"),
     },
 ];
 
@@ -696,6 +706,10 @@ mod tests {
             25,
             "4c236cabaff78d950885931aa41374d2637f0425d7a93948b96365823f6f43f9",
         ),
+        (
+            26,
+            "ee2015f3b3507234a0b40f121feca4aded502ede5f7b4db4dbd1fb78942baa04",
+        ),
     ];
     const FROZEN_POSTGRES: &[(i64, &str)] = &[
         (
@@ -797,6 +811,10 @@ mod tests {
         (
             25,
             "c71b286d055d14dbb07fe05d9048dfb278b25e1d334dc3f9e7646319a2ea5475",
+        ),
+        (
+            26,
+            "3f9c7cfd4cb735cefaceb9b47395c690a3e941d3da8599fb4d8b0cad9918eb6a",
         ),
     ];
 

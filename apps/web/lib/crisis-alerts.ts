@@ -1,8 +1,9 @@
 // Crisis alerts as browser notifications for staff (web admin only). hz-server sends `moderation.alert` on the staff
 // event stream when a letter or reply is screened HIGH or BLOCKED; a staff tab that can moderate, with the switch on
-// and notifications granted, turns it into a page `Notification`. No service worker and no push: notifications come
-// only while a console tab is open (in the background too). A notification carries the kind and the risk level only,
-// never any letter or reply text, because the OS shows it in its notification centre and on the lock screen.
+// and notifications granted, turns it into a page `Notification` (in the background too). With the console closed the
+// same alert comes through the browser's push service (lib/staff-push.ts), in the same words and with the same tag. A
+// notification carries the kind and the risk level only, never any letter or reply text, because the OS shows it in its
+// notification centre and on the lock screen.
 // Counselors (and ADMIN) get `counsel.letter` the same way: a letter of someone aged 14 to 17 entered the counselor
 // queue; the notification names the risk level only and opens `/admin/counsel?letter=<id>`.
 import type { CounselLetter, ModerationAlert } from "@/lib/api/types.gen";

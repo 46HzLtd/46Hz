@@ -550,6 +550,18 @@ async function checkSecurityHeaders(browser: Browser, label: string): Promise<vo
     `${label}: Accept-CH asks for the device model and OS version`,
     `got ${JSON.stringify(res.headers.get("accept-ch"))}`
   );
+  // The worker that shows staff alerts while the console is closed: a script of this origin that a new release replaces.
+  const worker = await browser.request("GET", "/admin/push-worker.js", { accept: "*/*" });
+  const script = await worker.text();
+  check(
+    worker.status === 200 &&
+      /^(text|application)\/javascript/.test(worker.headers.get("content-type") ?? "") &&
+      !(worker.headers.get("cache-control") ?? "").includes("immutable") &&
+      script.includes('addEventListener("push"'),
+    `${label}: /admin/push-worker.js is served as a script`,
+    `${worker.status} ${worker.headers.get("content-type")} ${worker.headers.get("cache-control")}`
+  );
+  check(!/worker-src/.test(csp) || /worker-src[^;]*'self'/.test(csp), `${label}: CSP allows a worker of this origin`);
 }
 
 // ───────────────────────────── the flow ─────────────────────────────

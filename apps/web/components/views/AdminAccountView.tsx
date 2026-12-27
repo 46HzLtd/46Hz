@@ -30,6 +30,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { dropPendingBundle, hasUnconfirmedBundle, usePendingBundle } from "@/lib/pending-bundle";
 import { usePageTitle } from "@/lib/use-page-title";
 import { useSession } from "@/lib/session/provider";
+import { leaveStaffPush } from "@/lib/staff-push";
 import { staffRoleKey } from "@/lib/staff-roles";
 import { formatDate } from "@/lib/utils";
 
@@ -342,6 +343,8 @@ export function AdminAccountView() {
   async function logout() {
     setLogoutError(null);
     try {
+      // The alerts of this browser go with a sign-out on purpose; a session that merely ends leaves them on.
+      await leaveStaffPush();
       await adminLogout();
       // Signed out on purpose: a bundle still in memory goes (an unconfirmed one only after the question below).
       dropPendingBundle();

@@ -8,7 +8,8 @@
 //! account that holds working words, production disabling of development
 //! accounts, development refresh, authenticator apps (registered with the
 //! first code, each code once, taken away by a reset, replaced by the holder),
-//! the idle lock of a session, and schema upgrades from v5, v13, v17 and v23.
+//! the idle lock of a session, the browsers that take alerts for an account
+//! (0026), and schema upgrades from v5, v13, v17 and v23.
 
 #[macro_use]
 mod common;
@@ -20,8 +21,9 @@ use common::*;
 use hz_core::staff::passphrase_digest;
 use hz_core::{ActorRole, ModerationTargetType, StaffAccountStatus, StaffEventAction, StaffRole};
 use hz_storage::{
-    ModerationLogQuery, NewStaffAccount, SqlStorage, StaffAccount, StaffAccountUpdate,
-    StaffCodeUse, StaffLoginSuccess, StaffPassphrase, StorageEngine, StorageError,
+    ModerationLogQuery, NewStaffAccount, NewStaffPushSubscription, SqlStorage, StaffAccount,
+    StaffAccountUpdate, StaffCodeUse, StaffLoginSuccess, StaffPassphrase, StorageEngine,
+    StorageError,
 };
 
 dual!(
@@ -37,6 +39,8 @@ dual!(
     a_reset_takes_the_authenticator_away,
     holders_replace_their_authenticator_and_end_their_other_sessions,
     an_idle_session_locks_and_opens_again_with_a_code,
+    browsers_take_alerts_until_their_account_loses_its_sign_in,
+    the_push_key_stands_until_it_cannot_be_read,
 );
 
 const KEY: [u8; 32] = [46; 32];
@@ -128,6 +132,144 @@ fn refused_as(result: Result<StaffAccount, StorageError>, field: &str, code: &st
         }
         other => panic!("expected {field} / {code}, got {other:?}"),
     }
+}
+
+fn browser(id: &str, account: &StaffAccount) -> NewStaffPushSubscription {
+    NewStaffPushSubscription {
+        id: id.into(),
+        account_id: account.id.clone(),
+        sealed: format!("sealed {id}"),
+        locale: "ko_KR".into(),
+    }
+}
+
+/// The browsers that would be alerted, with the account of each.
+async fn alerted(s: &SqlStorage) -> Vec<(String, String)> {
+    let recipients = s.list_staff_push_recipients().await.unwrap();
+    recipients
+        .into_iter()
+        .map(|r| (r.id, r.account_id))
+        .collect()
+}
+
+async fn browsers_take_alerts_until_their_account_loses_its_sign_in(s: SqlStorage) {
+    let (lead, mira) = (
+        active(&s, "lead", StaffRole::Admin).await,
+        active(&s, "mira", StaffRole::Moderator).await,
+    );
+    let put = |new: NewStaffPushSubscription, at: i64| {
+        let s = s.clone();
+        async move {
+            s.put_staff_push_subscription(new, 3, mins(at))
+                .await
+                .unwrap()
+        }
+    };
+    for (n, id) in ["a", "b", "c"].into_iter().enumerate() {
+        let at = i64::try_from(n).unwrap();
+        assert_eq!(put(browser(id, &mira), at + 1).await, at + 1);
+    }
+    // Known already: no second row, and it keeps its place in the queue.
+    assert_eq!(
+        put(
+            NewStaffPushSubscription {
+                locale: "en_US".into(),
+                ..browser("a", &mira)
+            },
+            9
+        )
+        .await,
+        3
+    );
+    let recipients = s.list_staff_push_recipients().await.unwrap();
+    let first = &recipients[0];
+    assert_eq!((first.id.as_str(), first.locale.as_str()), ("a", "en_US"));
+    assert_eq!(
+        (first.role, first.dev_seeded),
+        (StaffRole::Moderator, false)
+    );
+    assert_eq!(first.sealed, "sealed a");
+
+    // One too many: the one added longest ago makes room.
+    assert_eq!(put(browser("d", &mira), 10).await, 3);
+    let of_mira = |ids: &[&str]| -> Vec<(String, String)> {
+        ids.iter()
+            .map(|id| ((*id).to_owned(), mira.id.clone()))
+            .collect()
+    };
+    assert_eq!(alerted(&s).await, of_mira(&["b", "c", "d"]));
+
+    // The same browser, now used by somebody else.
+    assert_eq!(put(browser("c", &lead), 11).await, 1);
+    assert_eq!(s.count_staff_push_subscriptions(&mira.id).await.unwrap(), 2);
+    s.mark_staff_push_sent("c", mins(12)).await.unwrap();
+    s.delete_staff_push_subscription("c").await.unwrap();
+    assert_eq!(alerted(&s).await, of_mira(&["b", "d"]));
+
+    // A disabled account is told nothing, and starts anew once enabled.
+    put(browser("e", &lead), 13).await;
+    let actor = lead.actor();
+    s.update_staff_account(
+        &mira.id,
+        status(StaffAccountStatus::Disabled),
+        Some(&actor),
+        mins(14),
+    )
+    .await
+    .unwrap();
+    assert_eq!(alerted(&s).await, [("e".to_owned(), lead.id.clone())]);
+    s.update_staff_account(
+        &mira.id,
+        status(StaffAccountStatus::Active),
+        Some(&actor),
+        mins(15),
+    )
+    .await
+    .unwrap();
+    assert_eq!(s.count_staff_push_subscriptions(&mira.id).await.unwrap(), 0);
+
+    // A reset, perhaps for a lost device, takes them away as well.
+    put(browser("f", &mira), 16).await;
+    s.reset_staff_account(
+        &mira.id,
+        stored("new words here"),
+        week_after(t0()),
+        Some(&actor),
+        mins(17),
+    )
+    .await
+    .unwrap();
+    assert_eq!(s.count_staff_push_subscriptions(&mira.id).await.unwrap(), 0);
+    s.delete_staff_push_subscriptions_of(&lead.id)
+        .await
+        .unwrap();
+    assert_eq!(alerted(&s).await, []);
+}
+
+async fn the_push_key_stands_until_it_cannot_be_read(s: SqlStorage) {
+    let mira = active(&s, "mira", StaffRole::Moderator).await;
+    assert_eq!(s.staff_push_key().await.unwrap(), None);
+    let put = |sealed: &'static str, replaces: Option<&'static str>| {
+        let s = s.clone();
+        async move {
+            s.put_staff_push_key(sealed, replaces, mins(1))
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(put("first", None).await, "first");
+    // Two instances started at once: both go on with the same key.
+    assert_eq!(put("second", None).await, "first");
+    s.put_staff_push_subscription(browser("a", &mira), 3, mins(2))
+        .await
+        .unwrap();
+    // Replaced meanwhile by another instance: nothing more is lost.
+    assert_eq!(put("third", Some("zeroth")).await, "first");
+    assert_eq!(alerted(&s).await.len(), 1);
+    // The session secret changed: a new key, and no browser belongs to it.
+    assert_eq!(put("third", Some("first")).await, "third");
+    assert_eq!(s.staff_push_key().await.unwrap().as_deref(), Some("third"));
+    assert_eq!(alerted(&s).await, []);
 }
 
 async fn accounts_are_created_active_and_found_by_their_words(s: SqlStorage) {
@@ -973,7 +1115,7 @@ async fn upgrade_to_v6_keeps_moderation_events(s: SqlStorage) {
     .execute(s.pool())
     .await
     .unwrap();
-    assert_eq!(s.run_migrations().await.unwrap(), 25);
+    assert_eq!(s.run_migrations().await.unwrap(), 26);
     let events = s
         .list_moderation_events(ModerationLogQuery {
             target_type: Some(ModerationTargetType::User),
@@ -1071,7 +1213,7 @@ async fn upgrade_to_v14_drops_totp_and_keeps_history(s: SqlStorage) {
     }
 
     let before = Utc::now();
-    assert_eq!(s.run_migrations().await.unwrap(), 25);
+    assert_eq!(s.run_migrations().await.unwrap(), 26);
     let after = Utc::now();
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
@@ -1219,7 +1361,7 @@ async fn upgrade_to_v19_drops_passkeys_and_invalidates_sessions(s: SqlStorage) {
         .unwrap();
     }
 
-    assert_eq!(s.run_migrations().await.unwrap(), 25);
+    assert_eq!(s.run_migrations().await.unwrap(), 26);
     let report = s.verify_data_contract().await.unwrap();
     assert!(report.ok, "{:?}", report.errors);
 
@@ -1552,7 +1694,7 @@ async fn upgrade_to_v24_asks_everybody_for_an_app(s: SqlStorage) {
     .execute(s.pool())
     .await
     .unwrap();
-    assert_eq!(s.run_migrations().await.unwrap(), 25);
+    assert_eq!(s.run_migrations().await.unwrap(), 26);
     let owner = s
         .find_staff_account_by_passphrase(&stored("words kept here").digest)
         .await

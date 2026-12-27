@@ -86,6 +86,7 @@ pub mod testing;
 pub mod transfer_cli;
 pub mod translations;
 pub mod web;
+pub mod web_push;
 
 pub use config::ServerConfig;
 pub use error::{ApiError, ApiResult};

@@ -554,6 +554,7 @@ async fn wrong_pending_text_key_reports_decrypt_failure_without_crashing_or_leak
                 seal: Some(seal.clone()),
                 local_pii: Some(pii_client.clone()),
                 pending_cipher: Some(cipher_b.clone()),
+                push: None,
             },
         )
         .await

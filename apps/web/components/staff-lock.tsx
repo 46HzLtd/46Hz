@@ -15,6 +15,7 @@ import type { StaffLockState } from "@/lib/api/types.gen";
 import { useI18n } from "@/lib/i18n/context";
 import { dropPendingBundle, hasUnconfirmedBundle } from "@/lib/pending-bundle";
 import { useSession, type StaffLockView } from "@/lib/session/provider";
+import { leaveStaffPush } from "@/lib/staff-push";
 
 /** A person's activity is told to the server at most this often. */
 export const ACTIVITY_PING_MS = 60_000;
@@ -218,6 +219,7 @@ function LockScreen({ onUnlocked }: { onUnlocked: (state: StaffLockState) => voi
       return;
     }
     try {
+      await leaveStaffPush();
       await adminLogout();
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 401)) {

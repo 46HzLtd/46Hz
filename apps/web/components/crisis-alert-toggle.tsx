@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Bell, BellOff } from "lucide-react";
+import { smallTextLinkClassName } from "@/components/ui/button";
 import {
   alertSwitchState,
   notificationPermission,
@@ -11,9 +12,12 @@ import {
   subscribeAlertsEnabled,
   type AlertSwitchState
 } from "@/lib/crisis-alerts";
+import { errorKey } from "@/lib/api/client";
+import { testStaffPush } from "@/lib/api/endpoints";
 import { useI18n } from "@/lib/i18n/context";
 import type { TranslationKey } from "@/lib/i18n/keys.gen";
 import { useSession } from "@/lib/session/provider";
+import { connectStaffPush, disconnectStaffPush, staffPushSupported, useStaffPush } from "@/lib/staff-push";
 import { cn } from "@/lib/utils";
 
 /** The remembered switch of this browser (off before hydration and wherever the cookie cannot be read). */
@@ -29,14 +33,20 @@ const PROBLEM_KEYS: Partial<Record<AlertSwitchState, TranslationKey>> = {
 
 /**
  * The staff switch for crisis alerts as browser notifications (`lib/crisis-alerts.ts`). Shown only to staff who can
- * moderate content or counsel (a counselor's switch is worded for the counselor queue). The browser is asked for permission only here, inside the click; a denied permission, a browser
- * without notifications or an insecure address leaves the switch unusable with a line that says why. `compact` (the
- * dashboard header) keeps the explanation for screen readers and shows only those problem lines.
+ * moderate content or counsel (a counselor's switch is worded for the counselor queue). The browser is asked for
+ * permission only here, inside the click; a denied permission, a browser without notifications or an insecure address
+ * leaves the switch unusable with a line that says why.
+ *
+ * On, the browser also gets the alerts with the console closed (`lib/staff-push.ts`), and a test alert shows that it
+ * does. Where that cannot be, a line says that a console tab has to stay open. `compact` (the dashboard header) keeps the
+ * explanation for screen readers and shows only what is wrong.
  */
 export function CrisisAlertToggle({ compact = false, className }: { compact?: boolean; className?: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { staffRole, staffCapabilities } = useSession();
   const enabled = useAlertsEnabled();
+  const push = useStaffPush();
+  const [test, setTest] = useState<{ asking: boolean; says: string | null }>({ asking: false, says: null });
   const [mounted, setMounted] = useState(false);
   const [asking, setAsking] = useState(false);
   const [, setRevision] = useState(0);
@@ -63,23 +73,41 @@ export function CrisisAlertToggle({ compact = false, className }: { compact?: bo
   const state: AlertSwitchState = mounted ? alertSwitchState(enabled) : "off";
   const on = state === "on";
   const usable = state === "on" || state === "off";
-  const problem = PROBLEM_KEYS[state];
+  // On, but only for as long as a console tab is open.
+  const pageOnly = !on ? undefined : !staffPushSupported() ? "admin.alertNotifyPageOnlyBrowser" : push === "failed" ? "admin.alertNotifyPageOnly" : undefined;
+  const problem = PROBLEM_KEYS[state] ?? pageOnly;
 
   async function toggle() {
     if (asking || !usable) return;
+    setTest({ asking: false, says: null });
     if (on) {
       setAlertsEnabled(false);
+      await disconnectStaffPush();
       return;
     }
-    if (notificationPermission() === "granted") {
-      setAlertsEnabled(true);
-      return;
+    if (notificationPermission() !== "granted") {
+      setAsking(true);
+      const answer = await requestNotificationPermission();
+      setAsking(false);
+      setRevision((value) => value + 1);
+      if (answer !== "granted") return;
     }
-    setAsking(true);
-    const answer = await requestNotificationPermission();
-    setAsking(false);
-    if (answer === "granted") setAlertsEnabled(true);
-    setRevision((value) => value + 1);
+    setAlertsEnabled(true);
+    await connectStaffPush(locale);
+  }
+
+  async function sendTest() {
+    if (test.asking) return;
+    setTest({ asking: true, says: null });
+    try {
+      const { sent, failures } = await testStaffPush();
+      setTest({
+        asking: false,
+        says: sent > 0 ? t("admin.alertNotifyTestSent") : t("admin.alertNotifyTestFailed", { reason: failures[0] ?? "GONE" })
+      });
+    } catch (error) {
+      setTest({ asking: false, says: t(errorKey(error)) });
+    }
   }
 
   const Icon = on ? Bell : BellOff;
@@ -114,7 +142,7 @@ export function CrisisAlertToggle({ compact = false, className }: { compact?: bo
             )}
           />
         </span>
-        <span aria-hidden="true" className="font-mono text-2xs">
+        <span aria-hidden="true" className="shrink-0 whitespace-nowrap text-2xs">
           {on ? t("admin.alertNotifyOn") : t("admin.alertNotifyOff")}
         </span>
       </button>
@@ -130,6 +158,16 @@ export function CrisisAlertToggle({ compact = false, className }: { compact?: bo
       >
         {problem ? t(problem) : t(counselOnly ? "admin.alertNotifyHintCounsel" : "admin.alertNotifyHint")}
       </p>
+      {on && push === "on" && !compact ? (
+        <div className="flex flex-wrap items-center gap-x-4">
+          <button type="button" onClick={() => void sendTest()} aria-disabled={test.asking || undefined} className={cn(smallTextLinkClassName, "text-foreground")}>
+            {t("admin.alertNotifyTest")}
+          </button>
+          <p role="status" className="text-xs leading-relaxed text-foreground">
+            {test.says}
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

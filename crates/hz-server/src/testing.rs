@@ -72,6 +72,7 @@ use crate::serve::{AiSource, StateOptions, build_state};
 use crate::staff::authenticator::TicketPurpose;
 use crate::state::AppState;
 use crate::web::AssetSource;
+use crate::web_push::PushSender;
 
 /// Business-time origin of every [`TestApp`].
 pub fn test_epoch() -> DateTime<Utc> {
@@ -368,6 +369,11 @@ impl AiMiddleware for FakeAi {
 
 type ConfigHook = Box<dyn FnOnce(&mut ServerConfig) + Send>;
 
+/// The client of the push services, without the waits between two tries.
+fn push_sender() -> PushSender {
+    PushSender::new(true).expect("push client").impatient()
+}
+
 pub struct TestAppBuilder {
     settings: EditableSystemSettings,
     config_hooks: Vec<ConfigHook>,
@@ -483,6 +489,7 @@ impl TestAppBuilder {
                 seal: self.seal,
                 local_pii: self.local_pii,
                 pending_cipher: self.pending_cipher,
+                push: Some(push_sender()),
             },
         )
         .await
@@ -907,6 +914,7 @@ impl TestApp {
                 seal: self.state.seal.clone(),
                 local_pii: self.state.local_pii.clone(),
                 pending_cipher: None,
+                push: Some(push_sender()),
             },
         )
         .await

@@ -24,6 +24,7 @@
 //! | `ai_anonymize:<userId>` | [`RateRule::WriteLetter`] | `POST /ai/anonymize` |
 //! | `coach_reply:<userId>` | [`RateRule::CoachReply`] | `POST /replies/coach` |
 //! | `submit_reply:<userId>` | [`RateRule::WriteLetter`] | `POST /replies` |
+//! | `staff_push:<accountId>` | 20 in a minute | `POST /admin/account/push`, `POST /admin/account/push/test` |
 //! | `ai_day:<userId>` | `aiMaxPerUserDaily` in 24 hours; beyond it the request goes on without the external AI | [`AppState::take_ai_allowance`](crate::state::AppState::take_ai_allowance): letters, replies, coach, sparks, translations |
 //! | `ai_match_day:<userId>` | the same, counted apart | the ranking of `GET /reply-pool` |
 //! | `claim:<userId>` | [`RateRule::Claim`] | `POST /letters/{id}/claim` |
@@ -158,6 +159,10 @@ pub mod keys {
     }
     pub fn translate(user_id: &str) -> String {
         format!("translate:{user_id}")
+    }
+    /// Calls about the alerts outside the console, by staff account.
+    pub fn staff_push(account_id: &str) -> String {
+        format!("staff_push:{account_id}")
     }
     /// What one person's writing and reading may ask of the external AI in a
     /// day.
