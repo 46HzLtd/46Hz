@@ -18,6 +18,7 @@ import {
   Waves
 } from "lucide-react";
 import { AdminAiSettings, REDACTED_KEY } from "@/components/admin-ai-settings";
+import { AdminReadingHours } from "@/components/admin-reading-hours";
 import type { NumberSetting, SettingsFieldElement, SettingsFields } from "@/components/admin-settings-fields";
 import { ExitIsoIcon } from "@/components/exit-sign-emblem";
 import type { TactileIconName } from "@/components/ui/icon";
@@ -197,6 +198,9 @@ const FIELD_TABS: Record<keyof SystemSettings, SettingsTab> = {
   leaseDurationMinutes: "letters",
   claimMaxActivePerResponder: "letters",
   deliveryDelaySeconds: "letters",
+  readingDays: "letters",
+  readingStart: "letters",
+  readingEnd: "letters",
   commentMaxPerUser: "letters",
   enableAi: "ai",
   enableAiRiskSafety: "ai",
@@ -352,12 +356,12 @@ const toml = (value: string | number | boolean) => (typeof value === "string" ? 
 const snake = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 /**
- * The key a setting has inside its table: `[privacy]` and `[staff]` drop their prefix (`privacyOperatorName` →
- * `operator_name`, `staffEnrollmentDays` → `enrollment_days`).
+ * The key a setting has inside its table: `[privacy]`, `[staff]`, `[trust]` and `[reading]` drop their prefix
+ * (`privacyOperatorName` → `operator_name`, `staffEnrollmentDays` → `enrollment_days`).
  */
 function tomlKey(section: string, key: string): string {
   if (
-    (section === "privacy" || section === "staff" || section === "trust") &&
+    (section === "privacy" || section === "staff" || section === "trust" || section === "reading") &&
     key.startsWith(section) &&
     key.length > section.length
   ) {
@@ -372,6 +376,7 @@ export function settingsPreview(draft: SystemSettings): string {
   const sections: Array<[string, Array<keyof SystemSettings>]> = [
     ["brand", ["brandName", "brandReading", "brandVersion", "brandTitle", "brandTagline"]],
     ["resonance", ["defaultMaxReplies", "expandedMaxReplies", "deliveryDelaySeconds"]],
+    ["reading", ["readingDays", "readingStart", "readingEnd"]],
     ["comments", ["commentMaxPerUser"]],
     [
       "claiming",
@@ -918,6 +923,11 @@ export function AdminSettingsForm({
               <fieldset className="space-y-3 border-0 border-t border-border/50 p-0 pt-5">
                 <legend className={LEGEND}>{t("admin.settingsLettersDeliveryGroup")}</legend>
                 <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">{RESONANCE_DELIVERY_FIELDS.map(numberInput)}</div>
+              </fieldset>
+
+              <fieldset className="space-y-3 border-0 border-t border-border/50 p-0 pt-5">
+                <legend className={LEGEND}>{t("admin.settingsReadingGroup")}</legend>
+                <AdminReadingHours fields={fields} timeZone={options.timeZone} inputClassName={INPUT} />
               </fieldset>
             </div>
           </section>

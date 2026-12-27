@@ -259,6 +259,10 @@
                     <StackPanel Spacing="6">
                         <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.LetterNoRepliesTitle, Mode=OneWay}" />
                         <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.LetterNoRepliesBody, Mode=OneWay}" />
+                        <TextBlock
+                            Style="{StaticResource HzSecondaryTextStyle}"
+                            Text="{x:Bind Vm.ReadingHoursText, Mode=OneWay}"
+                            Visibility="{x:Bind Vm.HasReadingHours, Mode=OneWay}" />
                     </StackPanel>
                 </Border>
                 <!-- A letter of the counselor pool (14 to 17): a counselor answers it, not a peer. -->
@@ -266,6 +270,10 @@
                     <StackPanel Spacing="6">
                         <TextBlock Style="{StaticResource HzStrongTextStyle}" Text="{x:Bind Strings.LetterNoRepliesTitle, Mode=OneWay}" />
                         <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.LetterCounselorPoolNote, Mode=OneWay}" />
+                        <TextBlock
+                            Style="{StaticResource HzSecondaryTextStyle}"
+                            Text="{x:Bind Vm.ReadingHoursText, Mode=OneWay}"
+                            Visibility="{x:Bind Vm.HasReadingHours, Mode=OneWay}" />
                     </StackPanel>
                 </Border>
                 <ItemsRepeater ItemsSource="{x:Bind Vm.Replies}">

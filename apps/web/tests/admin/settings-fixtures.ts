@@ -70,6 +70,9 @@ export const SETTINGS: SystemSettings = {
   privacyOfficerName: "",
   privacyOperatorName: "",
   privacyPolicyEffectiveDate: "",
+  readingDays: "",
+  readingEnd: "18:00",
+  readingStart: "09:00",
   retentionAppealContact: "",
   sseMaxStreamsPerIp: 128,
   staffAccessLogRetentionMonths: 24,
@@ -110,7 +113,8 @@ export const RESPONSE: AdminSettingsResponse = {
     geminiModels: ["gemini-3.8-flash", "gemini-4-argon"],
     locales: ["ko_KR", "en_US", "zh_CN"],
     themes: ["system", "light", "dark"],
-    thinkingLevels: ["minimal", "low", "medium", "high"]
+    thinkingLevels: ["minimal", "low", "medium", "high"],
+    timeZone: "Asia/Seoul"
   },
   settings: SETTINGS
 };

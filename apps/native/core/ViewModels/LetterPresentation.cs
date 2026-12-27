@@ -4,6 +4,7 @@ using Hz46.Core.Api;
 using Hz46.Core.Generated;
 using Hz46.Core.I18n;
 using Hz46.Core.Localization;
+using Hz46.Core.Support;
 
 namespace Hz46.Core.ViewModels;
 
@@ -22,6 +23,10 @@ internal static class LetterPresentation
                 ("excess", count - config.LetterMax))
             : string.Empty;
     }
+
+    /// <summary>When staff read letters and replies; <c>null</c> when the server does not say.</summary>
+    public static string? ReadingHours(I18nService i18n, ServerConfigService config) =>
+        ReadingHoursText.For(i18n, config.Current?.Delivery.ReadingHours, DateTimeOffset.Now, TimeZoneInfo.Local);
 
     public static string Trust(I18nService i18n, ServerConfigService config)
     {

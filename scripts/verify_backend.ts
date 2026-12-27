@@ -2823,6 +2823,17 @@ async function verify(ctx: Context): Promise<void> {
       "the refusal names both prices",
       fieldCodes(unpriced)
     );
+    // When letters are read: writers are told once days are named, and never otherwise.
+    const reading = (body: Json): Promise<Res> => http("PUT", "/api/v1/admin/settings", { staff: ctx.admin, body });
+    const stated = async (): Promise<unknown> => expectStatus(await get("/api/v1/config/public"), 200, "public config (reading hours)").delivery.readingHours;
+    equal(await stated(), undefined, "nothing is said about when letters are read by default");
+    expectStatus(await reading({ readingDays: "FRI,MON", readingStart: "09:30", readingEnd: "17:00" }), 200, "ADMIN names the days letters are read");
+    equal(await stated(), { days: [1, 5], start: "09:30", end: "17:00", timeZone: "Asia/Seoul" }, "writers are told the days in order, with the time zone");
+    const backwards = await reading({ readingEnd: "09:00" });
+    expectError(backwards, 422, "VALIDATION_FAILED", "reading that ends before it begins is refused");
+    check(fieldCodes(backwards).includes("readingEnd/not_after_start"), "the refusal names readingEnd", fieldCodes(backwards));
+    expectStatus(await reading({ readingDays: "", readingStart: "09:00", readingEnd: "18:00" }), 200, "ADMIN takes the reading hours back");
+    equal(await stated(), undefined, "and nothing is said any more");
     for (const badMonths of [23, 61]) {
       const badRetention = await http("PUT", "/api/v1/admin/settings", {
         staff: ctx.admin,

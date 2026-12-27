@@ -308,6 +308,25 @@ public sealed class ReviewDiffViewModelTests : IDisposable
         Assert.Equal(_vm.I18n.Format(LocaleKeys.ReviewDeliveryDelayNote, ("minutes", 46)), vm.DeliveryNoteText);
     }
 
+    [Fact]
+    public async Task Reading_hours_are_said_once_the_server_states_them_and_never_beside_a_letter_in_danger()
+    {
+        var vm = Create();
+        vm.Load(M.Draft());
+        Assert.False(vm.HasReadingHours);
+
+        var config = M.Config();
+        var hours = new ConfigReadingHours { Days = [1, 2, 3, 4, 5], Start = "09:00", End = "18:00", TimeZone = "Asia/Seoul" };
+        _vm.OnJson("GET", "/api/v1/config/public", config with { Delivery = config.Delivery with { ReadingHours = hours } },
+            HzJsonContext.Default.PublicConfig);
+        await vm.OnAppearingAsync();
+        Assert.True(vm.HasReadingHours);
+        Assert.Contains(_vm.I18n[LocaleKeys.LetterReadingDaysWeek], vm.ReadingHoursText, StringComparison.Ordinal);
+
+        vm.Load(M.Draft() with { SafetyRouted = true });
+        Assert.False(vm.HasReadingHours);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(9)]

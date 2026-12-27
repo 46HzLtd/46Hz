@@ -148,7 +148,7 @@ pub const ENV_VARS: &[EnvVar] = &[
         "server",
         Text,
         Some("Asia/Seoul"),
-        "The IANA time zone of the staff console's days and calendar.",
+        "The IANA time zone of the staff console's days and calendar, and of the reading hours ([reading] in settings.toml).",
     ),
     var(
         "HZ_ALLOW_SEED",

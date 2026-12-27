@@ -110,6 +110,7 @@
                     <VerticalStackLayout Spacing="6">
                         <Label Text="{i18n:Translate Key=letter.noRepliesTitle}" Style="{StaticResource Strong}" />
                         <Label Text="{i18n:Translate Key=letter.noRepliesBody}" Style="{StaticResource Muted}" />
+                        <Label Text="{Binding ReadingHoursText}" IsVisible="{Binding HasReadingHours}" Style="{StaticResource Muted}" />
                     </VerticalStackLayout>
                 </Border>
                 <!-- A letter of the counselor pool (14 to 17): a counselor answers it, not a peer. -->
@@ -117,6 +118,7 @@
                     <VerticalStackLayout Spacing="6">
                         <Label Text="{i18n:Translate Key=letter.noRepliesTitle}" Style="{StaticResource Strong}" />
                         <Label Text="{i18n:Translate Key=letter.counselorPoolNote}" Style="{StaticResource Muted}" />
+                        <Label Text="{Binding ReadingHoursText}" IsVisible="{Binding HasReadingHours}" Style="{StaticResource Muted}" />
                     </VerticalStackLayout>
                 </Border>
                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding Replies}" Spacing="12">

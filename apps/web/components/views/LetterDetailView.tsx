@@ -8,6 +8,7 @@ import { DeleteLetterButton } from "@/components/delete-letter-button";
 import { DesiredReplyTypeEditor } from "@/components/desired-reply-type-editor";
 import { ClosedEnvelope } from "@/components/ui/envelope";
 import { LetterInteractiveReader } from "@/components/letter-interactive-reader";
+import { ReadingHours } from "@/components/reading-hours";
 import { MoreReplies, ReplyLetter } from "@/components/reply-letter";
 import { ResonanceMeter } from "@/components/resonance-meter";
 import { TranslatedContentBox } from "@/components/translated-content-box";
@@ -43,13 +44,14 @@ function readableReplies(letter: LetterDetailResponse): ReplyView[] {
 }
 
 /** Nothing to read yet: a closed envelope and what happens next, without a promise. */
-function Waiting({ title, body }: { title: string; body: string }) {
+function Waiting({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {
   return (
     <div className="mt-10 flex items-start gap-5">
       <ClosedEnvelope className="mt-1 w-20 shrink-0" />
       <div className="min-w-0">
         <h2 className="text-lg font-bold text-foreground">{title}</h2>
         <p className="mt-1 text-base leading-relaxed text-muted-foreground">{body}</p>
+        {children}
       </div>
     </div>
   );
@@ -127,6 +129,8 @@ export function LetterDetailView() {
   const open = replies.find((reply) => reply.id === openReplyId) ?? replies[0];
   const more = replies.filter((reply) => reply !== open);
   const writtenAt = formatDate(letter.createdAt, locale);
+  // The notice of a masked letter already carries the way to EXIT.
+  const readingHours = isAuthor ? <ReadingHours exit={!masked} className="mt-2 text-base text-muted-foreground" /> : null;
   const replyProps = {
     isAuthor,
     uiLocale,
@@ -287,11 +291,15 @@ export function LetterDetailView() {
             </div>
           ) : counselorPool ? (
             // Masked or not, a counselor (not a peer) answers it, and the answer is shown here.
-            <Waiting title={t("letter.noRepliesTitle")} body={t("letter.counselorPoolNote")} />
+            <Waiting title={t("letter.noRepliesTitle")} body={t("letter.counselorPoolNote")}>
+              {readingHours}
+            </Waiting>
           ) : closedToReplies ? (
             <Waiting title={t("letter.noPeerRepliesTitle")} body={t("letter.noPeerRepliesBody")} />
           ) : (
-            <Waiting title={t("letter.noRepliesTitle")} body={t("letter.noRepliesBody")} />
+            <Waiting title={t("letter.noRepliesTitle")} body={t("letter.noRepliesBody")}>
+              {readingHours}
+            </Waiting>
           )}
           {ownersPart}
         </>

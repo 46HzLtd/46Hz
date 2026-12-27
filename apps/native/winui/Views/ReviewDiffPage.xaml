@@ -92,6 +92,10 @@
                 </ItemsControl>
 
                 <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Vm.DeliveryNoteText, Mode=OneWay}" />
+                <TextBlock
+                    Style="{StaticResource HzSecondaryTextStyle}"
+                    Text="{x:Bind Vm.ReadingHoursText, Mode=OneWay}"
+                    Visibility="{x:Bind Vm.HasReadingHours, Mode=OneWay}" />
                 <!-- What is kept about this submission: plain text read before the button, never an alert. -->
                 <StackPanel Spacing="6" Visibility="{x:Bind Vm.HasPreviewTranslationKo, Mode=OneWay}">
                     <TextBlock Style="{StaticResource HzSecondaryTextStyle}" Text="{x:Bind Strings.TranslationKoreanPreviewTitle, Mode=OneWay}" />

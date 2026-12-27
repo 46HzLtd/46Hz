@@ -63,6 +63,13 @@ max_streams_per_ip = 128
 # moderator approves a letter (peer visibility) or a reply (inbox arrival).
 delivery_delay_seconds = 2760
 
+[reading]
+# When staff read letters and replies. Writers are told, and outside these hours pointed to the helplines as well.
+# Without days nothing is said. The times are those of HZ_TIMEZONE (Asia/Seoul when unset).
+days = "" # e.g. "MON,TUE,WED,THU,FRI"
+start = "09:00"
+end = "18:00"
+
 [security.admin_login]
 # Staff sign-in attempts and own-account passphrase rotations per client
 # address per window.
