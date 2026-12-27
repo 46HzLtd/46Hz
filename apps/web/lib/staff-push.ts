@@ -5,7 +5,9 @@
 // subscription belongs to the staff account, not to a session: the alerts go on after the session has ended, until the
 // switch is turned off or the person signs out here.
 import { useSyncExternalStore } from "react";
-import { getStaffPush, subscribeStaffPush, unsubscribeStaffPush } from "@/lib/api/endpoints";
+import { ApiError } from "@/lib/api/client";
+import { adminLogout, getStaffPush, subscribeStaffPush, unsubscribeStaffPush } from "@/lib/api/endpoints";
+import { readAlertsEnabled, setAlertsEnabled } from "@/lib/crisis-alerts";
 
 const WORKER = "/admin/push-worker.js";
 const SCOPE = "/admin/";
@@ -138,7 +140,21 @@ export function disconnectStaffPush(): Promise<void> {
   });
 }
 
-/** Before a sign-out on purpose: ends the alerts of this browser, without letting a slow push service hold it up. */
-export function leaveStaffPush(): Promise<void> {
-  return Promise.race([disconnectStaffPush(), new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
+/**
+ * A staff sign-out on purpose. The alerts of this browser end with it and their switch goes off: whoever signs in next
+ * may be somebody else. When the server cannot be told, the person is still signed in, and their alerts stay.
+ */
+export async function signOutStaff(locale: string): Promise<void> {
+  // A slow push service does not hold it up.
+  await Promise.race([disconnectStaffPush(), new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
+  try {
+    await adminLogout();
+  } catch (error) {
+    // 401: that session is over already.
+    if (!(error instanceof ApiError && error.status === 401)) {
+      if (readAlertsEnabled()) void connectStaffPush(locale);
+      throw error;
+    }
+  }
+  setAlertsEnabled(false);
 }

@@ -94,6 +94,30 @@ const SECURITY_TRUST_FIELDS: NumberField[] = [
   }
 ];
 
+/** Signing in with the code of the authenticator app alone: how many wrong codes ask for the three words first. */
+const SECURITY_CODE_FIELDS: NumberField[] = [
+  {
+    name: "staffCodeBanDevice",
+    labelKey: "admin.settingsStaffCodeBanDeviceLabel",
+    descKey: "admin.settingsStaffCodeBanDeviceDesc"
+  },
+  {
+    name: "staffCodeBanAddress",
+    labelKey: "admin.settingsStaffCodeBanAddressLabel",
+    descKey: "admin.settingsStaffCodeBanAddressDesc"
+  },
+  {
+    name: "staffCodeBanTotal",
+    labelKey: "admin.settingsStaffCodeBanTotalLabel",
+    descKey: "admin.settingsStaffCodeBanTotalDesc"
+  },
+  {
+    name: "staffCodeBanDays",
+    labelKey: "admin.settingsStaffCodeBanDaysLabel",
+    descKey: "admin.settingsStaffCodeBanDaysDesc"
+  }
+];
+
 const SECURITY_RETENTION_FIELDS: NumberField[] = [
   // Staff sign-in: how long a console may be left alone before it locks, and how long newly issued or reset three-word
   // passphrases remain valid until first sign-in.
@@ -244,6 +268,11 @@ const FIELD_TABS: Record<keyof SystemSettings, SettingsTab> = {
   trustReplyBlockThreshold: "security",
   staffEnrollmentDays: "security",
   staffIdleLockMinutes: "security",
+  staffCodeAlone: "security",
+  staffCodeBanDevice: "security",
+  staffCodeBanAddress: "security",
+  staffCodeBanTotal: "security",
+  staffCodeBanDays: "security",
   originRetentionMonths: "security",
   troublingRetentionMonths: "security",
   staffAccessLogRetentionMonths: "security",
@@ -502,6 +531,13 @@ export function AdminSettingsForm({
     replacements: (name, step) => boundReplacements(bound(name), step),
     isInvalid: (name) => invalid.has(name),
     events
+  };
+
+  /** Its limits leave the page with it, and a wrong one could not be corrected there: they stay as they were saved. */
+  const switchCodeAlone = (on: boolean) => {
+    const saved = Object.fromEntries(SECURITY_CODE_FIELDS.map(({ name }) => [name, baseline[name]]));
+    fields.patch({ staffCodeAlone: on, ...(on ? {} : saved) });
+    if (!on) for (const { name } of SECURITY_CODE_FIELDS) markInvalid(name, false);
   };
 
   const focusField = (name: string) => {
@@ -835,6 +871,31 @@ export function AdminSettingsForm({
               <fieldset className="space-y-3 border-0 p-0">
                 <legend className={LEGEND}>{t("admin.settingsSecSecurityRatesGroup")}</legend>
                 <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">{SECURITY_RATE_FIELDS.map(numberInput)}</div>
+              </fieldset>
+
+              <fieldset className="space-y-3 border-0 border-t border-border/50 p-0 pt-5">
+                <legend className={LEGEND}>{t("admin.settingsStaffCodeGroup")}</legend>
+                <label htmlFor="staffCodeAlone" className="flex min-h-[44px] cursor-pointer items-start gap-3">
+                  <input
+                    id="staffCodeAlone"
+                    name="staffCodeAlone"
+                    type="checkbox"
+                    disabled={disabled}
+                    checked={draft.staffCodeAlone}
+                    onChange={(event) => switchCodeAlone(event.target.checked)}
+                    aria-describedby="staffCodeAlone-desc"
+                    className="mt-0.5 h-5 w-5 shrink-0 rounded border-border text-accent"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-foreground">{t("admin.settingsStaffCodeAloneLabel")}</span>
+                    <span id="staffCodeAlone-desc" className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
+                      {t("admin.settingsStaffCodeAloneDesc")}
+                    </span>
+                  </span>
+                </label>
+                {draft.staffCodeAlone ? (
+                  <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">{SECURITY_CODE_FIELDS.map(numberInput)}</div>
+                ) : null}
               </fieldset>
 
               <fieldset className="space-y-3 border-0 border-t border-border/50 p-0 pt-5">

@@ -6,6 +6,7 @@ import type {
   AccessLogReviewItem,
   AdminLetterDetail,
   AdminLetterListResponse,
+  AdminLoginCodeRequest,
   AdminLoginRequest,
   AdminLoginResponse,
   AdminReplyDetail,
@@ -52,6 +53,7 @@ import type {
   InboxResponse,
   LetterDetailResponse,
   LetterDraft,
+  LiftStaffCodeBanRequest,
   MailboxResponse,
   MeResponse,
   ModerateRequest,
@@ -89,17 +91,18 @@ import type {
   SatisfactionResponse,
   SettingsSavedResponse,
   StaffAccountSummary,
+  StaffCodeBansResponse,
   StaffCodeRequest,
   StaffCodeStepResponse,
   StaffEventListResponse,
   StaffListResponse,
   StaffLockState,
   StaffOwnAccountResponse,
+  StaffPassphraseResponse,
   StaffPushRemoveRequest,
   StaffPushRequest,
   StaffPushResponse,
   StaffPushTestResponse,
-  StaffPassphraseResponse,
   StaffTicketCodeRequest,
   SubmitReplyRequest,
   SubmitReplyResponse,
@@ -303,10 +306,11 @@ export const isCodeStep = (answer: AdminLoginResponse | StaffCodeStepResponse): 
   "ticket" in answer;
 
 /**
- * `POST /admin/login/code` — the second step: the ticket and the six digits of the authenticator app; sets the staff
- * cookie. `401 STAFF_CODE_INVALID` keeps the ticket, `401 STAFF_SIGN_IN_EXPIRED` means starting over with the words.
+ * `POST /admin/login/code` — the six digits of the authenticator app, after the words (`ticket`) or alone; sets the staff
+ * cookie. `401 STAFF_CODE_INVALID` keeps the ticket, `401 STAFF_SIGN_IN_EXPIRED` means starting over with the words,
+ * `401 STAFF_WORDS_REQUIRED` (without a ticket) that this connection has to give them first.
  */
-export const adminLoginCode = (body: StaffTicketCodeRequest, o?: RequestOptions) =>
+export const adminLoginCode = (body: AdminLoginCodeRequest, o?: RequestOptions) =>
   api<AdminLoginResponse>("/admin/login/code", { ...o, method: "POST", body });
 
 /** `POST /admin/session/activity` — somebody is using the console: it locks later. `423 STAFF_LOCKED` when too late. */
@@ -323,7 +327,10 @@ export const unlockStaffSession = (body: StaffCodeRequest, o?: RequestOptions) =
 /** `POST /admin/logout` → 204 */
 export const adminLogout = (o?: RequestOptions) => api<void>("/admin/logout", { ...o, method: "POST" });
 
-/** `GET /admin/session` — never 401; `account` is the signed-in staff account (or null). */
+/**
+ * `GET /admin/session` — never 401; `account` is the signed-in staff account (or null). For somebody signed out,
+ * `codeAlone` says whether the code alone signs in from here (null or absent: signed in, or an older server).
+ */
 export const getAdminSession = (o?: RequestOptions) => api<AdminSessionResponse>("/admin/session", o);
 
 /** `GET /admin/account` — the caller's own account (any role). */
@@ -347,6 +354,16 @@ export const replaceStaffAuthenticator = (body: StaffCodeRequest, o?: RequestOpt
 /** `POST /admin/account/authenticator/confirm` — the new app's first code: it replaces the old one; other sessions end. */
 export const confirmStaffAuthenticator = (body: StaffTicketCodeRequest, o?: RequestOptions) =>
   api<AdminLoginResponse>("/admin/account/authenticator/confirm", { ...o, method: "POST", body });
+
+/** `GET /admin/code-bans` (ADMIN) — the connections that have to give the three words before the code alone signs in. */
+export const listStaffCodeBans = (o?: RequestOptions) => api<StaffCodeBansResponse>("/admin/code-bans", o);
+
+/**
+ * `POST /admin/code-bans/lift` (ADMIN) — lifts one of them. The wrong codes of an address or a browser still count for
+ * everybody together; those of an account are forgotten (`409 SELF_CHANGE_REFUSED` for one's own).
+ */
+export const liftStaffCodeBan = (body: LiftStaffCodeBanRequest, o?: RequestOptions) =>
+  api<StaffCodeBansResponse>("/admin/code-bans/lift", { ...o, method: "POST", body });
 
 /** `GET /admin/staff` (ADMIN) — every account by login id, with the form rules. */
 export const listStaffAccounts = (o?: RequestOptions) => api<StaffListResponse>("/admin/staff", o);

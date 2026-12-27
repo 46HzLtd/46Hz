@@ -23,7 +23,8 @@ use hz_storage::testing;
 use hz_storage::{
     DeleteLetterOutcome, HoldItem, ModerateLetter, ModerationLogQuery, NewPreservationHold,
     NewStaffAccessLog, NewStaffAccessLogReview, NewStaffAccount, NewUser, OverrideLetterRisk,
-    SealedCopyPayload, SqlStorage, StaffAccessLogQuery, StaffPassphrase, StorageEngine,
+    SealedCopyPayload, SqlStorage, StaffAccessLogQuery, StaffCodeLimits, StaffCodeTry,
+    StaffPassphrase, StorageEngine,
 };
 use tokio::sync::watch;
 
@@ -43,6 +44,7 @@ dual!(
     the_first_pass_waits_for_the_kept_time,
     staff_access_log_purge_honours_live_retention,
     staff_revocations_are_purged_once_their_token_expired,
+    a_purge_pass_forgets_old_wrong_codes_and_browsers_of_the_staff_sign_in,
     expired_mailbox_letters_go_after_the_live_period,
     unused_mailboxes_and_old_review_history_go_after_the_live_periods,
     unsent_letters_go_after_the_live_period,
@@ -1300,6 +1302,33 @@ async fn staff_revocations_are_purged_once_their_token_expired(s: SqlStorage) {
             .unwrap()
             .is_empty()
     );
+}
+
+async fn a_purge_pass_forgets_old_wrong_codes_and_browsers_of_the_staff_sign_in(s: SqlStorage) {
+    let limits = StaffCodeLimits {
+        device: 3,
+        address: 3,
+        total: 10,
+        since: t0() - Duration::days(400),
+    };
+    for (n, at) in [(1, t0()), (2, t0() + Duration::days(3))] {
+        let who = StaffCodeTry {
+            device_id: format!("device {n}"),
+            address_id: format!("address {n}"),
+        };
+        s.begin_staff_code_try(&who, limits, at)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    let left = || async { s.list_staff_code_bans(limits).await.unwrap().wrong };
+    let (bus, settings) = (EventBus::default(), settings());
+    settings.write().unwrap().staff_code_ban_days = 7;
+    let now = t0() + Duration::days(7);
+    let (scheduler, _clock) = scheduler_at(dyn_storage(&s), &settings, &bus, now);
+    assert_eq!(left().await, 2);
+    assert_eq!(scheduler.run_origin_purge_pass_once().await, Some(now));
+    assert_eq!(left().await, 1);
 }
 
 /// Real time, short intervals: the loops keep ticking through injected

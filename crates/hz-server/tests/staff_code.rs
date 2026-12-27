@@ -187,7 +187,8 @@ async fn a_ticket_ends_with_time_and_with_any_change_of_the_account() {
             .create_staff("ticket.one", StaffRole::Moderator, WORDS)
             .await;
         for (body, missing) in [
-            (json!({"code": "123456"}), "ticket"),
+            // (Without one the code is taken alone: tests/staff_code_alone.rs.)
+            (json!({"ticket": 7, "code": "123456"}), "ticket"),
             (json!({"ticket": "x", "code": 123_456}), "code"),
         ] {
             let res = send(&app, "/api/v1/admin/login/code", None, body).await;

@@ -39,6 +39,7 @@ mod sessions;
 mod settings;
 mod staff;
 mod staff_push;
+mod staff_wrong_codes;
 mod support;
 mod translations;
 mod users;
@@ -905,6 +906,60 @@ impl StorageEngine for SqlStorage {
 
     async fn mark_staff_push_sent(&self, id: &str, now: DateTime<Utc>) -> StorageResult<()> {
         self.mark_staff_push_sent_impl(id, trunc(now)).await
+    }
+
+    async fn staff_code_ban(
+        &self,
+        who: &StaffCodeTry,
+        limits: StaffCodeLimits,
+    ) -> StorageResult<Option<StaffCodeBan>> {
+        self.staff_code_ban_impl(who, limits).await
+    }
+
+    async fn begin_staff_code_try(
+        &self,
+        who: &StaffCodeTry,
+        limits: StaffCodeLimits,
+        now: DateTime<Utc>,
+    ) -> StorageResult<Result<StaffCodeTryBegun, StaffCodeBan>> {
+        self.begin_staff_code_try_impl(who, limits, trunc(now))
+            .await
+    }
+
+    async fn take_back_staff_code_try(&self, id: &str) -> StorageResult<()> {
+        self.take_back_staff_code_try_impl(id).await
+    }
+
+    async fn staff_signed_in_on(
+        &self,
+        device_id: &str,
+        next_device_id: &str,
+        account_id: &str,
+        limits: StaffCodeLimits,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()> {
+        self.staff_signed_in_on_impl(device_id, next_device_id, account_id, limits, trunc(now))
+            .await
+    }
+
+    async fn staff_browser_account(
+        &self,
+        device_id: &str,
+        since: DateTime<Utc>,
+    ) -> StorageResult<Option<String>> {
+        self.staff_browser_account_impl(device_id, since).await
+    }
+
+    async fn list_staff_code_bans(&self, limits: StaffCodeLimits) -> StorageResult<StaffCodeBans> {
+        self.list_staff_code_bans_impl(limits).await
+    }
+
+    async fn lift_staff_code_ban(&self, kind: StaffCodeBanKind, id: &str) -> StorageResult<u64> {
+        self.lift_staff_code_ban_impl(kind, id).await
+    }
+
+    async fn purge_staff_wrong_codes(&self, before: DateTime<Utc>) -> StorageResult<u64> {
+        self.purge_staff_wrong_codes_impl(trunc(before)).await
     }
 
     async fn add_ai_usage(

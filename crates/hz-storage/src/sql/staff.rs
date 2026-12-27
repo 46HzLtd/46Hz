@@ -25,6 +25,7 @@ use sqlx::any::AnyRow;
 
 use super::sessions::required_hash;
 use super::staff_push::forget_account;
+use super::staff_wrong_codes::forget_browsers;
 use super::{Conn, Dialect, RowExt, SqlStorage, limit_or, ms};
 use crate::engine::{
     NewStaffAccount, StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffAuthenticator,
@@ -615,6 +616,7 @@ async fn update_tx(
         insert_staff_event(conn, account_id, action, actor_id, None, now).await?;
         if status == StaffAccountStatus::Disabled {
             forget_account(conn, account_id).await?;
+            forget_browsers(conn, account_id).await?;
         }
     }
     fetch_account(conn, d, "id", account_id, false)
@@ -664,6 +666,7 @@ async fn reset_tx(
     .execute(&mut *conn)
     .await?;
     forget_account(conn, account_id).await?;
+    forget_browsers(conn, account_id).await?;
     insert_staff_event(
         conn,
         account_id,

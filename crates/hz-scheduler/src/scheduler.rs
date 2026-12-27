@@ -685,6 +685,16 @@ impl Scheduler {
         self.storage.purge_staff_token_revocations(now).await
     }
 
+    /// Deletes the wrong codes of the staff sign-in, and the browsers staff
+    /// signed in on, older than the live `staffCodeBanDays`. Returns how many
+    /// went.
+    async fn staff_wrong_code_purge_at(&self, now: DateTime<Utc>) -> StorageResult<u64> {
+        let days = snapshot(&self.settings).staff_code_ban_days;
+        self.storage
+            .purge_staff_wrong_codes(now - chrono::Duration::days(i64::from(days)))
+            .await
+    }
+
     /// Deletes `staff_access_log` entries recorded more than the live
     /// `staffAccessLogRetentionMonths` calendar months ago (bounded `24..=60`;
     /// review marks are never deleted). Returns the number of rows removed.
@@ -935,6 +945,15 @@ impl Scheduler {
             }
             Err(error) => {
                 tracing::warn!(daemon = ORIGIN_PURGE_DAEMON, %error, "staff revocation purge failed; retrying at the next tick");
+            }
+        }
+        match self.staff_wrong_code_purge_at(now).await {
+            Ok(0) => tracing::trace!(daemon = ORIGIN_PURGE_DAEMON, "no old wrong codes"),
+            Ok(rows) => {
+                tracing::info!(daemon = ORIGIN_PURGE_DAEMON, rows, "old wrong codes purged");
+            }
+            Err(error) => {
+                tracing::warn!(daemon = ORIGIN_PURGE_DAEMON, %error, "wrong code purge failed; retrying at the next tick");
             }
         }
         match self.staff_access_log_purge_at(now).await {

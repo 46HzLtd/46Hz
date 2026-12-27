@@ -14,6 +14,7 @@ const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/admin", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/events/provider", () => ({ useHzEvent: vi.fn() }));
 vi.mock("@/lib/api/endpoints", () => ({
+  adminLogout: vi.fn(),
   getStaffPush: vi.fn(),
   subscribeStaffPush: vi.fn(),
   testStaffPush: vi.fn(),
@@ -30,10 +31,10 @@ vi.mock("@/lib/session/provider", () => ({ useSession: () => session }));
 import { CrisisAlertNotifier } from "@/components/crisis-alert-notifier";
 import { CrisisAlertToggle } from "@/components/crisis-alert-toggle";
 import { ApiError } from "@/lib/api/client";
-import { getStaffPush, subscribeStaffPush, testStaffPush, unsubscribeStaffPush } from "@/lib/api/endpoints";
-import { STAFF_ALERTS_COOKIE, readAlertsEnabled } from "@/lib/crisis-alerts";
+import { adminLogout, getStaffPush, subscribeStaffPush, testStaffPush, unsubscribeStaffPush } from "@/lib/api/endpoints";
+import { STAFF_ALERTS_COOKIE, readAlertsEnabled, setAlertsEnabled } from "@/lib/crisis-alerts";
 import { I18nProvider, translate } from "@/lib/i18n";
-import { OPEN_ALERT_MESSAGE, connectStaffPush, disconnectStaffPush } from "@/lib/staff-push";
+import { OPEN_ALERT_MESSAGE, connectStaffPush, disconnectStaffPush, signOutStaff } from "@/lib/staff-push";
 
 const KEY = "BAECAwQ";
 const KEY_BYTES = [4, 1, 2, 3, 4];
@@ -114,6 +115,33 @@ afterEach(async () => {
   Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: undefined });
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+describe("a staff sign-out on purpose", () => {
+  it("ends the alerts of this browser and turns their switch off", async () => {
+    for (const refused of [null, new ApiError(401, "UNAUTHENTICATED")]) {
+      vi.mocked(adminLogout).mockImplementationOnce(async () => {
+        if (refused) throw refused;
+      });
+      setAlertsEnabled(true);
+      await connectStaffPush("en_US");
+      await signOutStaff("en_US");
+      expect(its.state.subscription).toBeNull();
+      expect(readAlertsEnabled()).toBe(false);
+    }
+    expect(unsubscribeStaffPush).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the alerts of somebody the server could not sign out", async () => {
+    vi.mocked(adminLogout).mockRejectedValueOnce(new ApiError(0, "INTERNAL"));
+    setAlertsEnabled(true);
+    await connectStaffPush("ko_KR");
+    await expect(signOutStaff("ko_KR")).rejects.toThrow();
+    await settle();
+    expect(readAlertsEnabled()).toBe(true);
+    expect(its.state.subscription).not.toBeNull();
+    expect(vi.mocked(subscribeStaffPush).mock.calls.at(-1)?.[0].locale).toBe("ko_KR");
+  });
 });
 
 describe("the subscription of this browser", () => {

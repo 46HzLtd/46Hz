@@ -1,6 +1,6 @@
 //! The engine transfer (`hz_storage::transfer`, `hz-server transfer`): an
 //! embedded database filled through the storage API, with rows in every one
-//! of the 30 tables, is copied into an empty PostgreSQL schema and compared
+//! of the 32 tables, is copied into an empty PostgreSQL schema and compared
 //! value by value; and every refusal leaves the target without a copied row
 //! and the source file untouched. That includes the checks that decide the
 //! COMMIT (row counts, content digests, the order of the event tables, the
@@ -167,7 +167,7 @@ struct Filled {
     kept_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// Rows in every one of the 30 tables, written the way the server writes
+/// Rows in every one of the 32 tables, written the way the server writes
 /// them.
 async fn fill(s: &SqlStorage) -> Filled {
     // People: three adults with a device session each, one aged 14 to 17.
@@ -327,6 +327,30 @@ async fn fill(s: &SqlStorage) -> Filled {
     s.mark_staff_push_sent(&"f".repeat(64), mins(12))
         .await
         .unwrap();
+    // The code alone: one wrong code of nobody known, and a sign-in.
+    let who = hz_storage::StaffCodeTry {
+        device_id: "0".repeat(64),
+        address_id: "1".repeat(64),
+    };
+    let limits = hz_storage::StaffCodeLimits {
+        device: 3,
+        address: 3,
+        total: 10,
+        since: mins(0),
+    };
+    s.begin_staff_code_try(&who, limits, mins(12))
+        .await
+        .unwrap()
+        .expect("nothing is banned");
+    s.staff_signed_in_on(
+        &"2".repeat(64),
+        &"3".repeat(64),
+        &moderator.id,
+        limits,
+        mins(12),
+    )
+    .await
+    .unwrap();
     // Their console: one open, one locked.
     for token in ["d".repeat(64), "e".repeat(64)] {
         s.start_staff_session(&token, &moderator.id, mins(731), mins(11))
@@ -876,7 +900,7 @@ async fn every_row_of_every_table_arrives_and_the_target_serves() {
             let counts = row_counts(&source).await;
             let empty: Vec<_> = counts.iter().filter(|(_, n)| **n == 0).collect();
             assert!(empty.is_empty(), "tables the fixture left empty: {empty:?}");
-            assert_eq!(counts.len(), 30);
+            assert_eq!(counts.len(), 32);
             let database = stop(source, &dir).await;
             let before = fingerprint(&database);
 
@@ -1088,7 +1112,7 @@ async fn a_dry_run_writes_nothing() {
                 hz_storage::Dialect::Postgres
             ))
         );
-        assert!(detail(&planned, check_code::TARGET_EMPTY).contains("30 tables are empty"));
+        assert!(detail(&planned, check_code::TARGET_EMPTY).contains("32 tables are empty"));
         assert!(
             !planned
                 .checks

@@ -13,8 +13,10 @@
 //! source port comes from the peer for a direct connection, and from the
 //! configured port header (Caddy: `header_up X-Hz-Client-Port {remote_port}`)
 //! behind a trusted proxy. IPs and ports are used for rate-limit keys, the
-//! sealed origin of a letter, reply or comment ([`crate::origin`]), and the
-//! single narrow self-echo endpoint `GET /api/v1/diagnosis`
+//! sealed origin of a letter, reply or comment ([`crate::origin`]), a keyed
+//! digest of the address behind a wrong code at the staff sign-in
+//! ([`crate::staff::code_alone`]), the log of staff access
+//! ([`crate::access_log`]), and the single narrow self-echo endpoint `GET /api/v1/diagnosis`
 //! ([`crate::routes::diagnosis`], `Cache-Control: no-store`, echoed to the
 //! requester alone and never stored, logged, traced, or shown to staff).
 //!

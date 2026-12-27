@@ -16,7 +16,6 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ApiError, errorKey } from "@/lib/api/client";
 import {
-  adminLogout,
   confirmStaffAuthenticator,
   getStaffAccount,
   lockStaffSession,
@@ -30,7 +29,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { dropPendingBundle, hasUnconfirmedBundle, usePendingBundle } from "@/lib/pending-bundle";
 import { usePageTitle } from "@/lib/use-page-title";
 import { useSession } from "@/lib/session/provider";
-import { leaveStaffPush } from "@/lib/staff-push";
+import { signOutStaff } from "@/lib/staff-push";
 import { staffRoleKey } from "@/lib/staff-roles";
 import { formatDate } from "@/lib/utils";
 
@@ -330,7 +329,7 @@ function AccountSummary({ data }: { data: StaffOwnAccountResponse }) {
  */
 export function AdminAccountView() {
   const guard = useRequireStaff();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const headingRef = usePageTitle(t("admin.accountTitle"));
   const { clear, refresh, staffLock, setStaffLock } = useSession();
   const handleAuthError = useAuthErrorHandler();
@@ -344,17 +343,11 @@ export function AdminAccountView() {
     setLogoutError(null);
     try {
       // The alerts of this browser go with a sign-out on purpose; a session that merely ends leaves them on.
-      await leaveStaffPush();
-      await adminLogout();
+      await signOutStaff(locale);
       // Signed out on purpose: a bundle still in memory goes (an unconfirmed one only after the question below).
       dropPendingBundle();
       clear("staff");
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        dropPendingBundle();
-        clear("staff");
-        return;
-      }
       setLogoutError(error);
     }
   }

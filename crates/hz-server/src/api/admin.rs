@@ -145,8 +145,42 @@ impl std::fmt::Debug for AuthenticatorEnrollment {
     }
 }
 
-/// `POST /admin/login/code` and `POST /admin/account/authenticator/confirm`:
-/// the second step.
+/// `POST /admin/login/code`: the six digits, after the three words
+/// (`ticket`) or alone.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminLoginCodeRequest {
+    /// The `ticket` of the first step. Without it the code signs in alone:
+    /// the account is the one whose app shows it now (`staffCodeAlone`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
+    /// The six digits the app shows now; spaces are ignored.
+    pub code: String,
+}
+
+impl std::fmt::Debug for AdminLoginCodeRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdminLoginCodeRequest")
+            .field("ticket", &redacted_presence(&self.ticket))
+            .field("code", &Redacted)
+            .finish()
+    }
+}
+
+/// What the sign-in page asks this connection for first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StaffCodeAlone {
+    /// The six digits of an authenticator app sign in alone.
+    Open,
+    /// They would, but this connection has to give the three words first: too
+    /// many wrong codes came from it, or from everywhere.
+    WordsFirst,
+    /// The operator asks everybody for both, or nobody has an app yet.
+    Off,
+}
+
+/// `POST /admin/account/authenticator/confirm`: the second step.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StaffTicketCodeRequest {
@@ -298,6 +332,9 @@ pub struct AdminSessionResponse {
     /// `null` when signed out, while locked, and for a development account.
     #[serde(default)]
     pub lock_in_seconds: Option<i64>,
+    /// What this connection signs in with; `null` when signed in.
+    #[serde(default)]
+    pub code_alone: Option<StaffCodeAlone>,
 }
 
 /// `GET /admin/account`: the caller's own account.
@@ -378,6 +415,85 @@ pub struct StaffPushTestResponse {
     /// Why the others did not: `HTTP_<status>`, `NETWORK`, `TIMEOUT` or
     /// `GONE` (the browser no longer takes messages and was forgotten).
     pub failures: Vec<String>,
+}
+
+/// What a ban is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StaffCodeBanTarget {
+    /// A network address.
+    Address,
+    /// A browser.
+    Device,
+    /// The browsers of one staff member, who mistyped too often: they are
+    /// treated like unknown ones.
+    Account,
+}
+
+impl StaffCodeBanTarget {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "ADDRESS" => Some(Self::Address),
+            "DEVICE" => Some(Self::Device),
+            "ACCOUNT" => Some(Self::Account),
+            _ => None,
+        }
+    }
+}
+
+/// A connection that has to give the three words first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffCodeBanItem {
+    pub kind: StaffCodeBanTarget,
+    /// What to lift it by. Says nothing about the address or browser.
+    pub id: String,
+    /// Wrong codes counted now.
+    pub wrong: i64,
+    #[schema(format = DateTime)]
+    pub last_at: String,
+    /// When it has ended by itself at the latest, if no other wrong code
+    /// comes.
+    #[schema(format = DateTime)]
+    pub until: String,
+    /// The caller's own address, browser or account. (Their own account is
+    /// lifted by another admin.)
+    pub mine: bool,
+    /// Whose browsers (`ACCOUNT`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<StaffSessionAccount>,
+}
+
+/// `GET /admin/code-bans`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffCodeBansResponse {
+    /// Staff sign in with the code alone (`staffCodeAlone`).
+    pub enabled: bool,
+    /// Wrong codes nobody is known to be behind, from everywhere, in the last
+    /// `days`.
+    pub wrong: i64,
+    /// So many of them close it for everybody unknown (`staffCodeBanTotal`).
+    pub limit: u32,
+    /// They have: only browsers staff signed in on lately get on with the code
+    /// alone.
+    pub closed: bool,
+    pub days: u32,
+    /// Staff accounts with an authenticator app: the more, the likelier a
+    /// guess hits.
+    pub accounts: i64,
+    /// How likely a stranger who guesses all year long hits a code, with
+    /// these limits (0 to 1).
+    pub yearly_chance: f64,
+    pub items: Vec<StaffCodeBanItem>,
+}
+
+/// `POST /admin/code-bans/lift`: an item of the list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiftStaffCodeBanRequest {
+    pub kind: StaffCodeBanTarget,
+    pub id: String,
 }
 
 /// `POST /admin/account/passphrase`: confirms the caller's current three words

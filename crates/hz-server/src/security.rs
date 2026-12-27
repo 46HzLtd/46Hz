@@ -45,17 +45,27 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
 pub const CLEAR_SITE_DATA_HEADER: HeaderName = HeaderName::from_static("clear-site-data");
 /// Logout cleanup directive so browsers clear cookies, web storage, and cached pages together.
 pub const CLEAR_SITE_DATA_LOGOUT: &str = "\"cookies\", \"storage\", \"cache\"";
+/// The same for a staff sign-out, without `"cookies"`: that clears every cookie of the site, and with
+/// them the letterbox somebody has open in the same browser, which only its key opens again. The
+/// staff cookie is cleared by name.
+pub const CLEAR_SITE_DATA_STAFF_LOGOUT: &str = "\"storage\", \"cache\"";
 
-/// `204 No Content` with `Clear-Site-Data` for logout endpoints.
-pub fn logout_response() -> Response {
+fn cleared(what: &'static str) -> Response {
     (
         StatusCode::NO_CONTENT,
-        [(
-            CLEAR_SITE_DATA_HEADER,
-            HeaderValue::from_static(CLEAR_SITE_DATA_LOGOUT),
-        )],
+        [(CLEAR_SITE_DATA_HEADER, HeaderValue::from_static(what))],
     )
         .into_response()
+}
+
+/// `204 No Content` with `Clear-Site-Data` for the end of a user session.
+pub fn logout_response() -> Response {
+    cleared(CLEAR_SITE_DATA_LOGOUT)
+}
+
+/// `204 No Content` with `Clear-Site-Data` for a staff sign-out.
+pub fn staff_logout_response() -> Response {
+    cleared(CLEAR_SITE_DATA_STAFF_LOGOUT)
 }
 
 /// The CSP of one HTML page whose inline scripts hash to `script_hashes`

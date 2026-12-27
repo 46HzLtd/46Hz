@@ -284,7 +284,7 @@ describe("AdminSettingsForm", () => {
     await renderForm(true);
     const preview = container.querySelector("pre")?.textContent ?? "";
     expect(preview).toContain("[ai]\nenabled = true\n");
-    expect(preview).toContain("[staff]\nenrollment_days = 7\nidle_lock_minutes = 30\n");
+    expect(preview).toContain("[staff]\nenrollment_days = 7\nidle_lock_minutes = 30\ncode_alone = true\ncode_ban_device = 3\n");
     expect(preview).not.toContain(REDACTED_KEY);
     expect(preview).not.toContain("api_key");
   });
@@ -515,6 +515,41 @@ describe("AdminSettingsForm", () => {
     await act(async () => button("admin.settingsResetConfirmYes").click());
     expect(resetAdminSettings).toHaveBeenCalledTimes(1);
     expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns signing in with the code alone off, and its limits with it", async () => {
+    vi.mocked(updateAdminSettings).mockResolvedValueOnce({ ...RESPONSE, message: "ok" } as never);
+    await renderForm(true, {}, RESPONSE, "en_US", "security");
+    const limits = ["staffCodeBanDevice", "staffCodeBanAddress", "staffCodeBanTotal", "staffCodeBanDays"];
+    const input = (name: string) => container.querySelector(`input[name="${name}"]`) as HTMLInputElement | null;
+    for (const name of limits) expect(input(name), name).not.toBeNull();
+    const alone = input("staffCodeAlone")!;
+    expect(alone.checked).toBe(true);
+    expect(document.getElementById(alone.getAttribute("aria-describedby")!)?.textContent).toBe(
+      translate("en_US", "admin.settingsStaffCodeAloneDesc")
+    );
+    await act(async () => alone.click());
+    for (const name of limits) expect(input(name), name).toBeNull();
+    await submitForm();
+    expect(vi.mocked(updateAdminSettings).mock.calls[0][0]).toMatchObject({ staffCodeAlone: false, staffCodeBanTotal: 10 });
+  });
+
+  it("does not let a wrong limit nobody can see any more stop the save", async () => {
+    vi.mocked(updateAdminSettings).mockResolvedValueOnce({ ...RESPONSE, message: "ok" } as never);
+    await renderForm(true, {}, RESPONSE, "en_US", "security");
+    const input = (name: string) => container.querySelector(`input[name="${name}"]`) as HTMLInputElement;
+    const total = input("staffCodeBanTotal");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(total, String(BOUNDS.staffCodeBanTotal.max + 1));
+      total.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await submitForm();
+    expect(updateAdminSettings).not.toHaveBeenCalled();
+    expect(input("staffCodeBanTotal").getAttribute("aria-invalid")).toBe("true");
+    await act(async () => input("staffCodeAlone").click());
+    await submitForm();
+    expect(vi.mocked(updateAdminSettings).mock.calls[0][0]).toMatchObject({ staffCodeAlone: false, staffCodeBanTotal: 10 });
   });
 
   it("copies the settings.toml preview to the clipboard from the preview sub-tab", async () => {

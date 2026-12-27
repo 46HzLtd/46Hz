@@ -16,7 +16,11 @@ describe("staff account copy", () => {
       "admin.staffAuthenticatorSince": ["time"],
       "admin.accountAuthenticatorSince": ["time"],
       "admin.lockAccount": ["displayName", "loginId"],
-      "admin.settingsStaffIdleLockMinutesDesc": ["staffIdleLockMinutes"]
+      "admin.settingsStaffIdleLockMinutesDesc": ["staffIdleLockMinutes"],
+      "admin.settingsStaffCodeBanDeviceDesc": ["staffCodeBanDevice"],
+      "admin.settingsStaffCodeBanAddressDesc": ["staffCodeBanAddress"],
+      "admin.settingsStaffCodeBanTotalDesc": ["staffCodeBanTotal"],
+      "admin.settingsStaffCodeBanDaysDesc": ["staffCodeBanDays"]
     };
     for (const locale of locales) {
       for (const [key, names] of Object.entries(expected)) {
@@ -50,7 +54,8 @@ describe("staff account copy", () => {
         "admin.accountPassphraseDesc",
         "admin.settingsStaffEnrollmentDaysLabel",
         "admin.settingsStaffEnrollmentDaysDesc",
-        "privacy.securityStaff"
+        "privacy.securityStaff",
+        "privacy.securityStaffCode"
       ]) {
         expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/직원|员工|employee/i);
       }
@@ -61,7 +66,8 @@ describe("staff account copy", () => {
         "admin.staffPassphraseBody",
         "admin.staffResetConfirm",
         "admin.settingsStaffIdleLockMinutesDesc",
-        "privacy.securityStaff"
+        "privacy.securityStaff",
+        "privacy.securityStaffCode"
       ]) {
         expect(translate(locale, key), `${locale} ${key}`).toMatch(/authenticator app|인증 앱|验证器应用/i);
         expect(translate(locale, key), `${locale} ${key}`).not.toMatch(/passkey|패스키|通行密钥/i);

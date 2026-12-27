@@ -14,7 +14,8 @@ vi.mock("@/lib/api/endpoints", () => ({
   adminLogin: vi.fn(),
   adminLogout: vi.fn(),
   getAdminDashboard: vi.fn(),
-  getAdminOperationsReport: vi.fn()
+  getAdminOperationsReport: vi.fn(),
+  getAdminSession: vi.fn(async () => ({ codeAlone: "OFF" }))
 }));
 vi.mock("@/lib/events/provider", () => ({
   useHzEvent: vi.fn()

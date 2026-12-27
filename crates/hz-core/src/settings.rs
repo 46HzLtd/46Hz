@@ -132,6 +132,10 @@ pub const NUMBER_BOUNDS: &[(&str, Bounds)] = &[
     ("adminLoginWindowSeconds", Bounds::new(10, 3600)),
     ("staffEnrollmentDays", Bounds::new(1, 30)),
     ("staffIdleLockMinutes", Bounds::new(5, 120)),
+    ("staffCodeBanDevice", Bounds::new(1, 10)),
+    ("staffCodeBanAddress", Bounds::new(1, 20)),
+    ("staffCodeBanTotal", Bounds::new(1, 50)),
+    ("staffCodeBanDays", Bounds::new(7, 365)),
     ("writeLetterMaxRequests", Bounds::new(1, 100)),
     ("writeLetterWindowSeconds", Bounds::new(10, 3600)),
     ("coachReplyMaxRequests", Bounds::new(1, 100)),
@@ -246,6 +250,20 @@ pub struct EditableSystemSettings {
     /// the code of their authenticator app; the 12 hours of the sign-in keep
     /// running meanwhile. A development account never locks.
     pub staff_idle_lock_minutes: u32,
+    /// Staff sign in with the code of their authenticator app alone, from any
+    /// browser. Off: the three words are asked for as well, every time.
+    pub staff_code_alone: bool,
+    /// Wrong codes in a row after which a browser has to give the three words
+    /// before it may sign in with the code alone again.
+    pub staff_code_ban_device: u32,
+    /// The same for a network address: wrong codes typed there on browsers
+    /// nobody signed in on lately.
+    pub staff_code_ban_address: u32,
+    /// The same for everybody unknown: wrong codes from everywhere together.
+    /// Also the most the browsers of one staff member may collect.
+    pub staff_code_ban_total: u32,
+    /// Days a wrong code counts, and a sign-in makes a browser known.
+    pub staff_code_ban_days: u32,
     pub write_letter_max_requests: u32,
     pub write_letter_window_seconds: u32,
     pub coach_reply_max_requests: u32,
@@ -411,6 +429,11 @@ impl EditableSystemSettings {
             admin_login_window_seconds: 300,
             staff_enrollment_days: 7,
             staff_idle_lock_minutes: 30,
+            staff_code_alone: true,
+            staff_code_ban_device: 3,
+            staff_code_ban_address: 3,
+            staff_code_ban_total: 10,
+            staff_code_ban_days: 30,
             write_letter_max_requests: 10,
             write_letter_window_seconds: 60,
             coach_reply_max_requests: 10,
@@ -910,12 +933,18 @@ pub struct TrustSection {
     pub reply_block_threshold: Option<u32>,
 }
 
-/// `[staff]`: personal staff accounts (sign-in words, idle lock).
+/// `[staff]`: personal staff accounts (sign-in words, idle lock, signing in
+/// with the code alone).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StaffSection {
     pub enrollment_days: Option<u32>,
     pub idle_lock_minutes: Option<u32>,
+    pub code_alone: Option<bool>,
+    pub code_ban_device: Option<u32>,
+    pub code_ban_address: Option<u32>,
+    pub code_ban_total: Option<u32>,
+    pub code_ban_days: Option<u32>,
     /// Retired with WebAuthn passkeys (storage migration 0019): still accepted
     /// so an operator's older `settings.toml` keeps loading, and never applied
     /// (see [`SettingsFile::retired_keys`]).
@@ -1099,6 +1128,11 @@ impl SettingsFile {
         );
         set!(s.staff_enrollment_days, self.staff.enrollment_days);
         set!(s.staff_idle_lock_minutes, self.staff.idle_lock_minutes);
+        set!(s.staff_code_alone, self.staff.code_alone);
+        set!(s.staff_code_ban_device, self.staff.code_ban_device);
+        set!(s.staff_code_ban_address, self.staff.code_ban_address);
+        set!(s.staff_code_ban_total, self.staff.code_ban_total);
+        set!(s.staff_code_ban_days, self.staff.code_ban_days);
         set!(
             s.write_letter_max_requests,
             self.security.write_letter.max_requests
@@ -1459,6 +1493,44 @@ mod tests {
         assert_eq!(older.staff_idle_lock_minutes, 30);
         let file = SettingsFile::parse("[staff]\nidle_lock_minutes = 15\n").unwrap();
         assert_eq!(file.apply_to(&s).staff_idle_lock_minutes, 15);
+    }
+
+    #[test]
+    fn signing_in_with_the_code_alone_is_a_live_setting_with_limits() {
+        let s = EditableSystemSettings::factory();
+        let of = |s: &EditableSystemSettings| {
+            (
+                s.staff_code_alone,
+                s.staff_code_ban_device,
+                s.staff_code_ban_address,
+                s.staff_code_ban_total,
+                s.staff_code_ban_days,
+            )
+        };
+        assert_eq!(of(&s), (true, 3, 3, 10, 30));
+        for (field, value, range) in [
+            ("staffCodeBanDevice", 0, "range_1_10"),
+            ("staffCodeBanAddress", 21, "range_1_20"),
+            ("staffCodeBanTotal", 51, "range_1_50"),
+            ("staffCodeBanDays", 6, "range_7_365"),
+        ] {
+            let bad = s.merged_with(&serde_json::json!({ field: value })).unwrap();
+            let Err(SettingsError::Invalid(errors)) = bad.validate() else {
+                panic!("expected errors")
+            };
+            assert_eq!(errors, vec![FieldError::new(field, range)]);
+        }
+        // An override written before the settings existed keeps the factory values.
+        let older = s
+            .merged_with(&serde_json::json!({"staffIdleLockMinutes": 10}))
+            .unwrap();
+        assert_eq!(of(&older), of(&s));
+        let file = SettingsFile::parse(
+            "[staff]\ncode_alone = false\ncode_ban_device = 5\ncode_ban_address = 6\n\
+             code_ban_total = 20\ncode_ban_days = 90\n",
+        )
+        .unwrap();
+        assert_eq!(of(&file.apply_to(&s)), (false, 5, 6, 20, 90));
     }
 
     #[test]

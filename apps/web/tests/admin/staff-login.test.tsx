@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 
 const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() };
 let search = new URLSearchParams();
+/** What this connection signs in with (`GET /admin/session`). */
+let offered: StaffCodeAlone | null | undefined = "OFF";
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useSearchParams: () => search,
@@ -14,6 +16,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   adminLogin: vi.fn(),
   adminLoginCode: vi.fn(),
   adminLogout: vi.fn(),
+  getAdminSession: vi.fn(async () => ({ codeAlone: offered })),
   isCodeStep: (answer: object) => "ticket" in answer,
   getAdminDashboard: vi.fn(() => new Promise(() => undefined))
 }));
@@ -36,7 +39,8 @@ import { codeDigits, qrPath } from "@/components/staff-code";
 import { loginFailure } from "@/components/staff-sign-in";
 import { AdminView } from "@/components/views/AdminView";
 import { ApiError } from "@/lib/api/client";
-import { adminLogin, adminLoginCode } from "@/lib/api/endpoints";
+import { adminLogin, adminLoginCode, getAdminSession } from "@/lib/api/endpoints";
+import type { StaffCodeAlone } from "@/lib/api/types.gen";
 import { I18nProvider, translate } from "@/lib/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,6 +74,7 @@ afterEach(() => {
   container?.remove();
   vi.clearAllMocks();
   search = new URLSearchParams();
+  offered = "OFF";
   session.staffRole = null;
   session.staff = null;
 });
@@ -209,6 +214,142 @@ describe("staff sign-in, first step: the three words", () => {
   });
 });
 
+describe("staff sign-in with the code alone", () => {
+  it("starts with the code, ready to type, and sends nothing else", async () => {
+    offered = "OPEN";
+    vi.mocked(adminLoginCode).mockResolvedValueOnce({} as never);
+    await render();
+    expect(container.querySelector("h1")?.textContent).toBe(tr("admin.staffAccessTitle"));
+    expect(container.textContent).toContain(tr("admin.codeAloneBody"));
+    expect(container.querySelector('[role="note"]')?.textContent).toBe(tr("admin.staffAccessNotice"));
+    expect(field("passphrase")).toBeNull();
+    expect(document.activeElement).toBe(field("code"));
+    for (const control of container.querySelectorAll("button, input")) expect(control.className).toContain("min-h-[44px]");
+    await type(field("code"), "123456");
+    await signIn();
+    expect(adminLoginCode).toHaveBeenCalledWith({ code: "123456" }, expect.anything());
+    expect(adminLogin).not.toHaveBeenCalled();
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps asking for the code after a wrong one, and for the words once the server wants them first", async () => {
+    offered = "OPEN";
+    vi.mocked(adminLoginCode)
+      .mockRejectedValueOnce(new ApiError(401, "STAFF_CODE_INVALID"))
+      .mockRejectedValueOnce(new ApiError(401, "STAFF_WORDS_REQUIRED"));
+    await render();
+    await type(field("code"), "000000");
+    await signIn();
+    expect(alerts()).toEqual([tr("error.STAFF_CODE_INVALID")]);
+    expect(field("code").value).toBe("");
+    expect(document.activeElement).toBe(field("code"));
+
+    offered = "WORDS_FIRST";
+    await type(field("code"), "111111");
+    await signIn();
+    expect(field("code")).toBeNull();
+    // The page says why, once, and the keyboard goes on where the words are typed.
+    expect(document.activeElement).toBe(field("passphrase"));
+    expect(field("passphrase").getAttribute("aria-describedby")).toContain("staff-login-reason");
+    expect(document.getElementById("staff-login-reason")?.textContent).toBe(tr("admin.codeAloneWordsFirst"));
+    expect(alerts()).toEqual([]);
+    expect(button(tr("admin.codeAloneBack"))).toBeUndefined();
+    expect(session.refresh).not.toHaveBeenCalled();
+
+    // The words and then a code still sign in.
+    vi.mocked(adminLogin).mockResolvedValueOnce(CODE_STEP as never);
+    vi.mocked(adminLoginCode).mockResolvedValueOnce({} as never);
+    await type(field("passphrase"), WORDS);
+    await next();
+    await type(field("code"), "222222");
+    await signIn();
+    expect(adminLoginCode).toHaveBeenLastCalledWith({ ticket: "ticket-1", code: "222222" }, expect.anything());
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a person choose the words, for a first sign-in, and come back", async () => {
+    offered = "OPEN";
+    await render();
+    expect(container.textContent).toContain(tr("admin.codeAloneToWordsHint"));
+    await act(async () => button(tr("admin.codeAloneToWords"))!.click());
+    expect(document.activeElement).toBe(field("passphrase"));
+    expect(container.textContent).toContain(tr("admin.loginSubtitle"));
+    expect(alerts()).toEqual([]);
+
+    vi.mocked(adminLogin).mockRejectedValueOnce(new ApiError(401, "INVALID_CREDENTIALS"));
+    await type(field("passphrase"), "wrong words here");
+    await next();
+    expect(alerts()).toEqual([tr("error.INVALID_CREDENTIALS")]);
+    await act(async () => button(tr("admin.codeAloneBack"))!.click());
+    expect(field("code")).not.toBeNull();
+    expect(alerts()).toEqual([]);
+  });
+
+  it("says that the code alone was not enough when the operator turned it off meanwhile", async () => {
+    offered = "OPEN";
+    vi.mocked(adminLoginCode).mockRejectedValueOnce(new ApiError(401, "STAFF_WORDS_REQUIRED"));
+    await render();
+    offered = "OFF";
+    await type(field("code"), "123456");
+    await signIn();
+    expect(alerts()).toEqual([tr("error.STAFF_WORDS_REQUIRED")]);
+    expect(field("passphrase").getAttribute("aria-describedby")).toContain("staff-login-error");
+    expect(field("passphrase").getAttribute("aria-invalid")).not.toBe("true");
+    expect(document.activeElement).toBe(field("passphrase"));
+  });
+
+  it("asks for the words when the server cannot be asked, or knows nothing of the code alone", async () => {
+    vi.mocked(getAdminSession).mockRejectedValueOnce(new ApiError(0, "INTERNAL"));
+    await render();
+    expect(field("passphrase")).not.toBeNull();
+    expect(alerts()).toEqual([]);
+    // Whoever has an app may try it all the same.
+    await act(async () => button(tr("admin.codeAloneBack"))!.click());
+    expect(field("code")).not.toBeNull();
+    act(() => root.unmount());
+    container.remove();
+
+    offered = undefined;
+    await render();
+    expect(field("passphrase")).not.toBeNull();
+    expect(button(tr("admin.codeAloneBack"))).toBeUndefined();
+  });
+
+  it("does not wait for that answer for ever", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(getAdminSession).mockImplementationOnce(() => new Promise(() => undefined));
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+      await act(async () =>
+        root.render(
+          <I18nProvider locale="en_US">
+            <AdminView />
+          </I18nProvider>
+        )
+      );
+      expect(field("passphrase")).toBeNull();
+      await act(async () => vi.advanceTimersByTime(8000));
+      expect(field("passphrase")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the words of an old link's message on the page while they are sent", async () => {
+    offered = "OPEN";
+    search = new URLSearchParams("error=1");
+    vi.mocked(adminLogin).mockResolvedValueOnce(CODE_STEP as never);
+    await render();
+    expect(alerts()).toEqual([tr("error.INVALID_CREDENTIALS")]);
+    await type(field("passphrase"), WORDS);
+    await next();
+    expect(adminLogin).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("h1")?.textContent).toBe(tr("admin.loginCodeTitle"));
+  });
+});
+
 describe("staff sign-in, second step: the code", () => {
   async function toCode(step: typeof CODE_STEP | typeof ENROLL_STEP) {
     vi.mocked(adminLogin).mockResolvedValueOnce(step as never);
@@ -287,7 +428,7 @@ describe("staff sign-in, second step: the code", () => {
   it("lets the person start again with the words", async () => {
     await toCode(CODE_STEP);
     await act(async () => button(tr("admin.loginBackToWords"))!.click());
-    expect(field("passphrase")).not.toBeNull();
+    expect(document.activeElement).toBe(field("passphrase"));
     expect(alerts()).toEqual([]);
   });
 

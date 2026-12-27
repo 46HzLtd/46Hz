@@ -152,7 +152,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
 
 ## 5. 시각 동기화
 
-- [ ] 시각이 맞아요. 출처 기록, 제공 대장, 스태프 접속 기록의 시각은 증거가 되고, 처음 발급한 세 단어의 만료도 시각을 따라요. 운영진이 입력하는 인증 앱 번호도 시각으로 만들어서, 30초 넘게 어긋나면 아무도 로그인하지 못해요.
+- [ ] 시각이 맞아요. 출처 기록, 제공 대장, 스태프 접속 기록의 시각은 증거가 되고, 처음 발급한 세 단어의 만료도 시각을 따라요. 운영진이 입력하는 인증 앱 번호도 시각으로 만들어요. 서버의 시각이 휴대폰보다 5초 넘게 느리거나 30초 넘게 빠르면 맞는 번호도 거절되기 시작하고, 거절된 번호는 틀린 번호로 세어요.
   ```powershell
   w32tm /config /manualpeerlist:"time.windows.com,0x8" /syncfromflags:manual /update
   Restart-Service w32time
@@ -196,7 +196,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
   .\hz-server.exe staff add <아이디> --role admin --name "<표시 이름>" --env-file C:\46Hz\hz-server.env
   ```
   - 앱에서: "Staff"(또는 "First-run setup"의 첫 관리자 단계)에서 만들어요. 세 단어는 대화상자에 한 번만 나오고 복사할 수 없어요. 저장되지도 않아요.
-- [ ] 단어를 받은 사람이 `https://<도메인>/admin`(예: `https://letters.example.com/admin`)을 열고 아이디 없이 **세 단어**를 입력한 뒤, 화면의 QR 코드를 휴대폰의 인증 앱(Google OTP 등)으로 찍고 앱에 보이는 6자리 번호로 로그인했어요. 처음 로그인하면 단어의 만료 기한이 해제되고, 그 뒤에는 같은 세 단어와 앱의 번호로 로그인해요.
+- [ ] 단어를 받은 사람이 `https://<도메인>/admin`(예: `https://letters.example.com/admin`)을 열고 아이디 없이 **세 단어**를 입력한 뒤, 화면의 QR 코드를 휴대폰의 인증 앱(Google OTP 등)으로 찍고 앱에 보이는 6자리 번호로 로그인했어요. 처음 로그인하면 단어의 만료 기한이 해제되고, 그 뒤에는 앱의 번호만으로 로그인해요. 세 단어는 접속이 막혔을 때 필요하니 버리지 않아요. 언제나 둘 다 묻게 하려면 `/admin/settings`의 보안 탭에서 "인증 앱의 번호만으로 로그인"을 꺼요.
 - [ ] 로그인한 뒤 `/admin/account`에서 본인이 원할 때 세 단어를 새 세 단어로 직접 바꿀 수 있어요(바꾸면 다른 기기의 세션이 모두 끝나요). 휴대폰을 바꿀 때도 같은 화면에서 새 앱으로 옮겨요. 단어나 휴대폰을 잃어버리면 다른 ADMIN이 `/admin/staff`에서, 또는 서버 콘솔에서 `staff reset`으로 새 세 단어를 발급해 줘야 해요(인증 앱은 다음 로그인 때 다시 등록해요).
 - [ ] 콘솔을 `[staff] idle_lock_minutes`(기본 30분) 동안 쓰지 않으면 화면이 잠기고, 인증 앱의 번호로 다시 열리는 것을 확인했어요(`/admin/account`의 "지금 잠그기"로 바로 볼 수 있어요).
 - [ ] 수사기관 요청을 다룰 대표 계정을 표시했어요(ADMIN 하나만).
@@ -313,7 +313,7 @@ HTTP/3는 `Caddyfile.example`에서 꺼져 있어요(`protocols h1 h2`). Windows
 1. [ ] 지금 백업하고(`C:\46Hz\Backup-Hz46.ps1 -OutDir D:\46hz-backups`, 종료 코드 0), `C:\46Hz\hz-server.exe verify-register --env-file C:\46Hz\hz-server.env`가 출력한 `head:` 줄을 적어 둬요(대장이 비어 있으면 비어 있다고만 나와요).
 2. [ ] 미리 봐요: `C:\46Hz\hz-server.exe transfer --dry-run --env-file C:\46Hz\hz-server.env`. 아무것도 쓰지 않고 서비스가 도는 중에도 돼요. 첫 줄이 `dry run: every check passed; nothing was written`이어야 하고, `source:`의 크기(`bytes`)는 `46hz.db`와 `-wal`을 합한 값, `target:`은 주소를 비추지 않고 `DATABASE_URL from the environment file`을 보여 줘요. `FAIL` 줄이 있으면 그 줄에 적힌 대로 고친 뒤 다시 해요.
 3. [ ] 서비스를 멈춰요: `C:\46Hz\hz-server.exe service stop`. 서버 관리 앱은 닫아요(앱의 확인이 내장 데이터베이스를 열어 그사이 쓰기가 일어나면 `SOURCE_UNCHANGED`에서 막혀요). 이때부터 다시 시작할 때까지 이용자는 서비스를 쓸 수 없어요.
-4. [ ] 옮겨요: `C:\46Hz\hz-server.exe transfer --env-file C:\46Hz\hz-server.env`. 서버가 응답하는 동안에는 거절해요. 첫 줄이 `transferred <줄 수> rows in 30 tables to PostgreSQL: verified and committed`인지, `register:` 줄의 `head: entry <번호> <해시>`가 1단계에서 적은 것과 같은지 봐요(대장이 비어 있었다면 `register: empty (0 entries)`라고 나와요). 종료 코드 1이면 보통 검사 거절이나 커밋 전 오류라 아무것도 커밋하지 않은 것이니, 출력의 `FAIL` 줄이나 오류를 고친 뒤 다시 실행해요(`HZ_DB_ENGINE`은 아직 `embedded`라서, 그동안 `service start`로 내장 데이터베이스를 다시 열어 두어도 돼요). **단**, 표준 오류에 `the commit of the copy failed ... it is not known whether the copy was committed`라고 나오면 `COMMIT` 자체가 오류로 끝나 커밋 여부를 알 수 없는 경우예요: 다시 시도하기 전에 PostgreSQL 데이터베이스를 먼저 확인하고, 줄이 들어 있으면(편지를 포함한 전체 사본이 들어간 상태) 데이터베이스를 지우고 다시 만든 뒤 실행해요.
+4. [ ] 옮겨요: `C:\46Hz\hz-server.exe transfer --env-file C:\46Hz\hz-server.env`. 서버가 응답하는 동안에는 거절해요. 첫 줄이 `transferred <줄 수> rows in 32 tables to PostgreSQL: verified and committed`인지, `register:` 줄의 `head: entry <번호> <해시>`가 1단계에서 적은 것과 같은지 봐요(대장이 비어 있었다면 `register: empty (0 entries)`라고 나와요). 종료 코드 1이면 보통 검사 거절이나 커밋 전 오류라 아무것도 커밋하지 않은 것이니, 출력의 `FAIL` 줄이나 오류를 고친 뒤 다시 실행해요(`HZ_DB_ENGINE`은 아직 `embedded`라서, 그동안 `service start`로 내장 데이터베이스를 다시 열어 두어도 돼요). **단**, 표준 오류에 `the commit of the copy failed ... it is not known whether the copy was committed`라고 나오면 `COMMIT` 자체가 오류로 끝나 커밋 여부를 알 수 없는 경우예요: 다시 시도하기 전에 PostgreSQL 데이터베이스를 먼저 확인하고, 줄이 들어 있으면(편지를 포함한 전체 사본이 들어간 상태) 데이터베이스를 지우고 다시 만든 뒤 실행해요.
 5. [ ] 엔진만 바꿔요: `'{"HZ_DB_ENGINE": "postgres"}' | C:\46Hz\hz-server.exe config set --env-file C:\46Hz\hz-server.env --stdin`(또는 서버 관리 앱을 다시 열어 "Settings"에서 바꿔요). 이때 `config set`이 이 전환만으로는 내장 데이터베이스가 옮겨지지 않는다는 경고를 내는 것은 정상이에요. **다른 값은 건드리지 않아요.** 페퍼(`HZ_MIGRATION_CODE_PEPPER`), `HZ_SESSION_SECRET`, `HZ_SETTINGS_ENCRYPTION_KEY`, `HZ_PENDING_TEXT_KEY`(로컬 PII 모델 사용 시), 봉인 열쇠가 달라지면 줄을 모두 옮겼어도 편지함 열쇠, 운영진 로그인, 저장된 설정을 쓸 수 없어요.
 6. [ ] 시작해요: `C:\46Hz\hz-server.exe service start`.
 7. [ ] 확인해요: `Invoke-RestMethod http://127.0.0.1:4646/api/v1/health`의 `dbEngine`이 `postgres`이고 `schemaVersion`이 그대로인지, `verify-register`의 `head:` 줄이 1단계와 같은지(대장이 비어 있으면 비어 있다고 나와요), `origin stats`의 건수가 옮기기 전과 같은지, 관리자 화면에 세 단어로 들어가지는지, 관리 앱 "Overview"의 경고가 비어 있는지.

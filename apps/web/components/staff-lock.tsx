@@ -10,12 +10,12 @@ import { CodeInput, codeFailure } from "@/components/staff-code";
 import { textLinkClassName } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ApiError, STAFF_LOCKED_EVENT, STAFF_UNLOCKED_EVENT, errorKey, isApiError } from "@/lib/api/client";
-import { adminLogout, getAdminSession, touchStaffSession, unlockStaffSession } from "@/lib/api/endpoints";
+import { getAdminSession, touchStaffSession, unlockStaffSession } from "@/lib/api/endpoints";
 import type { StaffLockState } from "@/lib/api/types.gen";
 import { useI18n } from "@/lib/i18n/context";
 import { dropPendingBundle, hasUnconfirmedBundle } from "@/lib/pending-bundle";
 import { useSession, type StaffLockView } from "@/lib/session/provider";
-import { leaveStaffPush } from "@/lib/staff-push";
+import { signOutStaff } from "@/lib/staff-push";
 
 /** A person's activity is told to the server at most this often. */
 export const ACTIVITY_PING_MS = 60_000;
@@ -158,7 +158,7 @@ export function StaffLock() {
  * hides the page for real (globals.css), so nothing of it can be read behind the dialog, found, selected or printed.
  */
 function LockScreen({ onUnlocked }: { onUnlocked: (state: StaffLockState) => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { staff, clear } = useSession();
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -219,13 +219,10 @@ function LockScreen({ onUnlocked }: { onUnlocked: (state: StaffLockState) => voi
       return;
     }
     try {
-      await leaveStaffPush();
-      await adminLogout();
+      await signOutStaff(locale);
     } catch (error) {
-      if (!(error instanceof ApiError && error.status === 401)) {
-        setFailure({ key: errorKey(error), invalid: false });
-        return;
-      }
+      setFailure({ key: errorKey(error), invalid: false });
+      return;
     }
     dropPendingBundle();
     clear("staff");
