@@ -2450,7 +2450,7 @@ mod tests {
 
     #[test]
     fn the_table_list_is_well_formed() {
-        assert_eq!(TABLES.len(), 26);
+        assert_eq!(TABLES.len(), 27);
         let names: BTreeSet<&str> = TABLES.iter().map(|spec| spec.name).collect();
         assert_eq!(names.len(), TABLES.len(), "a table is listed twice");
         assert!(!names.contains(LEDGER_TABLE), "the ledger is never copied");

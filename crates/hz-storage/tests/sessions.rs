@@ -401,6 +401,12 @@ async fn migration_moves_legacy_session_hashes(s: SqlStorage) {
         .execute(s.pool())
         .await
         .unwrap();
+    // Undo 0024: no idle lock yet (the authenticator columns go with their
+    // table below).
+    sqlx::raw_sql("DROP TABLE staff_sessions")
+        .execute(s.pool())
+        .await
+        .unwrap();
     // Undo 0014 / 0019: `staff_passkeys` was already dropped by 0019.
     sqlx::raw_sql("DROP TABLE IF EXISTS staff_passkeys")
         .execute(s.pool())

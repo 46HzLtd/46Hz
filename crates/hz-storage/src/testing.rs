@@ -416,8 +416,8 @@ pub async fn drop_v16_columns(storage: &SqlStorage) {
 
 /// The schema-18 columns this build writes on every letter, reply, comment and
 /// sealed copy (`raw_sealed`, `raw_seal_*`, `edit_sealed`, `mask_state`,
-/// `pending_text`), and `origin_records.hold_only` of schema 23, which it
-/// reads there. An upgrade test that writes its rows through the storage API
+/// `pending_text`), `origin_records.hold_only` of schema 23, which it reads
+/// there, and the staff authenticator columns of schema 24. An upgrade test that writes its rows through the storage API
 /// on a database an older release left adds them for setup writes and drops
 /// them again ([`drop_v18_columns`]) before the migration runner starts.
 pub async fn add_v18_columns(storage: &SqlStorage) {
@@ -445,6 +445,20 @@ pub async fn add_v18_columns(storage: &SqlStorage) {
     .execute(storage.pool())
     .await
     .expect("add the schema-18 columns for setup writes");
+    if staff_lack_an_authenticator(storage).await {
+        let number = match storage.dialect() {
+            Dialect::Sqlite => "INTEGER",
+            Dialect::Postgres => "BIGINT",
+        };
+        sqlx::raw_sql(&format!(
+            "ALTER TABLE staff_accounts ADD COLUMN totp_secret TEXT; \
+             ALTER TABLE staff_accounts ADD COLUMN totp_enabled_at {number}; \
+             ALTER TABLE staff_accounts ADD COLUMN totp_last_step {number}"
+        ))
+        .execute(storage.pool())
+        .await
+        .expect("add the schema-24 staff columns for setup writes");
+    }
     if storage.schema_version().await.unwrap_or(0) >= 9 {
         sqlx::raw_sql("ALTER TABLE sealed_items ADD COLUMN raw_sealed TEXT")
             .execute(storage.pool())
@@ -464,6 +478,12 @@ pub async fn add_v18_columns(storage: &SqlStorage) {
     .execute(storage.pool())
     .await
     .expect("add origin_records.hold_only for setup writes");
+}
+
+/// Whether `staff_accounts` stands without the authenticator columns this
+/// build reads: schema 14 dropped those of an earlier try, 24 adds them.
+async fn staff_lack_an_authenticator(storage: &SqlStorage) -> bool {
+    matches!(storage.schema_version().await, Ok(14..=23))
 }
 
 /// Whether the database has origin records (schema 4), whatever its version
@@ -501,6 +521,16 @@ pub async fn drop_v18_columns(storage: &SqlStorage) {
     .execute(storage.pool())
     .await
     .expect("drop the schema-18 setup columns");
+    if staff_lack_an_authenticator(storage).await {
+        sqlx::raw_sql(
+            "ALTER TABLE staff_accounts DROP COLUMN totp_secret; \
+             ALTER TABLE staff_accounts DROP COLUMN totp_enabled_at; \
+             ALTER TABLE staff_accounts DROP COLUMN totp_last_step",
+        )
+        .execute(storage.pool())
+        .await
+        .expect("drop the schema-24 staff setup columns");
+    }
     if storage.schema_version().await.unwrap_or(0) >= 9 {
         sqlx::raw_sql("ALTER TABLE sealed_items DROP COLUMN raw_sealed")
             .execute(storage.pool())

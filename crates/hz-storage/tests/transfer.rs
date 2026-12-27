@@ -849,7 +849,7 @@ async fn every_row_of_every_table_arrives_and_the_target_serves() {
             let counts = row_counts(&source).await;
             let empty: Vec<_> = counts.iter().filter(|(_, n)| **n == 0).collect();
             assert!(empty.is_empty(), "tables the fixture left empty: {empty:?}");
-            assert_eq!(counts.len(), 26);
+            assert_eq!(counts.len(), 27);
             let database = stop(source, &dir).await;
             let before = fingerprint(&database);
 

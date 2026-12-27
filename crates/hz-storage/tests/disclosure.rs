@@ -2774,7 +2774,7 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
     // The dry run counts with the migration's own predicates and writes
     // nothing.
     let plan = s.migration_plan().await.unwrap();
-    assert_eq!((plan.schema_version, plan.latest_version), (16, 23));
+    assert_eq!((plan.schema_version, plan.latest_version), (16, 24));
     assert_eq!(
         plan.pending,
         [
@@ -2805,6 +2805,10 @@ async fn upgrade_to_v17_resets_the_seals(s: SqlStorage) {
             hz_storage::migrate::PendingMigration {
                 version: 23,
                 name: "own_records".into()
+            },
+            hz_storage::migrate::PendingMigration {
+                version: 24,
+                name: "staff_authenticator".into()
             },
         ]
     );
