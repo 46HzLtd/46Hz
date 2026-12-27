@@ -295,10 +295,10 @@ describe("AdminSettingsForm", () => {
     expect(preview).toContain('ai_processing_region = ""\nai_processing_country = ""\npolicy_effective_date = ""');
     expect(preview).not.toContain("privacy_operator_name");
     // [staff] drops its prefix too ("enrollment_days", not "staff_enrollment_days"); the lockout and passkey keys are gone.
-    expect(preview).toContain("[staff]\nenrollment_days = 7\n");
+    expect(preview).toContain("[staff]\nenrollment_days = 7\nidle_lock_minutes = 30\n");
     expect(preview).not.toContain("staff_enrollment_days");
     expect(preview).not.toContain("passkeys_max");
-    expect(preview).not.toMatch(/lock_minutes|login_max_failures/);
+    expect(preview).not.toMatch(/^lock_minutes|login_max_failures/m);
   });
 
   it("edits the privacy policy facts (P12): optional, bounded, the region from a fixed list, the date as YYYY-MM-DD", async () => {

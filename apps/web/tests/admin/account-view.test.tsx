@@ -12,7 +12,10 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/api/endpoints", () => ({
   adminLogout: vi.fn(),
+  confirmStaffAuthenticator: vi.fn(),
   getStaffAccount: vi.fn(),
+  lockStaffSession: vi.fn(),
+  replaceStaffAuthenticator: vi.fn(),
   rotateOwnStaffPassphrase: vi.fn()
 }));
 const session = {
@@ -24,6 +27,8 @@ const session = {
   isSysAdmin: false,
   localeOptions: [],
   error: null,
+  staffLock: null as null | { locked: boolean; deadline: number | null },
+  setStaffLock: vi.fn(),
   refresh: vi.fn(async () => null),
   clear: vi.fn(),
   setUser: vi.fn()
@@ -32,7 +37,13 @@ vi.mock("@/lib/session/provider", () => ({ useSession: () => session }));
 
 import { AdminAccountView, rotateFailure } from "@/components/views/AdminAccountView";
 import { ApiError } from "@/lib/api/client";
-import { getStaffAccount, rotateOwnStaffPassphrase } from "@/lib/api/endpoints";
+import {
+  confirmStaffAuthenticator,
+  getStaffAccount,
+  lockStaffSession,
+  replaceStaffAuthenticator,
+  rotateOwnStaffPassphrase
+} from "@/lib/api/endpoints";
 import type { StaffOwnAccountResponse } from "@/lib/api/types.gen";
 import { I18nProvider, translate } from "@/lib/i18n";
 
@@ -41,6 +52,7 @@ const ACCOUNT: StaffOwnAccountResponse = {
   status: "ACTIVE",
   lastLoginAt: "2026-11-15T01:00:00Z",
   createdAt: "2026-11-01T00:00:00Z",
+  authenticatorSince: "2026-11-02T00:00:00Z",
   sessionExpiresAt: "2026-11-15T13:00:00Z"
 };
 
@@ -72,6 +84,7 @@ afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
   vi.clearAllMocks();
+  session.staffLock = null;
 });
 
 const tr = (key: string, values?: Record<string, string>) => translate("en_US", key, values);
@@ -193,5 +206,60 @@ describe("AdminAccountView", () => {
     );
     expect(rotateFailure(new ApiError(500, "INTERNAL"))?.key).toBe("error.INTERNAL");
     expect(rotateFailure(new DOMException("aborted", "AbortError"))).toBeNull();
+  });
+
+  it("moves to another authenticator app: a code of the old one, then the new one's first code", async () => {
+    const enrollment = {
+      secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+      otpauthUri: "otpauth://totp/46Hz:mina?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+      qrRows: ["101", "010", "101"],
+      issuer: "46Hz",
+      accountName: "mina"
+    };
+    vi.mocked(replaceStaffAuthenticator)
+      .mockRejectedValueOnce(new ApiError(401, "STAFF_CODE_INVALID"))
+      .mockResolvedValueOnce({ ticket: "ticket-1", expiresAt: "2026-11-15T01:15:00Z", enrollment });
+    vi.mocked(confirmStaffAuthenticator).mockResolvedValueOnce({} as never);
+    await render();
+    const code = () => container.querySelector('input[name="code"]') as HTMLInputElement;
+    expect(container.textContent).toContain(tr("admin.accountAuthenticatorDesc"));
+    expect(code().labels?.[0]?.textContent).toBe(tr("admin.accountAuthenticatorCurrentLabel"));
+
+    // A wrong code is about this form: the caller stays signed in.
+    await type(code(), "000000");
+    await submit(button(tr("admin.accountAuthenticatorStart")));
+    expect(alerts()).toEqual([tr("error.STAFF_CODE_INVALID")]);
+    expect(code().value).toBe("");
+    expect(document.activeElement).toBe(code());
+    expect(session.clear).not.toHaveBeenCalled();
+
+    await type(code(), "123 456");
+    await submit(button(tr("admin.accountAuthenticatorStart")));
+    expect(replaceStaffAuthenticator).toHaveBeenLastCalledWith({ code: "123456" });
+    expect(container.querySelector('svg[role="img"]')?.getAttribute("aria-label")).toBe(tr("admin.authenticatorQrLabel"));
+    expect(container.textContent).toContain(tr("admin.accountAuthenticatorNewBody"));
+    expect(code().labels?.[0]?.textContent).toBe(tr("admin.codeLabel"));
+
+    await type(code(), "654321");
+    await submit(button(tr("admin.accountAuthenticatorConfirm")));
+    expect(confirmStaffAuthenticator).toHaveBeenCalledWith({ ticket: "ticket-1", code: "654321" });
+    const said = Array.from(container.querySelectorAll('[role="status"]')).map((node) => node.textContent);
+    expect(said).toContain(tr("admin.accountAuthenticatorChanged"));
+    expect(container.innerHTML).not.toContain("JBSWY3DP");
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no authenticator section and no lock button for a development account", async () => {
+    await render({ ...ACCOUNT, authenticatorSince: null });
+    expect(container.textContent).not.toContain(tr("admin.accountAuthenticatorTitle"));
+    expect(button(tr("admin.accountLockNow"))).toBeUndefined();
+  });
+
+  it("locks the console at once", async () => {
+    session.staffLock = { locked: false, deadline: Date.now() + 1_800_000 };
+    vi.mocked(lockStaffSession).mockResolvedValueOnce({ locked: true, lockInSeconds: null });
+    await render();
+    await click(button(tr("admin.accountLockNow")));
+    expect(session.setStaffLock).toHaveBeenCalledWith({ locked: true, lockInSeconds: null });
   });
 });

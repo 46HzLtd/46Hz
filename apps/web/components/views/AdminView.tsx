@@ -1,14 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowUpRight,
   Clock,
   HeartHandshake,
-  KeyRound,
   Mail,
   MessageCircleHeart,
   MessageSquare,
@@ -17,14 +14,12 @@ import {
 } from "lucide-react";
 import { OperationsReport } from "./OperationsReport";
 import { AdminNav } from "@/components/admin-nav";
-import { PasswordInput, fieldErrorCode } from "@/components/staff-form-fields";
+import { StaffSignIn } from "@/components/staff-sign-in";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { StatusBadge, type StatusBadgeTone } from "@/components/ui/status-badge";
-import { SubmitButton } from "@/components/ui/submit-button";
-import { ApiError, errorKey } from "@/lib/api/client";
-import { adminLogin, getAdminDashboard } from "@/lib/api/endpoints";
+import { getAdminDashboard } from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
 import type { StaffRole } from "@/lib/api/types.gen";
 import { browserTimeZone } from "@/lib/dates";
@@ -35,146 +30,7 @@ import { useHeadingFocus, usePageTitle } from "@/lib/use-page-title";
 import { useSession } from "@/lib/session/provider";
 import { staffCanCounsel, staffCanModerate, staffRoleKey } from "@/lib/staff-roles";
 
-/** What the sign-in page shows for a refused attempt, and whether it is about the sign-in words. */
-export interface LoginFailure {
-  /** Locale key of the message. */
-  key: string;
-  /** The field that gets focus and `aria-invalid` (the sign-in words). */
-  field: "passphrase" | null;
-  /** The sign-in words are cleared: they were not right, expired before first sign-in, or the page is out of date. */
-  clearSecrets: boolean;
-}
-
-/**
- * Maps a refused three-word sign-in to its message (`null`: say nothing, the page aborted its own request).
- * The server gives one answer for unknown words, a disabled account or a production-refused development account
- * (`INVALID_CREDENTIALS`), and `ENROLLMENT_EXPIRED` when newly issued or reset words were never used in time.
- * `INVALID_PASSCODE` and `CLIENT_UPDATE_REQUIRED` answer the bodies of outdated pages.
- */
-export function loginFailure(error: unknown): LoginFailure | null {
-  if (error instanceof ApiError) {
-    switch (error.code) {
-      case "INVALID_CREDENTIALS":
-      case "ENROLLMENT_EXPIRED":
-        return { key: `error.${error.code}`, field: "passphrase", clearSecrets: true };
-      case "RATE_LIMITED":
-        return { key: "admin.rateLimited", field: null, clearSecrets: false };
-      case "INVALID_PASSCODE":
-      case "CLIENT_UPDATE_REQUIRED":
-        return { key: `error.${error.code}`, field: null, clearSecrets: true };
-      case "VALIDATION_FAILED":
-        return { key: "error.VALIDATION_FAILED", field: fieldErrorCode(error, "passphrase") ? "passphrase" : null, clearSecrets: false };
-      default:
-        return { key: errorKey(error), field: null, clearSecrets: false };
-    }
-  }
-  if (error instanceof DOMException && error.name === "AbortError") return null;
-  return { key: errorKey(error), field: null, clearSecrets: false };
-}
-
 const NOTE = "rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-800 dark:text-amber-300";
-
-/**
- * Staff sign-in with three generated words: no login id, no passkey. `POST /admin/login` checks the words and sets the
- * HttpOnly `46hz_admin` cookie; no token is handled in JS, and the words live only in this component's state.
- */
-function StaffLogin() {
-  const { t } = useI18n();
-  const { refresh } = useSession();
-  const router = useRouter();
-  const errorParam = useSearchParams().get("error");
-  const [words, setWords] = useState("");
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<LoginFailure | null>(() =>
-    // v0.2.2 links: `?error=rate_limited` | `?error=1`.
-    errorParam === "rate_limited"
-      ? { key: "admin.rateLimited", field: null, clearSecrets: false }
-      : errorParam
-        ? { key: "error.INVALID_CREDENTIALS", field: null, clearSecrets: false }
-        : null
-  );
-  const wordsRef = useRef<HTMLInputElement>(null);
-  const request = useRef<AbortController | null>(null);
-  const headingRef = useHeadingFocus();
-
-  useEffect(() => () => request.current?.abort(), []);
-
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setFailure(null);
-    setPending(true);
-    try {
-      await adminLogin({ passphrase: words }, { signal: controller.signal });
-      setWords("");
-      setPending(false);
-      if (errorParam) router.replace("/admin");
-      await refresh();
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      const next = loginFailure(error);
-      setPending(false);
-      if (next?.clearSecrets) setWords("");
-      setFailure(next);
-      if (next?.field === "passphrase") requestAnimationFrame(() => wordsRef.current?.focus());
-    }
-  }
-
-  const errorId = "staff-login-error";
-
-  return (
-    <section className="mx-auto max-w-md py-6">
-      <h1 ref={headingRef} tabIndex={-1} className="text-3xl font-bold tracking-tight text-foreground">
-        {t("admin.staffAccessTitle")}
-      </h1>
-      <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{t("admin.loginSubtitle")}</p>
-      <form
-        onSubmit={handleSubmit}
-        aria-describedby={failure ? errorId : undefined}
-        className="mt-6 space-y-4 rounded-2xl border border-border/80 bg-surface p-6 shadow-soft"
-      >
-        <div>
-          <PasswordInput
-            inputRef={wordsRef}
-            id="staff-login-passphrase"
-            name="passphrase"
-            label={t("admin.loginPassphraseLabel")}
-            autoComplete="current-password"
-            enterKeyHint="done"
-            value={words}
-            onChange={(value) => {
-              setWords(value);
-              if (failure?.field === "passphrase") setFailure(null);
-            }}
-            invalid={failure?.field === "passphrase"}
-            describedBy={["staff-login-passphrase-hint", failure?.field === "passphrase" ? errorId : null].filter(Boolean).join(" ")}
-          />
-          <p id="staff-login-passphrase-hint" className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
-            {t("admin.loginPassphraseHint")}
-          </p>
-        </div>
-        {failure ? (
-          <p id={errorId} className="text-xs font-medium text-danger" role="alert">
-            {t(failure.key)}
-          </p>
-        ) : null}
-        <SubmitButton pending={pending} className="w-full">
-          <KeyRound className="h-4 w-4" aria-hidden="true" />
-          {t("admin.loginSubmit")}
-        </SubmitButton>
-      </form>
-      <p
-        role="note"
-        className="mt-5 rounded-xl border border-border/60 bg-muted/35 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"
-      >
-        {t("admin.staffAccessNotice")}
-      </p>
-    </section>
-  );
-}
 
 const percent = (value: number | null, fallback: string) => (value === null ? fallback : `${value}%`);
 
@@ -468,6 +324,6 @@ export function AdminView() {
   );
   if (status === "loading") return <PageSkeleton />;
   if (status === "error") return <ErrorPanel error={error} onRetry={() => void refresh()} />;
-  if (!staffRole) return <StaffLogin />;
+  if (!staffRole) return <StaffSignIn />;
   return counselorOnly ? <CounselorHome role={staffRole} /> : <Dashboard role={staffRole} />;
 }

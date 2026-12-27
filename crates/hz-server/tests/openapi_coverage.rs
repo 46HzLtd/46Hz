@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use axum::http::Method;
 use hz_core::{AccessLogOutcome, StaffRole};
+use hz_server::access_log::ACTIVITY_ROUTE;
+use hz_server::staff::authenticator::TicketPurpose;
 use hz_server::testing::TestApp;
 use hz_storage::StaffAccessLogQuery;
 use serde_json::{Value, json};
@@ -179,11 +181,17 @@ fn spec_route_list() -> Vec<Operation> {
         op("GET", "/events/letters/{id}"),
         // Staff sign in with three generated words alone (no login id).
         op("POST", "/admin/login"),
+        op("POST", "/admin/login/code"),
         op("POST", "/admin/logout"),
         op("GET", "/admin/session"),
+        op("POST", "/admin/session/activity"),
+        op("POST", "/admin/session/lock"),
+        op("POST", "/admin/session/unlock"),
         // Personal staff accounts (compliance P5).
         op("GET", "/admin/account"),
         op("POST", "/admin/account/passphrase"),
+        op("POST", "/admin/account/authenticator"),
+        op("POST", "/admin/account/authenticator/confirm"),
         op("GET", "/admin/staff"),
         op("POST", "/admin/staff"),
         op("PATCH", "/admin/staff/{id}"),
@@ -431,14 +439,67 @@ async fn every_staff_route_sse_and_mcp_writes_an_access_log_row() {
         .json(&json!({"passphrase": words}))
         .send()
         .await;
-    login_res.assert_status(200);
-    let temp_token = login_res.json()["staffToken"].as_str().unwrap().to_owned();
+    login_res.assert_status(202);
     let after = list_all().await;
     assert_eq!(after.total_count, before + 1, "POST /api/v1/admin/login");
     assert_eq!(after.rows[0].task, "POST /api/v1/admin/login");
     assert_eq!(after.rows[0].staff_id, login_actor.id);
     assert_eq!(after.rows[0].outcome, AccessLogOutcome::Allowed);
     visited.insert(("POST".to_owned(), "/api/v1/admin/login".to_owned()));
+
+    // A wrong code of somebody who knows the words is an entry of the account.
+    let code_step = |code: String| {
+        let request = app
+            .post("/api/v1/admin/login/code")
+            .ip(&app.next_ip())
+            .header("x-hz-client", "maui")
+            .json(&json!({"ticket": login_res.json()["ticket"], "code": code}));
+        async move { request.send().await }
+    };
+    let before = after.total_count;
+    code_step("no code".to_owned())
+        .await
+        .assert_error(401, "STAFF_CODE_INVALID");
+    let after = list_all().await;
+    assert_eq!(after.total_count, before + 1, "a refused code");
+    assert_eq!(after.rows[0].task, "POST /api/v1/admin/login/code");
+    assert_eq!(after.rows[0].staff_id, login_actor.id);
+    assert_eq!(after.rows[0].outcome, AccessLogOutcome::Denied);
+    let secret = app
+        .state
+        .staff_crypto
+        .open_ticket(
+            login_res.json()["ticket"].as_str().unwrap(),
+            TicketPurpose::SignIn,
+            app.now(),
+        )
+        .and_then(|ticket| ticket.new_app)
+        .expect("an app to register");
+    let signed_in = code_step(app.code_now(&secret)).await;
+    signed_in.assert_status(200);
+    let temp_token = signed_in.json()["staffToken"].as_str().unwrap().to_owned();
+    let after = list_all().await;
+    assert_eq!(
+        after.total_count,
+        before + 2,
+        "POST /api/v1/admin/login/code"
+    );
+    assert_eq!(after.rows[0].task, "POST /api/v1/admin/login/code");
+    assert_eq!(after.rows[0].outcome, AccessLogOutcome::Allowed);
+    visited.insert(("POST".to_owned(), "/api/v1/admin/login/code".to_owned()));
+
+    // The activity ping of an open console is the one call without an entry.
+    let before = after.total_count;
+    app.post(ACTIVITY_ROUTE)
+        .ip(&app.next_ip())
+        .staff(&temp_token)
+        .json(&json!({}))
+        .send()
+        .await
+        .assert_status(200);
+    let after = list_all().await;
+    assert_eq!(after.total_count, before, "{ACTIVITY_ROUTE}");
+    visited.insert(("POST".to_owned(), ACTIVITY_ROUTE.to_owned()));
 
     let before = after.total_count;
     app.get("/api/v1/admin/session")

@@ -1,0 +1,271 @@
+"use client";
+
+// Staff sign-in in two steps: the three generated words (no login id), then the six digits of the authenticator app.
+// `POST /admin/login` answers a ticket and, the first time, an app to register; `POST /admin/login/code` sets the
+// HttpOnly `46hz_admin` cookie. No token is handled in JS, and words, codes and the key live only in component state.
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { KeyRound } from "lucide-react";
+import { CodeInput, EnrollmentSteps, codeFailure } from "@/components/staff-code";
+import { PasswordInput, fieldErrorCode } from "@/components/staff-form-fields";
+import { smallTextLinkClassName } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
+import { ApiError, errorKey } from "@/lib/api/client";
+import { adminLogin, adminLoginCode, isCodeStep } from "@/lib/api/endpoints";
+import type { StaffCodeStepResponse } from "@/lib/api/types.gen";
+import { useI18n } from "@/lib/i18n/context";
+import { useSession } from "@/lib/session/provider";
+import { useHeadingFocus } from "@/lib/use-page-title";
+
+/** What the sign-in page shows for a refused attempt, and whether it is about the sign-in words. */
+export interface LoginFailure {
+  /** Locale key of the message. */
+  key: string;
+  /** The field that gets focus and `aria-invalid` (the sign-in words). */
+  field: "passphrase" | null;
+  /** The sign-in words are cleared: they were not right, expired before first sign-in, or the page is out of date. */
+  clearSecrets: boolean;
+}
+
+/**
+ * Maps refused sign-in words to their message (`null`: say nothing, the page aborted its own request).
+ * The server gives one answer for unknown words, a disabled account or a production-refused development account
+ * (`INVALID_CREDENTIALS`), and `ENROLLMENT_EXPIRED` when newly issued or reset words were never used in time.
+ * `INVALID_PASSCODE` and `CLIENT_UPDATE_REQUIRED` answer the bodies of outdated pages.
+ */
+export function loginFailure(error: unknown): LoginFailure | null {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case "INVALID_CREDENTIALS":
+      case "ENROLLMENT_EXPIRED":
+        return { key: `error.${error.code}`, field: "passphrase", clearSecrets: true };
+      case "RATE_LIMITED":
+        return { key: "admin.rateLimited", field: null, clearSecrets: false };
+      case "INVALID_PASSCODE":
+      case "CLIENT_UPDATE_REQUIRED":
+        return { key: `error.${error.code}`, field: null, clearSecrets: true };
+      case "VALIDATION_FAILED":
+        return { key: "error.VALIDATION_FAILED", field: fieldErrorCode(error, "passphrase") ? "passphrase" : null, clearSecrets: false };
+      default:
+        return { key: errorKey(error), field: null, clearSecrets: false };
+    }
+  }
+  if (error instanceof DOMException && error.name === "AbortError") return null;
+  return { key: errorKey(error), field: null, clearSecrets: false };
+}
+
+const FORM = "mt-6 space-y-4 rounded-2xl border border-border/80 bg-surface p-6 shadow-soft";
+const TITLE = "text-3xl font-bold tracking-tight text-foreground";
+
+function WordsStep({
+  failure,
+  onFailure,
+  onSignedIn,
+  onNext
+}: {
+  failure: LoginFailure | null;
+  onFailure: (failure: LoginFailure | null) => void;
+  onSignedIn: () => Promise<void>;
+  onNext: (step: StaffCodeStepResponse) => void;
+}) {
+  const { t } = useI18n();
+  const [words, setWords] = useState("");
+  const [pending, setPending] = useState(false);
+  const wordsRef = useRef<HTMLInputElement>(null);
+  const request = useRef<AbortController | null>(null);
+  const headingRef = useHeadingFocus();
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    onFailure(null);
+    setPending(true);
+    try {
+      const answer = await adminLogin({ passphrase: words }, { signal: controller.signal });
+      setWords("");
+      setPending(false);
+      if (isCodeStep(answer)) onNext(answer);
+      else await onSignedIn();
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const next = loginFailure(error);
+      setPending(false);
+      if (next?.clearSecrets) setWords("");
+      onFailure(next);
+      if (next?.field === "passphrase") requestAnimationFrame(() => wordsRef.current?.focus());
+    }
+  }
+
+  const errorId = "staff-login-error";
+  return (
+    <section className="mx-auto max-w-md py-6">
+      <h1 ref={headingRef} tabIndex={-1} className={TITLE}>
+        {t("admin.staffAccessTitle")}
+      </h1>
+      <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{t("admin.loginSubtitle")}</p>
+      <form onSubmit={handleSubmit} aria-describedby={failure ? errorId : undefined} className={FORM}>
+        <div>
+          <PasswordInput
+            inputRef={wordsRef}
+            id="staff-login-passphrase"
+            name="passphrase"
+            label={t("admin.loginPassphraseLabel")}
+            autoComplete="current-password"
+            enterKeyHint="next"
+            value={words}
+            onChange={(value) => {
+              setWords(value);
+              if (failure?.field === "passphrase") onFailure(null);
+            }}
+            invalid={failure?.field === "passphrase"}
+            describedBy={["staff-login-passphrase-hint", failure?.field === "passphrase" ? errorId : null].filter(Boolean).join(" ")}
+          />
+          <p id="staff-login-passphrase-hint" className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
+            {t("admin.loginPassphraseHint")}
+          </p>
+        </div>
+        {failure ? (
+          <p id={errorId} className="text-xs font-medium text-danger" role="alert">
+            {t(failure.key)}
+          </p>
+        ) : null}
+        <SubmitButton pending={pending} className="w-full">
+          <KeyRound className="h-4 w-4" aria-hidden="true" />
+          {t("admin.loginNext")}
+        </SubmitButton>
+      </form>
+      <p
+        role="note"
+        className="mt-5 rounded-xl border border-border/60 bg-muted/35 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"
+      >
+        {t("admin.staffAccessNotice")}
+      </p>
+    </section>
+  );
+}
+
+function CodeStep({
+  step,
+  onSignedIn,
+  onStartOver
+}: {
+  step: StaffCodeStepResponse;
+  onSignedIn: () => Promise<void>;
+  /** Back to the words, with the message that says why (null: the person asked for it). */
+  onStartOver: (messageKey: string | null) => void;
+}) {
+  const { t } = useI18n();
+  const enrollment = step.enrollment ?? null;
+  const [code, setCode] = useState("");
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<{ key: string; invalid: boolean } | null>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), []);
+  // The words are gone from the page: whoever has an app types its code at once, whoever has none reads first.
+  useEffect(() => {
+    (enrollment ? headingRef : codeRef).current?.focus();
+  }, [enrollment]);
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setFailure(null);
+    setPending(true);
+    try {
+      await adminLoginCode({ ticket: step.ticket, code }, { signal: controller.signal });
+      setCode("");
+      await onSignedIn();
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const next = codeFailure(error);
+      setPending(false);
+      if (next?.startOver) {
+        onStartOver(next.key);
+        return;
+      }
+      if (next?.invalid) setCode("");
+      setFailure(next);
+      requestAnimationFrame(() => codeRef.current?.focus());
+    }
+  }
+
+  return (
+    <section className="mx-auto max-w-md py-6">
+      <h1 ref={headingRef} tabIndex={-1} className={TITLE}>
+        {t(enrollment ? "admin.loginEnrollTitle" : "admin.loginCodeTitle")}
+      </h1>
+      <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
+        {t(enrollment ? "admin.loginEnrollBody" : "admin.loginCodeBody")}
+      </p>
+      <form onSubmit={handleSubmit} className={FORM}>
+        {enrollment ? <EnrollmentSteps enrollment={enrollment} /> : null}
+        <CodeInput
+          inputRef={codeRef}
+          value={code}
+          onChange={(value) => {
+            setCode(value);
+            if (failure?.invalid) setFailure(null);
+          }}
+          error={failure?.invalid ? t(failure.key) : null}
+        />
+        {failure && !failure.invalid ? (
+          <p className="text-xs font-medium text-danger" role="alert">
+            {t(failure.key)}
+          </p>
+        ) : null}
+        <SubmitButton pending={pending} className="w-full">
+          {t(enrollment ? "admin.loginEnrollSubmit" : "admin.loginSubmit")}
+        </SubmitButton>
+      </form>
+      <button type="button" onClick={() => onStartOver(null)} className={`${smallTextLinkClassName} mt-4`}>
+        {t("admin.loginBackToWords")}
+      </button>
+    </section>
+  );
+}
+
+export function StaffSignIn() {
+  const { refresh } = useSession();
+  const router = useRouter();
+  const errorParam = useSearchParams().get("error");
+  const [step, setStep] = useState<StaffCodeStepResponse | null>(null);
+  const [failure, setFailure] = useState<LoginFailure | null>(() =>
+    // v0.2.2 links: `?error=rate_limited` | `?error=1`.
+    errorParam === "rate_limited"
+      ? { key: "admin.rateLimited", field: null, clearSecrets: false }
+      : errorParam
+        ? { key: "error.INVALID_CREDENTIALS", field: null, clearSecrets: false }
+        : null
+  );
+
+  async function signedIn() {
+    if (errorParam) router.replace("/admin");
+    await refresh();
+  }
+
+  if (step) {
+    return (
+      <CodeStep
+        key={step.ticket}
+        step={step}
+        onSignedIn={signedIn}
+        onStartOver={(key) => {
+          setStep(null);
+          setFailure(key ? { key, field: null, clearSecrets: true } : null);
+        }}
+      />
+    );
+  }
+  return <WordsStep failure={failure} onFailure={setFailure} onSignedIn={signedIn} onNext={setStep} />;
+}

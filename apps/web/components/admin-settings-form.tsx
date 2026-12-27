@@ -95,7 +95,13 @@ const SECURITY_TRUST_FIELDS: NumberField[] = [
 ];
 
 const SECURITY_RETENTION_FIELDS: NumberField[] = [
-  // Staff sign-in: how long newly issued or reset three-word passphrases remain valid until first sign-in.
+  // Staff sign-in: how long a console may be left alone before it locks, and how long newly issued or reset three-word
+  // passphrases remain valid until first sign-in.
+  {
+    name: "staffIdleLockMinutes",
+    labelKey: "admin.settingsStaffIdleLockMinutesLabel",
+    descKey: "admin.settingsStaffIdleLockMinutesDesc"
+  },
   {
     name: "staffEnrollmentDays",
     labelKey: "admin.settingsStaffEnrollmentDaysLabel",
@@ -230,6 +236,7 @@ const FIELD_TABS: Record<keyof SystemSettings, SettingsTab> = {
   trustCautionThreshold: "security",
   trustReplyBlockThreshold: "security",
   staffEnrollmentDays: "security",
+  staffIdleLockMinutes: "security",
   originRetentionMonths: "security",
   troublingRetentionMonths: "security",
   staffAccessLogRetentionMonths: "security",
@@ -382,7 +389,7 @@ export function settingsPreview(draft: SystemSettings): string {
       ]
     ],
     ["trust", ["trustCautionThreshold", "trustReplyBlockThreshold"]],
-    ["staff", ["staffEnrollmentDays"]],
+    ["staff", ["staffEnrollmentDays", "staffIdleLockMinutes"]],
     [
       "compliance",
       [

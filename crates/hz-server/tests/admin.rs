@@ -2728,8 +2728,8 @@ async fn access_log_viewer_filters_paging_and_append_only_reviews() {
         let beta = app
             .create_staff("Beta.Admin", StaffRole::Admin, "coral river stone")
             .await;
-        let alpha_token = app.token_for(&alpha);
-        let beta_token = app.token_for(&beta);
+        let alpha_token = app.token_for(&alpha).await;
+        let beta_token = app.token_for(&beta).await;
 
         app.advance(Duration::minutes(10));
         let t1 = app.now();
@@ -2956,7 +2956,7 @@ async fn access_log_viewer_filters_paging_and_append_only_reviews() {
         app.advance(Duration::days(30));
         let t3 = app.now();
         // Staff tokens last 12 hours: sign Beta in again after the jump.
-        let beta_token = app.token_for(&beta);
+        let beta_token = app.token_for(&beta).await;
         let r2 = app
             .post("/api/v1/admin/access-log/reviews")
             .staff(&beta_token)
@@ -2999,7 +2999,7 @@ async fn access_log_fails_closed_for_staff_and_leaves_user_routes_untouched() {
         let staff = app
             .create_staff("failclosed.admin", StaffRole::Admin, words)
             .await;
-        let admin_token = app.token_for(&staff);
+        let admin_token = app.token_for(&staff).await;
 
         app.passphrase_login(words).await.assert_status(200);
 

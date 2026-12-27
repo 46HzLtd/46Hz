@@ -317,6 +317,9 @@ pub const TABLES: &[TableSpec] = &[
             flag("is_representative"),
             int("enrollment_expires_at"),
             text("counselor_user_id"),
+            text("totp_secret"),
+            int("totp_enabled_at"),
+            int("totp_last_step"),
         ],
     ),
     table(
@@ -514,6 +517,18 @@ pub const TABLES: &[TableSpec] = &[
         "staff_token_revocations",
         &["token_digest"],
         &[text("token_digest"), int("expires_at")],
+    ),
+    keyed(
+        "staff_sessions",
+        &["token_digest"],
+        &[
+            text("token_digest"),
+            text("account_id"),
+            int("created_at"),
+            int("expires_at"),
+            int("last_active_at"),
+            int("locked_at"),
+        ],
     ),
     table("scheduler_clock", &[int("id"), int("kept_at")]),
     table(
@@ -2435,7 +2450,7 @@ mod tests {
 
     #[test]
     fn the_table_list_is_well_formed() {
-        assert_eq!(TABLES.len(), 26);
+        assert_eq!(TABLES.len(), 27);
         let names: BTreeSet<&str> = TABLES.iter().map(|spec| spec.name).collect();
         assert_eq!(names.len(), TABLES.len(), "a table is listed twice");
         assert!(!names.contains(LEDGER_TABLE), "the ledger is never copied");

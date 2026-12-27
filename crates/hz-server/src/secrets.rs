@@ -10,7 +10,7 @@ use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_S
 use hz_core::crypto::MigrationCodeHasher;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::config::{MIN_SECRET_LEN, ServerConfig};
 
@@ -148,6 +148,45 @@ fn write_owner_only(path: &Path, text: &str) -> std::io::Result<()> {
     file.write_all(text.as_bytes())
 }
 
+/// `nonce || ciphertext || tag` of `plaintext` (AES-256-GCM, a fresh random
+/// nonce per call), bound to `aad`.
+pub(crate) fn seal_blob(key: &LessSafeKey, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
+    let nonce_bytes = random_bytes::<NONCE_LEN>();
+    let mut in_out = plaintext.to_vec();
+    key.seal_in_place_append_tag(
+        Nonce::assume_unique_for_key(nonce_bytes),
+        Aad::from(aad),
+        &mut in_out,
+    )
+    .expect("AES-GCM sealing of an in-memory buffer cannot fail");
+    let mut blob = Vec::with_capacity(NONCE_LEN + in_out.len());
+    blob.extend_from_slice(&nonce_bytes);
+    blob.extend_from_slice(&in_out);
+    blob
+}
+
+/// Inverse of [`seal_blob`]. The plaintext wipes itself when dropped.
+pub(crate) fn open_blob(
+    key: &LessSafeKey,
+    aad: &[u8],
+    blob: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, CipherError> {
+    let Some((nonce, sealed)) = blob
+        .split_at_checked(NONCE_LEN)
+        .filter(|(_, sealed)| sealed.len() >= AES_256_GCM.tag_len())
+    else {
+        return Err(CipherError::Malformed);
+    };
+    let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| CipherError::Malformed)?;
+    let mut sealed = Zeroizing::new(sealed.to_vec());
+    let opened = key
+        .open_in_place(nonce, Aad::from(aad), &mut sealed)
+        .map_err(|_| CipherError::Authentication)?
+        .len();
+    sealed.truncate(opened);
+    Ok(sealed)
+}
+
 /// Additional authenticated data binding ciphertexts to their purpose.
 const SETTINGS_AAD: &[u8] = b"46hz:settings:aiApiKey:v1";
 
@@ -190,18 +229,7 @@ impl SettingsCipher {
 
     /// Fresh random nonce per call.
     pub fn encrypt(&self, plaintext: &str) -> String {
-        let nonce_bytes = random_bytes::<NONCE_LEN>();
-        let mut in_out = plaintext.as_bytes().to_vec();
-        self.key
-            .seal_in_place_append_tag(
-                Nonce::assume_unique_for_key(nonce_bytes),
-                Aad::from(SETTINGS_AAD),
-                &mut in_out,
-            )
-            .expect("AES-GCM sealing of an in-memory buffer cannot fail");
-        let mut blob = Vec::with_capacity(NONCE_LEN + in_out.len());
-        blob.extend_from_slice(&nonce_bytes);
-        blob.extend_from_slice(&in_out);
+        let blob = seal_blob(&self.key, SETTINGS_AAD, plaintext.as_bytes());
         format!("{}{}", Self::PREFIX, STANDARD.encode(blob))
     }
 
@@ -209,18 +237,10 @@ impl SettingsCipher {
         let encoded = value
             .strip_prefix(Self::PREFIX)
             .ok_or(CipherError::NotEncrypted)?;
-        let mut blob = STANDARD
+        let blob = STANDARD
             .decode(encoded)
             .map_err(|_| CipherError::Malformed)?;
-        if blob.len() < NONCE_LEN + AES_256_GCM.tag_len() {
-            return Err(CipherError::Malformed);
-        }
-        let mut sealed = blob.split_off(NONCE_LEN);
-        let nonce = Nonce::try_assume_unique_for_key(&blob).map_err(|_| CipherError::Malformed)?;
-        let plaintext = self
-            .key
-            .open_in_place(nonce, Aad::from(SETTINGS_AAD), &mut sealed)
-            .map_err(|_| CipherError::Authentication)?;
+        let plaintext = open_blob(&self.key, SETTINGS_AAD, &blob)?;
         String::from_utf8(plaintext.to_vec()).map_err(|_| CipherError::Malformed)
     }
 }
@@ -278,49 +298,20 @@ impl PendingTextCipher {
     /// Encrypts `plaintext` with a fresh 96-bit nonce and AAD bound to
     /// `(kind, id)`.
     pub fn encrypt(&self, kind: &str, id: &str, plaintext: &str) -> String {
-        let nonce_bytes = random_bytes::<NONCE_LEN>();
-        let aad = Self::aad(kind, id);
-        let mut in_out = plaintext.as_bytes().to_vec();
-        self.key
-            .seal_in_place_append_tag(
-                Nonce::assume_unique_for_key(nonce_bytes),
-                Aad::from(aad.as_slice()),
-                &mut in_out,
-            )
-            .expect("AES-GCM sealing of an in-memory buffer cannot fail");
-        let mut blob = Vec::with_capacity(NONCE_LEN + in_out.len());
-        blob.extend_from_slice(&nonce_bytes);
-        blob.extend_from_slice(&in_out);
+        let blob = seal_blob(&self.key, &Self::aad(kind, id), plaintext.as_bytes());
         format!("{}{}", Self::PREFIX, STANDARD.encode(blob))
     }
 
-    /// Decrypts a ciphertext bound to `(kind, id)` and wipes the scratch buffer.
+    /// Decrypts a ciphertext bound to `(kind, id)`; the scratch buffer is wiped.
     pub fn decrypt(&self, kind: &str, id: &str, value: &str) -> Result<String, CipherError> {
         let encoded = value
             .strip_prefix(Self::PREFIX)
             .ok_or(CipherError::NotEncrypted)?;
-        let mut blob = STANDARD
+        let blob = STANDARD
             .decode(encoded)
             .map_err(|_| CipherError::Malformed)?;
-        if blob.len() < NONCE_LEN + AES_256_GCM.tag_len() {
-            blob.zeroize();
-            return Err(CipherError::Malformed);
-        }
-        let mut sealed = blob.split_off(NONCE_LEN);
-        let nonce = Nonce::try_assume_unique_for_key(&blob).map_err(|_| CipherError::Malformed)?;
-        let aad = Self::aad(kind, id);
-        let result = match self
-            .key
-            .open_in_place(nonce, Aad::from(aad.as_slice()), &mut sealed)
-        {
-            Ok(plaintext) => {
-                String::from_utf8(plaintext.to_vec()).map_err(|_| CipherError::Malformed)
-            }
-            Err(_) => Err(CipherError::Authentication),
-        };
-        sealed.zeroize();
-        blob.zeroize();
-        result
+        let plaintext = open_blob(&self.key, &Self::aad(kind, id), &blob)?;
+        String::from_utf8(plaintext.to_vec()).map_err(|_| CipherError::Malformed)
     }
 }
 

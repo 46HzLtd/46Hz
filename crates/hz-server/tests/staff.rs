@@ -1,5 +1,6 @@
-//! Personal staff accounts end to end: sign-in with three generated words alone
-//! (no login id; one answer for every refusal; case/separator normalization;
+//! Personal staff accounts end to end: sign-in with three generated words
+//! (no login id; the code of the second step has tests of its own,
+//! `staff_code.rs`; one answer for every refusal; case/separator normalization;
 //! first sign-in clears `enrollment_expires_at`, unused words expire after
 //! `staffEnrollmentDays`, PBKDF2 cost upgrades on sign-in), self-rotation on
 //! `/api/v1/admin/account/passphrase` (verifying current words, ending other
@@ -150,7 +151,7 @@ async fn staff_sign_in_with_three_words_alone() {
             res.assert_error(401, "INVALID_CREDENTIALS");
             assert!(res.set_cookie("46hz_admin").is_none(), "{why}");
         }
-        assert_eq!(events(&app, &staff.id).await, ["CREATED"]);
+        assert_eq!(events(&app, &staff.id).await, ["CREATED", "TOTP_ENABLED"]);
 
         // An outdated app or page still sends the retired passkey or passcode body.
         let outdated = app
@@ -327,7 +328,7 @@ async fn holders_rotate_their_own_passphrase() {
 
         // Rotating succeeds with normalized current words, ends other sessions,
         // and re-issues the caller's token keeping its original expiry.
-        app.advance(Duration::hours(1));
+        app.advance(Duration::minutes(20));
         let rotated = rotate(
             &token,
             json!({"currentPassphrase": " AMBER-falcon  window "}),
@@ -357,7 +358,7 @@ async fn holders_rotate_their_own_passphrase() {
         assert!(!after.dev_seeded);
         assert_eq!(
             events(&app, &staff.id).await,
-            ["CREATED", "PASSPHRASE_CHANGED"]
+            ["CREATED", "TOTP_ENABLED", "PASSPHRASE_CHANGED"]
         );
 
         // Stale session after an admin reset gets 401 UNAUTHENTICATED without
@@ -506,7 +507,18 @@ async fn admins_create_and_reset_other_accounts() {
         app.passphrase_login(&parked).await.assert_status(200);
         assert_eq!(
             events(&app, &id).await,
-            ["CREATED", "RESET", "DISABLED", "RESET", "ENABLED"]
+            [
+                "CREATED",
+                "TOTP_ENABLED",
+                "RESET",
+                "TOTP_DISABLED",
+                "TOTP_ENABLED",
+                "DISABLED",
+                "RESET",
+                "TOTP_DISABLED",
+                "ENABLED",
+                "TOTP_ENABLED"
+            ]
         );
         app.close().await;
     }
@@ -543,7 +555,7 @@ async fn login_and_rotation_share_the_admin_login_limit() {
         let staff = app
             .create_staff("limited.one", StaffRole::Moderator, WORDS)
             .await;
-        let token = app.token_for(&staff);
+        let token = app.token_for(&staff).await;
         app.post("/api/v1/admin/account/passphrase")
             .ip(ip)
             .staff(&token)
@@ -728,7 +740,7 @@ async fn admins_cannot_change_themselves_or_leave_no_admin() {
         let second = app
             .create_staff("second.admin", StaffRole::Admin, WORDS)
             .await;
-        let theirs = app.token_for(&second);
+        let theirs = app.token_for(&second).await;
         let (a, b) = tokio::join!(
             patch(&mine, &second.id, json!({"status": "DISABLED"})),
             patch(&theirs, &me.id, json!({"status": "DISABLED"})),
@@ -904,7 +916,7 @@ async fn production_disables_and_empties_the_development_accounts() {
     let real = app
         .create_staff("real.admin", StaffRole::Admin, real_words)
         .await;
-    let real_token = app.token_for(&real);
+    let real_token = app.token_for(&real).await;
 
     // The same database started as production.
     let mut config = app.state.config.as_ref().clone();
@@ -1082,7 +1094,7 @@ async fn production_refuses_a_development_account_at_every_request() {
     app.passphrase_login("local dev admin")
         .await
         .assert_error(401, "INVALID_CREDENTIALS");
-    let token = app.token_for(&planted);
+    let token = app.token_for(&planted).await;
     assert_eq!(role_of(&app, &token).await, Value::Null);
     for path in [
         "/api/v1/admin/dashboard",

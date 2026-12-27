@@ -14,6 +14,13 @@ export type { ErrorCode, FieldError };
  */
 export const CONSENT_REQUIRED_EVENT = "hz46:consent-required";
 
+/**
+ * Raised in the window when a staff call was refused because the console is locked (`423 STAFF_LOCKED`), and once a
+ * code has opened it again: components/staff-lock.tsx covers the console, lib/api/hooks.ts asks again afterwards.
+ */
+export const STAFF_LOCKED_EVENT = "hz46:staff-locked";
+export const STAFF_UNLOCKED_EVENT = "hz46:staff-unlocked";
+
 export const CLIENT_HEADER = "X-Hz-Client";
 export const CLIENT_KIND = "web";
 
@@ -132,6 +139,7 @@ export async function api<T>(path: string, options: ApiRequest = {}): Promise<T>
   if (!response.ok && !options.isAnswer?.(json)) {
     const code = errorCodeOf(response.status, json);
     if (code === "CONSENT_REQUIRED" && typeof window !== "undefined") window.dispatchEvent(new Event(CONSENT_REQUIRED_EVENT));
+    if (code === "STAFF_LOCKED" && typeof window !== "undefined") window.dispatchEvent(new Event(STAFF_LOCKED_EVENT));
     const fields = (json as { error?: { fields?: FieldError[] | null } } | null)?.error?.fields ?? undefined;
     throw new ApiError(response.status, code, fields ?? undefined, retryAfterOf(response));
   }

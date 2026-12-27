@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useAuthErrorHandler, type AuthScope } from "@/lib/guards";
-import { isAbortError } from "./client";
+import { STAFF_UNLOCKED_EVENT, isAbortError, isApiError } from "./client";
 
 export interface ApiQueryOptions {
   /** Redirect on session-ending errors (see useAuthErrorHandler). */
@@ -39,6 +39,8 @@ export function useApiQuery<T>(
   handleRef.current = handleAuthError;
   const authRef = useRef(options.auth);
   authRef.current = options.auth;
+  /** Refused because the staff console is locked: neither data nor an error, asked again once a code opened it. */
+  const waitingRef = useRef(false);
 
   const run = useCallback(async (): Promise<void> => {
     controllerRef.current?.abort();
@@ -48,10 +50,13 @@ export function useApiQuery<T>(
     try {
       const result = await fetcherRef.current(controller.signal);
       if (controller.signal.aborted) return;
+      waitingRef.current = false;
       setData(result);
       setError(null);
     } catch (failure) {
       if (controller.signal.aborted || isAbortError(failure)) return;
+      waitingRef.current = authRef.current === "staff" && isApiError(failure, "STAFF_LOCKED");
+      if (waitingRef.current) return;
       if (authRef.current && handleRef.current(failure, authRef.current)) return;
       setError(failure);
     } finally {
@@ -76,6 +81,15 @@ export function useApiQuery<T>(
     return () => {
       controllerRef.current?.abort();
     };
+  }, [key, run]);
+
+  useEffect(() => {
+    if (key === null) return;
+    const onUnlocked = () => {
+      if (waitingRef.current) void run();
+    };
+    window.addEventListener(STAFF_UNLOCKED_EVENT, onUnlocked);
+    return () => window.removeEventListener(STAFF_UNLOCKED_EVENT, onUnlocked);
   }, [key, run]);
 
   const refetch = useCallback(async () => {

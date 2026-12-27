@@ -8,7 +8,7 @@
 //! | `HZ_BIND` | listen address | `127.0.0.1:4646` |
 //! | `HZ_ENV` | `development` \| `production` | `development` |
 //! | `HZ_SERVER_ID` | id reported by `/health` for the indexer (`[a-z0-9-]{1,64}`) | — |
-//! | `HZ_SESSION_SECRET` | HMAC key for staff tokens, and the secret the staff key (which keys the digests of every staff three-word passphrase) is derived from (≥ 32 bytes, raw or base64); rotating it signs every staff member out and invalidates every stored passphrase digest (each account then needs `hz-server staff reset <loginId>`) | required in production; ephemeral in development (warning) |
+//! | `HZ_SESSION_SECRET` | HMAC key for staff tokens, and the secret the staff keys (the digests of every staff three-word passphrase, the sealed authenticator secrets, the sign-in tickets) are derived from (≥ 32 bytes, raw or base64); rotating it signs every staff member out and invalidates every stored passphrase digest and authenticator app (each account then needs `hz-server staff reset <loginId>`) | required in production; ephemeral in development (warning) |
 //! | `HZ_WEBAUTHN_RP_ID` / `HZ_WEBAUTHN_ORIGINS` | retired and ignored (a warning asks to delete them): staff sign in with their three-word passphrase only | — |
 //! | `HZ_MIGRATION_CODE_PEPPER` | HMAC pepper for migration-code digests (≥ 32 bytes) | required in production; dev file otherwise |
 //! | `HZ_SETTINGS_ENCRYPTION_KEY` | AES-256-GCM key for `aiApiKey` at rest (32 bytes, base64) | — (key kept in memory only) |

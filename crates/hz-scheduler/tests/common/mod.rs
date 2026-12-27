@@ -38,8 +38,8 @@ use hz_storage::{
     ReportRow, SealCopyFactory, SealCopyFn, SealedItemRecord, SentReply, SessionClient,
     SettingsAudit, SqlStorage, StaffAccessLogEntry, StaffAccessLogPage, StaffAccessLogQuery,
     StaffAccessLogReview, StaffAccount, StaffAccountEvent, StaffAccountUpdate, StaffLoginSuccess,
-    StaffPassphrase, StaffTokenRevocation, StorageEngine, StorageError, StorageResult,
-    SubmitCounselorReply, SubmitFeedback, SubmitReply, SubmittedCounselorReply,
+    StaffPassphrase, StaffSessionState, StaffTokenRevocation, StorageEngine, StorageError,
+    StorageResult, SubmitCounselorReply, SubmitFeedback, SubmitReply, SubmittedCounselorReply,
     SupportResourceInput, SupportResourceOrder, UnsealedRawComment, UnsealedRawCounts,
     UnsealedRawLetter, UnsealedRawReply, UserActivityCounts, UserDisclosure, UserRecords,
     UserSession,
@@ -555,6 +555,52 @@ impl StorageEngine for TestStorage {
     }
     async fn purge_staff_token_revocations(&self, now: DateTime<Utc>) -> StorageResult<u64> {
         self.inner().purge_staff_token_revocations(now).await
+    }
+    async fn start_staff_session(
+        &self,
+        token_digest: &str,
+        account_id: &str,
+        expires_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()> {
+        self.inner()
+            .start_staff_session(token_digest, account_id, expires_at, now)
+            .await
+    }
+    async fn get_staff_session(
+        &self,
+        token_digest: &str,
+    ) -> StorageResult<Option<StaffSessionState>> {
+        self.inner().get_staff_session(token_digest).await
+    }
+    async fn touch_staff_session(
+        &self,
+        token_digest: &str,
+        idle_since: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        self.inner()
+            .touch_staff_session(token_digest, idle_since, now)
+            .await
+    }
+    async fn lock_staff_session(
+        &self,
+        token_digest: &str,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        self.inner().lock_staff_session(token_digest, now).await
+    }
+    async fn unlock_staff_session(
+        &self,
+        token_digest: &str,
+        account_id: &str,
+        credential_version: i64,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        self.inner()
+            .unlock_staff_session(token_digest, account_id, credential_version, step, now)
+            .await
     }
     async fn rotate_migration_code(
         &self,
@@ -1104,6 +1150,28 @@ impl StorageEngine for TestStorage {
     ) -> StorageResult<bool> {
         self.inner()
             .record_staff_login_success(account_id, success, now)
+            .await
+    }
+    async fn use_staff_code(
+        &self,
+        account_id: &str,
+        credential_version: i64,
+        step: i64,
+    ) -> StorageResult<bool> {
+        self.inner()
+            .use_staff_code(account_id, credential_version, step)
+            .await
+    }
+    async fn replace_staff_authenticator(
+        &self,
+        account_id: &str,
+        expected_version: i64,
+        secret: &str,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> StorageResult<StaffAccount> {
+        self.inner()
+            .replace_staff_authenticator(account_id, expected_version, secret, step, now)
             .await
     }
     async fn refresh_dev_staff_passphrase(

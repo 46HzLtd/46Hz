@@ -215,7 +215,11 @@ impl SessionGuard {
 }
 
 /// The staff token a stream was opened with, and where to re-check its
-/// account.
+/// account. The idle lock of the console does not end it: staff events say
+/// that something came in (its kind, id, risk level and time), never a word
+/// of it or anything about a person, and a crisis has to reach a moderator
+/// who stepped away. What an alert is about is read through the REST routes,
+/// which a locked console is refused.
 #[derive(Clone)]
 pub struct StaffGuard {
     pub tokens: Arc<StaffTokens>,
@@ -248,7 +252,7 @@ impl StaffGuard {
 /// Ends a stream when the credential that opened it ends: a user stream on
 /// logout / "log out everywhere" / suspension, a staff stream on logout of
 /// its token, on a change of its account (disable, reset, role, rotated
-/// sign-in words) or when its 12-hour token expires. Revocations are pushed
+/// sign-in words, another authenticator app) or when its 12-hour token expires. Revocations are pushed
 /// through [`Revocations`]; every heartbeat re-checks the user session or
 /// the staff account in the database. Also carries the stream's
 /// [`StreamSlot`].

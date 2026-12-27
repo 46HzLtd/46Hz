@@ -56,7 +56,7 @@ Start-Service hz-server
 | :--- | :--- |
 | Overview | 서비스 상태와 시작·중지·다시 시작(확인 대화상자), 이 PC 주소로의 응답 확인, 버전, 켜진 시간. 운영 검사 실패, 봉인 실패·주소 없음·가림 대기 건수, 곧 만료되는 열쇠, 시계 동기화 안 됨(`w32tm /query /status`), 디스크 부족, 로그인할 수 있는 관리자 없음(ACTIVE ADMIN 중 로그인할 수 있는 세 단어를 가진 계정이 하나도 없음)을 맨 위 경고로 보여 줘요. 시험용 "Run in this window"(창을 닫으면 같이 끝나는 자식 프로세스) |
 | Settings | `config describe`로 만든 환경 파일 편집. 비밀 값은 "set/not set"과 쓰기 전용 칸뿐이고, 저장 전 `config check`, 저장 뒤 "다시 시작해야 적용" 안내, `HZ_SESSION_SECRET` 교체와 `HZ_DB_ENGINE` 전환 경고 |
-| Staff | 운영진 목록(세 단어 상태와 첫 로그인 대기), 만들기, 새 세 단어 발급(`staff reset`: 기존 세 단어와 모든 세션 종료, 대화상자에 한 번만 표시), 끄기·켜기 |
+| Staff | 운영진 목록(세 단어 상태와 첫 로그인 대기), 만들기, 새 세 단어 발급(`staff reset`: 기존 세 단어·등록된 인증 앱·모든 세션 종료, 대화상자에 한 번만 표시), 끄기·켜기 |
 | Seal and records | 서명 열쇠·대표 공개 열쇠의 지문과 만료일, 봉인 상태별 건수(24시간, 30일, 전체), 보관 개월 수. **봉인을 여는 기능은 없어요** |
 | Configuration history | 설정 기록 목록, 차이 보기, 비밀이 아닌 값 되돌리기(확인 대화상자), 스냅숏 |
 | Logs | 오늘 로그의 끝부분, 수준 필터, 폴더 열기 |
@@ -118,7 +118,7 @@ Get-Content servers.new.toml -Raw | .\hz-indexer.exe --config C:\46Hz\indexer\in
   - 주석·순서·줄바꿈 형식을 그대로 두고 바뀐 줄만 고쳐요(Windows PowerShell 5.1이 표준 입력 앞에 붙이는 UTF-8 BOM도 받아들여요).
   - 임시 파일에 비공개로 쓴 뒤 `ReplaceFileW`로 바꿔 넣어서 서비스 설치가 준 권한(Administrators, SYSTEM, 서비스 계정 읽기)이 유지돼요.
   - 파일이 없으면 Administrators와 SYSTEM만 열 수 있는 새 파일로 만들어요(처음 설정 마법사).
-  - `HZ_SESSION_SECRET`을 바꾸면 모든 운영진 세션과 저장된 모든 운영진 세 단어 다이제스트가 무효가 되고(계정마다 `staff reset` 필요), 페퍼를 바꾸면 모든 편지함 열쇠가 무효가 되며, `HZ_DB_ENGINE`을 `postgres`로 바꾸거나 `postgres` 상태에서 `DATABASE_URL`을 바꾸면 데이터가 자동으로 옮겨지지 않는다는 경고를 함께 내요.
+  - `HZ_SESSION_SECRET`을 바꾸면 모든 운영진 세션과 저장된 모든 운영진 세 단어 다이제스트, 등록된 인증 앱이 무효가 되고(계정마다 `staff reset` 필요), 페퍼를 바꾸면 모든 편지함 열쇠가 무효가 되며, `HZ_DB_ENGINE`을 `postgres`로 바꾸거나 `postgres` 상태에서 `DATABASE_URL`을 바꾸면 데이터가 자동으로 옮겨지지 않는다는 경고를 함께 내요.
   - 바꾼 값은 서비스를 다시 시작해야 적용돼요(`restartRequired`).
 - **설정 기록**
   - `config set`, `generate-secret`, `restore`, `snapshot`, `service start|restart`가 서비스 폴더의 `data\config-history`(`HZ_CONFIG_HISTORY_DIR`로 변경)에 기록해요.

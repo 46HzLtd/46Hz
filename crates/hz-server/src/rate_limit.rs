@@ -9,6 +9,8 @@
 //! | key | rule (live settings) | where |
 //! |---|---|---|
 //! | `admin_login:<ip>` | [`RateRule::AdminLogin`] | three-word sign-in `POST /admin/login` and passphrase self-rotation `POST /admin/account/passphrase` (both verify the account's three words) |
+//! | `staff_code:<account>:<version>` | [`RateRule::AdminLogin`] | every try at an authenticator code (`POST /admin/login/code`, `/admin/session/unlock`, `/admin/account/authenticator` and its `/confirm`) |
+//! | `staff_code_wrong:<account>:<version>` | four times [`RateRule::AdminLogin`]'s budget in 24 hours | the wrong ones among them (`staff::authenticator`) |
 //! | `restore_session:<ip>` | [`RateRule::AdminLogin`] | `POST /session/recover` |
 //! | `onboard:<ip>` | [`RateRule::AdminLogin`] | `POST /session/onboard` |
 //! | `rotate_code:<userId>` | [`RateRule::AdminLogin`] | `POST /session/rotate-code` |
@@ -104,6 +106,14 @@ impl RateRule {
 pub mod keys {
     pub fn admin_login(ip: &str) -> String {
         format!("admin_login:{ip}")
+    }
+    /// One staff account's authenticator codes; a reset (a new credential
+    /// version) starts afresh.
+    pub fn staff_code(account_id: &str, credential_version: i64) -> String {
+        format!("staff_code:{account_id}:{credential_version}")
+    }
+    pub fn staff_code_wrong(account_id: &str, credential_version: i64) -> String {
+        format!("staff_code_wrong:{account_id}:{credential_version}")
     }
     pub fn restore_session(ip: &str) -> String {
         format!("restore_session:{ip}")
@@ -278,6 +288,31 @@ impl RateLimiter {
         }
     }
 
+    /// Whether [`Self::check`] would refuse `key` right now, without counting
+    /// anything: for a budget that only failures use up. `None` while there
+    /// is room.
+    pub fn refusal(&self, key: &str, max: u32, window_seconds: u32) -> Option<RateDecision> {
+        let (now, window) = (self.now_ms(), i64::from(window_seconds) * 1000);
+        let inner = self.lock();
+        let active: Vec<i64> = inner
+            .entries
+            .get(key)?
+            .hits
+            .iter()
+            .copied()
+            .filter(|t| *t > now.saturating_sub(window))
+            .collect();
+        if active.len() < usize::try_from(max).unwrap_or(usize::MAX) {
+            return None;
+        }
+        let reset = active.first().map_or(0, |first| first + window - now);
+        Some(RateDecision {
+            allowed: false,
+            remaining: 0,
+            reset_ms: u64::try_from(reset).unwrap_or(0),
+        })
+    }
+
     /// Checks `key` against `rule`'s live limits: `429 RATE_LIMITED` with
     /// `Retry-After` when blocked.
     pub fn enforce(
@@ -318,6 +353,17 @@ impl RateLimiter {
             }
         }
         Ok(decision)
+    }
+
+    /// Forgets one key (test harness only).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn forget(&self, key: &str) {
+        let mut inner = self.lock();
+        if let Some(entry) = inner.entries.remove(key) {
+            inner.order.remove(&entry.seq);
+            inner.evictable.remove(&entry.seq);
+            inner.expiry.remove(&(entry.expires_at, entry.seq));
+        }
     }
 
     /// Forgets every key (tests and tools; never called on a successful

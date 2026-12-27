@@ -414,6 +414,11 @@ function StaffRow({
           {t("admin.accountCreatedLabel")} <time dateTime={account.createdAt}>{formatDate(account.createdAt, locale)}</time>
         </span>
       </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {account.authenticatorSince
+          ? t("admin.staffAuthenticatorSince", { time: formatDate(account.authenticatorSince, locale) })
+          : t("admin.staffAuthenticatorNone")}
+      </p>
       {account.enrollmentPending && account.enrollmentExpiresAt && !account.needsReset ? (
         <p className="mt-1 text-xs text-muted-foreground">
           {t("admin.staffEnrollmentExpires", { time: formatDate(account.enrollmentExpiresAt, locale) })}

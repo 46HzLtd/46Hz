@@ -28,7 +28,7 @@ fn session_from_row(row: &AnyRow) -> StorageResult<UserSession> {
     })
 }
 
-fn required_hash(token_hash: &str) -> StorageResult<&str> {
+pub(super) fn required_hash(token_hash: &str) -> StorageResult<&str> {
     let trimmed = token_hash.trim();
     if trimmed.is_empty() {
         Err(StorageError::validation("tokenHash", "required"))
@@ -314,12 +314,21 @@ impl SqlStorage {
         now: DateTime<Utc>,
     ) -> StorageResult<u64> {
         let mut w = self.begin_write("purge_staff_token_revocations").await?;
-        let result = sqlx::query("DELETE FROM staff_token_revocations WHERE expires_at <= $1")
+        // The idle state of a token goes with the token too.
+        let mut result = sqlx::query("DELETE FROM staff_sessions WHERE expires_at <= $1")
             .bind(ms(now))
             .execute(w.conn())
             .await
-            .map(|done| done.rows_affected())
+            .map(|_| 0)
             .map_err(StorageError::from);
+        if result.is_ok() {
+            result = sqlx::query("DELETE FROM staff_token_revocations WHERE expires_at <= $1")
+                .bind(ms(now))
+                .execute(w.conn())
+                .await
+                .map(|done| done.rows_affected())
+                .map_err(StorageError::from);
+        }
         w.finish(result).await
     }
 

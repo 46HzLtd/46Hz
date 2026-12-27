@@ -880,6 +880,60 @@ impl StorageEngine for SqlStorage {
         self.purge_staff_token_revocations_impl(trunc(now)).await
     }
 
+    async fn start_staff_session(
+        &self,
+        token_digest: &str,
+        account_id: &str,
+        expires_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<()> {
+        self.start_staff_session_impl(token_digest, account_id, trunc(expires_at), trunc(now))
+            .await
+    }
+
+    async fn get_staff_session(
+        &self,
+        token_digest: &str,
+    ) -> StorageResult<Option<StaffSessionState>> {
+        self.get_staff_session_impl(token_digest).await
+    }
+
+    async fn touch_staff_session(
+        &self,
+        token_digest: &str,
+        idle_since: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        self.touch_staff_session_impl(token_digest, trunc(idle_since), trunc(now))
+            .await
+    }
+
+    async fn lock_staff_session(
+        &self,
+        token_digest: &str,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        self.lock_staff_session_impl(token_digest, trunc(now)).await
+    }
+
+    async fn unlock_staff_session(
+        &self,
+        token_digest: &str,
+        account_id: &str,
+        credential_version: i64,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> StorageResult<bool> {
+        self.unlock_staff_session_impl(
+            token_digest,
+            account_id,
+            credential_version,
+            step,
+            trunc(now),
+        )
+        .await
+    }
+
     async fn find_user_by_migration_hash(&self, code_hash: &str) -> StorageResult<Option<User>> {
         self.find_user_by("migration_code_hash", code_hash).await
     }
@@ -1572,6 +1626,34 @@ impl StorageEngine for SqlStorage {
     ) -> StorageResult<bool> {
         self.record_staff_login_success_impl(account_id, success, trunc(now))
             .await
+    }
+
+    async fn use_staff_code(
+        &self,
+        account_id: &str,
+        credential_version: i64,
+        step: i64,
+    ) -> StorageResult<bool> {
+        self.use_staff_code_impl(account_id, credential_version, step)
+            .await
+    }
+
+    async fn replace_staff_authenticator(
+        &self,
+        account_id: &str,
+        expected_version: i64,
+        secret: &str,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> StorageResult<StaffAccount> {
+        self.replace_staff_authenticator_impl(
+            account_id,
+            expected_version,
+            secret,
+            step,
+            trunc(now),
+        )
+        .await
     }
 
     async fn refresh_dev_staff_passphrase(

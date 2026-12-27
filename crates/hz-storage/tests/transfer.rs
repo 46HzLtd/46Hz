@@ -1,6 +1,6 @@
 //! The engine transfer (`hz_storage::transfer`, `hz-server transfer`): an
 //! embedded database filled through the storage API, with rows in every one
-//! of the 26 tables, is copied into an empty PostgreSQL schema and compared
+//! of the 27 tables, is copied into an empty PostgreSQL schema and compared
 //! value by value; and every refusal leaves the target without a copied row
 //! and the source file untouched. That includes the checks that decide the
 //! COMMIT (row counts, content digests, the order of the event tables, the
@@ -36,8 +36,8 @@ use hz_storage::{
     NewComment, NewDisclosure, NewDraft, NewPreservationHold, NewStaffAccessLog,
     NewStaffAccessLogReview, NewStaffAccount, NewUser, RegisterActor, SealCopyFn, SealedCopyInput,
     SealedCopyPayload, SealedTextValue, SessionClient, SettingsAudit, SqlStorage,
-    StaffAccessLogQuery, StaffAccount, StaffLoginSuccess, StaffPassphrase, StorageConfig,
-    StorageEngine, SubmitCounselorReply, SubmitFeedback, SupportResourceInput,
+    StaffAccessLogQuery, StaffAccount, StaffCodeUse, StaffLoginSuccess, StaffPassphrase,
+    StorageConfig, StorageEngine, SubmitCounselorReply, SubmitFeedback, SupportResourceInput,
     SupportResourceOrder, testing,
 };
 use sqlx::{Connection, Row};
@@ -167,7 +167,7 @@ struct Filled {
     kept_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// Rows in every one of the 26 tables, written the way the server writes
+/// Rows in every one of the 27 tables, written the way the server writes
 /// them.
 async fn fill(s: &SqlStorage) -> Filled {
     // People: three adults with a device session each, one aged 14 to 17.
@@ -290,11 +290,26 @@ async fn fill(s: &SqlStorage) -> Filled {
             StaffLoginSuccess {
                 credential_version: moderator.credential_version,
                 upgraded_passphrase: None,
+                code: StaffCodeUse::NewApp {
+                    secret: "enc:v1:sealed-by-the-server".into(),
+                    step: 42,
+                },
             },
             mins(11),
         )
         .await
         .unwrap()
+    );
+    // Their console: one open, one locked.
+    for token in ["d".repeat(64), "e".repeat(64)] {
+        s.start_staff_session(&token, &moderator.id, mins(731), mins(11))
+            .await
+            .unwrap();
+    }
+    assert!(
+        s.lock_staff_session(&"e".repeat(64), mins(12))
+            .await
+            .unwrap()
     );
     let counselor_user = new_id();
     let counseled = s
@@ -834,7 +849,7 @@ async fn every_row_of_every_table_arrives_and_the_target_serves() {
             let counts = row_counts(&source).await;
             let empty: Vec<_> = counts.iter().filter(|(_, n)| **n == 0).collect();
             assert!(empty.is_empty(), "tables the fixture left empty: {empty:?}");
-            assert_eq!(counts.len(), 26);
+            assert_eq!(counts.len(), 27);
             let database = stop(source, &dir).await;
             let before = fingerprint(&database);
 
@@ -1046,7 +1061,7 @@ async fn a_dry_run_writes_nothing() {
                 hz_storage::Dialect::Postgres
             ))
         );
-        assert!(detail(&planned, check_code::TARGET_EMPTY).contains("26 tables are empty"));
+        assert!(detail(&planned, check_code::TARGET_EMPTY).contains("27 tables are empty"));
         assert!(
             !planned
                 .checks

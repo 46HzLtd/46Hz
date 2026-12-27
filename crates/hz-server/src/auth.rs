@@ -9,7 +9,7 @@
 //! confirm or a reply submit seals one ([`crate::origin`]).
 //!
 //! **Staff**: personal accounts ([`crate::staff`]). `TokenSigner` tokens
-//! `v2|accountId|ROLE|credentialVersion|exp|nonce` (12 h) from
+//! `v3|accountId|ROLE|credentialVersion|exp|nonce` (12 h) from
 //! `X-Hz-Staff-Token`, a Bearer containing `.`, or cookie `__Host-46hz_admin`
 //! (`46hz_admin` over plain http). Every
 //! request checks the account behind the token ([`staff_account_for`]): it
@@ -19,12 +19,22 @@
 //! `POST /admin/logout` revokes the presented token in [`StaffTokens`].
 //! ADMIN ⊇ MODERATOR.
 //!
+//! **Idle lock** ([`StaffLock`]): a console nobody touched for
+//! `staffIdleLockMinutes` is locked until a code of the holder's
+//! authenticator app opens it. The server keeps the time (`staff_sessions`),
+//! and only a sign-in, an unlock and the page's activity ping move it: the
+//! console's own refetches do not. A locked session is `423 STAFF_LOCKED` for
+//! every staff extractor and nobody for [`MaybeStaff`]; [`AnyStaff`] alone
+//! still sees it. Its event stream stays: a crisis must reach a moderator
+//! who stepped away ([`crate::sse::StaffGuard`]).
+//!
 //! **Tokens in bodies**: `sessionToken` / `staffToken` are returned in JSON
 //! only to non-web clients ([`tokens_in_body`]); browsers get the HttpOnly
 //! cookies only.
 //!
 //! Extractors: [`MaybeUser`], [`AuthUser`] (401 / 403 `SUSPENDED`),
-//! [`SessionUser`] (401, suspended allowed), [`MaybeStaff`], [`Staff`] (401),
+//! [`SessionUser`] (401, suspended allowed), [`MaybeStaff`], [`AnyStaff`]
+//! (locked sessions too), [`Staff`] (401 / 423 `STAFF_LOCKED`),
 //! [`Admin`] (401 / 403 `FORBIDDEN`), [`Representative`] (401 / 403 for every
 //! account but the representative's). Resolution is cached per request.
 
@@ -390,6 +400,17 @@ impl std::fmt::Debug for StaffClaims {
     }
 }
 
+/// Whether a staff session is locked, and when it locks by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaffLock {
+    /// A development account: it has no authenticator to open a lock with.
+    Never,
+    /// Open; locks at this time unless its holder does something before.
+    OpenUntil(DateTime<Utc>),
+    /// Left alone too long, or locked by its holder.
+    Locked,
+}
+
 /// A signed-in staff account: a valid token whose account is still ACTIVE
 /// with the same role and credential version. `Debug` omits the digest.
 #[derive(Clone, PartialEq, Eq)]
@@ -405,12 +426,13 @@ pub struct StaffSession {
     /// set or taken away at the console counts at once.
     pub representative: bool,
     pub expires_at: DateTime<Utc>,
+    pub lock: StaffLock,
     pub token_digest: TokenDigest,
 }
 
 impl StaffSession {
     /// The session of `claims` for their (already checked) `account`.
-    pub fn new(claims: &StaffClaims, account: &StaffAccount) -> Self {
+    pub fn new(claims: &StaffClaims, account: &StaffAccount, lock: StaffLock) -> Self {
         Self {
             account_id: account.id.clone(),
             login_id: account.login_id.clone(),
@@ -419,8 +441,13 @@ impl StaffSession {
             credential_version: account.credential_version,
             representative: account.may_receive_requests(),
             expires_at: claims.expires_at,
+            lock,
             token_digest: claims.token_digest,
         }
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.lock == StaffLock::Locked
     }
 
     pub fn is_admin(&self) -> bool {
@@ -466,13 +493,15 @@ impl std::fmt::Debug for StaffSession {
             .field("role", &self.role)
             .field("credential_version", &self.credential_version)
             .field("expires_at", &self.expires_at)
+            .field("lock", &self.lock)
             .finish_non_exhaustive()
     }
 }
 
-/// First field of a staff token payload. Tokens of the passcode era
-/// (`ROLE|exp|fingerprint|nonce`) no longer parse.
-pub const TOKEN_VERSION: &str = "v2";
+/// First field of a staff token payload. `v2` tokens were issued for the
+/// three words alone: they no longer parse, so an upgrade asks everybody for
+/// a code once.
+pub const TOKEN_VERSION: &str = "v3";
 
 /// 96 random bits, hex (unique per issued staff token).
 fn token_nonce() -> String {
@@ -491,7 +520,7 @@ fn token_nonce() -> String {
 
 /// Issues and verifies staff tokens: the signer and the logout revocation set.
 ///
-/// A token is `TokenSigner` over `v2|accountId|ROLE|credentialVersion|exp|nonce`
+/// A token is `TokenSigner` over `v3|accountId|ROLE|credentialVersion|exp|nonce`
 /// (12 h, exactly one `.`; no login id or name in the readable payload).
 /// Verification here is synchronous (signature, expiry, revocation); the
 /// account behind it is checked per request ([`staff_account_for`]), which
@@ -572,7 +601,7 @@ impl StaffTokens {
         self.issue(&account.id, account.role, account.credential_version, now)
     }
 
-    /// Valid signature, a v2 payload, `exp > now` and not revoked.
+    /// Valid signature, a v3 payload, `exp > now` and not revoked.
     pub fn verify(&self, token: &str, now: DateTime<Utc>) -> Option<StaffClaims> {
         let payload = self.signer.verify(token)?;
         let mut parts = payload.split('|');
@@ -680,8 +709,33 @@ pub async fn staff_account_for(
         }))
 }
 
-/// A staff token checked end to end: signature, expiry, revocation, then the
-/// live account ([`staff_account_for`]).
+/// Whether the session behind `digest` is locked at `now`, when it may be
+/// left alone for `idle`. A token without a row counts as locked: nothing
+/// says its holder is there.
+pub async fn staff_lock_for(
+    storage: &dyn StorageEngine,
+    account: &StaffAccount,
+    digest: &TokenDigest,
+    idle: Duration,
+    now: DateTime<Utc>,
+) -> StorageResult<StaffLock> {
+    if !crate::staff::needs_code(account) {
+        return Ok(StaffLock::Never);
+    }
+    Ok(
+        match storage.get_staff_session(&digest_hex(digest)).await? {
+            Some(session) if session.account_id == account.id && !session.is_locked(idle, now) => {
+                StaffLock::OpenUntil(session.last_active_at + idle)
+            }
+            _ => StaffLock::Locked,
+        },
+    )
+}
+
+/// A staff token checked end to end: signature, expiry, revocation, the
+/// live account ([`staff_account_for`]) and the idle lock
+/// ([`staff_lock_for`]). A locked session is returned as such: the caller
+/// decides what it may still do ([`StaffSession::is_locked`]).
 pub async fn verify_staff_token(
     state: &AppState,
     token: &str,
@@ -689,18 +743,26 @@ pub async fn verify_staff_token(
     let Some(claims) = state.staff_tokens.verify(token, state.now()) else {
         return Ok(None);
     };
-    let production = state.config.env.is_production();
-    Ok(
-        staff_account_for(state.storage.as_ref(), &claims, production)
-            .await?
-            .map(|account| StaffSession::new(&claims, &account)),
+    let (storage, production) = (state.storage.as_ref(), state.config.env.is_production());
+    let Some(account) = staff_account_for(storage, &claims, production).await? else {
+        return Ok(None);
+    };
+    let lock = staff_lock_for(
+        storage,
+        &account,
+        &claims.token_digest,
+        crate::staff::idle_lock(&state.settings),
+        state.now(),
     )
+    .await?;
+    Ok(Some(StaffSession::new(&claims, &account, lock)))
 }
 
 #[derive(Clone)]
 struct ResolvedStaff(Option<Arc<StaffSession>>);
 
-/// Resolves (once per request) the staff session of this request. Storage
+/// Resolves (once per request) the staff session of this request, locked or
+/// not. Storage
 /// errors are not cached. During the migration window a plain-named staff
 /// cookie on an https request is cleared, and when it carried the valid
 /// session that token is re-issued under `__Host-46hz_admin` for the rest of
@@ -736,15 +798,23 @@ pub async fn resolve_staff(
     Ok(resolved)
 }
 
-/// Optional staff session (never rejects). A storage failure while checking
-/// the account counts as signed out, so a user route never fails because a
-/// staff token came along.
+/// Optional staff session (never rejects); a locked one counts as none. A
+/// storage failure while checking the account counts as signed out, so a
+/// user route never fails because a staff token came along.
 #[derive(Debug, Clone)]
 pub struct MaybeStaff(pub Option<StaffSession>);
 
+/// Optional staff session, locked ones included (never rejects). Only for
+/// what a locked console may still do: say who it belongs to, hear that
+/// something came in, be opened, be signed out or be replaced by another
+/// sign-in.
+#[derive(Debug, Clone)]
+pub struct AnyStaff(pub Option<StaffSession>);
+
 /// Required staff of any role (ADMIN or MODERATOR): `401
 /// UNAUTHENTICATED` for a missing or dead token (expired, logged out, account
-/// disabled, reset or changed), so native clients drop it. Only the
+/// disabled, reset or changed), so native clients drop it; `423
+/// STAFF_LOCKED` while the console is locked. Only the
 /// holder's own account routes take it; everything else names the role it
 /// needs ([`Moderator`], [`Counselor`], [`Admin`]).
 #[derive(Debug, Clone)]
@@ -781,6 +851,19 @@ where
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let AnyStaff(staff) = AnyStaff::from_request_parts(parts, state).await?;
+        Ok(Self(staff.filter(|staff| !staff.is_locked())))
+    }
+}
+
+impl<S> FromRequestParts<S> for AnyStaff
+where
+    AppState: FromRef<S>,
+    S: Send + Sync,
+{
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let state = AppState::from_ref(state);
         Ok(Self(match resolve_staff(parts, &state).await {
             Ok(staff) => staff,
@@ -801,10 +884,11 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let state = AppState::from_ref(state);
-        resolve_staff(parts, &state)
-            .await?
-            .map(Self)
-            .ok_or_else(ApiError::unauthenticated)
+        match resolve_staff(parts, &state).await? {
+            Some(staff) if staff.is_locked() => Err(ErrorCode::StaffLocked.into()),
+            Some(staff) => Ok(Self(staff)),
+            None => Err(ApiError::unauthenticated()),
+        }
     }
 }
 
@@ -982,7 +1066,7 @@ mod tests {
             .decode(token.split('.').next().unwrap())
             .unwrap();
         let payload = String::from_utf8(payload).unwrap();
-        assert!(payload.starts_with("v2|acct-1|MODERATOR|3|"), "{payload}");
+        assert!(payload.starts_with("v3|acct-1|MODERATOR|3|"), "{payload}");
         // Two logins in the same second get distinct tokens.
         let (again, _) = staff.issue("acct-1", StaffRole::Moderator, 3, now);
         assert_ne!(again, token);
@@ -996,21 +1080,23 @@ mod tests {
         let now = now();
         let signer = TokenSigner::new(SECRET);
         let signed = |payload: &str| staff.verify(&signer.sign(payload), now);
-        assert!(signed("v2|acct-1|ADMIN|1|9999999999|n").is_some());
+        assert!(signed("v3|acct-1|ADMIN|1|9999999999|n").is_some());
         for refused in [
             // v1 (passcode-fingerprinted) and older shapes.
             "ADMIN|9999999999|0123456789abcdef|n",
             "ADMIN|9999999999",
             "MODERATOR|9999999999|fingerprint|nonce",
-            // Malformed v2.
-            "v2|acct-1|ADMIN|1|9999999999",
-            "v2|acct-1|ADMIN|1|9999999999|",
-            "v2|acct-1|ADMIN|1|9999999999|n|extra",
-            "v2||ADMIN|1|9999999999|n",
-            "v2|acct-1|ROOT|1|9999999999|n",
-            "v2|acct-1|ADMIN|one|9999999999|n",
-            "v2|acct-1|ADMIN|1|soon|n",
-            "v3|acct-1|ADMIN|1|9999999999|n",
+            // The three words alone, before authenticator apps.
+            "v2|acct-1|ADMIN|1|9999999999|n",
+            // Malformed v3.
+            "v3|acct-1|ADMIN|1|9999999999",
+            "v3|acct-1|ADMIN|1|9999999999|",
+            "v3|acct-1|ADMIN|1|9999999999|n|extra",
+            "v3||ADMIN|1|9999999999|n",
+            "v3|acct-1|ROOT|1|9999999999|n",
+            "v3|acct-1|ADMIN|one|9999999999|n",
+            "v3|acct-1|ADMIN|1|soon|n",
+            "v4|acct-1|ADMIN|1|9999999999|n",
         ] {
             assert!(signed(refused).is_none(), "{refused}");
         }
@@ -1104,6 +1190,7 @@ mod tests {
             credential_version: 2,
             representative: false,
             expires_at: at,
+            lock: StaffLock::Never,
             token_digest: [0xab; 32],
         };
         let printed = format!(

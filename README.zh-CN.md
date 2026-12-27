@@ -90,7 +90,7 @@ npm run dev
 | [开发环境与验证](docs/development.md) | 各平台的准备（x86_64 · Arm64）、开发服务器、开发用账号、验证关卡、CI |
 | [结构](docs/architecture.md) | 各个 crate 和应用的职责 |
 | [设置与环境变量](docs/operations/configuration.md) | 设置的来源、运营所需的环境变量、服务名称、源代码链接 |
-| [工作人员账号与三词登录](docs/operations/staff.md) | 第一位管理员、三词登录与自行更换、角色 |
+| [工作人员账号与登录](docs/operations/staff.md) | 第一位管理员、三个词语加验证器应用登录、自动锁定、角色 |
 | [来源封存与密钥电脑](docs/operations/origin-seal.md) | 封存密钥、原文与来源封存、保留等级、密钥电脑应用和套件 |
 | [安全审核](docs/operations/safety.md) | 本地个人信息遮蔽、回信自动检查、危机提醒、14~17 岁的人写的信 |
 | [记录与个人信息](docs/operations/compliance.md) | 工作人员访问记录、执法机关的请求、同意和“我的记录”、隐私政策 |

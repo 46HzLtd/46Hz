@@ -1,20 +1,30 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import { KeyRound, ShieldCheck, Smartphone } from "lucide-react";
 import { AdminNav } from "@/components/admin-nav";
 import { RequestsConfirm } from "@/components/admin-requests-fields";
 import { CrisisAlertToggle } from "@/components/crisis-alert-toggle";
+import { CodeInput, EnrollmentSteps, codeFailure } from "@/components/staff-code";
 import { PassphraseReveal, PasswordInput, fieldErrorCode } from "@/components/staff-form-fields";
+import { consoleLocks } from "@/components/staff-lock";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { GuardFallback } from "@/components/ui/guard-fallback";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ApiError, errorKey } from "@/lib/api/client";
-import { adminLogout, getStaffAccount, rotateOwnStaffPassphrase } from "@/lib/api/endpoints";
+import {
+  adminLogout,
+  confirmStaffAuthenticator,
+  getStaffAccount,
+  lockStaffSession,
+  replaceStaffAuthenticator,
+  rotateOwnStaffPassphrase
+} from "@/lib/api/endpoints";
 import { useApiQuery } from "@/lib/api/hooks";
-import type { StaffOwnAccountResponse } from "@/lib/api/types.gen";
+import type { StaffCodeStepResponse, StaffOwnAccountResponse } from "@/lib/api/types.gen";
 import { useAuthErrorHandler, useRequireStaff } from "@/lib/guards";
 import { useI18n } from "@/lib/i18n/context";
 import { dropPendingBundle, hasUnconfirmedBundle, usePendingBundle } from "@/lib/pending-bundle";
@@ -168,6 +178,111 @@ function RotatePassphraseSection({ onRotated }: { onRotated: () => void }) {
   );
 }
 
+/**
+ * Moving to another authenticator app (a new phone): a code of the app the caller has earns another one to register
+ * (`POST /admin/account/authenticator`), whose first code puts it in the old one's place (`.../confirm`). The caller
+ * stays signed in with a fresh cookie; other sessions end. A lost phone needs a reset by another admin.
+ */
+function AuthenticatorSection({ since, onChanged }: { since: string; onChanged: () => void }) {
+  const { t, locale } = useI18n();
+  const handleAuthError = useAuthErrorHandler();
+  const [step, setStep] = useState<StaffCodeStepResponse | null>(null);
+  const [code, setCode] = useState("");
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<{ key: string; invalid: boolean } | null>(null);
+  const [changed, setChanged] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const newAppRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (step) newAppRef.current?.focus();
+  }, [step]);
+
+  function reset() {
+    setStep(null);
+    setCode("");
+    setFailure(null);
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    setFailure(null);
+    setChanged(false);
+    setPending(true);
+    try {
+      if (step) {
+        await confirmStaffAuthenticator({ ticket: step.ticket, code });
+        reset();
+        setChanged(true);
+        onChanged();
+      } else {
+        setStep(await replaceStaffAuthenticator({ code }));
+        setCode("");
+      }
+    } catch (error) {
+      const next = codeFailure(error);
+      // 401 STAFF_CODE_INVALID / STAFF_SIGN_IN_EXPIRED are about this form, not the end of the staff session.
+      if (!next?.invalid && !next?.startOver && handleAuthError(error, "staff")) return;
+      if (next?.startOver) setStep(null);
+      if (next?.invalid || next?.startOver) setCode("");
+      setFailure(next);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className={CARD} aria-labelledby="account-authenticator-title">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-3">
+        <Smartphone className="h-4.5 w-4.5 text-accent" aria-hidden="true" />
+        <h2 id="account-authenticator-title" className="text-base font-bold text-foreground">
+          {t("admin.accountAuthenticatorTitle")}
+        </h2>
+      </div>
+      <p className="mt-3 text-sm text-foreground">{t("admin.accountAuthenticatorSince", { time: formatDate(since, locale) })}</p>
+      <p ref={newAppRef} tabIndex={-1} className="mt-1 max-w-[60ch] text-xs leading-relaxed text-muted-foreground outline-none">
+        {t(step ? "admin.accountAuthenticatorNewBody" : "admin.accountAuthenticatorDesc")}
+      </p>
+      {changed ? (
+        <p role="status" className="mt-3 text-sm font-medium text-foreground">
+          {t("admin.accountAuthenticatorChanged")}
+        </p>
+      ) : null}
+      <form onSubmit={handleSubmit} className="mt-4 max-w-md space-y-4">
+        {step?.enrollment ? <EnrollmentSteps enrollment={step.enrollment} /> : null}
+        <CodeInput
+          key={step ? "new" : "current"}
+          inputRef={inputRef}
+          label={step ? undefined : t("admin.accountAuthenticatorCurrentLabel")}
+          value={code}
+          onChange={(value) => {
+            setCode(value);
+            if (failure?.invalid) setFailure(null);
+          }}
+          error={failure?.invalid ? t(failure.key) : null}
+        />
+        {failure && !failure.invalid ? (
+          <p role="alert" className="text-xs font-medium text-danger">
+            {t(failure.key)}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-3">
+          <SubmitButton pending={pending}>
+            {t(step ? "admin.accountAuthenticatorConfirm" : "admin.accountAuthenticatorStart")}
+          </SubmitButton>
+          {step ? (
+            <button type="button" onClick={reset} className={buttonVariants("secondary")}>
+              {t("common.cancel")}
+            </button>
+          ) : null}
+        </div>
+      </form>
+    </section>
+  );
+}
+
 function AccountSummary({ data }: { data: StaffOwnAccountResponse }) {
   const { t, locale } = useI18n();
   const { account } = data;
@@ -208,15 +323,16 @@ function AccountSummary({ data }: { data: StaffOwnAccountResponse }) {
 }
 
 /**
- * `/admin/account` ("My account", every staff role): the caller's account details, sign-out (with the warning when a
- * requests bundle is still unconfirmed in memory), self-service rotation of their three sign-in words, and (for roles
- * that moderate or counsel) the browser's crisis alert switch.
+ * `/admin/account` ("My account", every staff role): the caller's account details, locking the console now, sign-out
+ * (with the warning when a requests bundle is still unconfirmed in memory), self-service rotation of their three sign-in
+ * words, moving to another authenticator app, and (for roles that moderate or counsel) the browser's crisis alert switch.
  */
 export function AdminAccountView() {
   const guard = useRequireStaff();
   const { t } = useI18n();
   const headingRef = usePageTitle(t("admin.accountTitle"));
-  const { clear, refresh } = useSession();
+  const { clear, refresh, staffLock, setStaffLock } = useSession();
+  const handleAuthError = useAuthErrorHandler();
   const [logoutError, setLogoutError] = useState<unknown>(null);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const pendingBundle = usePendingBundle();
@@ -237,6 +353,15 @@ export function AdminAccountView() {
         return;
       }
       setLogoutError(error);
+    }
+  }
+
+  async function lockNow() {
+    setLogoutError(null);
+    try {
+      setStaffLock(await lockStaffSession());
+    } catch (error) {
+      if (!handleAuthError(error, "staff")) setLogoutError(error);
     }
   }
 
@@ -264,9 +389,16 @@ export function AdminAccountView() {
             <p className="mt-1 text-xs text-muted-foreground">{t("admin.accountSubtitle")}</p>
           </div>
         </div>
-        <form action={handleLogout}>
-          <SubmitButton variant="secondary">{t("admin.logout")}</SubmitButton>
-        </form>
+        <div className="flex flex-wrap gap-3">
+          {consoleLocks(staffLock) ? (
+            <Button type="button" variant="secondary" onClick={() => void lockNow()}>
+              {t("admin.accountLockNow")}
+            </Button>
+          ) : null}
+          <form action={handleLogout}>
+            <SubmitButton variant="secondary">{t("admin.logout")}</SubmitButton>
+          </form>
+        </div>
       </div>
 
       {logoutError ? (
@@ -306,6 +438,15 @@ export function AdminAccountView() {
               void refresh();
             }}
           />
+          {account.data.authenticatorSince ? (
+            <AuthenticatorSection
+              since={account.data.authenticatorSince}
+              onChanged={() => {
+                void account.refetch();
+                void refresh();
+              }}
+            />
+          ) : null}
           <CrisisAlertToggle className={CARD} />
         </div>
       )}

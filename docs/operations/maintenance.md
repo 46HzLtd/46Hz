@@ -54,6 +54,7 @@
 - **번역 캐시 (스키마 21)**: `content_translations`에 가린 편지와 답장의 번역문을 저장해요. 번역을 켜기 전에 AI 공급자와 처리방침을 확인하세요.
 - **익명 만족도 집계 (스키마 22)**: `anonymous_satisfaction_buckets`(UTC 일자·점수별 합산)와 `satisfaction_receipts`(중복 제출 방지)를 추가해요. 편지 본문이나 계정과 연결하지 않아요.
 - **본인 기록 요청 (스키마 23)**: 제공 근거에 본인의 요청(`SUBJECT_REQUEST`)을, `origin_records`에 `hold_only` 열을 더해요. 저장된 줄은 바뀌지 않아요. 새 판은 시작하자마자 `moderationLogRetentionMonths`가 지난 검토 이력과 `mailboxRetentionMonths` 넘게 닫혀 있던 빈 편지함을 지우니, 더 오래 두려면 옛 판을 멈춘 뒤, 처음 시작하기 전에 `settings.toml`에 적으세요. 옛 판은 이 두 설정이 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
+- **인증 앱과 자동 잠금 (스키마 24)**: `staff_accounts`에 인증 앱 열 세 개를, `staff_sessions` 표를 더해요. 올리고 나면 모든 운영진이 한 번 로그아웃되고, 다음 로그인에서 세 단어를 입력한 뒤 인증 앱을 등록해요. 미리 휴대폰에 앱을 설치하고 서버 시각이 맞는지 확인하세요([운영진 계정과 로그인](staff.md)). 옛 판은 `settings.toml`에 `idle_lock_minutes`가 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
 - **Windows Server에서의 순서**: [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 2절의 "업그레이드"를 따라요.
 
 ### 공개 전 판의 데이터베이스 (스키마 16 이하)

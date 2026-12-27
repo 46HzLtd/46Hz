@@ -110,6 +110,7 @@ Apache License 2.0 전문은 [`LICENSES/Apache-2.0.txt`](./LICENSES/Apache-2.0.t
 | `ml-dsa` (`hz-seal`, `hz-unseal`) | `0.1.2` | MIT OR Apache-2.0 | <https://github.com/RustCrypto/signatures> |
 | `ml-kem` (`hz-seal`, `hz-unseal`) | `0.3.4` | MIT OR Apache-2.0 | <https://github.com/RustCrypto/KEMs> |
 | `pkcs8` (`hz-seal`, `hz-unseal`) | `0.11.0` | MIT OR Apache-2.0 | <https://github.com/RustCrypto/formats> |
+| `qrcodegen` (`hz-server`) | `1.8.0` | MIT | <https://github.com/nayuki/QR-Code-generator> |
 | `rand_core` | `0.10.1` | MIT OR Apache-2.0 | <https://github.com/rust-random/rand> |
 | `regex` | `1.13.1` | MIT OR Apache-2.0 | <https://github.com/rust-lang/regex> |
 | `reqwest` | `0.12.28` | MIT OR Apache-2.0 | <https://github.com/seanmonstar/reqwest> |

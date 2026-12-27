@@ -55,6 +55,7 @@ const SELF: StaffAccountSummary = {
   enrollmentPending: false,
   enrollmentExpiresAt: null,
   needsReset: false,
+  authenticatorSince: "2026-11-01T00:10:00Z",
   lastLoginAt: "2026-11-15T01:00:00Z",
   createdAt: "2026-11-01T00:00:00Z"
 };
@@ -67,6 +68,7 @@ const MINA: StaffAccountSummary = {
   enrollmentPending: true,
   enrollmentExpiresAt: "2026-11-09T00:00:00Z",
   needsReset: false,
+  authenticatorSince: null,
   lastLoginAt: null,
   createdAt: "2026-11-02T00:00:00Z"
 };

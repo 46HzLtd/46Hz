@@ -7,7 +7,9 @@
 //!   log write fails, the response is replaced with `500 INTERNAL` (dropping any
 //!   body or cookies), except a success marked [`CommittedRecord`] (a provision:
 //!   committed, recorded in the disclosure register, and carrying the only copy
-//!   of its bundle), which still leaves. Unauthenticated probes and public
+//!   of its bundle), which still leaves. The activity ping of an open console
+//!   ([`ACTIVITY_ROUTE`], once a minute while somebody types) reads and changes
+//!   nothing but its idle clock and is not recorded. Unauthenticated probes and public
 //!   `login`/`logout`/`session` calls without a staff account write nothing (a
 //!   refused set of words names no trusted account); MODERATOR or COUNSELOR 403s
 //!   on ADMIN routes (and a COUNSELOR's on moderation routes, a MODERATOR's on
@@ -42,6 +44,9 @@ pub const MCP_TOKEN_ACTOR: &str = "mcp-token";
 pub const MCP_LOOPBACK_ACTOR: &str = "mcp-loopback";
 
 const PATH_ID_MAX_CHARS: usize = 128;
+
+/// `POST /admin/session/activity`: the one staff call without an entry.
+pub const ACTIVITY_ROUTE: &str = "/api/v1/admin/session/activity";
 
 /// A response extension for a success that carries what a committed,
 /// irreversible write produced and that can never be produced again (a
@@ -167,7 +172,10 @@ pub fn client_ip_from_parts(parts: &Parts, state: &AppState) -> ClientIp {
 pub fn outcome_from_status(status: StatusCode) -> AccessLogOutcome {
     if status.is_success() {
         AccessLogOutcome::Allowed
-    } else if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+    } else if matches!(
+        status,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::LOCKED
+    ) {
         AccessLogOutcome::Denied
     } else if status == StatusCode::NOT_FOUND {
         AccessLogOutcome::NotFound
@@ -219,7 +227,11 @@ fn infer_target(
             segment_after(uri_path, "/api/v1/admin/staff/"),
             None,
         ),
-        "/api/v1/admin/account/passphrase" => (Some("STAFF_ACCOUNT".to_owned()), None, None),
+        "/api/v1/admin/account/passphrase"
+        | "/api/v1/admin/account/authenticator"
+        | "/api/v1/admin/account/authenticator/confirm" => {
+            (Some("STAFF_ACCOUNT".to_owned()), None, None)
+        }
         "/api/v1/admin/users/{id}/suspend"
         | "/api/v1/admin/users/{id}/unsuspend"
         | "/api/v1/admin/users/{id}/delete" => {
@@ -307,6 +319,9 @@ pub async fn middleware(State(state): State<AppState>, req: Request<Body>, next:
         .get::<MatchedPath>()
         .map(|m| m.as_str().to_owned())
         .unwrap_or_else(|| parts.uri.path().to_owned());
+    if template == ACTIVITY_ROUTE {
+        return next.run(Request::from_parts(parts, body)).await;
+    }
     let task = format!("{} {}", parts.method, template);
     let (inferred_kind, inferred_id, inferred_user_id) =
         infer_target(&parts.method, &template, parts.uri.path());

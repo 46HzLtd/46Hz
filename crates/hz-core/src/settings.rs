@@ -128,6 +128,7 @@ pub const NUMBER_BOUNDS: &[(&str, Bounds)] = &[
     ("adminLoginMaxRequests", Bounds::new(1, 100)),
     ("adminLoginWindowSeconds", Bounds::new(10, 3600)),
     ("staffEnrollmentDays", Bounds::new(1, 30)),
+    ("staffIdleLockMinutes", Bounds::new(5, 120)),
     ("writeLetterMaxRequests", Bounds::new(1, 100)),
     ("writeLetterWindowSeconds", Bounds::new(10, 3600)),
     ("coachReplyMaxRequests", Bounds::new(1, 100)),
@@ -222,6 +223,11 @@ pub struct EditableSystemSettings {
     /// in: an admin or the server console resets the account for new ones.
     /// Applies to words issued from then on.
     pub staff_enrollment_days: u32,
+    /// Minutes a signed-in staff member may leave the console alone before it
+    /// locks. A locked session shows and does nothing until the holder types
+    /// the code of their authenticator app; the 12 hours of the sign-in keep
+    /// running meanwhile. A development account never locks.
+    pub staff_idle_lock_minutes: u32,
     pub write_letter_max_requests: u32,
     pub write_letter_window_seconds: u32,
     pub coach_reply_max_requests: u32,
@@ -367,6 +373,7 @@ impl EditableSystemSettings {
             admin_login_max_requests: 5,
             admin_login_window_seconds: 300,
             staff_enrollment_days: 7,
+            staff_idle_lock_minutes: 30,
             write_letter_max_requests: 10,
             write_letter_window_seconds: 60,
             coach_reply_max_requests: 10,
@@ -771,11 +778,12 @@ pub struct TrustSection {
     pub reply_block_threshold: Option<u32>,
 }
 
-/// `[staff]`: personal staff accounts (three-word sign-in).
+/// `[staff]`: personal staff accounts (sign-in words, idle lock).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StaffSection {
     pub enrollment_days: Option<u32>,
+    pub idle_lock_minutes: Option<u32>,
     /// Retired with WebAuthn passkeys (storage migration 0019): still accepted
     /// so an operator's older `settings.toml` keeps loading, and never applied
     /// (see [`SettingsFile::retired_keys`]).
@@ -951,6 +959,7 @@ impl SettingsFile {
             self.security.admin_login.window_seconds
         );
         set!(s.staff_enrollment_days, self.staff.enrollment_days);
+        set!(s.staff_idle_lock_minutes, self.staff.idle_lock_minutes);
         set!(
             s.write_letter_max_requests,
             self.security.write_letter.max_requests
@@ -1189,6 +1198,34 @@ mod tests {
             worst < 16 * 1024 * 1024,
             "worst-case letter detail {worst} bytes"
         );
+    }
+
+    #[test]
+    fn staff_idle_lock_minutes_is_a_bounded_live_setting() {
+        let s = EditableSystemSettings::factory();
+        assert_eq!(s.staff_idle_lock_minutes, 30);
+        for minutes in [4, 121] {
+            let mut bad = s.clone();
+            bad.staff_idle_lock_minutes = minutes;
+            let Err(SettingsError::Invalid(errors)) = bad.validate() else {
+                panic!("expected errors")
+            };
+            assert_eq!(
+                errors,
+                vec![FieldError::new("staffIdleLockMinutes", "range_5_120")]
+            );
+        }
+        let patched = s
+            .merged_with(&serde_json::json!({"staffIdleLockMinutes": 10}))
+            .unwrap();
+        assert_eq!(patched.staff_idle_lock_minutes, 10);
+        // An override written before the setting existed keeps the factory value.
+        let older = s
+            .merged_with(&serde_json::json!({"staffEnrollmentDays": 3}))
+            .unwrap();
+        assert_eq!(older.staff_idle_lock_minutes, 30);
+        let file = SettingsFile::parse("[staff]\nidle_lock_minutes = 15\n").unwrap();
+        assert_eq!(file.apply_to(&s).staff_idle_lock_minutes, 15);
     }
 
     #[test]

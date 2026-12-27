@@ -35,10 +35,11 @@
 // The development accounts the server creates at start carry public words ("local dev admin",
 // "local dev moderator" and "local dev counselor", active in development and disabled in production); the run
 // creates throwaway accounts through the API and the console (`hz-server staff add`) and proves one-time
-// word display and unused-word expiry (`staffEnrollmentDays`), clearing expiry on first sign-in, self-rotation
+// word display and unused-word expiry (`staffEnrollmentDays`), the second step of a sign-in (an authenticator app
+// registered with its first code, each code once), the idle lock of a console, clearing expiry on first sign-in, self-rotation
 // on `/admin/account` (ending other sessions and re-issuing the caller's token without extending expiry),
 // admin resets and role/status changes, the sessions each change ends, and the acting account in the audit
-// trail. Words, keys and tokens are never printed.
+// trail. Words, codes, keys and tokens are never printed.
 // Requests from authorities (step 7d) need the representative's account: the run marks the development
 // admin with `hz-server staff representative` and writes preservation requests and register entries on
 // spawned servers only (the register is append-only, so it never writes one on a --base-url server).
@@ -71,6 +72,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { AuthenticatorBook } from "./lib/authenticator.ts";
 
 // biome-ignore lint: response bodies are dynamic JSON
 type Json = any;
@@ -91,6 +93,7 @@ type StaffRoleName = "ADMIN" | "MODERATOR";
 const SIGNIN_WORDS = /^[a-z]+ [a-z]+ [a-z]+$/;
 /** What `hz-server staff list --json` says of an account (Hz46.Mgr reads it). */
 const STAFF_JSON_KEYS = [
+  "authenticatorSince",
   "createdAt",
   "devSeeded",
   "displayName",
@@ -333,6 +336,9 @@ const ASSERTED_CODES = [
   "RATE_LIMITED",
   "RESONANCE_LIMIT_REACHED",
   "SELF_CHANGE_REFUSED",
+  "STAFF_CODE_INVALID",
+  "STAFF_LOCKED",
+  "STAFF_SIGN_IN_EXPIRED",
   "SUSPENDED",
   "UNAUTHENTICATED",
   "UNDER_14",
@@ -476,7 +482,7 @@ function equal(actual: unknown, expected: unknown, label: string): void {
 /** Response text for a failure message, with every credential a response can carry masked. */
 function short(text: string, max = 300): string {
   const redacted = text.replace(
-    /"(staffToken|sessionToken|passphrase|currentPassphrase|words|migrationCode)"\s*:\s*"[^"]*"/g,
+    /"(staffToken|sessionToken|passphrase|currentPassphrase|words|migrationCode|ticket|secret|otpauthUri)"\s*:\s*"[^"]*"/g,
     '"$1":"[redacted]"'
   );
   return redacted.length > max ? `${redacted.slice(0, max)}…` : redacted;
@@ -1160,17 +1166,41 @@ interface LoginOptions {
   staff?: string;
 }
 
-/** A three-word staff sign-in: `POST /api/v1/admin/login { passphrase }` (no login id). */
-async function wordsLogin(words: string, opts: LoginOptions = {}): Promise<Res> {
-  const ip = opts.ip ?? nextIp();
-  const server = opts.baseUrl ?? baseUrl;
+/** The authenticator apps of the accounts this run signs in (development accounts have none). */
+const apps = new AuthenticatorBook();
+
+/** The first step of a staff sign-in: `POST /api/v1/admin/login { passphrase }` (no login id). */
+async function firstStep(words: string, opts: LoginOptions = {}): Promise<Res> {
   return await post("/api/v1/admin/login", {
     body: { passphrase: words },
-    ip,
+    ip: opts.ip ?? nextIp(),
     headers: opts.headers ?? NATIVE,
-    baseUrl: server,
+    baseUrl: opts.baseUrl ?? baseUrl,
     staff: opts.staff
   });
+}
+
+/** The second one: `POST /api/v1/admin/login/code { ticket, code }`. */
+async function secondStep(ticket: string, code: string, opts: LoginOptions = {}): Promise<Res> {
+  return await post("/api/v1/admin/login/code", {
+    body: { ticket, code },
+    ip: opts.ip ?? nextIp(),
+    headers: opts.headers ?? NATIVE,
+    baseUrl: opts.baseUrl ?? baseUrl,
+    staff: opts.staff
+  });
+}
+
+/**
+ * A staff sign-in with the three words and, when the server asks for it (every account but a development one), the code
+ * of the account's authenticator app, registering the app it offers the first time. A refused first step is returned
+ * as it is.
+ */
+async function wordsLogin(words: string, opts: LoginOptions = {}): Promise<Res> {
+  const first = await firstStep(words, opts);
+  if (first.status !== 202) return first;
+  const app = apps.forWords(words, first.json.enrollment?.secret);
+  return await secondStep(first.json.ticket, await app.next(), opts);
 }
 
 /** The signed-in staff account as login and session responses name it. */
@@ -1215,6 +1245,10 @@ function signedIn(label: string, res: Res, role: StaffRoleName, expectedLoginId?
   );
   return { token: json.staffToken, account: account as StaffAccountRef, res };
 }
+
+/** Whether the server states the time `iso` within `slackMs` of `expectedMs`. */
+const near = (iso: unknown, expectedMs: number, slackMs = 120_000): boolean =>
+  typeof iso === "string" && Math.abs(Date.parse(iso) - expectedMs) <= slackMs;
 
 /** Three well-formed lowercase words that belong to no staff account; never printed. */
 function wrongWords(): string {
@@ -1519,7 +1553,7 @@ async function verify(ctx: Context): Promise<void> {
     equal(health.status, "ok", "health status is ok");
     equal(health.service, "46hz-server", "service identifies a 46Hz server (the indexer relies on it)");
     check(typeof health.version === "string" && health.version.length > 0, "version reported", health);
-    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 23, "schema version >= 23 (a person's own request as a ground)", health);
+    check(Number.isInteger(health.schemaVersion) && health.schemaVersion >= 24, "schema version >= 24 (authenticator apps for staff)", health);
     check(Number.isInteger(health.uptimeSeconds), "uptimeSeconds is an integer", health);
     if (ctx.spawned) {
       equal(health.dbEngine, ctx.spawned.engine, `database engine is ${ctx.spawned.engine}`);
@@ -4922,9 +4956,6 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   const putSettings = (body: Json): Promise<Res> => http("PUT", "/api/v1/admin/settings", { ...asAdmin(), body });
   const summaryOf = async (id: string, label: string): Promise<Json> =>
     (needStatus(await get("/api/v1/admin/staff", asAdmin()), 200, label).items as Json[]).find((a) => a.id === id);
-  /** An RFC 3339 time within `slackMs` of `expectedMs`. */
-  const near = (iso: unknown, expectedMs: number, slackMs = 120_000): boolean =>
-    typeof iso === "string" && Math.abs(Date.parse(iso) - expectedMs) <= slackMs;
   /** Words issued in this step: none may reach an event trail, a list or the server log. */
   const secrets: string[] = [];
   const carriesNone = (text: string): boolean => secrets.every((value) => value.length > 0 && !text.includes(value));
@@ -4936,8 +4967,8 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   check(me && me.role === "ADMIN" && me.status === "ACTIVE", "the signed-in admin is listed as an ACTIVE ADMIN");
   equal(
     keysOf(me),
-    ["createdAt", "displayName", "enrollmentExpiresAt", "enrollmentPending", "id", "lastLoginAt", "loginId", "needsReset", "role", "status"],
-    "an account in the list: role, status and sign-in word state (no passkey count, authenticator or lock flag)"
+    ["authenticatorSince", "createdAt", "displayName", "enrollmentExpiresAt", "enrollmentPending", "id", "lastLoginAt", "loginId", "needsReset", "role", "status"],
+    "an account in the list: role, status and sign-in word state (since when an authenticator app is registered, no passkey count or secret)"
   );
   check(me.enrollmentPending === false && me.needsReset === false, "the signed-in admin has active words and needs no reset");
   equal([list.limits.loginId.min, list.limits.loginId.max], [3, 32], "form rules: login ids 3..32 characters");
@@ -5008,8 +5039,28 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   // First sign-in on the web console with typed words (case, hyphens and extra spaces normalized away).
   const [w1, w2, w3] = wordsA.split(" ");
   const typedA = `  ${w1.toUpperCase()}-${w2}   ${w3.toUpperCase()}  `;
-  const webResA = await wordsLogin(typedA, { headers: WEB });
-  const webLoginA = expectStatus(webResA, 200, "account A signs in on the web console with mixed-case/hyphenated words");
+  const stepA = await firstStep(typedA, { headers: WEB });
+  const offerA = expectStatus(stepA, 202, "right words (mixed case, hyphens, spaces) answer with the second step");
+  equal(stepA.headers.get("cache-control"), "no-store", "the second step's answer is Cache-Control: no-store");
+  check(!setCookie(stepA, "46hz_admin") && offerA.role == null && offerA.account == null, "the words alone sign nobody in");
+  check(near(offerA.expiresAt, Date.now() + 15 * 60_000), "a first sign-in has fifteen minutes to register an app");
+  const secretA: string = offerA.enrollment?.secret ?? "";
+  check(/^[A-Z2-7]{32}$/.test(secretA), "an account without an authenticator app gets one to register (key not shown)");
+  secrets.push(secretA);
+  check(
+    String(offerA.enrollment?.otpauthUri).startsWith("otpauth://totp/") &&
+      offerA.enrollment.accountName === loginA &&
+      Array.isArray(offerA.enrollment.qrRows) &&
+      offerA.enrollment.qrRows.length >= 21 &&
+      offerA.enrollment.qrRows.every((row: string) => row.length === offerA.enrollment.qrRows.length && /^[01]+$/.test(row)),
+    "with its QR code, address and account name"
+  );
+  const appA = apps.forWords(wordsA, secretA);
+  expectError(await secondStep(offerA.ticket, appA.wrong(), { headers: WEB }), 401, "STAFF_CODE_INVALID", "a wrong code");
+  expectError(await secondStep("no-ticket", appA.wrong(), { headers: WEB }), 401, "STAFF_SIGN_IN_EXPIRED", "a ticket this server never issued");
+  const codeA = await appA.next();
+  const webResA = await secondStep(offerA.ticket, codeA, { headers: WEB });
+  const webLoginA = expectStatus(webResA, 200, "account A signs in on the web console with the first code of its app");
   equal([webLoginA.role, webLoginA.account?.id, webLoginA.account?.loginId], ["MODERATOR", idA, loginA], "web sign-in resolves to account A");
   check(webLoginA.staffToken == null, "the web console gets no staffToken in the body");
   const webCookieA = setCookie(webResA, "46hz_admin");
@@ -5028,10 +5079,14 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   const ownA = expectStatus(await ownAccount({ staffCookie: webTokenA }), 200, "GET /admin/account with the web cookie");
   equal(
     keysOf(ownA),
-    ["account", "createdAt", "lastLoginAt", "sessionExpiresAt", "status"],
-    "my account: the account, status and timestamps (no passkeys or authenticator state)"
+    ["account", "authenticatorSince", "createdAt", "lastLoginAt", "sessionExpiresAt", "status"],
+    "my account: the account, status and timestamps (no passkeys, no authenticator secret)"
   );
   equal([ownA.status, ownA.account?.id], ["ACTIVE", idA], "ACTIVE own account");
+  check(near(ownA.authenticatorSince, Date.now()), "my account says since when the authenticator app is registered");
+  const againA = needStatus(await firstStep(wordsA), 202, "account A, words once more");
+  check(againA.enrollment === undefined, "a registered app is asked for its code, never offered again");
+  expectError(await secondStep(againA.ticket, codeA), 401, "STAFF_CODE_INVALID", "a code that was used already");
 
   // Native sign-in coexists with the web session.
   const nativeA = await signIn("account A (native client)", wordsA, "MODERATOR", loginA);
@@ -5056,6 +5111,7 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   const wordsA2: string = rotated.passphrase ?? "";
   check(SIGNIN_WORDS.test(wordsA2) && wordsA2 !== wordsA, "self-rotation issues three new sign-in words once (not shown)");
   secrets.push(wordsA2);
+  apps.rotated(wordsA, wordsA2);
   const freshTokenA: string = rotated.session?.staffToken ?? "";
   check(freshTokenA.length > 0 && freshTokenA !== nativeTokenA, "self-rotation re-issues the caller's token (not shown)");
   // A token carries whole seconds: the re-issued one ends in the second the replaced one would have.
@@ -5105,7 +5161,7 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   const eventsARes = await get(`/api/v1/admin/staff/${idA}/events`, asAdmin());
   const eventsA = expectStatus(eventsARes, 200, "the account's event trail");
   const actionsA: string[] = eventsA.items.map((e: Json) => e.action);
-  for (const action of ["CREATED", "PASSPHRASE_CHANGED", "ROLE_CHANGED", "DISABLED"]) {
+  for (const action of ["CREATED", "TOTP_ENABLED", "PASSPHRASE_CHANGED", "ROLE_CHANGED", "DISABLED"]) {
     check(actionsA.includes(action), `event ${action}`, actionsA);
   }
   equal(actionsA[0], "DISABLED", "events are newest first");
@@ -5134,13 +5190,39 @@ async function verifyStaffAccounts(ctx: Context): Promise<void> {
   secrets.push(wordsB);
   const tokenB = (await signIn("account B initial sign-in", wordsB, "MODERATOR", loginB)).token;
 
+  // The idle lock: the server keeps the time, a locked console is refused everything but the way back in, and a code
+  // opens it with the token it had.
+  const consoleB = async (): Promise<Json> => needStatus(await get("/api/v1/admin/session", { staff: tokenB }), 200, "account B's console");
+  const dashboardB = (): Promise<Res> => get("/api/v1/admin/dashboard", { staff: tokenB });
+  const idleSeconds = 60 * (await get("/api/v1/admin/settings", asAdmin())).json.settings.staffIdleLockMinutes;
+  const openB = await consoleB();
+  check(
+    openB.locked === false && openB.lockInSeconds > idleSeconds - 60 && openB.lockInSeconds <= idleSeconds,
+    `an open console says when it locks (staffIdleLockMinutes: ${idleSeconds / 60})`,
+    openB.lockInSeconds
+  );
+  const touched = expectStatus(await post("/api/v1/admin/session/activity", { staff: tokenB }), 200, "a person's activity in the console");
+  equal([touched.locked, touched.lockInSeconds], [false, idleSeconds], "activity starts the idle time again");
+  const lockedB = expectStatus(await post("/api/v1/admin/session/lock", { staff: tokenB }), 200, "account B locks the console");
+  equal([lockedB.locked, lockedB.lockInSeconds], [true, null], "the console is locked");
+  expectError(await dashboardB(), 423, "STAFF_LOCKED", "a locked console reads nothing");
+  expectError(await post("/api/v1/admin/session/activity", { staff: tokenB }), 423, "STAFF_LOCKED", "activity does not open a lock");
+  const coveredB = await consoleB();
+  equal([coveredB.locked, coveredB.role, coveredB.account?.id], [true, "MODERATOR", idB], "a locked console still says whose it is");
+  const appB = apps.forWords(wordsB);
+  const unlockB = async (code: string): Promise<Res> => await post("/api/v1/admin/session/unlock", { staff: tokenB, body: { code } });
+  expectError(await unlockB(appB.wrong()), 401, "STAFF_CODE_INVALID", "a wrong code opens nothing");
+  const unlockedB = expectStatus(await unlockB(await appB.next()), 200, "a code of the app opens the console");
+  equal([unlockedB.locked, unlockedB.lockInSeconds], [false, idleSeconds], "the idle time starts again");
+  expectStatus(await dashboardB(), 200, "the same token reads again");
+
   const resetRes = await post(`/api/v1/admin/staff/${idB}/reset`, asAdmin());
   const resetB = expectStatus(resetRes, 200, "ADMIN resets account B");
   equal(resetRes.headers.get("cache-control"), "no-store", "the reset words are Cache-Control: no-store");
   equal(
-    [resetB.account?.status, resetB.account?.enrollmentPending, resetB.account?.needsReset],
-    ["ACTIVE", true, false],
-    "a reset issues new words waiting for first sign-in"
+    [resetB.account?.status, resetB.account?.enrollmentPending, resetB.account?.needsReset, resetB.account?.authenticatorSince],
+    ["ACTIVE", true, false, null],
+    "a reset issues new words waiting for first sign-in and takes the authenticator app away"
   );
   check(near(resetB.account?.enrollmentExpiresAt, Date.now() + enrollmentDays * DAY_MS), `the new words expire in ${enrollmentDays} day(s) if unused`);
   const wordsB2: string = resetB.passphrase ?? "";
@@ -5238,7 +5320,7 @@ async function verifyConsoleAndLastAdmin(ctx: Context, server: Spawned, tag: str
     "staff add says what the words are for: sign in at /admin before a date"
   );
   const waiting = await staffJson(server, cliLogin, "before first sign-in");
-  equal(keysOf(waiting.account), STAFF_JSON_KEYS, "staff list --json: hasWords and unused-word state (no passkeys, authenticator or lock flag)");
+  equal(keysOf(waiting.account), STAFF_JSON_KEYS, "staff list --json: hasWords, unused-word state and since when an authenticator app is registered (no passkeys, no secret)");
   equal(
     [waiting.account?.role, waiting.account?.status, waiting.account?.hasWords, waiting.account?.enrollmentPending, waiting.account?.devSeeded],
     ["ADMIN", "ACTIVE", true, true, false],
@@ -5262,6 +5344,10 @@ async function verifyConsoleAndLastAdmin(ctx: Context, server: Spawned, tag: str
     [signedInC.account?.hasWords, signedInC.account?.enrollmentPending, signedInC.account?.enrollmentExpiresAt],
     [true, false, null],
     "staff list --json: active words, initial expiry cleared"
+  );
+  check(
+    waiting.account?.authenticatorSince === null && near(signedInC.account?.authenticatorSince, Date.now()),
+    "staff list --json: the authenticator app is registered at the first sign-in"
   );
   const eventsC = expectStatus(await get(`/api/v1/admin/staff/${idC}/events`, { staff: ctx.admin }), 200, "the console account's event trail");
   const createdEvent = eventsC.items.find((e: Json) => e.action === "CREATED");

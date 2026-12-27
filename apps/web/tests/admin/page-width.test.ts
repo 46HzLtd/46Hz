@@ -22,12 +22,9 @@ describe("admin page width", () => {
       expect(found.length, `${name} has no page section`).toBeGreaterThan(0);
       widths[name] = found;
     }
-    // The one narrow section is the sign-in form, shown before any tab exists.
-    const signIn = widths["AdminView.tsx"].filter((width) => width !== "max-w-5xl");
-    expect(signIn).toEqual(["max-w-md"]);
+    // The one narrow page is the sign-in (components/staff-sign-in.tsx), shown before any tab exists.
     for (const [name, found] of Object.entries(widths)) {
-      const pages = name === "AdminView.tsx" ? found.filter((width) => width !== "max-w-md") : found;
-      expect(pages.every((width) => width === "max-w-5xl"), `${name}: ${found.join(", ")}`).toBe(true);
+      expect(found.every((width) => width === "max-w-5xl"), `${name}: ${found.join(", ")}`).toBe(true);
     }
   });
 });

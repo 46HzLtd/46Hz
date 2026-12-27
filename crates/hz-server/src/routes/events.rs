@@ -38,7 +38,7 @@ use crate::access_log::{AccessActor, record_entry};
 
 use crate::api::common::ErrorBody;
 use crate::api::events::{HeartbeatEvent, LeaseUpdatedFrame, ResyncEvent};
-use crate::auth::{MaybeStaff, MaybeUser, StaffSession, UserContext};
+use crate::auth::{AnyStaff, MaybeUser, StaffSession, UserContext};
 use crate::client_ip::ClientIp;
 use crate::config::{SSE_MAX_STREAMS_PER_CREDENTIAL, SSE_RETRY_AFTER_SECS};
 use crate::error::{ApiError, ApiResult};
@@ -53,7 +53,8 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// Staff wins (ADMIN and MODERATOR see every event, including the counselor
-/// pool's); otherwise an active user.
+/// pool's), a locked console included: alerts go on, see
+/// [`crate::sse::StaffGuard`]; otherwise an active user.
 pub fn audience(staff: Option<StaffSession>, user: Option<UserContext>) -> ApiResult<Audience> {
     if let Some(staff) = staff {
         return Ok(Audience::staff(staff.role));
@@ -210,7 +211,7 @@ async fn open(
 )]
 pub async fn stream(
     State(state): State<AppState>,
-    MaybeStaff(staff): MaybeStaff,
+    AnyStaff(staff): AnyStaff,
     MaybeUser(user): MaybeUser,
     client: ClientIp,
 ) -> ApiResult<Response> {
@@ -233,7 +234,7 @@ pub async fn stream(
 )]
 pub async fn letter_stream(
     State(state): State<AppState>,
-    MaybeStaff(staff): MaybeStaff,
+    AnyStaff(staff): AnyStaff,
     MaybeUser(user): MaybeUser,
     client: ClientIp,
     ApiPath(id): ApiPath<String>,

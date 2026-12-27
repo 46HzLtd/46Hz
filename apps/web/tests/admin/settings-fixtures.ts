@@ -70,6 +70,7 @@ export const SETTINGS: SystemSettings = {
   sseMaxStreamsPerIp: 128,
   staffAccessLogRetentionMonths: 24,
   staffEnrollmentDays: 7,
+  staffIdleLockMinutes: 30,
   troublingRetentionMonths: 12,
   trustCautionThreshold: 30,
   trustReplyBlockThreshold: 15,

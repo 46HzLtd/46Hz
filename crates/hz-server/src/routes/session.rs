@@ -72,7 +72,7 @@ use crate::api::session::{
     RotateCodeResponse, UserProfile,
 };
 use crate::auth::{
-    AuthUser, MaybeStaff, MaybeUser, SessionUser, StaffSession, consent_renewal,
+    AnyStaff, AuthUser, MaybeStaff, MaybeUser, SessionUser, StaffSession, consent_renewal,
     renewed_session_cookie, session_client, tokens_in_body,
 };
 use crate::client_ip::ClientIp;
@@ -618,7 +618,7 @@ pub async fn preferences(
 pub async fn me(
     State(state): State<AppState>,
     MaybeUser(ctx): MaybeUser,
-    MaybeStaff(staff): MaybeStaff,
+    AnyStaff(staff): AnyStaff,
     headers: HeaderMap,
     uri: Uri,
     cookies: PendingCookies,
@@ -630,7 +630,9 @@ pub async fn me(
         cookies.push(cookie);
     }
     let settings = state.settings();
-    let admin = is_admin(staff.as_ref());
+    // A locked console keeps its role here, so the page can offer to open it;
+    // it has none of the role's powers.
+    let admin = is_admin(staff.as_ref().filter(|s| !s.is_locked()));
     let locale = resolve_request_locale(None, &headers, admin, &settings.default_locale);
     let theme = ctx
         .as_ref()

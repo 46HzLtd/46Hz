@@ -139,6 +139,11 @@ const SQLITE_MIGRATIONS: &[Migration] = &[
         name: "own_records",
         sql: include_str!("../migrations/sqlite/0023_own_records.sql"),
     },
+    Migration {
+        version: 24,
+        name: "staff_authenticator",
+        sql: include_str!("../migrations/sqlite/0024_staff_authenticator.sql"),
+    },
 ];
 
 const POSTGRES_MIGRATIONS: &[Migration] = &[
@@ -256,6 +261,11 @@ const POSTGRES_MIGRATIONS: &[Migration] = &[
         version: 23,
         name: "own_records",
         sql: include_str!("../migrations/postgres/0023_own_records.sql"),
+    },
+    Migration {
+        version: 24,
+        name: "staff_authenticator",
+        sql: include_str!("../migrations/postgres/0024_staff_authenticator.sql"),
     },
 ];
 
@@ -668,6 +678,10 @@ mod tests {
             23,
             "53f3d422e8b7ea5b638ff2acfb9214d6b16ce5a2b3a812cda057ee379ff082fa",
         ),
+        (
+            24,
+            "17e95f9acb3e55676ac6a6089d66897a45ed6e0ac31f27e0645774cdf81cab2b",
+        ),
     ];
     const FROZEN_POSTGRES: &[(i64, &str)] = &[
         (
@@ -761,6 +775,10 @@ mod tests {
         (
             23,
             "c8e9ad1e13d6f7a752ef5ea5356efd49d8f9850ff571026b71cde9b7f3d4edbb",
+        ),
+        (
+            24,
+            "57cf0aaa04ecd22ce97962b8a474c4190a169dcc02065eaf89fa2cd2c6baab47",
         ),
     ];
 

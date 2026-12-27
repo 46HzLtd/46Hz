@@ -15,8 +15,9 @@
 //!   [`TestApp::staff_token`] mints ADMIN / MODERATOR tokens for the
 //!   development accounts `admin` / `moderator` a development server seeds
 //!   (cheap passphrase digests: [`crate::config::TEST_PASSPHRASE_ITERATIONS`]);
-//!   [`TestApp::create_staff`] and [`TestApp::passphrase_login`] help with
-//!   other accounts.
+//!   [`TestApp::create_staff`], [`TestApp::token_for`] and
+//!   [`TestApp::passphrase_login`] (both steps, with the code an
+//!   authenticator app would show) help with other accounts.
 //! - Requests carry `Host: localhost` unless a test sets its own `Host`
 //!   (a local client, as the MCP loopback grant expects).
 //!
@@ -50,6 +51,7 @@ use hz_core::ai::{
     RiskClassificationResult, ToneMetrics, WritingSpark, WritingSparksInput, WritingSparksResult,
 };
 use hz_core::settings::SharedSettings;
+use hz_core::totp::{self, TotpSecret};
 use hz_core::{EditableSystemSettings, RiskLevel, StaffRole};
 use hz_scheduler::ManualClock;
 use hz_storage::{DynStorage, EngineKind, SqlStorage, StorageConfig, StorageEngine};
@@ -58,14 +60,16 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tower::ServiceExt;
 
-use crate::auth::CLIENT_HEADER;
+use crate::auth::{CLIENT_HEADER, digest_hex, token_digest};
 use crate::client_ip::Connection;
 use crate::config::ServerConfig;
 use crate::cookies::SESSION_COOKIE;
 use crate::origin::OriginSeal;
+use crate::rate_limit::keys;
 use crate::routes::router;
 use crate::secrets::PendingTextCipher;
 use crate::serve::{AiSource, StateOptions, build_state};
+use crate::staff::authenticator::TicketPurpose;
 use crate::state::AppState;
 use crate::web::AssetSource;
 
@@ -728,13 +732,62 @@ impl TestApp {
             .iter()
             .find(|a| a.role == role)
             .expect("the development staff account exists (not in production)");
-        self.token_for(account)
+        self.state.staff_tokens.issue_for(account, self.now()).0
     }
 
     /// A valid staff token for `account` as given (its id, role and
-    /// credential version).
-    pub fn token_for(&self, account: &StaffAccount) -> String {
-        self.state.staff_tokens.issue_for(account, self.now()).0
+    /// credential version), with the idle record a sign-in opens.
+    pub async fn token_for(&self, account: &StaffAccount) -> String {
+        let now = self.now();
+        let (token, expires_at) = self.state.staff_tokens.issue_for(account, now);
+        self.storage()
+            .start_staff_session(
+                &digest_hex(&token_digest(&token)),
+                &account.id,
+                expires_at,
+                now,
+            )
+            .await
+            .expect("open the idle record of a staff token");
+        token
+    }
+
+    /// The secret of the authenticator app `account_id` has registered.
+    pub async fn authenticator_of(&self, account_id: &str) -> Option<TotpSecret> {
+        let account = self
+            .storage()
+            .get_staff_account(account_id)
+            .await
+            .expect("read a staff account")?;
+        let app = account.authenticator?;
+        Some(
+            self.state
+                .staff_crypto
+                .open_authenticator(account_id, &app.secret)
+                .expect("this server sealed the secret"),
+        )
+    }
+
+    /// The six digits `secret`'s app shows now.
+    pub fn code_now(&self, secret: &TotpSecret) -> String {
+        totp::code_at(secret, totp::step_at(self.now()))
+    }
+
+    /// Lets the code of now work (again) for `account_id`, and forgets its
+    /// tries: a test signs in more often than thirty seconds allow.
+    pub async fn forget_used_codes(&self, account_id: &str) {
+        hz_storage::testing::forget_staff_code_step(&self.sql, account_id).await;
+        let account = self
+            .storage()
+            .get_staff_account(account_id)
+            .await
+            .expect("read a staff account");
+        if let Some(account) = account {
+            let version = account.credential_version;
+            let limiter = &self.state.rate_limiter;
+            limiter.forget(&keys::staff_code(account_id, version));
+            limiter.forget(&keys::staff_code_wrong(account_id, version));
+        }
     }
 
     /// The development staff account of `role`, as last loaded.
@@ -789,9 +842,37 @@ impl TestApp {
     }
 
     /// Signs in with three generated words as a native client from a fresh
-    /// client address.
+    /// client address, with the code of the account's authenticator app (the
+    /// one it has, or the one the first step offers) when it is asked for.
+    /// The first step's own answer when that one was refused.
     pub async fn passphrase_login(&self, words: &str) -> TestResponse {
-        self.login_with(&json!({"passphrase": words})).await
+        let first = self.login_with(&json!({"passphrase": words})).await;
+        if first.status != StatusCode::ACCEPTED {
+            return first;
+        }
+        let ticket = first.json()["ticket"]
+            .as_str()
+            .expect("a ticket")
+            .to_owned();
+        let opened = self
+            .state
+            .staff_crypto
+            .open_ticket(&ticket, TicketPurpose::SignIn, self.now())
+            .expect("this server sealed the ticket");
+        let secret = match opened.new_app {
+            Some(new_app) => new_app,
+            None => {
+                self.forget_used_codes(&opened.account_id).await;
+                self.authenticator_of(&opened.account_id)
+                    .await
+                    .expect("the account has an app")
+            }
+        };
+        self.post("/api/v1/admin/login/code")
+            .header(CLIENT_HEADER, "maui")
+            .json(&json!({"ticket": ticket, "code": self.code_now(&secret)}))
+            .send()
+            .await
     }
 
     pub fn admin_token(&self) -> String {
