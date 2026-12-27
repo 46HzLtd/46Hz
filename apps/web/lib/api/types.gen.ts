@@ -1890,8 +1890,7 @@ export interface EditableSystemSettings {
    */
   staffCodeBanAddress?: number;
   /**
-   * Days a wrong code counts, and a sign-in makes a browser and an address
-   * known.
+   * Days a wrong code counts, and a sign-in makes a browser known.
    * @format int32
    */
   staffCodeBanDays?: number;
@@ -1903,8 +1902,7 @@ export interface EditableSystemSettings {
   staffCodeBanDevice?: number;
   /**
    * The same for everybody unknown: wrong codes from everywhere together.
-   * Also the most the addresses staff signed in from together, or the
-   * browsers of one staff member, may collect.
+   * Also the most the browsers of one staff member may collect.
    * @format int32
    */
   staffCodeBanTotal?: number;
@@ -2388,10 +2386,10 @@ export interface LetterStatusCounts {
   ROUTED_TO_SUPPORT: number;
 }
 
-/** `POST /admin/code-bans/lift`: one ban, or all of them (`{}`). */
+/** `POST /admin/code-bans/lift`: an item of the list. */
 export interface LiftStaffCodeBanRequest {
-  id?: string | null;
-  kind?: StaffCodeBanTarget | null;
+  id: string;
+  kind: StaffCodeBanTarget;
 }
 
 export interface LocaleOption {
@@ -3838,7 +3836,10 @@ export interface StaffCodeBanItem {
   kind: StaffCodeBanTarget;
   /** @format date-time */
   lastAt: string;
-  /** The caller's own address or browser. */
+  /**
+   * The caller's own address, browser or account. (Their own account is
+   * lifted by another admin.)
+   */
   mine: boolean;
   /**
    * When it has ended by itself at the latest, if no other wrong code
@@ -4482,8 +4483,7 @@ export interface SystemSettings {
    */
   staffCodeBanAddress: number;
   /**
-   * Days a wrong code counts, and a sign-in makes a browser and an address
-   * known.
+   * Days a wrong code counts, and a sign-in makes a browser known.
    * @format int32
    */
   staffCodeBanDays: number;
@@ -4495,8 +4495,7 @@ export interface SystemSettings {
   staffCodeBanDevice: number;
   /**
    * The same for everybody unknown: wrong codes from everywhere together.
-   * Also the most the addresses staff signed in from together, or the
-   * browsers of one staff member, may collect.
+   * Also the most the browsers of one staff member may collect.
    * @format int32
    */
   staffCodeBanTotal: number;

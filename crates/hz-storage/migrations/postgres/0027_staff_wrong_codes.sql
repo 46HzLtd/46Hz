@@ -4,9 +4,9 @@
 -- One row per wrong code. `device_id` and `address_id` are keyed digests
 -- (HMAC-SHA-256, the key derived from HZ_SESSION_SECRET) of the random id a
 -- browser keeps and of the network address it came from: enough to recognise
--- both again, never the address itself. They are empty once an admin lifted
--- that ban, and `device_id` once somebody signed in on that browser: the row
--- then only counts in total. `account_id` is the staff
+-- both again, never the address itself. Both are empty once an admin lifted
+-- the ban, and `device_id` once somebody signed in on that browser: the row is
+-- then no longer held against it. `account_id` is the staff
 -- member on whose browser it happened, and NULL while nobody is known to be
 -- behind it. The rows of the last days say which connection has to give the
 -- three words first; older ones are deleted.

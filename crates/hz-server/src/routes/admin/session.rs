@@ -4,7 +4,7 @@
 //!
 //! | route | auth |
 //! |---|---|
-//! | `POST /api/v1/admin/login` | public, `admin_login:<ip>`, or `admin_login:<browser>` on one staff signed in on lately (adminLogin limits plus the IPv6 /48 aggregate, checked first; right words do not count) |
+//! | `POST /api/v1/admin/login` | public, `admin_login:<ip>` (adminLogin limits plus the IPv6 /48 aggregate), or `admin_login:staff:<account>` on a browser that account signed in on last and lately; checked before the body is read. Right words count for `staff_words:<account>` instead |
 //! | `POST /api/v1/admin/login/code` | the ticket of the first step, `staff_code:<account>`; without one the code alone, within the limits of [`crate::staff::code_alone`]. A staff token presented with it is revoked, it is replaced by the new one |
 //! | `POST /api/v1/admin/logout` | optional staff, locked too; revokes the presented token server-side and clears the staff cookie (`__Host-46hz_admin`, and `46hz_admin`) |
 //! | `GET /api/v1/admin/session` | optional staff, locked too; never 401 |
@@ -204,7 +204,7 @@ async fn complete_sign_in(
         (status = 202, description = "The words are right; nobody is signed in yet. Send `ticket` with the six digits to `POST /admin/login/code` before `expiresAt`. With `enrollment`, the account has no authenticator app: register that one first and send its code (`Cache-Control: no-store`)", body = StaffCodeStepResponse),
         (status = 401, description = "INVALID_CREDENTIALS (unknown or malformed words, a disabled account, a development account in production; one answer for all), ENROLLMENT_EXPIRED (newly issued or reset words expired without a first sign-in), INVALID_PASSCODE (a retired `{passcode}` body from a very old app or page)", body = ErrorBody),
         (status = 422, description = "CLIENT_UPDATE_REQUIRED (a body of the retired passkey sign-in, `credential`, from an outdated app or page; `message` carries the localized text), VALIDATION_FAILED (`passphrase`: `type` when missing or not a string)", body = ErrorBody),
-        (status = 429, description = "RATE_LIMITED (admin_login, checked before anything else; right words do not count)", body = ErrorBody)
+        (status = 429, description = "RATE_LIMITED (admin_login of the address, or of the account that signed in on this browser last, checked before the body is read; staff_words of the account when the words are right)", body = ErrorBody)
     )
 )]
 #[allow(clippy::too_many_arguments)] // axum extractors
@@ -219,14 +219,14 @@ pub async fn login(
     body: Result<JsonBody, ApiError>,
 ) -> ApiResult<Response> {
     let settings = state.settings();
-    // The limiter runs before anything else: even right words are refused
+    // The limiter runs before the body is read: even right words are refused
     // while limited. A browser staff use has a limit of its own, so nobody on
     // its network can use it up.
     let caller = Caller::of(&state, &headers, &client, secure(&state, &headers, &uri));
     let own_limit = caller
-        .is_known(&state)
+        .staff_here(&state)
         .await?
-        .then(|| keys::admin_login(&caller.limited_as()));
+        .map(|account| keys::admin_login(&keys::staff_browser(&account)));
     let limiter = &state.rate_limiter;
     match &own_limit {
         Some(key) => limiter.enforce(key, RateRule::AdminLogin, &settings)?,
@@ -258,9 +258,14 @@ pub async fn login(
         return Err(ApiError::bad_request());
     };
     let (account, upgraded_passphrase) = authenticate_passphrase(&state, &passphrase).await?;
-    // Only wrong words count, or a centre whose staff sign in one after the
-    // other in the morning would stop itself. (Never a reset: the wrong ones
-    // stay.)
+    if needs_code(&account) {
+        // Whoever knows somebody's words but has no code cannot go on for ever.
+        let words = keys::staff_words(&account.id, account.credential_version);
+        limiter.enforce(&words, RateRule::AdminLogin, &settings)?;
+    }
+    // Only wrong words count for the address, or a centre whose staff sign in
+    // one after the other in the morning would stop itself. (Never a reset: the
+    // wrong ones stay.)
     match &own_limit {
         Some(key) => limiter.give_back(key),
         None => limiter.give_back_client(keys::admin_login, &client),
@@ -315,9 +320,9 @@ pub async fn login(
     request_body = AdminLoginCodeRequest,
     responses(
         (status = 200, description = "Signed 12-hour staff token for the account; sets the 46hz_admin cookie (`staffToken` in the body for non-web clients only). A staff token presented with the request is revoked: the new one replaces it. With `ticket`, a newly registered app is stored with this code, and the first sign-in clears the unused-word expiry. Without it the account is the one whose app shows the code", body = AdminLoginResponse),
-        (status = 401, description = "STAFF_CODE_INVALID (not the code of now, or one that was used already; the ticket keeps working), STAFF_SIGN_IN_EXPIRED (the ticket expired, or the account changed since: start again with the words), STAFF_WORDS_REQUIRED (without `ticket`: the code alone signs nobody in here now, because the operator asks for both or because too many wrong codes came from this connection; it was not looked at: start with the words)", body = ErrorBody),
+        (status = 401, description = "STAFF_CODE_INVALID (not the code of now, or one that was used already; the ticket keeps working), STAFF_SIGN_IN_EXPIRED (the ticket expired, or the account changed since: start again with the words), STAFF_WORDS_REQUIRED (without `ticket`: the code alone signs nobody in here now, because the operator asks for both or because too many wrong codes came from this connection, perhaps this one: start with the words)", body = ErrorBody),
         (status = 422, description = "VALIDATION_FAILED (`code`: `type` when missing or not a string; `ticket`: `type` when not a string)", body = ErrorBody),
-        (status = 429, description = "RATE_LIMITED (staff_code of the account; wrong codes count for a day; without `ticket`, staff_code_alone of the address)", body = ErrorBody)
+        (status = 429, description = "RATE_LIMITED (staff_code of the account; wrong codes count for a day. Without `ticket`, staff_code_alone of the address, or of the account that signed in on this browser last)", body = ErrorBody)
     )
 )]
 #[allow(clippy::too_many_arguments)] // axum extractors
@@ -344,8 +349,8 @@ pub async fn login_code(
             Ok(proven) => proven,
             Err(refused) => {
                 // Recognised again from its first try on.
-                if !tokens_in_body(&headers) {
-                    cookies.push(caller.cookie());
+                if let Some(cookie) = caller.first_cookie().filter(|_| !tokens_in_body(&headers)) {
+                    cookies.push(cookie);
                 }
                 return Err(refused);
             }

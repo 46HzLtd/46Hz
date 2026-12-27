@@ -1,16 +1,19 @@
 //! In-memory sliding-window-log rate limiter (v0.2.2 `lib/safety/rate-limit.ts`
 //! parity, spec-domain §8): at most [`MAX_KEYS`] keys, blocked hits are not
 //! recorded, limits are read from live settings at every call. A success
-//! never clears a key: failed and successful attempts count alike, so a valid
-//! credential cannot be used to reset a guessing budget.
+//! never clears a key, so a valid credential cannot be used to reset a guessing
+//! budget: failed and successful attempts count alike, or a success takes back
+//! nothing but its own hit ([`RateLimiter::give_back`]).
 //!
 //! # Key vocabulary (contract §4/§9/§11)
 //!
 //! | key | rule (live settings) | where |
 //! |---|---|---|
-//! | `admin_login:<ip>`, `admin_login:<browser>` on one staff signed in on lately | [`RateRule::AdminLogin`] | three-word sign-in `POST /admin/login` (right words do not count) and passphrase self-rotation `POST /admin/account/passphrase` (both verify the account's three words) |
-//! | `staff_code:<account>:<version>` | [`RateRule::AdminLogin`] | every try at an authenticator code (`POST /admin/login/code`, `/admin/session/unlock`, `/admin/account/authenticator` and its `/confirm`) |
-//! | `staff_code_alone:<ip>`, `staff_code_alone:<browser>` on one staff signed in on lately | 60 in a minute | `POST /admin/login/code` with the code alone: a flood ends here, guessing far earlier ([`crate::staff::code_alone`]) |
+//! | `admin_login:<ip>` | [`RateRule::AdminLogin`] | three-word sign-in `POST /admin/login` (right words do not count) and passphrase self-rotation `POST /admin/account/passphrase` (both verify the account's three words) |
+//! | `admin_login:staff:<account>` | [`RateRule::AdminLogin`] | the same sign-in on a browser that account signed in on last and lately, instead of the address |
+//! | `staff_words:<account>:<version>` | [`RateRule::AdminLogin`] | right words at `POST /admin/login`: whoever knows them but has no code cannot go on for ever |
+//! | `staff_code:<account>:<version>` | [`RateRule::AdminLogin`] | every try at an authenticator code once the account is known (`POST /admin/login/code` with a ticket, `/admin/session/unlock`, `/admin/account/authenticator` and its `/confirm`) |
+//! | `staff_code_alone:<ip>`, `staff_code_alone:staff:<account>` on a browser that account signed in on last and lately | sixty times [`RateRule::AdminLogin`]'s budget | `POST /admin/login/code` with the code alone: a flood ends here, guessing far earlier ([`crate::staff::code_alone`]) |
 //! | `staff_code_wrong:<account>:<version>` | four times [`RateRule::AdminLogin`]'s budget in 24 hours | the wrong ones among them (`staff::authenticator`) |
 //! | `restore_session:<ip>` | [`RateRule::AdminLogin`] | `POST /session/recover` |
 //! | `onboard:<ip>` | [`RateRule::AdminLogin`] | `POST /session/onboard` |
@@ -34,8 +37,8 @@
 //! `<ip>` is [`crate::client_ip::ClientIp::key`]: IPv4 addresses (also those
 //! mapped into or embedded in IPv6: 6to4, NAT64, Teredo, ...) as is, other
 //! IPv6 addresses grouped by their /64 prefix. The IP-keyed rules
-//! (`admin_login`, `restore_session`, `onboard`, `claim_client`, `diagnosis`)
-//! additionally count the client's IPv6 /48 (`admin_login:2001:db8:1::/48`,
+//! (`admin_login`, `staff_code_alone`, `restore_session`, `onboard`,
+//! `claim_client`, `diagnosis`) additionally count the client's IPv6 /48 (`admin_login:2001:db8:1::/48`,
 //! see [`RateLimiter::enforce_client`]) against [`AGGREGATE_FACTOR`] times
 //! the per-key budget, because one /48 holds 65,536 /64s.
 //!
@@ -113,13 +116,23 @@ pub mod keys {
     /// What the keys of [`staff_code_wrong`] begin with.
     pub const STAFF_CODE_WRONG: &str = "staff_code_wrong:";
 
-    /// `source`: the address, or the browser on one staff use.
+    /// `source`: the address, or [`staff_browser`].
     pub fn admin_login(source: &str) -> String {
         format!("admin_login:{source}")
     }
     /// Requests to sign in with the code alone, whatever became of them.
+    /// `source`: the address, or [`staff_browser`].
     pub fn staff_code_alone(source: &str) -> String {
         format!("staff_code_alone:{source}")
+    }
+    /// The source of requests from a browser this account signed in on last:
+    /// nobody on the same network can use its budget up.
+    pub fn staff_browser(account_id: &str) -> String {
+        format!("staff:{account_id}")
+    }
+    /// One staff account's right words; a reset starts afresh.
+    pub fn staff_words(account_id: &str, credential_version: i64) -> String {
+        format!("staff_words:{account_id}:{credential_version}")
     }
     /// One staff account's authenticator codes; a reset (a new credential
     /// version) starts afresh.
@@ -358,13 +371,30 @@ impl RateLimiter {
         }
     }
 
-    /// [`RateLimiter::enforce`] for an IP-keyed credential rule: `key` builds
+    /// [`RateLimiter::check`] for what a client's address may do: `key` builds
     /// the per-client key (`keys::admin_login` ...) from the client's
     /// [`ClientIp::key`]; an IPv6 client is then also counted under its /48
     /// ([`ClientIp::aggregate_key`]) with [`AGGREGATE_FACTOR`] times the
     /// budget, so rotating through the /64s of one allocation does not
     /// multiply the guessing budget. A request refused at its own key is not
     /// counted in the aggregate.
+    pub fn check_client(
+        &self,
+        key: fn(&str) -> String,
+        client: &ClientIp,
+        max: u32,
+        window_seconds: u32,
+    ) -> RateDecision {
+        let own = self.check(&key(&client.key()), max, window_seconds);
+        let Some(prefix) = client.aggregate_key().filter(|_| own.allowed) else {
+            return own;
+        };
+        let max = max.saturating_mul(AGGREGATE_FACTOR);
+        let all = self.check(&key(&prefix), max, window_seconds);
+        if all.allowed { own } else { all }
+    }
+
+    /// The same for an IP-keyed credential rule.
     pub fn enforce_client(
         &self,
         key: fn(&str) -> String,
@@ -372,15 +402,13 @@ impl RateLimiter {
         rule: RateRule,
         settings: &EditableSystemSettings,
     ) -> ApiResult<RateDecision> {
-        let decision = self.enforce(&key(&client.key()), rule, settings)?;
-        if let Some(prefix) = client.aggregate_key() {
-            let (max, window) = rule.limits(settings);
-            let aggregate = self.check(&key(&prefix), max.saturating_mul(AGGREGATE_FACTOR), window);
-            if !aggregate.allowed {
-                return Err(ApiError::rate_limited(aggregate.retry_after_secs()));
-            }
+        let (max, window) = rule.limits(settings);
+        let decision = self.check_client(key, client, max, window);
+        if decision.allowed {
+            Ok(decision)
+        } else {
+            Err(ApiError::rate_limited(decision.retry_after_secs()))
         }
-        Ok(decision)
     }
 
     /// Takes back the newest hit of `key`: the request turned out not to be
@@ -660,6 +688,37 @@ mod tests {
             &s,
         );
         assert!(onboarding.is_ok());
+    }
+
+    #[test]
+    fn what_is_given_back_counts_for_neither_key_of_a_client() {
+        let s = EditableSystemSettings::factory();
+        let rl = RateLimiter::new();
+        for ip in ["2001:db8:4848:1::1", "198.51.100.7"] {
+            let client = ClientIp {
+                ip: Some(ip.parse().unwrap()),
+                port: None,
+                peer: None,
+                forwarded: false,
+                proxied: false,
+                server: None,
+            };
+            let attempt =
+                || rl.enforce_client(keys::admin_login, &client, RateRule::AdminLogin, &s);
+            // Far more than the address and its /48 may have.
+            for _ in 0..s.admin_login_max_requests * (AGGREGATE_FACTOR + 2) {
+                assert!(attempt().is_ok());
+                rl.give_back_client(keys::admin_login, &client);
+            }
+            // What stays counts, whatever is given back in between.
+            for _ in 0..s.admin_login_max_requests - 1 {
+                assert!(attempt().is_ok());
+                assert!(attempt().is_ok());
+                rl.give_back_client(keys::admin_login, &client);
+            }
+            assert!(attempt().is_ok());
+            assert!(attempt().is_err());
+        }
     }
 
     #[test]

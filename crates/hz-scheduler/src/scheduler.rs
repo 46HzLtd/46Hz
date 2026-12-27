@@ -685,9 +685,9 @@ impl Scheduler {
         self.storage.purge_staff_token_revocations(now).await
     }
 
-    /// Deletes the wrong codes of the staff sign-in, and the browsers and
-    /// addresses staff signed in from, older than the live
-    /// `staffCodeBanDays`. Returns how many went.
+    /// Deletes the wrong codes of the staff sign-in, and the browsers staff
+    /// signed in on, older than the live `staffCodeBanDays`. Returns how many
+    /// went.
     async fn staff_wrong_code_purge_at(&self, now: DateTime<Utc>) -> StorageResult<u64> {
         let days = snapshot(&self.settings).staff_code_ban_days;
         self.storage

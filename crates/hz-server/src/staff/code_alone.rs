@@ -19,19 +19,25 @@
 //! Beyond that the connection is banned: its codes are refused unseen
 //! (`401 STAFF_WORDS_REQUIRED`) until somebody signs in there with the three
 //! words as well. A browser staff signed in on lately does not notice what
-//! strangers do, not even on its own network.
+//! strangers do, not even on its own network. What is mistyped on it counts for
+//! the person who signs in there next; whoever collects `staffCodeBanTotal` of
+//! those loses that privilege for a while.
 //!
 //! **No free guesses.** A try is counted before its code is looked at and
 //! taken back when it was right, so neither requests that arrive together nor
 //! a connection dropped in between gets one. A code that two apps show signs
-//! nobody in and is used up for both: otherwise somebody could tell from their
-//! own code being refused that a colleague's is the same, and then use it.
+//! nobody in and is used up for both, unless one of the two signed in on this
+//! very browser: otherwise somebody could tell from their own code being
+//! refused that a colleague's is the same, and then use it.
 //!
 //! **What is kept.** A browser is recognised by a random id in a cookie of
 //! its own (HttpOnly, SameSite=Strict), a new one at every sign-in, so that a
 //! copy of it is soon worth nothing; an address by its IPv4 address or IPv6
 //! /48. Storage only gets keyed digests of both
-//! ([`StaffCrypto::connection_digest`]), for `staffCodeBanDays`.
+//! ([`StaffCrypto::connection_digest`]), for `staffCodeBanDays`. Browsers are
+//! remembered whether or not the code signs in alone: the sign-in with the
+//! three words has a limit of requests as well, which a known browser does not
+//! share with its network.
 
 use axum::http::{HeaderMap, HeaderValue};
 use chrono::{DateTime, Duration, Utc};
@@ -48,7 +54,7 @@ use crate::api::admin::StaffCodeAlone;
 use crate::client_ip::ClientIp;
 use crate::cookies::{CookieOptions, SameSite, build_cookie, get_cookie};
 use crate::error::{ApiError, ApiResult};
-use crate::rate_limit::keys;
+use crate::rate_limit::{RateRule, keys};
 use crate::secrets::random_bytes;
 use crate::state::AppState;
 
@@ -61,14 +67,15 @@ const DEVICE_ID_LEN: usize = 16;
 /// As long as browsers keep a cookie at most (400 days).
 const DEVICE_MAX_AGE_SECONDS: i64 = 400 * 24 * 60 * 60;
 
-/// What one address may ask in a minute on browsers nobody signed in on
-/// lately: the end of a flood. A known browser has as many of its own, so
-/// nobody on the same network can use them up for it.
-const REQUESTS_PER_MINUTE: u32 = 60;
+/// What one address may ask on browsers nobody signed in on lately, as a
+/// multiple of the `adminLogin` rule: the end of a flood. A known browser has
+/// as much of its own, so nobody on the same network can use it up for it.
+const TIMES_THE_LOGIN_LIMIT: u32 = 60;
 
-/// One try after the other in this process: people who sign in at the same
-/// moment must not run into each other's uncounted tries. (Storage keeps
-/// several servers on one database in turn.)
+/// One try after the other in this process: a try counts until it was judged,
+/// and people who sign in at the same moment must not run into each other's.
+/// (With several servers on one database that can happen, for milliseconds. No
+/// guess goes uncounted by it: storage counts one after the other.)
 static TURN: Mutex<()> = Mutex::const_new(());
 
 fn hex(bytes: &[u8]) -> String {
@@ -135,25 +142,21 @@ impl Caller {
         &self.who
     }
 
-    /// The cookie that lets the browser be recognised again.
-    pub fn cookie(&self) -> HeaderValue {
-        device_cookie(&self.device, self.secure)
+    /// The cookie that lets a browser without one be recognised again. (One
+    /// that has an id keeps it: this answer may arrive after that of a sign-in
+    /// that gave it a new one.)
+    pub fn first_cookie(&self) -> Option<HeaderValue> {
+        (!self.brought_one).then(|| device_cookie(&self.device, self.secure))
     }
 
-    /// Whether somebody signed in on this browser lately.
-    pub async fn is_known(&self, state: &AppState) -> ApiResult<bool> {
+    /// Who signed in on this browser last, if that was lately.
+    pub async fn staff_here(&self, state: &AppState) -> ApiResult<Option<String>> {
         if !self.brought_one {
-            return Ok(false);
+            return Ok(None);
         }
         let since = limits(&state.settings(), state.now()).since;
         let device = &self.who.device_id;
-        Ok(state.storage.is_staff_browser_known(device, since).await?)
-    }
-
-    /// What a limit of requests is counted by: a browser staff use has one of
-    /// its own, whatever happens on its network.
-    pub fn limited_as(&self) -> String {
-        format!("browser:{}", self.who.device_id)
+        Ok(state.storage.staff_browser_account(device, since).await?)
     }
 }
 
@@ -199,8 +202,9 @@ async fn accounts_with_app(state: &AppState) -> ApiResult<Vec<StaffAccount>> {
 const CODES_AT_A_TIME: f64 = 2.0 + totp::HURRY_SECONDS as f64 / totp::STEP_SECONDS as f64;
 
 /// How likely a stranger who never stops guessing hits a code within a year (0
-/// to 1): `staffCodeBanTotal` guesses are to be had in `staffCodeBanDays`. The
-/// same again, about, for a staff member who guesses at their colleagues'.
+/// to 1): `staffCodeBanTotal` guesses are to be had in `staffCodeBanDays`. A
+/// staff member has as many again on browsers of their own, and what colleagues
+/// they share a browser with are charged for.
 pub fn yearly_chance(settings: &EditableSystemSettings, accounts: usize) -> f64 {
     let accounts = u32::try_from(accounts).unwrap_or(u32::MAX);
     let hit = (CODES_AT_A_TIME * f64::from(accounts) / 1_000_000.0).min(1.0);
@@ -290,13 +294,18 @@ pub async fn account_of_code(
     let settings = state.settings();
     let words_first = || ApiError::from(ErrorCode::StaffWordsRequired);
     let wrong = || ApiError::from(ErrorCode::StaffCodeInvalid);
-    let source = if caller.is_known(state).await? {
-        caller.limited_as()
-    } else {
-        client.key()
+    let (max, window) = RateRule::AdminLogin.limits(&settings);
+    let (key, max) = (
+        keys::staff_code_alone,
+        max.saturating_mul(TIMES_THE_LOGIN_LIMIT),
+    );
+    let calls = match caller.staff_here(state).await? {
+        Some(account) => {
+            let key = key(&keys::staff_browser(&account));
+            state.rate_limiter.check(&key, max, window)
+        }
+        None => state.rate_limiter.check_client(key, client, max, window),
     };
-    let key = keys::staff_code_alone(&source);
-    let calls = state.rate_limiter.check(&key, REQUESTS_PER_MINUTE, 60);
     if !calls.allowed {
         return Err(ApiError::rate_limited(calls.retry_after_secs()));
     }
@@ -304,18 +313,17 @@ pub async fn account_of_code(
         return Err(words_first());
     }
     let (storage, who) = (&state.storage, &caller.who);
-    // Whoever is banned is refused here, without a write or a turn.
-    let limits_now = limits(&settings, state.now());
-    if storage.staff_code_ban(who, limits_now).await?.is_some() {
+    let _turn = TURN.lock().await;
+    let now = state.now();
+    let limits = limits(&settings, now);
+    // Whoever is banned is refused here, without a write.
+    if storage.staff_code_ban(who, limits).await?.is_some() {
         return Err(words_first());
     }
     if totp::normalize_code(typed).is_none() {
         // Not six digits: a slip of the hand, no guess.
         return Err(wrong());
     }
-    let _turn = TURN.lock().await;
-    let now = state.now();
-    let limits = limits(&settings, now);
     let Ok(this_try) = storage.begin_staff_code_try(who, limits, now).await? else {
         return Err(words_first());
     };
@@ -361,13 +369,9 @@ pub async fn remember(
     caller: &Caller,
     account: &StaffAccount,
 ) -> Option<HeaderValue> {
-    let settings = state.settings();
-    if !settings.staff_code_alone {
-        return None;
-    }
     let (now, next) = (state.now(), new_device());
     let next_id = state.staff_crypto.connection_digest("device", &next);
-    let limits = limits(&settings, now);
+    let limits = limits(&state.settings(), now);
     let remembered = state
         .storage
         .staff_signed_in_on(&caller.who.device_id, &next_id, &account.id, limits, now)

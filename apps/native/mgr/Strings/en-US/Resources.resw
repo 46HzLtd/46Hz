@@ -325,7 +325,7 @@
     <value>Refresh</value>
   </data>
   <data name="StaffDescription.Text" xml:space="preserve">
-    <value>The staff console&apos;s accounts. Staff sign in the first time with three generated words (no login id) and register an authenticator app; from then on the code of the app is enough. A setting on the web console asks for the words every time. A new account, or one given new words, shows its three words only once: unused words expire if the holder does not sign in before the deadline, and once used they stay active until rotated on the Account page or reset. Nobody, not even this manager, can see them again: when the words or the phone are lost, or the words expire, issue new words: the app is registered again at the next sign-in.</value>
+    <value>The staff console&apos;s accounts. Staff sign in the first time with three generated words (no login id) and register an authenticator app; from then on the code of the app is enough. A setting on the web console can make it ask for the words every time as well. A new account, or one given new words, shows its three words only once: unused words expire if the holder does not sign in before the deadline, and once used they stay active until rotated on the Account page or reset. Nobody, not even this manager, can see them again: when the words or the phone are lost, or the words expire, issue new words: the app is registered again at the next sign-in.</value>
   </data>
   <data name="StaffAddHeading.Text" xml:space="preserve">
     <value>New account</value>

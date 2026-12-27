@@ -40,8 +40,8 @@ const SOME: StaffCodeBansResponse = {
   ...NONE,
   wrong: 6,
   items: [
-    ban("ADDRESS", "aa"),
-    ban("DEVICE", "bb", { mine: true }),
+    ban("ADDRESS", "aa", { mine: true }),
+    ban("DEVICE", "bb"),
     ban("ACCOUNT", "acc-mina", { wrong: 10, account: { id: "acc-mina", loginId: "mina", displayName: "Mina", role: "MODERATOR" } })
   ]
 };
@@ -72,7 +72,6 @@ afterEach(() => {
 
 const tr = (key: string, values?: Record<string, string>) => translate("en_US", key, values);
 const lifts = () => Array.from(container.querySelectorAll("li button")) as HTMLButtonElement[];
-const liftAll = () => Array.from(container.querySelectorAll("button")).find((b) => b.textContent === tr("admin.codeBansLiftAll"));
 
 async function click(target: HTMLElement | undefined) {
   expect(target).toBeDefined();
@@ -86,7 +85,7 @@ describe("StaffCodeBans", () => {
     expect(container.textContent).toContain(tr("admin.codeBansTotal", { days: "30", limit: "10", wrong: "0" }));
     expect(container.textContent).toContain(tr("admin.codeBansChance", { accounts: "12", chance: "0.3%" }));
     expect(container.textContent).toContain(tr("admin.codeBansEmpty"));
-    expect(liftAll()).toBeUndefined();
+    expect(container.querySelector("button")).toBeNull();
   });
 
   it("lists what is blocked, without an address, and lifts one", async () => {
@@ -94,31 +93,52 @@ describe("StaffCodeBans", () => {
     await render(SOME);
     const rows = Array.from(container.querySelectorAll("li")).map((row) => row.textContent ?? "");
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toContain(tr("admin.codeBanKind.ADDRESS"));
+    expect(rows[0]).toContain(`${tr("admin.codeBanKind.ADDRESS")} ${tr("admin.codeBanMine")}`);
     const line = { wrong: "3", time: formatDate(AT, "en_US"), until: formatDateWithYear(UNTIL, "en_US") };
     expect(rows[0]).toContain(tr("admin.codeBanLine", line));
-    expect(rows[0]).not.toContain(tr("admin.codeBanMine"));
-    expect(rows[1]).toContain(tr("admin.codeBanMine"));
+    expect(rows[1]).not.toContain(tr("admin.codeBanMine"));
+    // Mina is not blocked, and the line says so.
     expect(rows[2]).toContain(tr("admin.codeBanKind.ACCOUNT", { displayName: "Mina", loginId: "mina" }));
-    // Three buttons with the same word: each says what it is about.
+    expect(rows[2]).toContain(tr("admin.codeBanLineAccount", { ...line, wrong: "10" }));
+    // Each button says what it is about. Nobody is freed at Mina's: she only starts counting again.
+    expect(lifts().map((button) => button.textContent)).toEqual([tr("admin.codeBanLift"), tr("admin.codeBanLift"), tr("admin.codeBanRestart")]);
     expect(new Set(lifts().map((button) => button.getAttribute("aria-label"))).size).toBe(3);
+    expect(lifts()[0].getAttribute("aria-label")).toContain(line.time);
     for (const button of container.querySelectorAll("button")) expect(button.className).toContain("min-h-[44px]");
 
     await click(lifts()[0]);
     expect(liftStaffCodeBan).toHaveBeenCalledWith({ kind: "ADDRESS", id: "aa" });
     expect(container.querySelectorAll("li")).toHaveLength(2);
     expect(container.querySelector('[role="status"]')?.textContent).toBe(tr("admin.codeBansLifted"));
+    expect(document.activeElement).toBe(container.querySelector("h2"));
   });
 
-  it("says when it is closed for everybody unknown, and starts again on request", async () => {
-    vi.mocked(liftStaffCodeBan).mockRejectedValueOnce(new ApiError(500, "INTERNAL")).mockResolvedValueOnce(NONE);
-    await render({ ...NONE, wrong: 11, closed: true });
+  it("says when it is closed for everybody unknown, also after somebody was freed", async () => {
+    const closed = { ...NONE, wrong: 11, closed: true };
+    vi.mocked(liftStaffCodeBan).mockRejectedValueOnce(new ApiError(500, "INTERNAL")).mockResolvedValueOnce(closed);
+    await render({ ...closed, items: [ban("DEVICE", "bb")] });
     expect(container.textContent).toContain(tr("admin.codeBansClosed", { days: "30", wrong: "11" }));
-    await click(liftAll());
+    await click(lifts()[0]);
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(tr("error.INTERNAL"));
-    await click(liftAll());
-    expect(liftStaffCodeBan).toHaveBeenLastCalledWith({});
-    expect(container.textContent).toContain(tr("admin.codeBansTotal", { days: "30", limit: "10", wrong: "0" }));
+    await click(lifts()[0]);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(tr("admin.codeBansLiftedStillClosed", { days: "30" }));
+    // Nothing is listed, but nobody is told that nothing is blocked.
+    expect(container.textContent).not.toContain(tr("admin.codeBansEmpty"));
+  });
+
+  it("lets an admin start the count of a colleague again, but not their own", async () => {
+    vi.mocked(liftStaffCodeBan).mockResolvedValueOnce(NONE);
+    await render({ ...SOME, items: [SOME.items[2]] });
+    await click(lifts()[0]);
+    expect(liftStaffCodeBan).toHaveBeenCalledWith({ kind: "ACCOUNT", id: "acc-mina" });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(tr("admin.codeBanRestarted"));
+    act(() => root.unmount());
+    container.remove();
+
+    await render({ ...SOME, items: [{ ...SOME.items[2], mine: true }] });
+    expect(container.querySelectorAll("li")).toHaveLength(1);
+    expect(lifts()).toHaveLength(0);
   });
 
   it("only says that it is off when it is", async () => {

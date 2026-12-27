@@ -5404,8 +5404,13 @@ async function verifyCodeAlone(ctx: Context, words: string, account: StaffAccoun
     bans
   );
   check(!bansRes.text.includes(guesser), "and does not show the address");
-  const lifted = expectStatus(await post("/api/v1/admin/code-bans/lift", { ...asAdmin, body: {} }), 200, "ADMIN lifts them all");
-  equal([lifted.wrong, lifted.items], [0, []], "nothing is counted any more");
+  const ban = bans.items.find((item: Json) => item.kind === "ADDRESS" && item.wrong === 3);
+  const lifted = expectStatus(
+    await post("/api/v1/admin/code-bans/lift", { ...asAdmin, body: { kind: ban.kind, id: ban.id } }),
+    200,
+    "ADMIN lifts the ban of the address"
+  );
+  check(!lifted.items.some((item: Json) => item.id === ban.id) && lifted.wrong === bans.wrong, "it is gone, and gives nobody more guesses", lifted);
   equal(await offered(guesser), "OPEN", "the address may try again");
 
   let restored = false;

@@ -25,6 +25,7 @@ dual!(
     a_staff_member_cannot_sign_in_and_guess_in_turns,
     tries_that_arrive_together_are_counted_one_after_the_other,
     bans_are_listed_and_lifted,
+    a_shared_browser_charges_whoever_signs_in_next,
     old_wrong_codes_and_browsers_are_purged,
 );
 
@@ -154,11 +155,8 @@ async fn wrong_codes_ban_a_browser_an_address_and_then_everybody_unknown(s: SqlS
 async fn a_sign_in_makes_its_browser_known(s: SqlStorage) {
     let mira = account(&s, "mira").await;
     let desk = at("desk", "centre");
-    assert!(
-        !s.is_staff_browser_known("device desk", days(0))
-            .await
-            .unwrap()
-    );
+    let here = |since: i64| s.staff_browser_account("device desk", days(since));
+    assert_eq!(here(0).await.unwrap(), None);
     // Mistyped twice, then right: the two are hers, not the centre's.
     for _ in 0..2 {
         assert_eq!(wrong(&s, &desk, days(1)).await, None);
@@ -168,16 +166,8 @@ async fn a_sign_in_makes_its_browser_known(s: SqlStorage) {
         s.list_staff_code_bans(limits(days(1))).await.unwrap().wrong,
         0
     );
-    assert!(
-        s.is_staff_browser_known("device desk", days(0))
-            .await
-            .unwrap()
-    );
-    assert!(
-        !s.is_staff_browser_known("device desk", days(1))
-            .await
-            .unwrap()
-    );
+    assert_eq!(here(0).await.unwrap(), Some(mira.id.clone()));
+    assert_eq!(here(1).await.unwrap(), None);
     // Her browser starts again from nothing, wherever it is.
     for expected in [None, None, None, Some(StaffCodeBan::Device)] {
         assert_eq!(wrong(&s, &at("desk", "train"), days(2)).await, expected);
@@ -252,7 +242,12 @@ async fn a_copy_of_a_browser_is_a_stranger_after_the_next_sign_in(s: SqlStorage)
     // Two people share a desk; every sign-in gives its browser a new id.
     on("device 0", "device 1", &mira, 1).await;
     on("device 1", "device 2", &ned, 2).await;
-    assert!(!s.is_staff_browser_known("device 1", days(0)).await.unwrap());
+    // The answer with the new id may get lost: the old one goes minutes later.
+    let old = |now: DateTime<Utc>| s.staff_browser_account("device 1", limits(now).since);
+    let later = days(2) + Duration::minutes(9);
+    assert_eq!(old(later).await.unwrap(), Some(ned.id.clone()));
+    let later = days(2) + Duration::minutes(10);
+    assert_eq!(old(later).await.unwrap(), None);
     let begun = s
         .begin_staff_code_try(&at("2", "centre"), limits(days(3)), days(3))
         .await
@@ -350,20 +345,16 @@ async fn bans_are_listed_and_lifted(s: SqlStorage) {
     );
     // Lifted: they may try again, but nobody gets more guesses by it.
     assert_eq!(
-        s.lift_staff_code_ban(Some((Address, "address y")))
-            .await
-            .unwrap(),
+        s.lift_staff_code_ban(Address, "address y").await.unwrap(),
         0
     );
     assert_eq!(
-        s.lift_staff_code_ban(Some((Address, "address x")))
-            .await
-            .unwrap(),
+        s.lift_staff_code_ban(Address, "address x").await.unwrap(),
         3
     );
     assert_eq!(wrong(&s, &at("four", "x"), days(2)).await, None);
     assert_eq!(
-        s.lift_staff_code_ban(Some((Device, "device moving")))
+        s.lift_staff_code_ban(Device, "device moving")
             .await
             .unwrap(),
         3
@@ -379,10 +370,75 @@ async fn bans_are_listed_and_lifted(s: SqlStorage) {
         wrong(&s, &at("moving", "x"), days(2)).await,
         Some(StaffCodeBan::Total)
     );
-    // All of them forgotten: counting starts again.
-    assert_eq!(s.lift_staff_code_ban(None).await.unwrap(), 10);
-    assert_eq!(list().await, (0, vec![]));
-    assert_eq!(wrong(&s, &at("moving", "x"), days(2)).await, None);
+    // One person who mistyped is listed as a browser and as an address:
+    // lifting either frees both. (A month later: nothing is left of the above.)
+    let then = days(40);
+    let who = at("home", "home");
+    for (kind, id) in [(Device, "device home"), (Address, "address home")] {
+        for _ in 0..3 {
+            assert_eq!(wrong(&s, &who, then).await, None);
+        }
+        let bans = || s.list_staff_code_bans(limits(then));
+        assert_eq!(bans().await.unwrap().entries.len(), 2);
+        assert_eq!(s.lift_staff_code_ban(kind, id).await.unwrap(), 3);
+        assert_eq!(bans().await.unwrap().entries, []);
+    }
+    let left = s.list_staff_code_bans(limits(then)).await.unwrap();
+    assert_eq!(left.wrong, 6, "nobody gets more guesses by it");
+}
+
+/// Wrong codes each account is charged with now.
+async fn charged(s: &SqlStorage, who: &StaffAccount, now: DateTime<Utc>) -> i64 {
+    let every_one = StaffCodeLimits {
+        device: 1_000,
+        address: 1_000,
+        total: 1,
+        since: limits(now).since,
+    };
+    let bans = s.list_staff_code_bans(every_one).await.unwrap();
+    let theirs = bans.entries.iter().find(|ban| ban.id == who.id);
+    theirs.map_or(0, |ban| ban.wrong)
+}
+
+async fn a_shared_browser_charges_whoever_signs_in_next(s: SqlStorage) {
+    let (ann, ben) = (account(&s, "ann").await, account(&s, "ben").await);
+    let desk = at("desk", "centre");
+    signs_in(&s, &desk, &ann, days(1)).await;
+    // Ben mistypes where Ann was last, and then signs in.
+    let later = days(1) + Duration::hours(1);
+    for _ in 0..2 {
+        assert_eq!(wrong(&s, &desk, later).await, None);
+    }
+    signs_in(&s, &desk, &ben, later).await;
+    assert_eq!(charged(&s, &ann, later).await, 0);
+    assert_eq!(charged(&s, &ben, later).await, 2);
+
+    // Ben guesses in turns with Ann's sign-ins. Once he has used up his own,
+    // what he does there is held against her browsers too, and that ends it.
+    let mut guesses = 2;
+    for turn in 0..40 {
+        // A laptop that moves: an address alone would stop him earlier.
+        let desk = at("desk", &format!("network {turn}"));
+        let (hers, his) = (Duration::hours(2 * turn), Duration::hours(2 * turn + 1));
+        signs_in(&s, &desk, &ann, days(2) + hers).await;
+        for _ in 0..2 {
+            let refused = wrong(&s, &desk, days(2) + his).await;
+            guesses += i32::from(refused.is_none());
+        }
+        signs_in(&s, &desk, &ben, days(2) + his).await;
+    }
+    let now = days(6);
+    assert_eq!(charged(&s, &ben, now).await, 10);
+    assert_eq!(charged(&s, &ann, now).await, 10);
+    assert_eq!(guesses, 30, "his, hers and everybody's");
+
+    // Another admin lets Ann start again; what Ben has stays.
+    let lifted = s.lift_staff_code_ban(StaffCodeBanKind::Account, &ann.id);
+    assert_eq!(lifted.await.unwrap(), 10);
+    assert_eq!(charged(&s, &ann, now).await, 0);
+    assert_eq!(charged(&s, &ben, now).await, 10);
+    signs_in(&s, &at("ann", "home"), &ann, now).await;
+    assert_eq!(wrong(&s, &at("ann", "home"), now).await, None);
 }
 
 async fn old_wrong_codes_and_browsers_are_purged(s: SqlStorage) {

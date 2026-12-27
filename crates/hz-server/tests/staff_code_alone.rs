@@ -280,29 +280,56 @@ async fn a_great_many_addresses_close_it_for_strangers_only() {
     app.close().await;
 }
 
+/// Of the guesses that arrive together no more are looked at than the address
+/// may make: the right ones among the rest sign nobody in.
 #[tokio::test]
-async fn guesses_that_arrive_together_are_counted_one_after_the_other() {
+async fn guesses_that_arrive_together_are_judged_one_after_the_other() {
     let app = TestApp::new().await;
-    let secret = TotpSecret::generate();
-    with_app(&app, "first.one", &secret).await;
-    let bad = wrong(&app, &[&secret]);
-    let body = json!({ "code": bad });
-    let tries = (0..25).map(|_| app.post(CODE).ip("203.0.113.5").json(&body).send());
+    let mut secrets = Vec::new();
+    for n in 0..6 {
+        let secret = TotpSecret::generate();
+        with_app(&app, &format!("holder.{n}"), &secret).await;
+        secrets.push(secret);
+    }
+    let bad = wrong(&app, &secrets.iter().collect::<Vec<_>>());
+    let codes = std::iter::repeat_n(bad, 8).chain(secrets.iter().map(|s| app.code_now(s)));
+    let tries = codes.map(|code| {
+        let request = app
+            .post(CODE)
+            .ip("203.0.113.5")
+            .json(&json!({ "code": code }));
+        async move { request.send().await.status }
+    });
     let answers = futures::future::join_all(tries).await;
-    let looked_at = app
-        .storage()
-        .list_staff_code_bans(hz_storage::StaffCodeLimits {
-            device: 1,
-            address: 1,
-            total: 100,
-            since: app.now() - Duration::days(1),
-        })
-        .await
-        .unwrap()
-        .wrong;
-    assert_eq!(looked_at, 3, "no more than the address may");
-    assert!(answers.iter().all(|a| a.status == 401));
+    assert!(answers.iter().all(|status| *status == 401), "{answers:?}");
     app.close().await;
+}
+
+/// ... and people who sign in at the same moment do not run into each other's
+/// tries, which count until they are judged.
+#[tokio::test]
+async fn right_codes_that_arrive_together_all_sign_in() {
+    for app in TestApp::engines().await {
+        let mut codes = Vec::new();
+        for n in 0..12 {
+            let secret = TotpSecret::generate();
+            with_app(&app, &format!("holder.{n}"), &secret).await;
+            codes.push(app.code_now(&secret));
+        }
+        // Two of the same digits would rightly refuse both.
+        codes.sort();
+        codes.dedup();
+        let tries = codes.iter().map(|code| {
+            let request = app
+                .post(CODE)
+                .ip("203.0.113.5")
+                .json(&json!({ "code": code }));
+            async move { request.send().await.status }
+        });
+        let answers = futures::future::join_all(tries).await;
+        assert!(answers.iter().all(|status| *status == 200), "{answers:?}");
+        app.close().await;
+    }
 }
 
 /// Somebody whose own code is refused although it is right knows that a
@@ -348,94 +375,163 @@ async fn the_same_digits_in_two_apps_open_neither() {
     app.close().await;
 }
 
-/// What a browser keeps is new after every sign-in: a copy is a stranger's.
+/// What a browser keeps is new after every sign-in: a copy is a stranger's,
+/// once the time is over in which the answer with the new id may have got lost.
 #[tokio::test]
 async fn a_copied_browser_id_is_worth_nothing_after_the_next_sign_in() {
     let app = TestApp::new().await;
     let secret = TotpSecret::generate();
     with_app(&app, "first.one", &secret).await;
-    app.set_settings(|s| s.staff_code_ban_total = 1);
+    app.set_settings(|s| s.staff_code_ban_total = 2);
     let mut desk = Browser::at("192.0.2.1");
     signed_in_as(&desk.code(&app, &app.code_now(&secret)).await, "first.one");
-    let copy = Browser {
+    let mut copy = Browser {
         ip: "203.0.113.1".into(),
         device: desk.device.clone(),
     };
-    Browser::at("203.0.113.2")
-        .code(&app, &wrong(&app, &[&secret]))
-        .await
-        .assert_error(401, "STAFF_WORDS_REQUIRED");
+    // Strangers use up what everybody unknown has.
+    for (ip, expected) in [
+        ("203.0.113.2", "STAFF_CODE_INVALID"),
+        ("203.0.113.3", "STAFF_WORDS_REQUIRED"),
+    ] {
+        Browser::at(ip)
+            .code(&app, &wrong(&app, &[&secret]))
+            .await
+            .assert_error(401, expected);
+    }
     assert_eq!(copy.offered(&app).await, "OPEN", "still the same");
     app.advance(Duration::seconds(30));
     signed_in_as(&desk.code(&app, &app.code_now(&secret)).await, "first.one");
     assert_ne!(copy.device, desk.device);
+    // As if that answer had never arrived: the browser goes on with the old id,
+    // and a refusal does not take away what it has.
+    assert_eq!(copy.offered(&app).await, "OPEN");
+    let kept = copy.device.clone();
+    let refused = copy.code(&app, &wrong(&app, &[&secret])).await;
+    refused.assert_status(401);
+    assert!(refused.set_cookie(DEVICE).is_none());
+    assert_eq!(copy.device, kept);
+    app.advance(Duration::minutes(10));
     assert_eq!(copy.offered(&app).await, "WORDS_FIRST");
     assert_eq!(desk.offered(&app).await, "OPEN");
     app.close().await;
 }
 
 /// Whoever floods the sign-in from the same network uses up the network's
-/// requests, not those of the browsers staff use there.
+/// requests, not those of the browsers staff use there: with the code alone,
+/// and with the words, which are the only way in when that is switched off.
 #[tokio::test]
 async fn a_flood_on_the_network_does_not_reach_known_browsers() {
-    let app = TestApp::new().await;
-    let secret = TotpSecret::generate();
-    with_app(&app, "first.one", &secret).await;
-    let mut desk = Browser::at("192.0.2.1");
-    signed_in_as(&desk.code(&app, &app.code_now(&secret)).await, "first.one");
-    // The first sign-in on the desk's browser was still one of a stranger.
-    let mut guest = Browser::at("192.0.2.1");
-    for _ in 0..59 {
-        guest
-            .code(&app, "12")
-            .await
-            .assert_error(401, "STAFF_CODE_INVALID");
+    for code_alone in [true, false] {
+        let app = TestApp::builder()
+            .settings(|s| s.admin_login_max_requests = 1)
+            .build()
+            .await;
+        app.set_settings(|s| s.staff_code_alone = code_alone);
+        let secret = TotpSecret::generate();
+        with_app(&app, "first.one", &secret).await;
+        let mut desk = Browser::at("192.0.2.1");
+        signed_in_as(
+            &desk
+                .words(&app, "firstone river stone", &app.code_now(&secret))
+                .await,
+            "first.one",
+        );
+        let mut guest = Browser::at("192.0.2.1");
+        for _ in 0..60 {
+            guest.code(&app, "12").await.assert_status(401);
+        }
+        let refused = guest.code(&app, "12").await;
+        refused.assert_error(429, "RATE_LIMITED");
+        assert!(refused.header("retry-after").is_some());
+        let words = json!({"passphrase": "amber falcon winter"});
+        for expected in [401, 429] {
+            guest
+                .send(&app, "/api/v1/admin/login", words.clone())
+                .await
+                .assert_status(expected);
+        }
+        // The desk still gets in: both limits of its network are used up.
+        let first = desk
+            .send(
+                &app,
+                "/api/v1/admin/login",
+                json!({"passphrase": "amber falcon winter"}),
+            )
+            .await;
+        first.assert_error(401, "INVALID_CREDENTIALS");
+        if code_alone {
+            app.advance(Duration::seconds(30));
+            signed_in_as(&desk.code(&app, &app.code_now(&secret)).await, "first.one");
+        }
+        app.close().await;
     }
-    let refused = guest.code(&app, "12").await;
-    refused.assert_error(429, "RATE_LIMITED");
-    assert!(refused.header("retry-after").is_some());
-    let words = json!({"passphrase": "amber falcon winter"});
-    for expected in [401, 401, 401, 401, 401, 429] {
-        guest
-            .send(&app, "/api/v1/admin/login", words.clone())
-            .await
-            .assert_status(expected);
-    }
-    app.advance(Duration::seconds(30));
-    signed_in_as(&desk.code(&app, &app.code_now(&secret)).await, "first.one");
-    app.advance(Duration::seconds(30));
-    signed_in_as(
-        &desk
-            .words(&app, "firstone river stone", &app.code_now(&secret))
-            .await,
-        "first.one",
-    );
-    app.close().await;
 }
 
 /// A whole centre signs in one after the other behind one address: right words
-/// use nothing up, wrong ones still do.
+/// use nothing up there, wrong ones still do.
 #[tokio::test]
 async fn right_words_do_not_use_up_the_limit_of_an_address() {
-    let app = TestApp::new().await;
+    for ip in ["192.0.2.1", "2001:db8:46:1::1"] {
+        let app = TestApp::builder()
+            .settings(|s| s.admin_login_max_requests = 2)
+            .build()
+            .await;
+        let secret = TotpSecret::generate();
+        // More than an IPv6 /48 may have, too (sixteen times two).
+        // (Sign-in words are letters.)
+        let name = |n: u8| {
+            let (a, b) = (char::from(b'a' + n / 26), char::from(b'a' + n % 26));
+            format!("holder{a}{b}")
+        };
+        for n in 0..34 {
+            with_app(&app, &name(n), &secret).await;
+        }
+        let login = |words: String| {
+            let request = app
+                .post("/api/v1/admin/login")
+                .ip(ip)
+                .json(&json!({ "passphrase": words }));
+            async move { request.send().await.status }
+        };
+        let holder = |n: u8| login(format!("{} river stone", name(n)));
+        for n in 0..33 {
+            assert_eq!(holder(n).await, 202, "{ip} {n}");
+        }
+        assert_eq!(login("amber falcon winter".into()).await, 401);
+        assert_eq!(holder(33).await, 202);
+        assert_eq!(login("amber falcon winter".into()).await, 401);
+        assert_eq!(holder(33).await, 429, "two wrong ones: that is the limit");
+        app.close().await;
+    }
+}
+
+/// Whoever knows somebody's words but has no code cannot go on for ever, and
+/// uses up the limit of the address once that person's is.
+#[tokio::test]
+async fn the_words_of_one_person_have_a_limit_of_their_own() {
+    let app = TestApp::builder()
+        .settings(|s| s.admin_login_max_requests = 2)
+        .build()
+        .await;
     let secret = TotpSecret::generate();
     with_app(&app, "first.one", &secret).await;
-    let login = |words: &'static str| {
+    with_app(&app, "second.one", &secret).await;
+    let login = |ip: &'static str, words: &'static str| {
         let request = app
             .post("/api/v1/admin/login")
-            .ip("192.0.2.1")
+            .ip(ip)
             .json(&json!({ "passphrase": words }));
         async move { request.send().await.status }
     };
-    for _ in 0..12 {
-        assert_eq!(login("firstone river stone").await, 202);
+    let first = "firstone river stone";
+    for expected in [202, 202, 429, 429] {
+        assert_eq!(login("192.0.2.1", first).await, expected);
     }
-    for _ in 0..4 {
-        assert_eq!(login("amber falcon winter").await, 401);
-        assert_eq!(login("firstone river stone").await, 202);
-    }
-    assert_eq!(login("amber falcon winter").await, 401);
-    assert_eq!(login("firstone river stone").await, 429);
+    assert_eq!(login("192.0.2.1", "secondone river stone").await, 429);
+    // Wherever they come from; nobody else is concerned.
+    assert_eq!(login("192.0.2.2", first).await, 429);
+    assert_eq!(login("192.0.2.3", "secondone river stone").await, 202);
     app.close().await;
 }
 
@@ -539,8 +635,8 @@ async fn admins_see_and_lift_bans_and_turn_it_off() {
         }
     };
     for (body, field, code) in [
-        (json!({"kind": "ADDRESS"}), "id", "required"),
-        (json!({"id": "x"}), "kind", "required"),
+        (json!({"kind": "ADDRESS"}), "id", "type"),
+        (json!({"id": "x"}), "kind", "type"),
         (json!({"kind": "COUNTRY", "id": "x"}), "kind", "enum"),
     ] {
         assert_eq!(
@@ -548,19 +644,30 @@ async fn admins_see_and_lift_bans_and_turn_it_off() {
             [(field.to_owned(), code.to_owned())]
         );
     }
-    for n in [1, 0] {
-        assert_eq!(desk.offered(&app).await, "WORDS_FIRST");
-        let (kind, id) = (&bans["items"][n]["kind"], &bans["items"][n]["id"]);
-        let left = lift(json!({"kind": kind, "id": id})).await;
-        left.assert_status(200);
-        assert_eq!(left.json()["wrong"], 3, "nobody gets more guesses by it");
-    }
+    // The address and the browser are one person's: either frees both.
+    assert_eq!(desk.offered(&app).await, "WORDS_FIRST");
+    let (kind, id) = (&bans["items"][1]["kind"], &bans["items"][1]["id"]);
+    let left = lift(json!({"kind": kind, "id": id})).await;
+    left.assert_status(200);
+    assert_eq!(left.json()["items"], json!([]));
+    assert_eq!(left.json()["wrong"], 3, "nobody gets more guesses by it");
     assert_eq!(desk.offered(&app).await, "OPEN");
     desk.code(&app, &bad)
         .await
         .assert_error(401, "STAFF_CODE_INVALID");
-    lift(json!({})).await.assert_status(200);
-    assert_eq!(list("192.0.2.1").await["wrong"], 0);
+    assert_eq!(list("192.0.2.1").await["wrong"], 4);
+    // There is no way to have all of them forgotten.
+    lift(json!({})).await.assert_status(422);
+
+    // What one person has collected gives new guesses when it is lifted: not
+    // by themselves.
+    let own = app.get("/api/v1/admin/session").admin().send().await.json()["account"]["id"].clone();
+    lift(json!({"kind": "ACCOUNT", "id": own}))
+        .await
+        .assert_error(409, "SELF_CHANGE_REFUSED");
+    lift(json!({"kind": "ACCOUNT", "id": "somebody-else"}))
+        .await
+        .assert_status(200);
 
     // Off: both for everybody, and nothing is looked at.
     app.set_settings(|s| s.staff_code_alone = false);

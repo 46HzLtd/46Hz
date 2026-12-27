@@ -3794,8 +3794,7 @@ public sealed record EditableSystemSettings
     public int? StaffCodeBanAddress { get; init; }
 
     /// <summary>
-    /// Days a wrong code counts, and a sign-in makes a browser and an address
-    /// known.
+    /// Days a wrong code counts, and a sign-in makes a browser known.
     /// </summary>
     [JsonPropertyName("staffCodeBanDays")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -3811,8 +3810,7 @@ public sealed record EditableSystemSettings
 
     /// <summary>
     /// The same for everybody unknown: wrong codes from everywhere together.
-    /// Also the most the addresses staff signed in from together, or the
-    /// browsers of one staff member, may collect.
+    /// Also the most the browsers of one staff member may collect.
     /// </summary>
     [JsonPropertyName("staffCodeBanTotal")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -4826,17 +4824,15 @@ public sealed record LetterStatusCounts
 }
 
 /// <summary>
-/// `POST /admin/code-bans/lift`: one ban, or all of them (`{}`).
+/// `POST /admin/code-bans/lift`: an item of the list.
 /// </summary>
 public sealed record LiftStaffCodeBanRequest
 {
     [JsonPropertyName("id")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Id { get; init; }
+    public required string Id { get; init; }
 
     [JsonPropertyName("kind")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public StaffCodeBanTarget? Kind { get; init; }
+    public required StaffCodeBanTarget Kind { get; init; }
 }
 
 public sealed record LocaleOption
@@ -7849,7 +7845,8 @@ public sealed record StaffCodeBanItem
     public DateTimeOffset? LastAt { get; init; }
 
     /// <summary>
-    /// The caller's own address or browser.
+    /// The caller's own address, browser or account. (Their own account is
+    /// lifted by another admin.)
     /// </summary>
     /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
     [JsonPropertyName("mine")]
@@ -9087,8 +9084,7 @@ public sealed record SystemSettings
     public int? StaffCodeBanAddress { get; init; }
 
     /// <summary>
-    /// Days a wrong code counts, and a sign-in makes a browser and an address
-    /// known.
+    /// Days a wrong code counts, and a sign-in makes a browser known.
     /// </summary>
     /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
     [JsonPropertyName("staffCodeBanDays")]
@@ -9106,8 +9102,7 @@ public sealed record SystemSettings
 
     /// <summary>
     /// The same for everybody unknown: wrong codes from everywhere together.
-    /// Also the most the addresses staff signed in from together, or the
-    /// browsers of one staff member, may collect.
+    /// Also the most the browsers of one staff member may collect.
     /// </summary>
     /// <remarks>Not in shared/openapi/compat-baseline.json: older servers may omit it, so it is optional here.</remarks>
     [JsonPropertyName("staffCodeBanTotal")]

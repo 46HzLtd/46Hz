@@ -14,18 +14,20 @@ use axum::http::{HeaderMap, Uri};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Duration;
+use hz_core::ErrorCode;
 use hz_storage::StaffCodeBanKind;
 use utoipa::OpenApi;
 
+use crate::access_log::TrackedAccess;
 use crate::api::admin::{
     LiftStaffCodeBanRequest, StaffCodeBanItem, StaffCodeBanTarget, StaffCodeBansResponse,
     StaffSessionAccount,
 };
 use crate::api::common::ErrorBody;
 use crate::api::rfc3339;
-use crate::auth::Admin;
+use crate::auth::{Admin, StaffSession};
 use crate::client_ip::ClientIp;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::extract::{Fields, JsonBody};
 use crate::routes::admin::session::secure;
 use crate::staff::code_alone::{Caller, limits, risk};
@@ -37,7 +39,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/admin/code-bans/lift", post(lift))
 }
 
-async fn answer(state: &AppState, caller: &Caller) -> ApiResult<Json<StaffCodeBansResponse>> {
+async fn answer(
+    state: &AppState,
+    caller: &Caller,
+    admin: &StaffSession,
+) -> ApiResult<Json<StaffCodeBansResponse>> {
     let settings = state.settings();
     let bans = state
         .storage
@@ -54,7 +60,7 @@ async fn answer(state: &AppState, caller: &Caller) -> ApiResult<Json<StaffCodeBa
             StaffCodeBanKind::Device => {
                 (StaffCodeBanTarget::Device, ban.id == caller.who().device_id)
             }
-            StaffCodeBanKind::Account => (StaffCodeBanTarget::Account, false),
+            StaffCodeBanKind::Account => (StaffCodeBanTarget::Account, ban.id == admin.account_id),
         };
         let account = (target == StaffCodeBanTarget::Account)
             .then(|| accounts.iter().find(|a| a.id == ban.id))
@@ -97,14 +103,14 @@ async fn answer(state: &AppState, caller: &Caller) -> ApiResult<Json<StaffCodeBa
     )
 )]
 pub async fn list(
-    Admin(_admin): Admin,
+    Admin(admin): Admin,
     State(state): State<AppState>,
     client: ClientIp,
     headers: HeaderMap,
     uri: Uri,
 ) -> ApiResult<Json<StaffCodeBansResponse>> {
     let caller = Caller::of(&state, &headers, &client, secure(&state, &headers, &uri));
-    answer(&state, &caller).await
+    answer(&state, &caller, &admin).await
 }
 
 #[utoipa::path(
@@ -115,41 +121,43 @@ pub async fn list(
     request_body = LiftStaffCodeBanRequest,
     security(("staffCookie" = []), ("staffToken" = []), ("bearerAuth" = [])),
     responses(
-        (status = 200, description = "That ban is lifted; its wrong codes still count for everybody together (without `id`: all of them are forgotten), and what is left", body = StaffCodeBansResponse),
+        (status = 200, description = "What is left once that ban is lifted. The wrong codes of an address or a browser still count for everybody together, so nobody gets more guesses by it; those of an account are forgotten", body = StaffCodeBansResponse),
         (status = 401, description = "UNAUTHENTICATED", body = ErrorBody),
         (status = 403, description = "FORBIDDEN (MODERATOR)", body = ErrorBody),
-        (status = 422, description = "VALIDATION_FAILED (`kind`: `enum`, `required` with `id`; `id`: `type`, `required` with `kind`)", body = ErrorBody)
+        (status = 409, description = "SELF_CHANGE_REFUSED (the caller's own account: another admin lifts that)", body = ErrorBody),
+        (status = 422, description = "VALIDATION_FAILED (`kind`: `type`, `enum`; `id`: `type`)", body = ErrorBody)
     )
 )]
 pub async fn lift(
     Admin(admin): Admin,
     State(state): State<AppState>,
+    tracked: TrackedAccess,
     client: ClientIp,
     headers: HeaderMap,
     uri: Uri,
     JsonBody(body): JsonBody,
 ) -> ApiResult<Json<StaffCodeBansResponse>> {
     let mut f = Fields::new(&body);
-    let kind = f.opt_enum("kind", StaffCodeBanTarget::parse);
-    let id = f.opt_string("id");
-    match (f.has("kind"), f.has("id")) {
-        (false, true) => f.push("kind", "required"),
-        (true, false) => f.push("id", "required"),
-        _ => {}
-    }
+    let kind = f.enum_value("kind", StaffCodeBanTarget::parse);
+    let id = f.string("id");
     f.finish()?;
-    let ban = kind.zip(id.as_deref()).map(|(kind, id)| {
-        let kind = match kind {
-            StaffCodeBanTarget::Address => StaffCodeBanKind::Address,
-            StaffCodeBanTarget::Device => StaffCodeBanKind::Device,
-            StaffCodeBanTarget::Account => StaffCodeBanKind::Account,
-        };
-        (kind, id)
-    });
-    let forgotten = state.storage.lift_staff_code_ban(ban).await?;
-    tracing::info!(account = %admin.account_id, forgotten, all = ban.is_none(), "wrong staff codes forgotten");
+    let (kind, id) = kind.zip(id).ok_or_else(ApiError::bad_request)?;
+    let kind = match kind {
+        StaffCodeBanTarget::Address => StaffCodeBanKind::Address,
+        StaffCodeBanTarget::Device => StaffCodeBanKind::Device,
+        StaffCodeBanTarget::Account => {
+            if id == admin.account_id {
+                // It hands out new guesses, which nobody gives themselves.
+                return Err(ErrorCode::SelfChangeRefused.into());
+            }
+            tracked.set_target("STAFF_ACCOUNT", Some(&id), None);
+            StaffCodeBanKind::Account
+        }
+    };
+    let wrong = state.storage.lift_staff_code_ban(kind, &id).await?;
+    tracing::info!(account = %admin.account_id, ?kind, wrong, "a ban of the staff sign-in was lifted");
     let caller = Caller::of(&state, &headers, &client, secure(&state, &headers, &uri));
-    answer(&state, &caller).await
+    answer(&state, &caller, &admin).await
 }
 
 #[derive(OpenApi)]

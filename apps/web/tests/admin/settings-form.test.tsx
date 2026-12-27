@@ -534,6 +534,24 @@ describe("AdminSettingsForm", () => {
     expect(vi.mocked(updateAdminSettings).mock.calls[0][0]).toMatchObject({ staffCodeAlone: false, staffCodeBanTotal: 10 });
   });
 
+  it("does not let a wrong limit nobody can see any more stop the save", async () => {
+    vi.mocked(updateAdminSettings).mockResolvedValueOnce({ ...RESPONSE, message: "ok" } as never);
+    await renderForm(true, {}, RESPONSE, "en_US", "security");
+    const input = (name: string) => container.querySelector(`input[name="${name}"]`) as HTMLInputElement;
+    const total = input("staffCodeBanTotal");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(total, String(BOUNDS.staffCodeBanTotal.max + 1));
+      total.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await submitForm();
+    expect(updateAdminSettings).not.toHaveBeenCalled();
+    expect(input("staffCodeBanTotal").getAttribute("aria-invalid")).toBe("true");
+    await act(async () => input("staffCodeAlone").click());
+    await submitForm();
+    expect(vi.mocked(updateAdminSettings).mock.calls[0][0]).toMatchObject({ staffCodeAlone: false, staffCodeBanTotal: 10 });
+  });
+
   it("copies the settings.toml preview to the clipboard from the preview sub-tab", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });

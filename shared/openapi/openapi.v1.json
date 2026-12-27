@@ -959,7 +959,7 @@
         },
         "responses": {
           "200": {
-            "description": "That ban is lifted; its wrong codes still count for everybody together (without `id`: all of them are forgotten), and what is left",
+            "description": "What is left once that ban is lifted. The wrong codes of an address or a browser still count for everybody together, so nobody gets more guesses by it; those of an account are forgotten",
             "content": {
               "application/json": {
                 "schema": {
@@ -988,8 +988,18 @@
               }
             }
           },
+          "409": {
+            "description": "SELF_CHANGE_REFUSED (the caller's own account: another admin lifts that)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "VALIDATION_FAILED (`kind`: `enum`, `required` with `id`; `id`: `type`, `required` with `kind`)",
+            "description": "VALIDATION_FAILED (`kind`: `type`, `enum`; `id`: `type`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1851,7 +1861,7 @@
             }
           },
           "429": {
-            "description": "RATE_LIMITED (admin_login, checked before anything else; right words do not count)",
+            "description": "RATE_LIMITED (admin_login of the address, or of the account that signed in on this browser last, checked before the body is read; staff_words of the account when the words are right)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1891,7 +1901,7 @@
             }
           },
           "401": {
-            "description": "STAFF_CODE_INVALID (not the code of now, or one that was used already; the ticket keeps working), STAFF_SIGN_IN_EXPIRED (the ticket expired, or the account changed since: start again with the words), STAFF_WORDS_REQUIRED (without `ticket`: the code alone signs nobody in here now, because the operator asks for both or because too many wrong codes came from this connection; it was not looked at: start with the words)",
+            "description": "STAFF_CODE_INVALID (not the code of now, or one that was used already; the ticket keeps working), STAFF_SIGN_IN_EXPIRED (the ticket expired, or the account changed since: start again with the words), STAFF_WORDS_REQUIRED (without `ticket`: the code alone signs nobody in here now, because the operator asks for both or because too many wrong codes came from this connection, perhaps this one: start with the words)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1911,7 +1921,7 @@
             }
           },
           "429": {
-            "description": "RATE_LIMITED (staff_code of the account; wrong codes count for a day; without `ticket`, staff_code_alone of the address)",
+            "description": "RATE_LIMITED (staff_code of the account; wrong codes count for a day. Without `ticket`, staff_code_alone of the address, or of the account that signed in on this browser last)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12082,7 +12092,7 @@
           "staffCodeBanDays": {
             "type": "integer",
             "format": "int32",
-            "description": "Days a wrong code counts, and a sign-in makes a browser and an address\nknown.",
+            "description": "Days a wrong code counts, and a sign-in makes a browser known.",
             "default": 30,
             "minimum": 0
           },
@@ -12096,7 +12106,7 @@
           "staffCodeBanTotal": {
             "type": "integer",
             "format": "int32",
-            "description": "The same for everybody unknown: wrong codes from everywhere together.\nAlso the most the addresses staff signed in from together, or the\nbrowsers of one staff member, may collect.",
+            "description": "The same for everybody unknown: wrong codes from everywhere together.\nAlso the most the browsers of one staff member may collect.",
             "default": 10,
             "minimum": 0
           },
@@ -13216,23 +13226,17 @@
       },
       "LiftStaffCodeBanRequest": {
         "type": "object",
-        "description": "`POST /admin/code-bans/lift`: one ban, or all of them (`{}`).",
+        "description": "`POST /admin/code-bans/lift`: an item of the list.",
+        "required": [
+          "kind",
+          "id"
+        ],
         "properties": {
           "id": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "kind": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/StaffCodeBanTarget"
-              }
-            ]
+            "$ref": "#/components/schemas/StaffCodeBanTarget"
           }
         }
       },
@@ -16292,7 +16296,7 @@
           },
           "mine": {
             "type": "boolean",
-            "description": "The caller's own address or browser."
+            "description": "The caller's own address, browser or account. (Their own account is\nlifted by another admin.)"
           },
           "until": {
             "type": "string",
@@ -17532,7 +17536,7 @@
           "staffCodeBanDays": {
             "type": "integer",
             "format": "int32",
-            "description": "Days a wrong code counts, and a sign-in makes a browser and an address\nknown.",
+            "description": "Days a wrong code counts, and a sign-in makes a browser known.",
             "default": 30,
             "minimum": 0
           },
@@ -17546,7 +17550,7 @@
           "staffCodeBanTotal": {
             "type": "integer",
             "format": "int32",
-            "description": "The same for everybody unknown: wrong codes from everywhere together.\nAlso the most the addresses staff signed in from together, or the\nbrowsers of one staff member, may collect.",
+            "description": "The same for everybody unknown: wrong codes from everywhere together.\nAlso the most the browsers of one staff member may collect.",
             "default": 10,
             "minimum": 0
           },

@@ -4,12 +4,12 @@
 //! the three words first ([`StaffCodeBan`]).
 //!
 //! A try is counted as wrong *before* its code is looked at and taken back
-//! when it was right ([`SqlStorage::begin_staff_code_try_impl`]), one try
-//! after the other: neither requests that arrive together, nor a connection
+//! when it was right ([`SqlStorage::begin_staff_code_try_impl`]), and counted
+//! one after the other: neither requests that arrive together, nor a connection
 //! dropped in between, nor a second server on the same database gets a guess
 //! that is not counted.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use hz_core::new_id;
 
 use super::{Conn, Dialect, RowExt, SqlStorage, ms};
@@ -25,6 +25,10 @@ const PG_TRY_LOCK_KEY: i64 = 46_046_048;
 
 /// Bans of each kind an admin's list reads.
 const MAX_LISTED: i64 = 200;
+
+/// How long a browser is still known by the id it had before a sign-in: the
+/// answer that brings the new one may never arrive.
+const OLD_ID_MINUTES: i64 = 10;
 
 /// Wrong codes on a browser. A sign-in takes them off it ([`signed_in_tx`]),
 /// so these are the ones in a row.
@@ -162,23 +166,28 @@ async fn signed_in_tx(
     now: DateTime<Utc>,
 ) -> StorageResult<()> {
     one_try_at_a_time(conn, d).await?;
-    // Whoever signs in had mistyped before: those wrong codes are theirs, not
-    // the address's, as long as an honest person could have made them.
-    let sql = "SELECT COUNT(*) AS n FROM staff_wrong_codes \
-               WHERE at > $1 AND device_id = $2 AND account_id IS NULL";
-    let before = number(conn, sql, limits.since, Some(device_id)).await?;
+    // Whoever signs in had mistyped since the last sign-in on the browser, not
+    // whoever was here then: those wrong codes are theirs. Only as many as an
+    // honest person could have made, or they would hand on what they guess.
+    let not_theirs = sqlx::query(
+        "SELECT COUNT(*) AS n FROM staff_wrong_codes \
+         WHERE at > $1 AND device_id = $2 AND (account_id IS NULL OR account_id <> $3)",
+    )
+    .bind(ms(limits.since))
+    .bind(device_id)
+    .bind(account_id)
+    .fetch_one(&mut *conn)
+    .await?
+    .int("n")?;
     let theirs = number(conn, OF_ACCOUNT, limits.since, Some(account_id)).await?;
-    if before > 0 && before + theirs <= i64::from(limits.total) {
-        sqlx::query(
-            "UPDATE staff_wrong_codes SET account_id = $1 \
-             WHERE device_id = $2 AND account_id IS NULL",
-        )
-        .bind(account_id)
-        .bind(device_id)
-        .execute(&mut *conn)
-        .await?;
+    if not_theirs > 0 && not_theirs + theirs <= i64::from(limits.total) {
+        sqlx::query("UPDATE staff_wrong_codes SET account_id = $1 WHERE device_id = $2")
+            .bind(account_id)
+            .bind(device_id)
+            .execute(&mut *conn)
+            .await?;
     }
-    // Its count starts again, and nobody has the old id any more.
+    // Its count starts again, and it goes by the new id.
     sqlx::query("UPDATE staff_wrong_codes SET device_id = '' WHERE device_id = $1")
         .bind(device_id)
         .execute(&mut *conn)
@@ -195,6 +204,16 @@ async fn signed_in_tx(
     .bind(next_device_id)
     .bind(account_id)
     .bind(ms(now))
+    .execute(&mut *conn)
+    .await?;
+    // As if they had last signed in with the old one almost too long ago.
+    sqlx::query(
+        "INSERT INTO staff_known_browsers (device_id, account_id, last_at) VALUES ($1, $2, $3) \
+         ON CONFLICT (device_id, account_id) DO NOTHING",
+    )
+    .bind(device_id)
+    .bind(account_id)
+    .bind(ms(limits.since + Duration::minutes(OLD_ID_MINUTES)))
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -259,13 +278,14 @@ impl SqlStorage {
         w.finish(result).await
     }
 
-    pub(super) async fn is_staff_browser_known_impl(
+    pub(super) async fn staff_browser_account_impl(
         &self,
         device_id: &str,
         since: DateTime<Utc>,
-    ) -> StorageResult<bool> {
+    ) -> StorageResult<Option<String>> {
         let mut conn = self.pool.acquire().await?;
-        Ok(!known_on(&mut conn, device_id, since).await?.is_empty())
+        let known = known_on(&mut conn, device_id, since).await?;
+        Ok(known.into_iter().next())
     }
 
     pub(super) async fn list_staff_code_bans_impl(
@@ -322,33 +342,26 @@ impl SqlStorage {
 
     pub(super) async fn lift_staff_code_ban_impl(
         &self,
-        ban: Option<(StaffCodeBanKind, &str)>,
+        kind: StaffCodeBanKind,
+        id: &str,
     ) -> StorageResult<u64> {
-        // What is lifted still counts in total: it is only no longer held
-        // against that address or browser.
-        let (sql, id) = match ban {
-            None => ("DELETE FROM staff_wrong_codes", None),
-            Some((StaffCodeBanKind::Address, id)) => (
-                "UPDATE staff_wrong_codes SET address_id = '' \
-                 WHERE address_id = $1 AND account_id IS NULL",
-                Some(id),
-            ),
-            Some((StaffCodeBanKind::Device, id)) => (
-                "UPDATE staff_wrong_codes SET device_id = '' WHERE device_id = $1",
-                Some(id),
-            ),
-            Some((StaffCodeBanKind::Account, id)) => (
-                "DELETE FROM staff_wrong_codes WHERE account_id = $1",
-                Some(id),
-            ),
+        // An address or a browser: what is lifted still counts in total. It is
+        // only no longer held against either, because one person who mistyped
+        // is listed as both.
+        let sql = match kind {
+            StaffCodeBanKind::Address => {
+                "UPDATE staff_wrong_codes SET address_id = '', device_id = '' \
+                 WHERE address_id = $1 AND account_id IS NULL"
+            }
+            StaffCodeBanKind::Device => {
+                "UPDATE staff_wrong_codes SET address_id = '', device_id = '' \
+                 WHERE device_id = $1"
+            }
+            StaffCodeBanKind::Account => "DELETE FROM staff_wrong_codes WHERE account_id = $1",
         };
         let mut w = self.begin_write("lift_staff_code_ban").await?;
-        let query = sqlx::query(sql);
-        let query = match id {
-            Some(id) => query.bind(id),
-            None => query,
-        };
-        let result = query
+        let result = sqlx::query(sql)
+            .bind(id)
             .execute(w.conn())
             .await
             .map(|done| done.rows_affected())

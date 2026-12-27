@@ -533,6 +533,13 @@ export function AdminSettingsForm({
     events
   };
 
+  /** Its limits leave the page with it, and a wrong one could not be corrected there: they stay as they were saved. */
+  const switchCodeAlone = (on: boolean) => {
+    const saved = Object.fromEntries(SECURITY_CODE_FIELDS.map(({ name }) => [name, baseline[name]]));
+    fields.patch({ staffCodeAlone: on, ...(on ? {} : saved) });
+    if (!on) for (const { name } of SECURITY_CODE_FIELDS) markInvalid(name, false);
+  };
+
   const focusField = (name: string) => {
     const element = formRef.current?.querySelector<HTMLElement>(`[name="${name.replace(/[^A-Za-z0-9_]/g, "")}"]`);
     // A folded part opens first: nothing in it could take the focus.
@@ -875,7 +882,7 @@ export function AdminSettingsForm({
                     type="checkbox"
                     disabled={disabled}
                     checked={draft.staffCodeAlone}
-                    onChange={(event) => set("staffCodeAlone", event.target.checked)}
+                    onChange={(event) => switchCodeAlone(event.target.checked)}
                     aria-describedby="staffCodeAlone-desc"
                     className="mt-0.5 h-5 w-5 shrink-0 rounded border-border text-accent"
                   />

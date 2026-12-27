@@ -1821,7 +1821,10 @@ async function staffAccounts(origin: string, hz: Hz, admin: Browser): Promise<vo
     "the address and the browser are listed",
     JSON.stringify(bans.json?.items)
   );
-  await admin.json("POST", "/api/v1/admin/code-bans/lift", 200, "admin lifts them", {});
+  // One person's three wrong codes are listed twice: lifting either line frees both.
+  const { kind, id } = bans.json.items[0];
+  const lifted = await admin.json("POST", "/api/v1/admin/code-bans/lift", 200, "admin lifts one of them", { kind, id });
+  check(lifted.json?.items?.length === 0 && lifted.json?.wrong === 3, "both are gone, and nobody gets more guesses by it");
   check((await offeredTo(guesser, "the guessing browser")) === "OPEN", "the code alone is enough again");
 
   // An admin cannot reset or disable themselves on account management (self-rotation lives in My account).

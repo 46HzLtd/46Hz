@@ -2,8 +2,8 @@
 
 // The connections that sent too many wrong codes at the staff sign-in and have to give the three words first, for
 // admins. The server keeps no address, so none is shown: only that there was one, when, and whether it is this one.
-import { useState } from "react";
-import { buttonVariants, smallTextLinkClassName } from "@/components/ui/button";
+import { useRef, useState } from "react";
+import { buttonVariants } from "@/components/ui/button";
 import { ErrorPanel } from "@/components/ui/error-panel";
 import { errorKey } from "@/lib/api/client";
 import { liftStaffCodeBan, listStaffCodeBans } from "@/lib/api/endpoints";
@@ -27,24 +27,36 @@ function Ban({ ban, pending, onLift }: { ban: StaffCodeBanItem; pending: boolean
     `admin.codeBanKind.${ban.kind}`,
     ban.account ? { displayName: ban.account.displayName, loginId: ban.account.loginId } : { displayName: "", loginId: "" }
   );
+  const time = formatDate(ban.lastAt, locale);
+  // The browsers of one person are not banned: they only count like unknown ones for a while.
+  const person = ban.kind === "ACCOUNT";
+  const action = t(person ? "admin.codeBanRestart" : "admin.codeBanLift");
   return (
     <li className="flex items-center justify-between gap-3 border-t border-border/60 py-2 first:border-t-0">
       <div className="min-w-0">
         <p className="text-sm text-foreground">
           {what}
-          {ban.mine ? <strong className="ml-2 font-semibold text-accent">{t("admin.codeBanMine")}</strong> : null}
+          {ban.mine && ban.kind === "ADDRESS" ? (
+            <>
+              {" "}
+              <strong className="ml-1 font-semibold text-accent">{t("admin.codeBanMine")}</strong>
+            </>
+          ) : null}
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {t("admin.codeBanLine", {
+          {t(person ? "admin.codeBanLineAccount" : "admin.codeBanLine", {
             wrong: String(ban.wrong),
-            time: formatDate(ban.lastAt, locale),
+            time,
             until: formatDateWithYear(ban.until, locale)
           })}
         </p>
       </div>
-      <button type="button" disabled={pending} onClick={onLift} className={`${buttonVariants("ghost")} shrink-0`} aria-label={`${t("admin.codeBanLift")}: ${what}`}>
-        {t("admin.codeBanLift")}
-      </button>
+      {/* It hands out new guesses, which nobody gives themselves: another admin does. */}
+      {person && ban.mine ? null : (
+        <button type="button" disabled={pending} onClick={onLift} className={`${buttonVariants("ghost")} shrink-0`} aria-label={`${action}: ${what}, ${time}`}>
+          {action}
+        </button>
+      )}
     </li>
   );
 }
@@ -54,6 +66,7 @@ export function StaffCodeBans() {
   const list = useApiQuery("admin-code-bans", (signal) => listStaffCodeBans({ signal }), { auth: "staff" });
   const [pending, setPending] = useState(false);
   const [said, setSaid] = useState<{ key: string; error: boolean } | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const bans = list.data;
 
   async function lift(body: LiftStaffCodeBanRequest) {
@@ -61,8 +74,12 @@ export function StaffCodeBans() {
     setPending(true);
     setSaid(null);
     try {
-      list.setData(await liftStaffCodeBan(body));
-      setSaid({ key: "admin.codeBansLifted", error: false });
+      const left = await liftStaffCodeBan(body);
+      list.setData(left);
+      const freed = left.closed ? "admin.codeBansLiftedStillClosed" : "admin.codeBansLifted";
+      setSaid({ key: body.kind === "ACCOUNT" ? "admin.codeBanRestarted" : freed, error: false });
+      // The button that was pressed goes with its line.
+      headingRef.current?.focus();
     } catch (error) {
       setSaid({ key: errorKey(error), error: true });
     } finally {
@@ -72,7 +89,7 @@ export function StaffCodeBans() {
 
   return (
     <section aria-labelledby="code-bans-title" className="stationery-card mt-6 p-6">
-      <h2 id="code-bans-title" className="text-base font-bold text-foreground">
+      <h2 ref={headingRef} id="code-bans-title" tabIndex={-1} className="text-base font-bold text-foreground">
         {t("admin.codeBansTitle")}
       </h2>
       {list.error && !bans ? (
@@ -100,19 +117,19 @@ export function StaffCodeBans() {
                 <Ban key={`${ban.kind}-${ban.id}`} ban={ban} pending={pending} onLift={() => void lift({ kind: ban.kind, id: ban.id })} />
               ))}
             </ul>
-          ) : (
+          ) : bans.closed ? null : (
             <p className="mt-3 text-sm text-muted-foreground">{t("admin.codeBansEmpty")}</p>
           )}
-          {bans.wrong > 0 || bans.items.length ? (
-            <button type="button" disabled={pending} onClick={() => void lift({})} className={smallTextLinkClassName}>
-              {t("admin.codeBansLiftAll")}
-            </button>
-          ) : null}
         </>
       )}
-      <p role={said?.error ? "alert" : "status"} className={said?.error ? "mt-2 text-xs font-medium text-danger" : "mt-2 text-xs text-foreground empty:mt-0"}>
-        {said ? t(said.key) : null}
+      <p role="status" className="mt-2 text-xs text-foreground empty:mt-0">
+        {said && !said.error ? t(said.key, { days: String(bans?.days ?? "") }) : null}
       </p>
+      {said?.error ? (
+        <p role="alert" className="mt-2 text-xs font-medium text-danger">
+          {t(said.key)}
+        </p>
+      ) : null}
     </section>
   );
 }

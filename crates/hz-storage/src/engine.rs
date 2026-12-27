@@ -3121,13 +3121,14 @@ pub trait StorageEngine: Send + Sync + 'static {
         limits: StaffCodeLimits,
         now: DateTime<Utc>,
     ) -> StorageResult<Result<StaffCodeTryBegun, StaffCodeBan>>;
-    /// The code was right, or never judged.
+    /// The code was right, or it was nobody's guess. (A try that could not be
+    /// judged stays counted.)
     async fn take_back_staff_code_try(&self, id: &str) -> StorageResult<()>;
     /// `account_id` signed in on the browser, whichever way: it is known from
-    /// now on, its count starts again, and what was mistyped on it before is
-    /// the account's (as far as `limits.total` allows), no longer the
-    /// address's. From now on it is known as `next_device_id`: a copy of what
-    /// it kept until now is a stranger's.
+    /// now on, its count starts again, and what was mistyped on it since the
+    /// last sign-in is theirs, as far as `limits.total` allows. From now on it is known as `next_device_id`. The old id goes a
+    /// few minutes later, in case the answer that brings the new one is lost:
+    /// after that a copy of what the browser kept is a stranger's.
     async fn staff_signed_in_on(
         &self,
         device_id: &str,
@@ -3136,19 +3137,18 @@ pub trait StorageEngine: Send + Sync + 'static {
         limits: StaffCodeLimits,
         now: DateTime<Utc>,
     ) -> StorageResult<()>;
-    /// Whether somebody who still may signed in on the browser after `since`.
-    async fn is_staff_browser_known(
+    /// Who signed in on the browser last after `since`, of those who still may.
+    async fn staff_browser_account(
         &self,
         device_id: &str,
         since: DateTime<Utc>,
-    ) -> StorageResult<bool>;
+    ) -> StorageResult<Option<String>>;
     async fn list_staff_code_bans(&self, limits: StaffCodeLimits) -> StorageResult<StaffCodeBans>;
-    /// Lifts one ban: its wrong codes still count in total, so nobody gets
-    /// more guesses by it. `None` forgets all of them. Returns how many.
-    async fn lift_staff_code_ban(
-        &self,
-        ban: Option<(StaffCodeBanKind, &str)>,
-    ) -> StorageResult<u64>;
+    /// Lifts one ban. The wrong codes of an address or a browser are no longer
+    /// held against either, and still count in total, so nobody gets more
+    /// guesses by it. Those of an account are forgotten: its holder may mistype
+    /// as often again. Returns how many wrong codes it was about.
+    async fn lift_staff_code_ban(&self, kind: StaffCodeBanKind, id: &str) -> StorageResult<u64>;
     /// Daemon 3: deletes the wrong codes and known browsers of `before`
     /// and earlier. Returns how many were removed.
     async fn purge_staff_wrong_codes(&self, before: DateTime<Utc>) -> StorageResult<u64>;

@@ -73,15 +73,23 @@ function AccessNotice() {
   );
 }
 
+/** What this connection signs in with, or that the server could not be asked. */
+type Offer = StaffCodeAlone | "UNKNOWN";
+/** How long the page waits for that answer. */
+const OFFER_TIMEOUT_MS = 8000;
+
 function WordsStep({
   offered,
+  takeFocus,
   failure,
   onFailure,
   onSignedIn,
   onNext,
   onCodeAlone
 }: {
-  offered: StaffCodeAlone;
+  offered: Offer;
+  /** The form replaces another one, whose field had the focus. */
+  takeFocus: boolean;
   failure: LoginFailure | null;
   onFailure: (failure: LoginFailure | null) => void;
   onSignedIn: () => Promise<void>;
@@ -96,6 +104,9 @@ function WordsStep({
   const headingRef = useHeadingFocus();
 
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (takeFocus) wordsRef.current?.focus();
+  }, [takeFocus]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -122,13 +133,16 @@ function WordsStep({
   }
 
   const errorId = "staff-login-error";
+  const reasonId = "staff-login-reason";
+  const wordsFirst = offered === "WORDS_FIRST";
+  const described = ["staff-login-passphrase-hint", wordsFirst ? reasonId : null, failure ? errorId : null];
   return (
     <section className="mx-auto max-w-md py-6">
       <h1 ref={headingRef} tabIndex={-1} className={TITLE}>
         {t("admin.staffAccessTitle")}
       </h1>
-      <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
-        {t(offered === "WORDS_FIRST" ? "admin.codeAloneWordsFirst" : "admin.loginSubtitle")}
+      <p id={reasonId} className="mt-2 text-sm text-muted-foreground leading-relaxed">
+        {t(wordsFirst ? "admin.codeAloneWordsFirst" : "admin.loginSubtitle")}
       </p>
       <form onSubmit={handleSubmit} aria-describedby={failure ? errorId : undefined} className={FORM}>
         <div>
@@ -145,7 +159,7 @@ function WordsStep({
               if (failure?.field === "passphrase") onFailure(null);
             }}
             invalid={failure?.field === "passphrase"}
-            describedBy={["staff-login-passphrase-hint", failure?.field === "passphrase" ? errorId : null].filter(Boolean).join(" ")}
+            describedBy={described.filter(Boolean).join(" ")}
           />
           <p id="staff-login-passphrase-hint" className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
             {t("admin.loginPassphraseHint")}
@@ -161,7 +175,7 @@ function WordsStep({
           {t("admin.loginNext")}
         </SubmitButton>
       </form>
-      {offered === "OPEN" ? (
+      {offered === "OPEN" || offered === "UNKNOWN" ? (
         <button type="button" onClick={onCodeAlone} className={`${smallTextLinkClassName} mt-4`}>
           {t("admin.codeAloneBack")}
         </button>
@@ -273,10 +287,11 @@ export function StaffSignIn() {
   const router = useRouter();
   const errorParam = useSearchParams().get("error");
   const [step, setStep] = useState<StaffCodeStepResponse | null>(null);
-  /** What this connection signs in with; null until the server has said. */
-  const [offered, setOffered] = useState<StaffCodeAlone | null>(null);
-  /** The person asked for the words, or the server did. */
-  const [words, setWords] = useState(false);
+  /** Null until the server has said. */
+  const [offered, setOffered] = useState<Offer | null>(null);
+  /** The page shows the words: the person asked for them, the server did, or an old link has something to say there. */
+  const [words, setWords] = useState(Boolean(errorParam));
+  const [replaced, setReplaced] = useState(false);
   const [failure, setFailure] = useState<LoginFailure | null>(() =>
     // v0.2.2 links: `?error=rate_limited` | `?error=1`.
     errorParam === "rate_limited"
@@ -289,15 +304,28 @@ export function StaffSignIn() {
   useEffect(() => {
     if (offered !== null) return;
     const controller = new AbortController();
+    const settle = (offer: Offer) => {
+      if (!controller.signal.aborted) setOffered(offer);
+    };
     // The words always work: also when this cannot be read, and with a server that knows nothing else.
+    const late = setTimeout(() => settle("UNKNOWN"), OFFER_TIMEOUT_MS);
     void getAdminSession({ signal: controller.signal }).then(
-      (session) => setOffered(session.codeAlone ?? "OFF"),
-      () => {
-        if (!controller.signal.aborted) setOffered("OFF");
-      }
+      (session) => settle(session.codeAlone ?? "OFF"),
+      () => settle("UNKNOWN")
     );
-    return () => controller.abort();
+    return () => {
+      clearTimeout(late);
+      controller.abort();
+    };
   }, [offered]);
+
+  /** Back to the words, with what to say about it (null: the person asked for them). */
+  function toWords(key: string | null) {
+    setStep(null);
+    setWords(true);
+    setReplaced(true);
+    setFailure(key ? { key, field: null, clearSecrets: true } : null);
+  }
 
   async function signedIn() {
     if (errorParam) router.replace("/admin");
@@ -310,38 +338,39 @@ export function StaffSignIn() {
         key={step.ticket}
         step={step}
         onSignedIn={signedIn}
-        onStartOver={(key) => {
-          setStep(null);
-          setFailure(key ? { key, field: null, clearSecrets: true } : null);
-        }}
+        onStartOver={toWords}
       />
     );
   }
   if (offered === null) return <PageSkeleton />;
-  if (offered === "OPEN" && !words && !failure) {
+  if (offered === "OPEN" && !words) {
     return (
       <CodeStep
         key="alone"
         step={null}
         onSignedIn={signedIn}
         onStartOver={(key) => {
-          setWords(true);
-          // The server wants the words first now: it knows why.
+          toWords(key);
+          // The server wants the words now: too many wrong codes, or the operator does.
           if (key) setOffered(null);
         }}
       />
     );
   }
+  // Above the form it says why already.
+  const said = offered === "WORDS_FIRST" && failure?.key === "error.STAFF_WORDS_REQUIRED";
   return (
     <WordsStep
       offered={offered}
-      failure={failure}
+      takeFocus={replaced}
+      failure={said ? null : failure}
       onFailure={setFailure}
       onSignedIn={signedIn}
       onNext={setStep}
       onCodeAlone={() => {
         setFailure(null);
         setWords(false);
+        setOffered("OPEN");
       }}
     />
   );

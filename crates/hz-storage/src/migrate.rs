@@ -722,7 +722,7 @@ mod tests {
         ),
         (
             27,
-            "761e0b5fa2f1942b1236b5174d82a139963b49b1b87a08c62151dd25d4d5f62f",
+            "a9d38d2a09e9895a33e0b275e2fde9aa12f0eaccc590945fe80933c553efe390",
         ),
     ];
     const FROZEN_POSTGRES: &[(i64, &str)] = &[
@@ -832,7 +832,7 @@ mod tests {
         ),
         (
             27,
-            "631ceda8a5c0baff3885bb8b394a008810d22ce8d12c09c87f16090713ce14da",
+            "f2949f0ac9388668743e77e3dc53c1d7257663116376f7df5483a92071b1b21e",
         ),
     ];
 

@@ -621,21 +621,18 @@ impl StorageEngine for TestStorage {
             .staff_signed_in_on(device_id, next_device_id, account_id, limits, now)
             .await
     }
-    async fn is_staff_browser_known(
+    async fn staff_browser_account(
         &self,
         device_id: &str,
         since: DateTime<Utc>,
-    ) -> StorageResult<bool> {
-        self.inner().is_staff_browser_known(device_id, since).await
+    ) -> StorageResult<Option<String>> {
+        self.inner().staff_browser_account(device_id, since).await
     }
     async fn list_staff_code_bans(&self, limits: StaffCodeLimits) -> StorageResult<StaffCodeBans> {
         self.inner().list_staff_code_bans(limits).await
     }
-    async fn lift_staff_code_ban(
-        &self,
-        ban: Option<(StaffCodeBanKind, &str)>,
-    ) -> StorageResult<u64> {
-        self.inner().lift_staff_code_ban(ban).await
+    async fn lift_staff_code_ban(&self, kind: StaffCodeBanKind, id: &str) -> StorageResult<u64> {
+        self.inner().lift_staff_code_ban(kind, id).await
     }
     async fn purge_staff_wrong_codes(&self, before: DateTime<Utc>) -> StorageResult<u64> {
         self.inner().purge_staff_wrong_codes(before).await

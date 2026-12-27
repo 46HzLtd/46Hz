@@ -942,23 +942,20 @@ impl StorageEngine for SqlStorage {
             .await
     }
 
-    async fn is_staff_browser_known(
+    async fn staff_browser_account(
         &self,
         device_id: &str,
         since: DateTime<Utc>,
-    ) -> StorageResult<bool> {
-        self.is_staff_browser_known_impl(device_id, since).await
+    ) -> StorageResult<Option<String>> {
+        self.staff_browser_account_impl(device_id, since).await
     }
 
     async fn list_staff_code_bans(&self, limits: StaffCodeLimits) -> StorageResult<StaffCodeBans> {
         self.list_staff_code_bans_impl(limits).await
     }
 
-    async fn lift_staff_code_ban(
-        &self,
-        ban: Option<(StaffCodeBanKind, &str)>,
-    ) -> StorageResult<u64> {
-        self.lift_staff_code_ban_impl(ban).await
+    async fn lift_staff_code_ban(&self, kind: StaffCodeBanKind, id: &str) -> StorageResult<u64> {
+        self.lift_staff_code_ban_impl(kind, id).await
     }
 
     async fn purge_staff_wrong_codes(&self, before: DateTime<Utc>) -> StorageResult<u64> {

@@ -57,7 +57,7 @@
 - **인증 앱과 자동 잠금 (스키마 24)**: `staff_accounts`에 인증 앱 열 세 개를, `staff_sessions` 표를 더해요. 올리고 나면 모든 운영진이 한 번 로그아웃되고, 다음 로그인에서 세 단어를 입력한 뒤 인증 앱을 등록해요. 미리 휴대폰에 앱을 설치하고 서버 시각이 맞는지 확인하세요([운영진 계정과 로그인](staff.md)). 옛 판은 `settings.toml`에 `idle_lock_minutes`가 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
 - **AI 사용량 (스키마 25)**: 외부 AI를 부른 횟수, 토큰 수, 비용을 달마다 더하는 `ai_usage_months` 표를 더해요. 한도는 정해져 있지 않으니(`0`) 필요하면 `/admin/settings`의 AI 탭에서 토큰의 값과 함께 정하세요([설정](configuration.md#한-달-한도)). 옛 판은 `settings.toml`에 `[reading]`이나 `[ai]`의 새 값(`monthly_budget_usd`, `input_price_usd`, `output_price_usd`, `max_per_user_daily`)이 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
 - **콘솔 밖 알림 (스키마 26)**: 알림을 받는 운영진 브라우저(`staff_push_subscriptions`)와 서버의 알림 열쇠 쌍(`staff_push_key`)의 표를 더해요. 열쇠 쌍은 서버가 처음 쓸 때 스스로 만들어요. 알림 스위치를 이미 켜 둔 브라우저는 콘솔을 한 번 열면 이어지고, 아니면 `/admin/account`에서 켜요([운영진 계정과 로그인](staff.md#콘솔을-닫아도-오는-알림)).
-- **번호만으로 로그인 (스키마 27)**: 틀린 번호(`staff_wrong_codes`)와 운영진이 로그인한 브라우저(`staff_known_browsers`)의 표를 더해요. 인증 앱을 등록한 운영진은 앱의 번호만으로 로그인해요. 언제나 세 단어도 묻게 하려면 `[staff] code_alone = false`를 적으세요([운영진 계정과 로그인](staff.md#틀린-번호를-막는-방법)). 옛 판은 `settings.toml`에 `code_alone`이나 `code_ban_*`가 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
+- **번호만으로 로그인 (스키마 27)**: 틀린 번호(`staff_wrong_codes`)와 운영진이 로그인한 브라우저(`staff_known_browsers`)의 표를 더해요. 인증 앱을 등록한 운영진은 앱의 번호만으로 로그인해요. 언제나 세 단어도 묻게 하려면 새 판을 시작하기 전에 `settings.toml`에 `[staff] code_alone = false`를 적거나, 시작한 뒤 `/admin/settings`의 보안 탭에서 꺼요([운영진 계정과 로그인](staff.md#틀린-번호를-막는-방법)). 올린 직후에는 기억한 브라우저가 없어서, 한 번 로그인할 때까지는 운영진의 브라우저도 처음 보는 브라우저로 세어요. 옛 판은 `settings.toml`에 `code_alone`이나 `code_ban_*`가 있으면 시작하지 않으니 되돌릴 때는 먼저 빼요.
 - **Windows Server에서의 순서**: [`deploy/windows/CHECKLIST.md`](../../deploy/windows/CHECKLIST.md) 2절의 "업그레이드"를 따라요.
 
 ### 공개 전 판의 데이터베이스 (스키마 16 이하)

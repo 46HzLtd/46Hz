@@ -359,8 +359,8 @@ export const confirmStaffAuthenticator = (body: StaffTicketCodeRequest, o?: Requ
 export const listStaffCodeBans = (o?: RequestOptions) => api<StaffCodeBansResponse>("/admin/code-bans", o);
 
 /**
- * `POST /admin/code-bans/lift` (ADMIN) — lifts one ban, whose wrong codes still count for everybody together, or forgets
- * them all (`{}`).
+ * `POST /admin/code-bans/lift` (ADMIN) — lifts one of them. The wrong codes of an address or a browser still count for
+ * everybody together; those of an account are forgotten (`409 SELF_CHANGE_REFUSED` for one's own).
  */
 export const liftStaffCodeBan = (body: LiftStaffCodeBanRequest, o?: RequestOptions) =>
   api<StaffCodeBansResponse>("/admin/code-bans/lift", { ...o, method: "POST", body });

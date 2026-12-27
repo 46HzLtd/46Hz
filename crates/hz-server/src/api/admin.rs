@@ -456,7 +456,8 @@ pub struct StaffCodeBanItem {
     /// comes.
     #[schema(format = DateTime)]
     pub until: String,
-    /// The caller's own address or browser.
+    /// The caller's own address, browser or account. (Their own account is
+    /// lifted by another admin.)
     pub mine: bool,
     /// Whose browsers (`ACCOUNT`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -487,14 +488,12 @@ pub struct StaffCodeBansResponse {
     pub items: Vec<StaffCodeBanItem>,
 }
 
-/// `POST /admin/code-bans/lift`: one ban, or all of them (`{}`).
+/// `POST /admin/code-bans/lift`: an item of the list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LiftStaffCodeBanRequest {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<StaffCodeBanTarget>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
+    pub kind: StaffCodeBanTarget,
+    pub id: String,
 }
 
 /// `POST /admin/account/passphrase`: confirms the caller's current three words
